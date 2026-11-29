@@ -37,7 +37,8 @@ Commands::
     status    reports, sample outcomes, leads, runs seen and how long they stayed
     report    the #1000 flag-rate report on this database
     score     the product's icing methods, temperature and sky against the
-              reports (``icing_pirep_score.py``)
+              reports (``icing_pirep_score.py``); ``--attribution`` splits
+              misses into model-side (no liquid cloud) and formula-side
 
 Cron on the compute node (hourly, after AWC's top-of-hour batch)::
 
@@ -851,7 +852,7 @@ def cmd_report(conn, start: date | None, end: date | None, all_temps: bool, prod
     print(hc.format_report(res, [MODEL]))
 
 
-def cmd_score(conn, start: date | None, end: date | None) -> None:
+def cmd_score(conn, start: date | None, end: date | None, attribution: bool = False) -> None:
     import warnings
 
     import icing_pirep_score as score
@@ -865,7 +866,7 @@ def cmd_score(conn, start: date | None, end: date | None) -> None:
             data = score.collect(conn, start, end)
     finally:
         product_log.setLevel(level)
-    print(score.format_score(data))
+    print(score.format_score(data, attribution))
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -964,6 +965,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("score")
     p.add_argument("--start", type=date.fromisoformat)
     p.add_argument("--end", type=date.fromisoformat)
+    p.add_argument("--attribution", action="store_true",
+                   help="split misses and false alarms by what the model showed (model vs formula)")
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -982,7 +985,7 @@ def main(argv: list[str] | None = None) -> int:
             cmd_status(conn)
             print(lock_state(out))
         elif args.cmd == "score":
-            cmd_score(conn, args.start, args.end)
+            cmd_score(conn, args.start, args.end, args.attribution)
         else:
             cmd_report(conn, args.start, args.end, args.all_temperatures, not args.no_product)
         return 0

@@ -148,6 +148,27 @@ def test_baselines_read_the_range_with_the_same_tolerance():
     assert not any(sc.baseline_flags(_column(False)["levels"], sc.Target(8000, 8000, True)).values())
 
 
+def test_model_state_reads_liquid_then_cloud_then_clear():
+    target = sc.Target(8000, 8000, True)
+    assert sc.model_state(_levels(), target) == "liquid"
+    assert sc.model_state(_column(False)["levels"], target) == "clear"
+    ice = {p: {**v, "clwc": 0.0} for p, v in _levels().items()}
+    assert sc.model_state(ice, target) == "ice only"
+
+
+def test_near_miss_tolerance_reaches_further_than_the_hit_tolerance():
+    zones = [(5000.0, 8000.0, 1)]
+    target = sc.Target(10000, 10000, True)
+    assert sc.zone_risk(zones, target) == sc.NO_ZONE
+    assert sc.zone_risk(zones, target, sc.NEAR_MISS_FT) == 1
+
+
+@pytest.mark.parametrize("t, band", [(-1.0, "above -3 C"), (-3.0, "-3..-14 C"), (-14.0, "-3..-14 C"),
+                                     (-15.0, "below -14 C")])
+def test_temp_band(t, band):
+    assert sc.temp_band(t) == band
+
+
 # ── Statistics ───────────────────────────────────────────────────────────
 
 
@@ -237,6 +258,35 @@ def test_score_command_prints_the_tables(tmp_path, capsys):
     assert "2 icing or NEG reports scored" in out
     for name in (*sc.METHODS, *sc.BASELINES, "Temperature", "Sky"):
         assert name in out
+
+
+def test_attribution_splits_misses_by_model_state(conn, monkeypatch):
+    _store_report(conn, 40.0, -100.0, 8000, "rime_lgt")   # liquid cloud, flagged
+    _store_report(conn, 44.0, -90.0, 8000, "rime_lgt")    # model clear: a model-side miss
+    _store_report(conn, 44.0, -90.0, 8000, "neg")
+    data = sc.collect(conn)
+    states = sorted((r.truth, r.state) for r in data.reports)
+    assert states == [("neg", "clear"), ("rime_lgt", "clear"), ("rime_lgt", "liquid")]
+
+    text = "\n".join(sc.format_attribution(data.reports))
+    sfip = next(ln for ln in text.splitlines() if ln.startswith("SFIP") and "%" in ln)
+    # POD 50%, missed 50%, all of it model-side, none formula-side
+    assert sfip.split()[1:5] == ["50%", "50%", "50%", "0%"]
+    assert "formula's own skill" in text and "False alarms" in text
+
+
+def test_score_attribution_flag_adds_the_tables(tmp_path, capsys):
+    db = ic.open_db(tmp_path)
+    _store_column(db, 40.0, -100.0, _column(True))
+    _store_column(db, 44.0, -90.0, _column(False))
+    _store_report(db, 40.0, -100.0, 8000, "rime_mod")
+    _store_report(db, 44.0, -90.0, 8000, "neg")
+    db.close()
+
+    assert ic.main(["--out", str(tmp_path), "score"]) == 0
+    assert "Attribution" not in capsys.readouterr().out
+    assert ic.main(["--out", str(tmp_path), "score", "--attribution"]) == 0
+    assert "Attribution, known icing altitude" in capsys.readouterr().out
 
 
 def test_score_on_an_empty_database_says_so(tmp_path, capsys):

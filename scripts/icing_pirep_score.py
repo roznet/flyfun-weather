@@ -10,6 +10,9 @@ icing methods agree with what pilots reported:
   cannot beat a baseline adds nothing.
 - **Severity**: how often a method says moderate or worse, per reported class.
 - **Temperature** at the report's altitude and **sky** cover.
+- **Attribution** (``score --attribution``): what the model showed where each
+  report was (clear, ice-only cloud, cloud with liquid), so a miss reads as the
+  model's (no liquid cloud there) or the formula's (liquid cloud, no zone).
 
 Choices that change the numbers:
 
@@ -66,6 +69,16 @@ METHODS = {
     "Ogimet-NWP": "icing_ogimet_nwp_zones",
 }
 BASELINES = ("humidity >= 80%", "any cloud liquid", "cloud cover >= 50%")
+#: Cloud liquid at or above this is supercooled liquid (the baseline's threshold).
+CLOUD_LIQUID_MIN = 1e-6
+#: Model cloud fraction counted as "in cloud" when there is no liquid.
+IN_CLOUD_FRACTION = 0.2
+#: A zone this close, but beyond ``ALT_TOL_FT``, is an altitude near miss.
+NEAR_MISS_FT = 3000.0
+#: What the model showed at the report, from the model's side of a miss.
+MODEL_STATES = ("clear", "ice only", "liquid")
+#: Temperature bands for formula-side misses: the Ogimet parabola is 0 below -14 C.
+TEMP_BANDS = ("above -3 C", "-3..-14 C", "below -14 C")
 RISK_RANK = {"none": 0, "light": 1, "moderate": 2, "severe": 3}
 #: Below every zone: no zone at the altitude.
 NO_ZONE = -1
@@ -194,11 +207,26 @@ def column_zones(payload: dict, valid: datetime) -> dict[str, list[tuple[float, 
             for name, attr in METHODS.items()}
 
 
-def zone_risk(zones: list[tuple[float, float, int]], target: Target) -> int:
+def zone_risk(zones: list[tuple[float, float, int]], target: Target, tol_ft: float = ALT_TOL_FT) -> int:
     """Highest risk of the zones reaching the target range, else ``NO_ZONE``."""
     return max((rank for base, top, rank in zones
-                if base - ALT_TOL_FT <= target.hi_ft and top + ALT_TOL_FT >= target.lo_ft),
+                if base - tol_ft <= target.hi_ft and top + tol_ft >= target.lo_ft),
                default=NO_ZONE)
+
+
+def model_state(levels: dict, target: Target) -> str:
+    """One of ``MODEL_STATES``, read over the range with the scoring tolerance."""
+    clw = cover = 0.0
+    for alt in np.linspace(target.lo_ft - ALT_TOL_FT, target.hi_ft + ALT_TOL_FT, 5):
+        clw = max(clw, level_value(levels, alt, "clwc") or 0.0)
+        cover = max(cover, level_value(levels, alt, "cc") or 0.0)
+    if clw >= CLOUD_LIQUID_MIN:
+        return "liquid"
+    return "ice only" if cover >= IN_CLOUD_FRACTION else "clear"
+
+
+def temp_band(temp_c: float) -> str:
+    return TEMP_BANDS[0] if temp_c > -3.0 else TEMP_BANDS[1] if temp_c >= -14.0 else TEMP_BANDS[2]
 
 
 def baseline_flags(levels: dict, target: Target) -> dict[str, bool]:
@@ -230,6 +258,11 @@ class Scored:
     nearby: dict[str, int]       # method -> highest risk rank over the 3×3 columns
     base_nearest: dict[str, bool]
     base_nearby: dict[str, bool]
+    #: For ``--attribution``, nearest column: one of MODEL_STATES, the model
+    #: temperature at the icing altitude, and per method a zone within NEAR_MISS_FT.
+    state: str = "clear"
+    temp_c: float = 0.0
+    near_miss: dict[str, bool] = field(default_factory=dict)
 
     @property
     def icing(self) -> bool:
@@ -313,8 +346,10 @@ def _collect_hour(conn, data: ScoreData, valid_s: str, valid: datetime, grid, co
                     nearby[m] = max(nearby[m], zone_risk(other[m], target))
             for name, flag in baseline_flags(cols[cell]["levels"], target).items():
                 base_nearby[name] |= flag
+        near_miss = {m: zone_risk(zones[m], target, NEAR_MISS_FT) >= RISK_RANK["light"] for m in METHODS}
         data.reports.append(Scored(truth, valid_s, lead_h, target.known_altitude,
-                                   nearest, nearby, base_nearest, base_nearby))
+                                   nearest, nearby, base_nearest, base_nearby,
+                                   model_state(levels, target), t_k - hc.T0_K, near_miss))
 
 
 def _collect_temperature(data: ScoreData, levels: dict, alt_ft: int, temp_c: float | None,
@@ -463,7 +498,58 @@ def _sky_lines(data: ScoreData) -> list[str]:
             f"  on {100 * np.mean(np.array(clear) >= 0.5):.0f}% of {len(clear)} reports of clear sky"]
 
 
-def format_score(data: ScoreData) -> str:
+def _flagged(r: Scored, method: str) -> bool:
+    return r.nearest[method] >= RISK_RANK["light"]
+
+
+def format_attribution(reports: list[Scored]) -> list[str]:
+    """Misses and false alarms split by what the model showed (nearest column)."""
+    icing = [r for r in reports if r.icing]
+    neg = [r for r in reports if not r.icing]
+    out = [f"\nAttribution, known icing altitude, nearest column: {len(icing)} icing, {len(neg)} NEG"]
+    if not icing or not neg:
+        return out + ["  needs both icing and NEG reports"]
+    out.append("Model state at the reports (clear: no liquid, cloud < "
+               f"{100 * IN_CLOUD_FRACTION:.0f}%; ice only: cloud, no liquid; liquid: supercooled cloud liquid):")
+    out.append(f"{'':<20}" + "".join(f"{s:>10}" for s in MODEL_STATES))
+    for label, group in (("icing", icing), ("NEG", neg)):
+        counts = Counter(r.state for r in group)
+        out.append(f"{label:<20}" + "".join(f"{_share(counts[s] / len(group)):>10}" for s in MODEL_STATES))
+
+    out.append("\nMisses, as a share of all icing reports. model: no liquid cloud there (clear or ice only);"
+               "\nformula: liquid cloud but no zone, split into near-altitude (a zone within"
+               f" {NEAR_MISS_FT:.0f} ft) and none by temperature:")
+    out.append(f"{'method':<20}{'POD':>6}{'missed':>8}{'model':>8}{'formula':>9}{'near-alt':>10}"
+               + "".join(f"{b:>13}" for b in TEMP_BANDS))
+    n = len(icing)
+    for m in METHODS:
+        missed = [r for r in icing if not _flagged(r, m)]
+        model_side = sum(r.state != "liquid" for r in missed)
+        formula = [r for r in missed if r.state == "liquid"]
+        near = sum(r.near_miss[m] for r in formula)
+        bands = Counter(temp_band(r.temp_c) for r in formula if not r.near_miss[m])
+        out.append(f"{m:<20}{_share((n - len(missed)) / n):>6}{_share(len(missed) / n):>8}"
+                   f"{_share(model_side / n):>8}{_share(len(formula) / n):>9}{_share(near / n):>10}"
+                   + "".join(f"{_share(bands[b] / n):>13}" for b in TEMP_BANDS))
+
+    liquid = [r for r in reports if r.state == "liquid"]
+    out.append("\nThe formula's own skill: only reports where the model had liquid cloud")
+    out.append(f"{'method':<20}" + f"{'POD':>6}{'false':>7}{'skill':>7} {'95% range':<13}")
+    for m in METHODS:
+        s = skill([_flagged(r, m) for r in liquid], [r.icing for r in liquid], [r.hour for r in liquid])
+        out.append(f"{m:<20}{_skill_cells(s)}")
+
+    out.append("\nFalse alarms, as a share of all NEG reports, by model state:")
+    out.append(f"{'method':<20}{'false':>7}" + "".join(f"{s:>10}" for s in MODEL_STATES))
+    for m in METHODS:
+        alarms = [r for r in neg if _flagged(r, m)]
+        counts = Counter(r.state for r in alarms)
+        out.append(f"{m:<20}{_share(len(alarms) / len(neg)):>7}"
+                   + "".join(f"{_share(counts[s] / len(neg)):>10}" for s in MODEL_STATES))
+    return out
+
+
+def format_score(data: ScoreData, attribution: bool = False) -> str:
     known = [r for r in data.reports if r.known_altitude]
     days = sorted({r.hour[:10] for r in data.reports})
     hours = {r.hour for r in data.reports}
@@ -480,6 +566,8 @@ def format_score(data: ScoreData) -> str:
     out.extend(_severity_table(known))
     out.extend(_temperature_lines(data))
     out.extend(_sky_lines(data))
+    if attribution:
+        out.extend(format_attribution(known))
     out.append("\nPOD: share of icing reports flagged. false: share of NEG reports flagged. skill: POD - false"
                " (0 = no better than chance).\nA method flags a report when a zone of light or worse comes within"
                f" {ALT_TOL_FT:.0f} ft of it; '=' rows are plain baselines at the same tolerance.")
