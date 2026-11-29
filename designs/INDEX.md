@@ -53,6 +53,7 @@ Dated log of explicit meteorological design decisions, each with context, reason
 ### analysis-metrics
 Comprehensive catalog of all ~85 weather metrics across the 6 model slots (plus HRRR/ICON-D2 GRIB sourcing): Open-Meteo API sources, GRIB2 enrichment, MetPy derivations, SFIP/Ogimet icing indices, per-model availability matrix, and known issues.
 → Full doc: analysis-metrics.md
+→ Plan: plans/icing-accretion-severity.md (icing severity from ice accretion rate, #1051)
 
 ### advisories
 Route advisory system: 22 deterministic evaluators across 11 categories (icing: one card graded for the aircraft's FIKI equipage (#827), plus freezing precipitation, cloud, precipitation/en-route visibility, turbulence incl. wave-corroborated mountain wind, convective incl. convective-character, winds-aloft trip impact, airport conditions incl. density altitude, LLWS and terminal convective, feasibility incl. approach and departure feasibility, model-quality, fronts, sun) with per-model severity grading, user-tunable params, registry auto-discovery, worst/majority aggregation, and recalculation without re-fetching.

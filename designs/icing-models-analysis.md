@@ -115,6 +115,8 @@ Per-level index stored in `icing_index_nwp` (separate from `icing_index` used by
 
 M_CLW is linear 0 to 1 at 0.4 g/kg (glaciation factor still applied), M_ω is 1 at ω ≤ -0.5 Pa/s, 0 at 0, -0.4 at +1 Pa/s. M_T and M_RH are the paper's Fig. 4 curves (`membership_temperature_paper`, `membership_rh_paper`): M_T 0 at +0.8 °C, 0.2 at 0, 1 from -4.5 to -12, linear to 0 at -28; M_RH 0 at 60 %, 0.75 at 90, 1 at 95. At or below 5,000 ft (the paper's FL50, applied to the level's ft MSL) the M_T plateau runs up to 0 °C and M_RH saturates at 97 %, so `compute_sfip_level` takes `altitude_ft`. Paper mode scores +0.8 to -28 °C; legacy keeps its own curves and 0 to -25 °C. Both modes keep the in-cloud gate and CLW ≤ 0 → NONE (stricter than the paper). The paper's own no-omega SFIP4 (0.55·RH + 0.45·CLW, severe at 0.50) is not used: saturated air alone would be SEVERE. `scripts/sfip_replay_compare.py` replays stored packs under both; `WB_SFIP=paper scripts/icing_pirep_collector.py score` scores against US PIREPs. Gotcha: the legacy code called its proxy "SFIP_4", which is not the paper's SFIP4.
 
+All four methods are likelihood scores. Planned severity from ice accretion rate (LWC × collection efficiency × airspeed): `plans/icing-accretion-severity.md` (#1051).
+
 ---
 
 ## Shared Utilities (`icing_common.py`)
