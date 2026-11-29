@@ -127,6 +127,15 @@ redraws from the latest live tick because the view rebuilds on
 `SnapshotResponse.crossSectionLiveToken` (live / observed / METAR / SIGMET
 change), and its lines join the scrub readout only while it is drawn.
 
+**Compare mode (#1044).** The Model menu's last entry, "Compare models",
+turns the chart into one layer across the models, painted from the server's
+agreement (visualization.md § Compare Mode › Phones). The family chips become a
+pick-one, press-and-hold picks the method, a MODELS chip row sets the subset
+(at least two), Focus and Emulate hide, and the menu label reads
+`Compare · N`. Picking a model leaves. State lives in `CompareModeModel`
+(persisted, never `BriefingViewModel.selectedModel`); the static scene paints it
+through `CompareSectionPainter` when `StaticCrossSectionScene.compare` is set.
+
 **Scrub vs scroll.** `ScrubPanGesture` (a `UIGestureRecognizerRepresentable`)
 decides by direction when it would begin: a sideways drag scrubs, a hold (0.25 s)
 then any drag scrubs, and a vertical drag *fails* so the enclosing scroll view —

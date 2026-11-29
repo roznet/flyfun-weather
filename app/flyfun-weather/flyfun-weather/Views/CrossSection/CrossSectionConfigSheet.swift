@@ -14,11 +14,16 @@ struct CrossSectionConfigSheet: View {
     /// discs without a request (every sampled radius already shipped with the
     /// pack). nil → the observed section hides itself.
     var snapshot: SnapshotResponse? = nil
+    /// Compare mode (#1044): while it is on, the sheet also lists the models in
+    /// the comparison, for iPhone landscape whose one chip row has no room.
+    var compare: CompareModeModel? = nil
+    var compareModels: [String] = []
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
+                if let compare, compare.isOn { compareSection(compare) }
                 lensSection
                 themeSection
                 if showsLayerPills { layersSection }
@@ -34,6 +39,25 @@ struct CrossSectionConfigSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    // MARK: Compare (#1044)
+
+    private func compareSection(_ compare: CompareModeModel) -> some View {
+        Section {
+            ForEach(compareModels, id: \.self) { model in
+                let included = compare.includedModels(from: compareModels).contains(model)
+                Toggle(model.shortModelName, isOn: Binding(
+                    get: { included },
+                    set: { _ in compare.toggleModel(model, available: compareModels) }
+                ))
+                .disabled(included && !compare.canExclude(model, available: compareModels))
+            }
+        } header: {
+            Text("Compared models")
+        } footer: {
+            Text("At least two models stay in the comparison.")
+        }
     }
 
     // MARK: Lens — Emulate × Focus

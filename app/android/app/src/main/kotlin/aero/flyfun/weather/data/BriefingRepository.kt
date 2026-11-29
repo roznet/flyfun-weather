@@ -73,6 +73,14 @@ interface BriefingRepository {
         pointIndex: Int,
         model: String,
     ): SoundingProfileResponse
+
+    /**
+     * Cross-section compare mode (#1044): the server's model agreement for this pack and model
+     * set. Not found by default, for repositories with no compare (the mode then says so).
+     */
+    suspend fun compareAgreement(flightId: String, timestamp: String, models: List<String>): CompareAgreement =
+        throw ApiError.NotFound
+
     suspend fun gramet(flightId: String, timestamp: String): ByteArray
     suspend fun skewT(flightId: String, timestamp: String, icao: String, model: String): ByteArray
     suspend fun routeSkewT(flightId: String, timestamp: String, pointIndex: Int, model: String): ByteArray
@@ -235,6 +243,12 @@ open class OnlineBriefingRepository(
         pointIndex: Int,
         model: String,
     ): SoundingProfileResponse = api.getSoundingProfile(flightId, timestamp, pointIndex, model)
+
+    override suspend fun compareAgreement(
+        flightId: String,
+        timestamp: String,
+        models: List<String>,
+    ): CompareAgreement = api.getCompareAgreement(flightId, timestamp, models)
 
     override suspend fun gramet(flightId: String, timestamp: String): ByteArray =
         api.getGramet(flightId, timestamp)

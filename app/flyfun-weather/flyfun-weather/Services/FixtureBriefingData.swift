@@ -67,6 +67,9 @@ enum FixtureBriefingData {
     /// the convective advisory + drill-down narrate.
     static let routeAnalyses: RouteAnalysesResponse = FixtureFiles.decode(RouteAnalysesResponse.self, "route-analyses")
 
+    /// Model agreement for compare mode (#1044), from the server's builder.
+    static let compareAgreement: CompareAgreement = FixtureFiles.decode(CompareAgreement.self, "compare-agreement")
+
     /// The same route with a live climb / cruise / descent path (#1005).
     static let routeAnalysesLive: RouteAnalysesResponse = FixtureFiles.decode(RouteAnalysesResponse.self, "route-analyses-live")
 

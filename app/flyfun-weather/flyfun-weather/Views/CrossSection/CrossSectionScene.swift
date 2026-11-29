@@ -39,6 +39,9 @@ struct StaticCrossSectionScene: View, Equatable {
     /// triggers (chip tap / visibility toggle) without a data rebuild; being a
     /// small `Equatable` value it participates in the redraw gate directly.
     var highlights: VizAdvisoryHighlights? = nil
+    /// Compare mode (#1044): one layer from the server's agreement instead of
+    /// the enabled layers. Its `==` is the cheap identity (layer + version).
+    var compare: CompareDrawing? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.dataVersion == rhs.dataVersion
@@ -46,6 +49,7 @@ struct StaticCrossSectionScene: View, Equatable {
             && lhs.renderSize == rhs.renderSize
             && lhs.enabledLayers == rhs.enabledLayers
             && lhs.highlights == rhs.highlights
+            && lhs.compare == rhs.compare
     }
 
     var body: some View {
@@ -55,7 +59,7 @@ struct StaticCrossSectionScene: View, Equatable {
             // the data like every other layer.
             var data = self.data
             data.advisoryHighlights = highlights
-            CrossSectionRenderer(data: data, enabledLayers: enabledLayers, themeId: themeId)
+            CrossSectionRenderer(data: data, enabledLayers: enabledLayers, themeId: themeId, compare: compare)
                 .renderStatic(context: &context, size: size)
         }
     }

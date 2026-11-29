@@ -18,6 +18,9 @@ struct CrossSectionReadoutView: View {
     /// unavailable layer reads as off). Its METAR / SIGMET lines appear only
     /// then — they describe that layer's marks, as the web tooltip does.
     var currentConditionsOn: Bool = false
+    /// Compare mode (#1044): what the server's agreement says at the cursor,
+    /// in place of the single-model chips. nil outside compare mode.
+    var compareChips: [String]? = nil
 
     var body: some View {
         HStack(spacing: Theme.spacingM) {
@@ -33,24 +36,34 @@ struct CrossSectionReadoutView: View {
                 Spacer()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.spacingS) {
-                        // Route-graph metric value(s) at the cursor — colour-dotted
-                        // to match the graph below (unified cursor, §4.7).
-                        ForEach(graphChips(pt), id: \.text) { chip in
-                            HStack(spacing: 3) {
-                                Circle().fill(chip.color).frame(width: 6, height: 6)
-                                Text(chip.text)
+                        if let compareChips {
+                            ForEach(compareChips, id: \.self) { chip in
+                                Text(chip)
+                                    .font(.tabularData(.caption2))
+                                    .padding(.horizontal, 6).padding(.vertical, 3)
+                                    .background(Theme.bg, in: Capsule())
+                                    .foregroundStyle(Theme.text)
                             }
-                            .font(.tabularData(.caption2))
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(Theme.bg, in: Capsule())
-                            .foregroundStyle(Theme.text)
-                        }
-                        ForEach(chips(pt), id: \.self) { chip in
-                            Text(chip)
+                        } else {
+                            // Route-graph metric value(s) at the cursor — colour-dotted
+                            // to match the graph below (unified cursor, §4.7).
+                            ForEach(graphChips(pt), id: \.text) { chip in
+                                HStack(spacing: 3) {
+                                    Circle().fill(chip.color).frame(width: 6, height: 6)
+                                    Text(chip.text)
+                                }
                                 .font(.tabularData(.caption2))
                                 .padding(.horizontal, 6).padding(.vertical, 3)
                                 .background(Theme.bg, in: Capsule())
                                 .foregroundStyle(Theme.text)
+                            }
+                            ForEach(chips(pt), id: \.self) { chip in
+                                Text(chip)
+                                    .font(.tabularData(.caption2))
+                                    .padding(.horizontal, 6).padding(.vertical, 3)
+                                    .background(Theme.bg, in: Capsule())
+                                    .foregroundStyle(Theme.text)
+                            }
                         }
                     }
                 }

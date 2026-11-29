@@ -180,6 +180,10 @@ protocol BriefingRepository: Sendable {
     /// The experimental front-detection artifact (#196). Throws `notFound` when
     /// the pack has none (the "Auto Front Detection" preference was off).
     func routeFronts(flightId: String, timestamp: String) async throws -> RouteFrontsResponse
+    /// Model agreement for the cross-section compare mode (#1043/#1044) over
+    /// `models` (all of the pack's when empty). Throws `notFound` when the pack
+    /// has no route analyses.
+    func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement
     func skewtImage(flightId: String, timestamp: String, icao: String, model: String) async throws -> Data
     func grametImage(flightId: String, timestamp: String) async throws -> Data
     /// GRAMET for a pack (#799): the PDF (`%PDF` magic), or a PNG for packs
@@ -249,6 +253,12 @@ extension BriefingRepository {
     }
 
     func chartOverlay(flightId: String, timestamp: String, source: PackChartSource) async throws -> ChartOverlay {
+        throw APIError.notFound
+    }
+
+    /// Compare agreement (#1044) is served by the online/caching layers; test
+    /// fakes that don't stub it report "not available".
+    func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement {
         throw APIError.notFound
     }
 
@@ -604,6 +614,11 @@ final class OnlineBriefingRepository: BriefingRepository {
 
     func routeFronts(flightId: String, timestamp: String) async throws -> RouteFrontsResponse {
         try await client.request("/api/flights/\(flightId)/packs/\(timestamp)/route-fronts")
+    }
+
+    func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement {
+        try await client.requestURL(
+            CompareAgreement.path(flightId: flightId, timestamp: timestamp, models: models))
     }
 
     func skewtImage(flightId: String, timestamp: String, icao: String, model: String) async throws -> Data {

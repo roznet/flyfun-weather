@@ -65,6 +65,9 @@ fun CrossSectionReadoutBar(
     hoverAltitudeFt: Double?,
     effectiveLayers: Map<String, Boolean>,
     onOpenSounding: (() -> Unit)? = null,
+    /** Compare mode (#1044): what the server's agreement says at the cursor, replacing the
+     *  single-model chips (they describe one model). Null outside compare mode. */
+    compareChips: List<String>? = null,
     modifier: Modifier = Modifier,
 ) {
     val points = vizData.points
@@ -222,82 +225,121 @@ fun CrossSectionReadoutBar(
                 }
             }
 
-            // Bottom horizontally scrollable telemetry chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 1. Terrain
-                ReadoutChip(
-                    icon = Icons.Default.Landscape,
-                    label = "Terrain",
-                    value = formatFeet(terrainFt),
-                    accentColor = Color(0xFF8D6E63),
-                )
-
-                // 2. Freezing level
-                ReadoutChip(
-                    icon = Icons.Default.Thermostat,
-                    label = "0°C",
-                    value = if (freezingFt != null) "at ${formatFeet(freezingFt)}" else "SFC / N/A",
-                    accentColor = Color(CrossSectionThemes.STANDARD.freezingLineColor),
-                )
-
-                // 3. Cruise Wind
-                ReadoutChip(
-                    icon = Icons.Default.Air,
-                    label = "Wind",
-                    value = windSummary,
-                    accentColor = if (hwKt > 15.0 || abs(xwKt) > 15.0) {
-                        Color(0xFFF59E0B)
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                )
-
-                // 4. Clouds
-                ReadoutChip(
-                    icon = Icons.Default.Cloud,
-                    label = "Clouds",
-                    value = cloudSummary.text,
-                    accentColor = cloudSummary.color,
-                )
-
-                // 5. Icing risk
-                ReadoutChip(
-                    icon = Icons.Default.AcUnit,
-                    label = "Icing",
-                    value = icingSummary.text,
-                    accentColor = icingSummary.color,
-                )
-
-                // 6. CAT risk
-                ReadoutChip(
-                    icon = Icons.Default.Speed,
-                    label = "CAT",
-                    value = catSummary.text,
-                    accentColor = catSummary.color,
-                )
-
-                // 7. Convection (when non-none)
-                val convRisk = activePoint.thermoConvective.riskLevel.lowercase(Locale.US)
-                val nwpConvRisk = activePoint.nwpConvective?.riskLevel?.lowercase(Locale.US).orEmpty()
-                val bestConv = when {
-                    convRisk != "none" && convRisk.isNotBlank() -> convRisk
-                    nwpConvRisk != "none" && nwpConvRisk.isNotBlank() -> nwpConvRisk
-                    else -> null
-                }
-                if (bestConv != null) {
+            if (compareChips != null) {
+                CompareReadoutChips(compareChips)
+            } else {
+                // Bottom horizontally scrollable telemetry chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 1. Terrain
                     ReadoutChip(
-                        icon = Icons.Default.Warning,
-                        label = "Conv",
-                        value = bestConv.uppercase(Locale.US),
-                        accentColor = ColorScales.convectiveRiskColor(bestConv),
+                        icon = Icons.Default.Landscape,
+                        label = "Terrain",
+                        value = formatFeet(terrainFt),
+                        accentColor = Color(0xFF8D6E63),
                     )
+
+                    // 2. Freezing level
+                    ReadoutChip(
+                        icon = Icons.Default.Thermostat,
+                        label = "0°C",
+                        value = if (freezingFt != null) "at ${formatFeet(freezingFt)}" else "SFC / N/A",
+                        accentColor = Color(CrossSectionThemes.STANDARD.freezingLineColor),
+                    )
+
+                    // 3. Cruise Wind
+                    ReadoutChip(
+                        icon = Icons.Default.Air,
+                        label = "Wind",
+                        value = windSummary,
+                        accentColor = if (hwKt > 15.0 || abs(xwKt) > 15.0) {
+                            Color(0xFFF59E0B)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+
+                    // 4. Clouds
+                    ReadoutChip(
+                        icon = Icons.Default.Cloud,
+                        label = "Clouds",
+                        value = cloudSummary.text,
+                        accentColor = cloudSummary.color,
+                    )
+
+                    // 5. Icing risk
+                    ReadoutChip(
+                        icon = Icons.Default.AcUnit,
+                        label = "Icing",
+                        value = icingSummary.text,
+                        accentColor = icingSummary.color,
+                    )
+
+                    // 6. CAT risk
+                    ReadoutChip(
+                        icon = Icons.Default.Speed,
+                        label = "CAT",
+                        value = catSummary.text,
+                        accentColor = catSummary.color,
+                    )
+
+                    // 7. Convection (when non-none)
+                    val convRisk = activePoint.thermoConvective.riskLevel.lowercase(Locale.US)
+                    val nwpConvRisk = activePoint.nwpConvective?.riskLevel?.lowercase(Locale.US).orEmpty()
+                    val bestConv = when {
+                        convRisk != "none" && convRisk.isNotBlank() -> convRisk
+                        nwpConvRisk != "none" && nwpConvRisk.isNotBlank() -> nwpConvRisk
+                        else -> null
+                    }
+                    if (bestConv != null) {
+                        ReadoutChip(
+                            icon = Icons.Default.Warning,
+                            label = "Conv",
+                            value = bestConv.uppercase(Locale.US),
+                            accentColor = ColorScales.convectiveRiskColor(bestConv),
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+/** Compare mode's readout: the server's words for the cell, then each model's own value. */
+@Composable
+private fun CompareReadoutChips(chips: List<String>) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (chips.isEmpty()) {
+            Text(
+                text = "Tap the chart to read the models",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        chips.forEach { chip ->
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Text(
+                    text = chip,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
             }
         }
     }

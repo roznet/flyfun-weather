@@ -87,8 +87,12 @@ fun CrossSectionCanvas(
     onSelectPointIndex: (Int) -> Unit,
     onHoverAltitudeChanged: ((Double?) -> Unit)? = null,
     showAdvisoryHighlight: Boolean = true,
+    /** Compare mode (#1044): draw this layer from the server's agreement instead of the
+     *  single-model weather layers. Sky, axes, terrain and the cruise line stay. */
+    compare: CompareCanvasLayer? = null,
     modifier: Modifier = Modifier,
 ) {
+    val drawnLayers = if (compare != null) compareChromeLayers(effectiveLayers) else effectiveLayers
     val viewConfig = LocalViewConfiguration.current
     val touchSlop = viewConfig.touchSlop
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -192,7 +196,7 @@ fun CrossSectionCanvas(
             drawSkyAndNightShading(
                 transform = transform,
                 nightIntervals = vizData.nightIntervals,
-                showNightShading = isLayerOn(effectiveLayers, "night-shading", "day-night"),
+                showNightShading = isLayerOn(drawnLayers, "night-shading", "day-night"),
                 theme = theme,
             )
 
@@ -215,20 +219,20 @@ fun CrossSectionCanvas(
                 drawAllCloudLayers(
                     transform = transform,
                     points = vizData.points,
-                    effectiveLayers = effectiveLayers,
+                    effectiveLayers = drawnLayers,
                     cloudStyle = cloudStyle,
                     theme = theme,
                 )
 
                 // 4. Convective backgrounds (NWP column + Thermo CAPE tower)
-                if (isLayerOn(effectiveLayers, "nwp-convective-bg", "convective-nwp")) {
+                if (isLayerOn(drawnLayers, "nwp-convective-bg", "convective-nwp")) {
                     drawNwpConvectiveBg(
                         transform = transform,
                         points = vizData.points,
                         theme = theme,
                     )
                 }
-                if (isLayerOn(effectiveLayers, "thermo-convective-bg", "convective")) {
+                if (isLayerOn(drawnLayers, "thermo-convective-bg", "convective")) {
                     drawThermoConvectiveBg(
                         transform = transform,
                         points = vizData.points,
@@ -237,7 +241,7 @@ fun CrossSectionCanvas(
                 }
 
                 // 5. Icing bands (Ogimet-NWP, Ogimet-DD, SFIP, IENG, SLD)
-                if (isLayerOn(effectiveLayers, "icing-ogimet-nwp-bands", "icing-ogimet-nwp")) {
+                if (isLayerOn(drawnLayers, "icing-ogimet-nwp-bands", "icing-ogimet-nwp")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -247,7 +251,7 @@ fun CrossSectionCanvas(
                         colorForRisk = { risk -> ColorScales.icingRiskColor(risk, theme.id) },
                     )
                 }
-                if (isLayerOn(effectiveLayers, "icing-bands", "icing")) {
+                if (isLayerOn(drawnLayers, "icing-bands", "icing")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -257,7 +261,7 @@ fun CrossSectionCanvas(
                         colorForRisk = { risk -> ColorScales.icingRiskColor(risk, theme.id) },
                     )
                 }
-                if (isLayerOn(effectiveLayers, "sfip-bands", "icing-sfip")) {
+                if (isLayerOn(drawnLayers, "sfip-bands", "icing-sfip")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -267,7 +271,7 @@ fun CrossSectionCanvas(
                         colorForRisk = { risk -> ColorScales.sfipRiskColor(risk, theme.id) },
                     )
                 }
-                if (isLayerOn(effectiveLayers, "ieng-icing-bands", "icing-ieng")) {
+                if (isLayerOn(drawnLayers, "ieng-icing-bands", "icing-ieng")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -277,7 +281,7 @@ fun CrossSectionCanvas(
                         colorForRisk = { risk -> ColorScales.icingRiskColor(risk, theme.id) },
                     )
                 }
-                if (isLayerOn(effectiveLayers, "sld-bands", "sld")) {
+                if (isLayerOn(drawnLayers, "sld-bands", "sld")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -290,7 +294,7 @@ fun CrossSectionCanvas(
                 }
 
                 // 6. Turbulence & Stability bands (CAT, E-Shear, Inversions, Surface Obscuration)
-                if (isLayerOn(effectiveLayers, "cat-bands", "cat")) {
+                if (isLayerOn(drawnLayers, "cat-bands", "cat")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -300,7 +304,7 @@ fun CrossSectionCanvas(
                         colorForRisk = { risk -> ColorScales.catRiskColor(risk, theme.id) },
                     )
                 }
-                if (isLayerOn(effectiveLayers, "e-shear-bands", "vertical-motion")) {
+                if (isLayerOn(drawnLayers, "e-shear-bands", "vertical-motion")) {
                     drawHazardBands(
                         transform = transform,
                         points = vizData.points,
@@ -310,22 +314,25 @@ fun CrossSectionCanvas(
                         colorForRisk = { risk -> ColorScales.catRiskColor(risk, theme.id) },
                     )
                 }
-                if (isLayerOn(effectiveLayers, "inversion-bands", "inversions")) {
+                if (isLayerOn(drawnLayers, "inversion-bands", "inversions")) {
                     drawInversionBands(
                         transform = transform,
                         points = vizData.points,
                         theme = theme,
                     )
                 }
-                if (isLayerOn(effectiveLayers, "surface-obscuration-bands")) {
+                if (isLayerOn(drawnLayers, "surface-obscuration-bands")) {
                     drawSurfaceObscurationBands(
                         transform = transform,
                         points = vizData.points,
                     )
                 }
 
+                // 6b. Compare mode's one layer, painted from the server's agreement (#1044)
+                compare?.let { drawCompareLayer(transform, it, theme) }
+
                 // 7. Terrain fill (masks below-ground band artifacts + ridge stroke)
-                if (isLayerOn(effectiveLayers, "terrain-fill", "terrain", defaultOn = true)) {
+                if (isLayerOn(drawnLayers, "terrain-fill", "terrain", defaultOn = true)) {
                     drawTerrainLayer(
                         transform = transform,
                         vizData = vizData,
@@ -334,7 +341,7 @@ fun CrossSectionCanvas(
                 }
 
                 // 8. Current conditions (METAR columns + SIGMET hatched boxes) & Front markers
-                if (isLayerOn(effectiveLayers, "current-conditions")) {
+                if (isLayerOn(drawnLayers, "current-conditions")) {
                     vizData.currentConditions?.let { cond ->
                         drawCurrentConditionsLayer(
                             transform = transform,
@@ -342,7 +349,7 @@ fun CrossSectionCanvas(
                         )
                     }
                 }
-                if (isLayerOn(effectiveLayers, "fronts-markers", "fronts")) {
+                if (isLayerOn(drawnLayers, "fronts-markers", "fronts")) {
                     drawFrontMarkersLayer(
                         transform = transform,
                         chains = vizData.frontChains,
@@ -353,12 +360,12 @@ fun CrossSectionCanvas(
                 drawAltitudeLinesLayer(
                     transform = transform,
                     vizData = vizData,
-                    effectiveLayers = effectiveLayers,
+                    effectiveLayers = drawnLayers,
                     theme = theme,
                 )
 
                 // 10. Advisory Highlight scrim + cutout windows
-                vizData.advisoryHighlights?.takeIf { showAdvisoryHighlight }?.let { highlights ->
+                vizData.advisoryHighlights?.takeIf { showAdvisoryHighlight && compare == null }?.let { highlights ->
                     drawAdvisoryHighlightRegions(
                         transform = transform,
                         highlights = highlights,
@@ -368,7 +375,7 @@ fun CrossSectionCanvas(
             }
 
             // 10b. Advisory Highlight 6dp bottom verdict ribbon (just below plotBottom)
-            vizData.advisoryHighlights?.takeIf { showAdvisoryHighlight }?.let { highlights ->
+            vizData.advisoryHighlights?.takeIf { showAdvisoryHighlight && compare == null }?.let { highlights ->
                 drawAdvisoryRibbon(
                     transform = transform,
                     highlights = highlights,
@@ -385,9 +392,20 @@ fun CrossSectionCanvas(
                 hoverAltitudeFt = hoverAltitudeFt,
                 waypointTextColor = waypointTextColor,
             )
+
+            compare?.let { drawCompareMessage(transform, it, axisTextColor) }
         }
     }
 }
+
+/** Compare mode keeps only the chart's frame: day/night, terrain and the cruise / ceiling lines. */
+private val COMPARE_CHROME_LAYERS = setOf(
+    "night-shading", "day-night", "terrain-fill", "terrain",
+    "cruise-altitude", "cruise", "reference-lines", "flight-ceiling",
+)
+
+private fun compareChromeLayers(effectiveLayers: Map<String, Boolean>): Map<String, Boolean> =
+    effectiveLayers.filterKeys { it in COMPARE_CHROME_LAYERS }
 
 private fun isLayerOn(
     effectiveLayers: Map<String, Boolean>,

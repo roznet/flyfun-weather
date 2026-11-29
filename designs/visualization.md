@@ -782,6 +782,17 @@ One channel per question: **colour = what the models say** (the single-model sca
 - **Flat cells, not smoothed.** Each interval is a rectangle over its point's column (midpoint to midpoint). Interval stacks split differently at every point, and interpolating between them drew sawtooth tapers that looked like weather structure.
 - Legend: three swatches (all / most / one or a few) plus the worst-case outline line for icing, in `renderCompareControls` (`panel.ts`).
 
+### Phones (#1044)
+
+iOS and Android paint the same payload with the same rules; nothing is recounted on the phone. Each has a pure port of the layer set, readout text, model subset and tier styles (iOS `Views/CrossSection/Compare/CompareLayers.swift` + `CompareStyle`, Android `model/rules/CompareRules.kt`), unit-tested against the same cases.
+
+- **Entry and exit (option B, agreed 2026-11-29):** "Compare models" at the bottom of the iOS Model menu, a final "Compare" segment in Android's model pills. Picking any model leaves. An advisory "Show on cross-section" link leaves too (its highlight is one model's).
+- **Controls:** the family chips become a pick-one (radio dot, `Icing · SFIP`); press and hold opens the family's methods as a pick-one row; a MODELS row of toggle chips sets the subset, never fewer than two. Focus and Emulate are hidden. iPhone portrait and Android put this under the chart, iPad above it; iPhone landscape shows one scrolling strip led by the Model menu.
+- **Own state, not the shared model:** `CompareModeModel` (iOS) / `CompareModeController` (Android) hold the mode, layer and model choices under their own persisted keys (`crossSectionCompareOn`, `crossSectionCompareLayer`, `crossSectionCompareModels`), so the mode survives leaving the tab and reopening a briefing, as on the web. The shared selected model is never "Compare": the route graph and Skew-T below the chart keep showing one model, captioned as such.
+- **One request per pack × model set**, cached per pack (`compare-agreement-<models>` in the pack cache). Offline packs do not bundle it yet (#1046): the chart says "Needs a connection to compare models".
+- Convection strips: one per selected model, no cap, 4 pt + 1 pt gap (the web's 6 px is too tall for five models on a phone).
+- Fixture: `app/fixtures/api/compare-agreement.json` is generated from `route-analyses.json` by `scripts/export_compare_agreement_fixture.py`; `tests/test_compare_agreement_fixture.py` fails when the server rules drift from it.
+
 The old four `CompareBandMode` modes (overlay, overlay soft, consensus, consensus + per-model outlines) and the client-side `buildConsensusIntervals` are gone; `theme.compareModelColors` is no longer used here (still used by the Skew-T compare).
 
 ## Gotchas

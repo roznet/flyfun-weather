@@ -594,6 +594,26 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         return try JSONDecoder.weatherBrief.decode(RouteFrontsResponse.self, from: data)
     }
 
+    /// Cached for this exact pack and model set, written through on every
+    /// fetch, so a compare view opened once online still draws offline. Never
+    /// served from another pack: agreement from a different run would mislead.
+    func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement {
+        let endpoint = CompareAgreement.cacheEndpoint(models: models)
+        do {
+            let data = try await client.requestDataURL(
+                CompareAgreement.path(flightId: flightId, timestamp: timestamp, models: models))
+            let decoded = try JSONDecoder.weatherBrief.decode(CompareAgreement.self, from: data)
+            try? await cache.writeData(data, flightId: flightId, timestamp: timestamp, endpoint: endpoint)
+            return decoded
+        } catch {
+            if let data = await cache.readData(flightId: flightId, timestamp: timestamp, endpoint: endpoint),
+               let decoded = try? JSONDecoder.weatherBrief.decode(CompareAgreement.self, from: data) {
+                return decoded
+            }
+            throw error
+        }
+    }
+
     func soundingProfile(flightId: String, timestamp: String, pointIndex: Int, model: String) async throws -> SoundingProfileResponse {
         try await cachedOrFetch(
             flightId: flightId, timestamp: timestamp,
