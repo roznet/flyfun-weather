@@ -142,6 +142,26 @@ final class CompareModeModel {
         }
     }
 
+    /// Tick every model again ("Use all models" when offline with a subset).
+    func includeAll(available: [String]) {
+        for m in available { modelChoices[m] = true }
+        if let data = try? JSONEncoder().encode(modelChoices) {
+            defaults.set(data, forKey: Self.modelsDefaultsKey)
+        }
+    }
+
+    /// Whether some model chip is unticked, so the set is not the default one.
+    func isSubset(of available: [String]) -> Bool {
+        includedModels(from: available) != available
+    }
+
+    /// The `models` to send for the agreement. All models go as `[]` (the
+    /// server's "every model"), whose cache entry `compare-agreement` is the one
+    /// the offline bundle carries (#1046), so the default set draws in the air.
+    func requestModels(from available: [String]) -> [String] {
+        isSubset(of: available) ? includedModels(from: available) : []
+    }
+
     // MARK: Loading
 
     /// The identity of one agreement request: pack + model set.
@@ -186,6 +206,13 @@ final class CompareModeModel {
         if case .notFound = api { return .unavailable }
         if api.isTransientNetwork { return .offline }
         return .error
+    }
+
+    /// `emptyMessage`, naming the subset when offline with a chip unticked:
+    /// only the default set is in the offline bundle (#1046).
+    func emptyMessage(available: [String]) -> String? {
+        if status == .offline && isSubset(of: available) { return "Needs a connection to compare this set" }
+        return emptyMessage
     }
 
     /// What the chart says instead of a picture, or nil while there is one.

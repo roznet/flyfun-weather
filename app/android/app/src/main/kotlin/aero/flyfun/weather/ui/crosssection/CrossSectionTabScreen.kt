@@ -196,9 +196,12 @@ fun CrossSectionTabScreen(
     val compareOn = compareIsOn && availableModels.size >= CompareSelection.MINIMUM_MODELS
     val compareModels = CompareSelection.includedModels(compareChoices, availableModels)
     val compareKey = if (compareOn) briefingViewModel.compareRequestKey(compareModels) else null
+    // All models go as [], the entry the offline bundle carries (#1046).
+    val compareRequestModels = CompareSelection.requestModels(compareChoices, availableModels)
+    val compareSubset = CompareSelection.isSubset(compareChoices, availableModels)
     LaunchedEffect(compareKey, compareRetry) {
         val key = compareKey ?: return@LaunchedEffect
-        compare.load(key) { briefingViewModel.loadCompareAgreement(compareModels) }
+        compare.load(key) { briefingViewModel.loadCompareAgreement(compareRequestModels) }
     }
     val preferredCompareLayer = { family: LayerFamily ->
         val graded = CrossSectionPresets.deriveGradedMethods(enabledLayers)
@@ -282,7 +285,7 @@ fun CrossSectionTabScreen(
     } else {
         val agreement = compareAgreement
         if (agreement == null) {
-            listOfNotNull(CompareReadout.emptyMessage(compareStatus))
+            listOfNotNull(CompareReadout.emptyMessage(compareStatus, compareSubset))
         } else {
             val scrub = scrubDistanceNm
             val point = if (scrub != null) {
@@ -394,7 +397,9 @@ fun CrossSectionTabScreen(
             },
             showAdvisoryHighlight = advisoryHighlightVisible,
             compare = if (compareOn) {
-                CompareCanvasLayer(compareLayer, compareAgreement, CompareReadout.emptyMessage(compareStatus))
+                CompareCanvasLayer(
+                    compareLayer, compareAgreement, CompareReadout.emptyMessage(compareStatus, compareSubset),
+                )
             } else {
                 null
             },
@@ -421,6 +426,10 @@ fun CrossSectionTabScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp).weight(1f),
                 )
+                if (compareStatus == CompareStatus.OFFLINE && compareSubset) {
+                    // Only the default set is in the offline bundle (#1046).
+                    TextButton(onClick = { compare.includeAll(availableModels) }) { Text("Use all models") }
+                }
                 if (compareStatus == CompareStatus.OFFLINE || compareStatus == CompareStatus.ERROR) {
                     TextButton(onClick = { compareRetry++ }) { Text("Retry") }
                 }

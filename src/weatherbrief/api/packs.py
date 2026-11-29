@@ -4915,6 +4915,20 @@ def get_bundle(
                 json.dumps(overlay_live(bundle["snapshot"], layer, sharing), default=str)
             )
 
+    # Model agreement for the compare view over the default model set (all of
+    # route_analyses.models, what the phones request when no model chip is
+    # unticked), so compare draws offline (#1046). Same cached builder as
+    # GET .../compare-agreement with no models, so the two answers are equal.
+    # A failure leaves the key out: clients treat it as an old bundle.
+    ra_path = pack_dir / "route_analyses.json"
+    if "route-analyses" in bundle and ra_path.exists():
+        try:
+            bundle["compare-agreement"] = _compare_agreement_cached(ra_path, ())
+        except (ValueError, TypeError, AttributeError, KeyError, OSError):
+            logger.error(
+                "bundle compare-agreement failed for %s/%s", flight_id, timestamp, exc_info=True
+            )
+
     # Sounding profiles for every (point, model) combination. Prefer the
     # gzipped sidecar written at refresh time (no MetPy recompute → the slow
     # "Preparing…" phase vanishes); fall back to building them on the fly for

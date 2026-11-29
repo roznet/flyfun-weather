@@ -111,6 +111,14 @@ class CompareModeController(private val store: CompareStore) {
         store.putString(KEY_MODELS, CompareSelection.encode(next))
     }
 
+    /** Tick every model again ("Use all models" when offline with a subset, #1046). */
+    fun includeAll(available: List<String>) {
+        val next = CompareSelection.includeAll(_modelChoices.value, available)
+        if (next == _modelChoices.value) return
+        _modelChoices.value = next
+        store.putString(KEY_MODELS, CompareSelection.encode(next))
+    }
+
     // Loading
 
     /**

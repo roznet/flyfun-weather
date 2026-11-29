@@ -235,4 +235,28 @@ class CompareRulesTest {
         assertEquals(0.18f, cat.alpha!!, 0f)
         assertEquals(1f, CompareTiers.textureInkAlpha(0.9f), 0f)
     }
+    /** #1046: the default set goes as [], the cache entry the offline bundle carries. */
+    @Test
+    fun `all models request as empty so the bundle serves them`() {
+        val all = listOf("ecmwf", "gfs", "icon")
+        var choices = emptyMap<String, Boolean>()
+        assertEquals(emptyList<String>(), CompareSelection.requestModels(choices, all))
+        assertEquals("compare-agreement", CompareAgreement.cacheEndpoint(CompareSelection.requestModels(choices, all)))
+        choices = CompareSelection.toggle(choices, "icon", all)
+        assertTrue(CompareSelection.isSubset(choices, all))
+        assertEquals(listOf("ecmwf", "gfs"), CompareSelection.requestModels(choices, all))
+        choices = CompareSelection.includeAll(choices, all)
+        assertFalse(CompareSelection.isSubset(choices, all))
+        assertEquals(emptyList<String>(), CompareSelection.requestModels(choices, all))
+    }
+
+    @Test
+    fun `offline with a subset says so`() {
+        assertEquals("Needs a connection to compare models", CompareReadout.emptyMessage(CompareStatus.OFFLINE))
+        assertEquals(
+            "Needs a connection to compare this set",
+            CompareReadout.emptyMessage(CompareStatus.OFFLINE, subset = true),
+        )
+        assertNull(CompareReadout.emptyMessage(CompareStatus.READY, subset = true))
+    }
 }

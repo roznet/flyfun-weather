@@ -264,6 +264,11 @@ struct CrossSectionView: View {
                   systemImage: "cloud.sun")
                 .foregroundStyle(Theme.textMuted)
             Spacer(minLength: 0)
+            if compare.status == .offline && compare.isSubset(of: viewModel.availableModels) {
+                // Only the default set is in the offline bundle (#1046).
+                Button("Use all models") { compare.includeAll(available: viewModel.availableModels) }
+                    .accessibilityIdentifier("compare-use-all")
+            }
             if compare.status == .offline || compare.status == .error {
                 Button("Retry") { compareRetry += 1 }
                     .accessibilityIdentifier("compare-retry")
@@ -689,7 +694,7 @@ struct CrossSectionView: View {
     private func loadCompareAgreement() async {
         let key = compareRequestKey
         guard !key.isEmpty else { return }
-        let models = compareModels
+        let models = compare.requestModels(from: viewModel.availableModels)
         await compare.load(key: key) {
             try await viewModel.fetchCompareAgreement(models: models)
         }
@@ -698,13 +703,16 @@ struct CrossSectionView: View {
     private var compareDrawing: CompareDrawing? {
         guard compareOn else { return nil }
         return CompareDrawing(layer: compare.layer, agreement: compare.agreement,
-                              version: compare.agreementVersion, message: compare.emptyMessage)
+                              version: compare.agreementVersion,
+                              message: compare.emptyMessage(available: viewModel.availableModels))
     }
 
     /// What the agreement says at the cursor, or nil outside compare mode.
     private var compareReadoutChips: [String]? {
         guard compareOn else { return nil }
-        guard let agreement = compare.agreement else { return compare.emptyMessage.map { [$0] } ?? [] }
+        guard let agreement = compare.agreement else {
+            return compare.emptyMessage(available: viewModel.availableModels).map { [$0] } ?? []
+        }
         guard let dist = scrubDistanceNm ?? activePointDistanceNm,
               case .loaded(let analyses) = viewModel.routeAnalysesState,
               let nearest = analyses.analyses.min(by: {
