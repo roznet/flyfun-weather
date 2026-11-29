@@ -358,6 +358,8 @@ def compute_sfip_level(
         severity = sfip_to_risk(sfip_100, variant=variant, mode="paper").value.upper()
         return sfip_raw, sfip_100, severity, variant
 
+    # Legacy ω curve. Deliberately separate from ``membership_vv_paper``
+    # (used by ``_paper_value``): the two formulations keep their own curves.
     m_vv = membership_vv(omega_pa_s)
 
     if clw_g_kg is not None:
@@ -402,7 +404,8 @@ def _paper_value(
     form = paper_formulation(variant)
     if form == "sfip2":
         return m_t * m_rh
-    assert clw_g_kg is not None  # sfipo is the CLW formulation
+    if clw_g_kg is None:  # sfipo is the CLW formulation; explicit so -O keeps it
+        raise ValueError(f"SFIPO variant {variant!r} needs cloud water")
     m_clw = membership_clw_paper(clw_g_kg)
     if icmr_g_kg is not None and icmr_g_kg > 0:
         m_clw *= glaciation_factor(clw_g_kg, icmr_g_kg, temperature_c)
@@ -472,8 +475,11 @@ def assess_sfip_zones(
     nwp_cloud_mid_pct: float | None = None,
     nwp_cloud_high_pct: float | None = None,
     nwp_cloud_diagnostics: NWPCloudDiagnostics | None = None,
+    mode: str | None = None,
 ) -> list[SfipZone]:
     """Compute SFIP at each level and group into icing zones.
+
+    ``mode`` is ``legacy`` or ``paper``; ``None`` reads ``WB_SFIP`` once.
 
     Cloud gating per variant:
       - Full (CLW available): level must be within an NWP cloud layer
@@ -490,7 +496,7 @@ def assess_sfip_zones(
 
     dd_clouds = dd_cloud_layers or []
     nwp_clouds = nwp_cloud_layers or []
-    mode = sfip_mode()
+    mode = mode or sfip_mode()
 
     # Compute SFIP for each level
     sfip_levels: list[tuple[DerivedLevel, IcingType, IcingRisk, float]] = []

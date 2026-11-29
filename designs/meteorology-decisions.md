@@ -8711,3 +8711,28 @@ Replay on the Mac with both values: `scripts/sfip_replay_compare.py` (corpus
 and staging) and `scripts/icing_pirep_collector.py score` (US PIREPs, #1003).
 Flip to `paper` on the droplet if SEVERE drops sharply without SFIP's TSS
 falling, then record the numbers here.
+
+### Replay 2026-11-29 (not flipped yet)
+
+`sfip_replay_compare.py`, in-cloud supercooled levels SEVERE, legacy → paper:
+
+| set | ECMWF | GFS | ICON | Météo-France | UKMO | GEM |
+|---|---|---|---|---|---|---|
+| corpus (15 packs) | 61 → 0 % | 23 → 3 % | 26 → 15 % | 76 → 0 % | — | — |
+| staging (271 packs) | 37 → 3 % | 13 → 1 % | 14 → 3 % | 63 → 0 % | 67 → 0 % | 55 → 0 % |
+
+Staging cruise band (±1000 ft): 119 of 868 pack × model worst grades fall
+(36 SEVERE → NONE, 34 SEVERE → MODERATE, 24 SEVERE → LIGHT); none rise.
+
+US PIREPs (#1003, 14 days, 2,901 icing / 821 NEG, nearest column), legacy → paper:
+skill +0.21 → +0.19 (POD 53 → 42 %, false 32 → 23 %; 95 % ranges overlap);
+moderate-or-worse on NEG 31 → 18 %, on LGT 52 → 37 %, on MOD 55 → 40 %;
+skill inside model-liquid cloud +0.08 → +0.11. Mixed against the flip rule:
+SEVERE drops sharply and skill holds within noise, but fewer MOD reports get a
+moderate call. Owner's decision.
+
+Windy cross-check (ECMWF 00Z → 17Z 11-29, worst 6,400–18,000 ft, 783 points
+over France): SEVERE share legacy 27 %, paper 12 %, Windy 1 %; MOD+ legacy 35 %,
+paper 28 %, Windy 28 %. Same SW–NE band, ours narrower. A third of the Windy
+MOD/SEV points we miss are dry at every level we receive: the a2 delivery has
+no 750/650/550 hPa, so mid-level layers fall between 800/700/600/500.

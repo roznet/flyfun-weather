@@ -28,7 +28,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -72,7 +71,6 @@ def rebuild_analyses(pack_dir: Path):
 
 def run_sounding(sounding, mode: str):
     """(level grades, zones) for one stored sounding under one formulation."""
-    os.environ[sfip.SFIP_MODE_ENV] = mode
     levels = [lv.model_copy() for lv in sounding.derived_levels]
     zones = sfip.assess_sfip_zones(
         levels,
@@ -82,6 +80,7 @@ def run_sounding(sounding, mode: str):
         nwp_cloud_mid_pct=sounding.cloud_cover_mid_pct,
         nwp_cloud_high_pct=sounding.cloud_cover_high_pct,
         nwp_cloud_diagnostics=sounding.nwp_cloud_diagnostics,
+        mode=mode,
     )
     grades = [
         ((lv.sfip_severity or "NONE").lower(), lv.sfip_variant or "?")
@@ -116,7 +115,6 @@ def main() -> None:
     ap.add_argument("--changes", type=int, default=25, help="How many changed packs to list")
     args = ap.parse_args()
 
-    saved_mode = os.environ.get(sfip.SFIP_MODE_ENV)
     level_counts = {m: defaultdict(Counter) for m in MODES}      # mode -> model -> grade
     variant_counts = {m: defaultdict(Counter) for m in MODES}    # mode -> variant -> grade
     column_counts = {m: defaultdict(Counter) for m in MODES}
@@ -125,38 +123,32 @@ def main() -> None:
     packs = pack_dirs(args)
     skipped = 0
 
-    try:
-        for name, pdir in packs:
-            try:
-                manifest = rebuild_analyses(pdir)
-            except Exception as exc:  # old, stripped or partial pack
-                skipped += 1
-                print(f"skip {name}: {type(exc).__name__}: {exc}"[:160])
-                continue
-            cruise = manifest.cruise_altitude_ft
-            lo, hi = cruise - args.band, cruise + args.band
-            per_model_worst = {m: defaultdict(lambda: "none") for m in MODES}
-            for rpa in manifest.analyses:
-                for model, sounding in rpa.sounding.items():
-                    if args.model and model != args.model:
-                        continue
-                    for mode in MODES:
-                        grades, zones = run_sounding(sounding, mode)
-                        for g, variant in grades:
-                            level_counts[mode][model][g] += 1
-                            variant_counts[mode][variant][g] += 1
-                        column_counts[mode][model][worst(zones)] += 1
-                        b = worst(zones, lo, hi)
-                        band_counts[mode][model][b] += 1
-                        if GRADES.index(b) > GRADES.index(per_model_worst[mode][model]):
-                            per_model_worst[mode][model] = b
-            for model in per_model_worst["legacy"].keys() | per_model_worst["paper"].keys():
-                pack_worst[(name, model)] = {m: per_model_worst[m][model] for m in MODES}
-    finally:
-        if saved_mode is None:
-            os.environ.pop(sfip.SFIP_MODE_ENV, None)
-        else:
-            os.environ[sfip.SFIP_MODE_ENV] = saved_mode
+    for name, pdir in packs:
+        try:
+            manifest = rebuild_analyses(pdir)
+        except Exception as exc:  # old, stripped or partial pack
+            skipped += 1
+            print(f"skip {name}: {type(exc).__name__}: {exc}"[:160])
+            continue
+        cruise = manifest.cruise_altitude_ft
+        lo, hi = cruise - args.band, cruise + args.band
+        per_model_worst = {m: defaultdict(lambda: "none") for m in MODES}
+        for rpa in manifest.analyses:
+            for model, sounding in rpa.sounding.items():
+                if args.model and model != args.model:
+                    continue
+                for mode in MODES:
+                    grades, zones = run_sounding(sounding, mode)
+                    for g, variant in grades:
+                        level_counts[mode][model][g] += 1
+                        variant_counts[mode][variant][g] += 1
+                    column_counts[mode][model][worst(zones)] += 1
+                    b = worst(zones, lo, hi)
+                    band_counts[mode][model][b] += 1
+                    if GRADES.index(b) > GRADES.index(per_model_worst[mode][model]):
+                        per_model_worst[mode][model] = b
+        for model in per_model_worst["legacy"].keys() | per_model_worst["paper"].keys():
+            pack_worst[(name, model)] = {m: per_model_worst[m][model] for m in MODES}
 
     print(f"\n{len(packs) - skipped} packs replayed ({skipped} skipped), cruise band ±{args.band:.0f} ft\n")
     for title, table in (

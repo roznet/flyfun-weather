@@ -209,6 +209,16 @@ def test_zone_risk_follows_paper_mode(monkeypatch):
     assert [z.risk for z in paper] == [IcingRisk.MODERATE]
     assert paper_levels[0].sfip_severity == "MODERATE"
 
+    # An explicit mode wins over the environment.
+    assert [z.risk for z in assess_sfip_zones(levels(), nwp_cloud_layers=clouds, mode="legacy")] == [
+        IcingRisk.SEVERE
+    ]
+
+
+def test_paper_value_needs_clw_for_sfipo():
+    with pytest.raises(ValueError):
+        sfip._paper_value(1.0, 1.0, None, None, -0.2, -8.0, "full")
+
 
 # ── the Mac replay script's per-sounding step ────────────────────────
 
@@ -235,7 +245,7 @@ def test_replay_script_scores_both_modes(monkeypatch):
         ],
         nwp_cloud_layers=[EnhancedCloudLayer(base_ft=7000, top_ft=11000, coverage="ovc")],
     )
-    monkeypatch.setenv(sfip.SFIP_MODE_ENV, "legacy")  # restored after the test
+    monkeypatch.setenv(sfip.SFIP_MODE_ENV, "paper")  # the explicit mode must win
     legacy_grades, legacy_zones = mod.run_sounding(sounding, "legacy")
     paper_grades, paper_zones = mod.run_sounding(sounding, "paper")
 
