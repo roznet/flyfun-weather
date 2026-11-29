@@ -319,6 +319,19 @@ class CachingBriefingRepository(
             endpoint = "sounding-$pointIndex-$model",
         ) { online.soundingProfile(flightId, timestamp, pointIndex, model) }
 
+    /** Cached per pack and model set: a pack's agreement for one set never changes. */
+    override suspend fun compareAgreement(
+        flightId: String,
+        timestamp: String,
+        models: List<String>,
+    ): CompareAgreement =
+        cachedFetch(
+            serializer = CompareAgreement.serializer(),
+            flightId = flightId,
+            timestamp = timestamp,
+            endpoint = CompareAgreement.cacheEndpoint(models),
+        ) { online.compareAgreement(flightId, timestamp, models) }
+
     override suspend fun gramet(flightId: String, timestamp: String): ByteArray =
         cachedRawFetch(
             flightId = flightId,

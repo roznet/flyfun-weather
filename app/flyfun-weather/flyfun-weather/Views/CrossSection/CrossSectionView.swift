@@ -25,6 +25,11 @@ struct CrossSectionView: View {
     let viewModel: BriefingViewModel
     var trackingService: FlightTrackingService
     @State private var csVM = CrossSectionViewModel()
+    /// Compare mode (#1044): one layer across the models, from the server's
+    /// agreement. Its own state, never the shared `selectedModel`.
+    @State private var compare = CompareModeModel()
+    /// The family whose methods row is open in compare mode, if any.
+    @State private var compareOpenFamily: LayerFamily?
     @State private var canvasSize: CGSize = .zero
     @State private var scrubDistanceNm: Double?
     @State private var scrubAltitudeFt: Double?
@@ -88,6 +93,9 @@ struct CrossSectionView: View {
         // a tick that only moves the SIGMETs leaves `observedConditions` alone.
         .onChange(of: liveRebuildToken) { updateVizData() }
         .onChange(of: viewModel.focusIntent) { applyFocusIntent() }
+        // Compare: one request per pack × model set, re-run when either changes
+        // (or compare turns on); switching layer needs none (#1044).
+        .task(id: compareRequestKey) { await loadCompareAgreement() }
         // What FlyFun, the compact chips and the advisory chip resolve through:
         // the methods this briefing actually graded with (#605).
         .onChange(of: manifestGradedMethods, initial: true) { _, methods in
@@ -103,8 +111,10 @@ struct CrossSectionView: View {
         .sheet(isPresented: $showingOptions) {
             CrossSectionConfigSheet(
                 csVM: csVM,
-                showsLayerPills: mode != .regular,
-                snapshot: snapshot
+                showsLayerPills: mode != .regular && !compareOn,
+                snapshot: snapshot,
+                compare: compareOn ? compare : nil,
+                compareModels: viewModel.availableModels
             )
         }
         // iPhone landscape is the chart and nothing else (#605): the floating
@@ -147,7 +157,8 @@ struct CrossSectionView: View {
                         scrubAltitudeFt: scrubAltitudeFt,
                         onSounding: goToSounding,
                         routeGraphMetricIds: [graphLeftMetricId, graphRightMetricId],
-                        currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true
+                        currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true,
+                        compareChips: compareReadoutChips
                     )
                     // "Tap any point" coachmark above the canvas (#312); cleared
                     // on the first scrub via `updateScrub`. Only render once
@@ -162,6 +173,7 @@ struct CrossSectionView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveChartHeight = $0 }
                 crossSectionCanvas
                 if mode == .phonePortrait { phoneLayerBand }
+                if compareOn { singleModelCaption }
                 RouteGraphView(viewModel: viewModel, vizData: csVM.vizData, scrubDistanceNm: scrubDistanceNm,
                                leftMetricId: $graphLeftMetricId, rightMetricId: $graphRightMetricId)
                 skewTSection
@@ -192,7 +204,15 @@ struct CrossSectionView: View {
     /// The slot under it holds either the open family's detail row — one line on
     /// a wide screen — or the Focus caption, so opening a family replaces a line
     /// rather than adding one, and the chart does not move.
-    private var regularLayerBand: some View {
+    @ViewBuilder private var regularLayerBand: some View {
+        if compareOn {
+            compareBand
+        } else {
+            singleModelRegularBand
+        }
+    }
+
+    private var singleModelRegularBand: some View {
         VStack(alignment: .leading, spacing: Theme.spacingS) {
             TipView(layersTip)
             LayerBarView(
@@ -213,7 +233,39 @@ struct CrossSectionView: View {
     /// family with the method chosen for you, and the result is right above the
     /// finger. Press and hold opens that family's detail row below the chips,
     /// which pushes the route graph down, never the chart.
-    private var phoneLayerBand: some View {
+    @ViewBuilder private var phoneLayerBand: some View {
+        if compareOn {
+            compareBand
+        } else {
+            singleModelPhoneBand
+        }
+    }
+
+    /// Compare mode's controls (#1044): legend, the family chips as a pick-one,
+    /// the model chips. In the same place as the layer bar they replace, so
+    /// the chart does not move when compare turns on.
+    private var compareBand: some View {
+        CompareBarView(
+            compare: compare, availableModels: viewModel.availableModels,
+            gradedMethods: csVM.gradedMethods, openFamily: $compareOpenFamily)
+            .padding(.horizontal, Theme.cardPadding)
+            .padding(.vertical, Theme.spacingS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Under the chart in compare mode: the route graph and Skew-T below still
+    /// show one model, so say which.
+    private var singleModelCaption: some View {
+        Label("Route graph and sounding below: \(viewModel.selectedModel.shortModelName)",
+              systemImage: "cloud.sun")
+            .font(.caption)
+            .foregroundStyle(Theme.textMuted)
+            .padding(.horizontal, Theme.cardPadding)
+            .padding(.top, Theme.spacingS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var singleModelPhoneBand: some View {
         VStack(alignment: .leading, spacing: Theme.spacingS) {
             TipView(layersTip)
             LayerBarView(
@@ -276,13 +328,24 @@ struct CrossSectionView: View {
                     scrubAltitudeFt: scrubAltitudeFt,
                     onSounding: goToSounding,
                     routeGraphMetricIds: [graphLeftMetricId, graphRightMetricId],
-                    currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true
+                    currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true,
+                    compareChips: compareReadoutChips
                 )
                 HStack(spacing: Theme.spacingS) {
-                    LayerBarView(
-                        csVM: csVM, style: .compact, wraps: false, openFamily: .constant(nil),
-                        allowsDetail: false, highlightAvailable: derivedHighlights != nil,
-                        onInteract: retireLayersTip)
+                    if compareOn {
+                        // Led by the same Model menu, so compare can be left
+                        // here too; the model subset is in the options sheet.
+                        modelMenu
+                        CompareBarView(
+                            compare: compare, availableModels: viewModel.availableModels,
+                            gradedMethods: csVM.gradedMethods, style: .strip,
+                            openFamily: .constant(nil))
+                    } else {
+                        LayerBarView(
+                            csVM: csVM, style: .compact, wraps: false, openFamily: .constant(nil),
+                            allowsDetail: false, highlightAvailable: derivedHighlights != nil,
+                            onInteract: retireLayersTip)
+                    }
                     optionsButton
                 }
                 .padding(.horizontal, Theme.cardPadding)
@@ -301,17 +364,40 @@ struct CrossSectionView: View {
     /// Model switching is the most frequent action of all, so it stays here.
     private var chromeBar: some View {
         HStack(spacing: Theme.spacingS) {
-            ModelSelectorView(selectedModel: Binding(
-                get: { viewModel.selectedModel },
-                set: { viewModel.selectModel($0) }  // sticky pick (#8/#9)
-            ), models: viewModel.availableModels)
-            FocusMenu(csVM: csVM)
-            if mode == .regular { EmulateMenu(csVM: csVM) }
+            modelMenu
+            // Compare has one question, which layer, asked by the chips under
+            // the chart: Focus and Emulate are single-model lenses (#1044).
+            if !compareOn {
+                FocusMenu(csVM: csVM)
+                if mode == .regular { EmulateMenu(csVM: csVM) }
+            }
             Spacer(minLength: 0)
             optionsButton
         }
         .padding(.horizontal, Theme.cardPadding)
         .padding(.vertical, Theme.spacingS)
+    }
+
+    /// The Model menu, with compare mode's entry at the bottom (#1044). Picking
+    /// a model always leaves compare and shows that model.
+    private var modelMenu: some View {
+        ModelSelectorView(
+            selectedModel: Binding(
+                get: { viewModel.selectedModel },
+                set: { model in
+                    if compare.isOn { compare.exit() }
+                    viewModel.selectModel(model)  // sticky pick (#8/#9)
+                }),
+            models: viewModel.availableModels,
+            onCompare: {
+                guard !compareOn else { return }
+                compare.enter(
+                    lens: csVM.activeAdvisoryPreset.flatMap { CrossSectionPresets.advisory[$0] },
+                    gradedMethods: csVM.gradedMethods)
+                compareOpenFamily = nil
+            },
+            compareOn: compareOn,
+            compareCount: compareModels.count)
     }
 
     private var optionsButton: some View {
@@ -370,7 +456,8 @@ struct CrossSectionView: View {
             StaticCrossSectionScene(data: vizData, enabledLayers: layers,
                                     dataVersion: csVM.dataVersion, themeId: themeId,
                                     renderSize: canvasSize,
-                                    highlights: csVM.highlightVisible ? derivedHighlights : nil)
+                                    highlights: csVM.highlightVisible && !compareOn ? derivedHighlights : nil,
+                                    compare: compareDrawing)
                 // `.equatable()` is load-bearing: it forces SwiftUI to gate the
                 // redraw on the custom `==` (dataVersion + layers + themeId + size). Without
                 // it the reconciler falls back to reflecting the stored properties, can't
@@ -458,6 +545,9 @@ struct CrossSectionView: View {
     private func applyFocusIntent() {
         guard let intent = viewModel.focusIntent,
               intent.target == .crossSection || intent.target == .skewT else { return }
+        // An advisory link shows one model's evidence (its highlight belongs to
+        // one model), so it leaves compare mode (#1044).
+        if compare.isOn { compare.exit() }
         // Same-advisory re-tap toggles the highlight OFF while the lens stays
         // (#374): capture "already on" BEFORE the lens application below clears
         // the highlight, then skip re-activation.
@@ -567,6 +657,52 @@ struct CrossSectionView: View {
             viewModel.activePointIndex = analyses.analyses.first?.pointIndex
         }
         scrollTarget = "skewt"
+    }
+
+    // MARK: Compare (#1044)
+
+    /// Compare is on and there is something to compare. A briefing with one
+    /// model keeps the stored choice but shows the single-model view.
+    private var compareOn: Bool {
+        compare.isOn && viewModel.availableModels.count >= CompareModeModel.minimumModels
+    }
+
+    private var compareModels: [String] {
+        compare.includedModels(from: viewModel.availableModels)
+    }
+
+    /// Empty outside compare mode, so the `.task` does nothing there.
+    private var compareRequestKey: String {
+        compareOn ? viewModel.compareRequestKey(models: compareModels) : ""
+    }
+
+    private func loadCompareAgreement() async {
+        let key = compareRequestKey
+        guard !key.isEmpty else { return }
+        let models = compareModels
+        await compare.load(key: key) {
+            try await viewModel.fetchCompareAgreement(models: models)
+        }
+    }
+
+    private var compareDrawing: CompareDrawing? {
+        guard compareOn else { return nil }
+        return CompareDrawing(layer: compare.layer, agreement: compare.agreement,
+                              version: compare.agreementVersion, message: compare.emptyMessage)
+    }
+
+    /// What the agreement says at the cursor, or nil outside compare mode.
+    private var compareReadoutChips: [String]? {
+        guard compareOn else { return nil }
+        guard let agreement = compare.agreement else { return compare.emptyMessage.map { [$0] } ?? [] }
+        guard let dist = scrubDistanceNm ?? activePointDistanceNm,
+              case .loaded(let analyses) = viewModel.routeAnalysesState,
+              let nearest = analyses.analyses.min(by: {
+                  abs($0.distanceFromOriginNm - dist) < abs($1.distanceFromOriginNm - dist)
+              })
+        else { return [] }
+        return CompareReadout.chips(agreement: agreement, layer: compare.layer,
+                                    pointIndex: nearest.pointIndex, altitudeFt: scrubAltitudeFt)
     }
 
     // MARK: Helpers

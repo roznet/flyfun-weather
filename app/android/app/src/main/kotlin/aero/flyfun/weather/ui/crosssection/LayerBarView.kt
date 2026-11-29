@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +111,12 @@ fun LayerBarView(
     hasAdvisoryHighlight: Boolean = false,
     advisoryHighlightOn: Boolean = true,
     onToggleAdvisoryHighlight: () -> Unit = {},
+    /** Compare mode (#1044): a final "Compare" segment in the model pills enters it (null hides
+     *  it); while on, Focus, Emulate, Options and the family grid give way to the compare bar
+     *  under the chart, and tapping a model leaves. */
+    compareOn: Boolean = false,
+    compareCount: Int = 0,
+    onEnterCompare: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showConfigSheet by remember { mutableStateOf(false) }
@@ -139,43 +146,48 @@ fun LayerBarView(
                 onApplyEmulation = onApplyEmulation,
                 onSetUserTheme = onSetUserTheme,
                 onOpenConfigSheet = { showConfigSheet = true },
+                compareOn = compareOn,
+                compareCount = compareCount,
+                onEnterCompare = onEnterCompare,
             )
 
-            // Row 2: Wrapping FlowRow of all 7 canonical LayerFamilies (no horizontal scrolling needed!)
-            FamilyPillsFlowGrid(
-                effectiveLayers = effectiveLayers,
-                substitutedLayers = substitutedLayers,
-                cloudStyle = cloudStyle,
-                expandedFamily = expandedFamily,
-                onToggleExpandedFamily = onToggleExpandedFamily,
-                hasAdvisoryHighlight = hasAdvisoryHighlight,
-                advisoryHighlightOn = advisoryHighlightOn,
-                onToggleAdvisoryHighlight = onToggleAdvisoryHighlight,
-            )
+            if (!compareOn) {
+                // Row 2: Wrapping FlowRow of all 7 canonical LayerFamilies (no horizontal scrolling needed!)
+                FamilyPillsFlowGrid(
+                    effectiveLayers = effectiveLayers,
+                    substitutedLayers = substitutedLayers,
+                    cloudStyle = cloudStyle,
+                    expandedFamily = expandedFamily,
+                    onToggleExpandedFamily = onToggleExpandedFamily,
+                    hasAdvisoryHighlight = hasAdvisoryHighlight,
+                    advisoryHighlightOn = advisoryHighlightOn,
+                    onToggleAdvisoryHighlight = onToggleAdvisoryHighlight,
+                )
 
-            // Row 3: Expandable Family Detail Row
-            AnimatedVisibility(
-                visible = expandedFamily != null,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                val family = expandedFamily
-                if (family != null) {
-                    FamilyDetailRow(
-                        family = family,
-                        enabledLayers = enabledLayers,
-                        effectiveLayers = effectiveLayers,
-                        unavailableLayers = unavailableLayers,
-                        substitutedLayers = substitutedLayers,
-                        cloudStyle = cloudStyle,
-                        onSelectFamilyMethod = { methodOrLayer ->
-                            onSelectFamilyMethod(family, methodOrLayer)
-                        },
-                        onSetCloudStyle = onSetCloudStyle,
-                        onToggleLayer = onToggleLayer,
-                        onShowAbout = { aboutFamily = family },
-                        onClose = { onToggleExpandedFamily(family) },
-                    )
+                // Row 3: Expandable Family Detail Row
+                AnimatedVisibility(
+                    visible = expandedFamily != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    val family = expandedFamily
+                    if (family != null) {
+                        FamilyDetailRow(
+                            family = family,
+                            enabledLayers = enabledLayers,
+                            effectiveLayers = effectiveLayers,
+                            unavailableLayers = unavailableLayers,
+                            substitutedLayers = substitutedLayers,
+                            cloudStyle = cloudStyle,
+                            onSelectFamilyMethod = { methodOrLayer ->
+                                onSelectFamilyMethod(family, methodOrLayer)
+                            },
+                            onSetCloudStyle = onSetCloudStyle,
+                            onToggleLayer = onToggleLayer,
+                            onShowAbout = { aboutFamily = family },
+                            onClose = { onToggleExpandedFamily(family) },
+                        )
+                    }
                 }
             }
         }
@@ -221,6 +233,9 @@ private fun TopChromeRow(
     onApplyEmulation: (String?) -> Unit,
     onSetUserTheme: (String) -> Unit,
     onOpenConfigSheet: () -> Unit,
+    compareOn: Boolean = false,
+    compareCount: Int = 0,
+    onEnterCompare: (() -> Unit)? = null,
 ) {
     var focusExpanded by remember { mutableStateOf(false) }
     var emulateExpanded by remember { mutableStateOf(false) }
@@ -266,7 +281,7 @@ private fun TopChromeRow(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         availableModels.forEach { model ->
-                            val isSelected = model.equals(selectedModel, ignoreCase = true)
+                            val isSelected = !compareOn && model.equals(selectedModel, ignoreCase = true)
                             Surface(
                                 shape = RoundedCornerShape(11.dp),
                                 color = if (isSelected) {
@@ -293,109 +308,139 @@ private fun TopChromeRow(
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            // 1. Focus Dropdown
-            Box {
-                LensMenuChip(
-                    icon = Icons.Default.Visibility,
-                    title = "Focus",
-                    value = focusLabel,
-                    onClick = { focusExpanded = true },
-                )
-                DropdownMenu(
-                    expanded = focusExpanded,
-                    onDismissRequest = { focusExpanded = false },
-                ) {
-                    CrossSectionPresets.ADVISORY_PRESETS.forEach { preset ->
-                        val isSelected = preset.id == activePresetId
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = preset.label,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    )
-                                    if (preset.caption.isNotBlank()) {
-                                        Text(
-                                            text = preset.caption,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                        )
-                                    }
-                                }
-                            },
-                            leadingIcon = if (isSelected) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = {
-                                focusExpanded = false
-                                onApplyAdvisoryPreset(preset.id)
-                            },
-                        )
-                    }
-                }
-            }
-
-            // 2. Emulate Dropdown
-            Box {
-                LensMenuChip(
-                    icon = Icons.Default.Tune,
-                    title = "Emulate",
-                    value = emulateLabel,
-                    onClick = { emulateExpanded = true },
-                )
-                DropdownMenu(
-                    expanded = emulateExpanded,
-                    onDismissRequest = { emulateExpanded = false },
-                ) {
-                    val isFlyFun = activeEmulationId == null || activeEmulationId == "flyfun"
-                    DropdownMenuItem(
-                        text = {
-                            Column {
+                        // Compare (#1044): the last segment; any model segment leaves it.
+                        if (onEnterCompare != null) {
+                            Surface(
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (compareOn) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .clickable { if (!compareOn) onEnterCompare() }
+                                    .testTag("crossSectionCompareEntry"),
+                            ) {
                                 Text(
-                                    text = "FlyFun",
-                                    fontWeight = if (isFlyFun) FontWeight.Bold else FontWeight.Normal,
-                                )
-                                Text(
-                                    text = "Briefing graded methods (NWP clouds + Ogimet-NWP icing)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = if (compareOn) "Compare · $compareCount" else "Compare",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (compareOn) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 10.5.sp,
+                                    ),
+                                    color = if (compareOn) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                 )
                             }
-                        },
-                        leadingIcon = if (isFlyFun) {
-                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null,
-                        onClick = {
-                            emulateExpanded = false
-                            onApplyEmulation(null)
-                        },
+                        }
+                    }
+                }
+            }
+
+            // Compare has one question, which layer, asked by the chips under the chart: Focus
+            // and Emulate are single-model lenses (#1044).
+            if (!compareOn) {
+                // 1. Focus Dropdown
+                Box {
+                    LensMenuChip(
+                        icon = Icons.Default.Visibility,
+                        title = "Focus",
+                        value = focusLabel,
+                        onClick = { focusExpanded = true },
                     )
-                    CrossSectionPresets.EMULATION_PRESETS
-                        .filter { it.id != "flyfun" }
-                        .forEach { preset ->
-                            val isSelected = preset.id == activeEmulationId
+                    DropdownMenu(
+                        expanded = focusExpanded,
+                        onDismissRequest = { focusExpanded = false },
+                    ) {
+                        CrossSectionPresets.ADVISORY_PRESETS.forEach { preset ->
+                            val isSelected = preset.id == activePresetId
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        text = preset.label,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    )
+                                    Column {
+                                        Text(
+                                            text = preset.label,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                        if (preset.caption.isNotBlank()) {
+                                            Text(
+                                                text = preset.caption,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                            )
+                                        }
+                                    }
                                 },
                                 leadingIcon = if (isSelected) {
                                     { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
                                 onClick = {
-                                    emulateExpanded = false
-                                    onApplyEmulation(preset.id)
+                                    focusExpanded = false
+                                    onApplyAdvisoryPreset(preset.id)
                                 },
                             )
                         }
+                    }
                 }
+
+                // 2. Emulate Dropdown
+                Box {
+                    LensMenuChip(
+                        icon = Icons.Default.Tune,
+                        title = "Emulate",
+                        value = emulateLabel,
+                        onClick = { emulateExpanded = true },
+                    )
+                    DropdownMenu(
+                        expanded = emulateExpanded,
+                        onDismissRequest = { emulateExpanded = false },
+                    ) {
+                        val isFlyFun = activeEmulationId == null || activeEmulationId == "flyfun"
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "FlyFun",
+                                        fontWeight = if (isFlyFun) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                    Text(
+                                        text = "Briefing graded methods (NWP clouds + Ogimet-NWP icing)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = if (isFlyFun) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                emulateExpanded = false
+                                onApplyEmulation(null)
+                            },
+                        )
+                        CrossSectionPresets.EMULATION_PRESETS
+                            .filter { it.id != "flyfun" }
+                            .forEach { preset ->
+                                val isSelected = preset.id == activeEmulationId
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = preset.label,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                    },
+                                    leadingIcon = if (isSelected) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = {
+                                        emulateExpanded = false
+                                        onApplyEmulation(preset.id)
+                                    },
+                                )
+                            }
+                    }
+                }
+
             }
 
             // 3. Theme Picker
@@ -434,8 +479,9 @@ private fun TopChromeRow(
 
         Spacer(modifier = Modifier.width(6.dp))
 
-        // Pinned right-hand "Options" pill button — ALWAYS visible on phone screens!
-        Surface(
+        // Pinned right-hand "Options" pill button — visible on phone screens outside compare mode
+        // (its sheet toggles single-model layers; compare's model subset is on the compare bar).
+        if (!compareOn) Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),

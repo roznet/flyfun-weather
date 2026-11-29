@@ -37,13 +37,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import aero.flyfun.weather.model.SoundingProfileResponse
+import aero.flyfun.weather.model.rules.CompareLayers
+import aero.flyfun.weather.model.rules.CompareReadout
+import aero.flyfun.weather.model.rules.CompareSelection
 import aero.flyfun.weather.model.viz.CrossSectionPresets
+import aero.flyfun.weather.model.viz.LayerFamily
 import aero.flyfun.weather.ui.briefing.shortModelName
 import aero.flyfun.weather.ui.skewt.SkewTDetailSection
 import aero.flyfun.weather.viewmodel.BriefingViewModel
+import aero.flyfun.weather.viewmodel.CompareModeController
 import aero.flyfun.weather.viewmodel.CrossSectionViewModel
+import aero.flyfun.weather.viewmodel.SharedPreferencesCompareStore
+import android.content.Context
 import kotlinx.coroutines.launch
 
 /**
@@ -97,6 +105,23 @@ fun CrossSectionTabScreen(
     var soundingProfile by remember { mutableStateOf<SoundingProfileResponse?>(null) }
     var compareProfiles by remember { mutableStateOf<Map<String, SoundingProfileResponse>>(emptyMap()) }
 
+    // Compare mode (#1044): its own small state, persisted, never written into the shared
+    // selected model (the Map tab, advisories and route graph keep reading one model).
+    val context = LocalContext.current
+    val compare = remember(context) {
+        CompareModeController(
+            SharedPreferencesCompareStore(
+                context.getSharedPreferences(CompareModeController.PREFS_NAME, Context.MODE_PRIVATE),
+            ),
+        )
+    }
+    val compareIsOn by compare.isOn.collectAsState()
+    val compareLayerId by compare.layerId.collectAsState()
+    val compareChoices by compare.modelChoices.collectAsState()
+    val compareAgreement by compare.agreement.collectAsState()
+    val compareStatus by compare.status.collectAsState()
+    var compareOpenFamily by remember { mutableStateOf<LayerFamily?>(null) }
+
     // 1. Sync briefing data into CrossSectionViewModel
     LaunchedEffect(routeAnalyses, elevation, selectedPack, flight, snapshot, advisories, routeFronts) {
         crossSectionViewModel.updateBriefingData(
@@ -121,6 +146,8 @@ fun CrossSectionTabScreen(
     LaunchedEffect(focusIntent, vizData) {
         val intent = focusIntent
         if (intent != null && vizData != null) {
+            // An advisory link shows one model's evidence, so it leaves compare mode (#1044).
+            compare.exit()
             crossSectionViewModel.applyFocusIntent(intent)
             briefingViewModel.clearFocusIntent()
         }
@@ -158,6 +185,22 @@ fun CrossSectionTabScreen(
         }
         compareProfiles = compareMap
     }
+
+    // 5. Compare: one request per pack × model set, re-run when either changes (or compare turns
+    // on); switching layer needs none. A briefing with one model keeps the stored choice but
+    // shows the single-model view.
+    val compareOn = compareIsOn && availableModels.size >= CompareSelection.MINIMUM_MODELS
+    val compareModels = CompareSelection.includedModels(compareChoices, availableModels)
+    val compareKey = if (compareOn) briefingViewModel.compareRequestKey(compareModels) else null
+    LaunchedEffect(compareKey) {
+        val key = compareKey ?: return@LaunchedEffect
+        compare.load(key) { briefingViewModel.loadCompareAgreement(compareModels) }
+    }
+    val preferredCompareLayer = { family: LayerFamily ->
+        val graded = CrossSectionPresets.deriveGradedMethods(enabledLayers)
+        CompareLayers.preferredLayer(family, graded.cloudExtent, graded.icing, graded.convective)
+    }
+    val compareLayer = CompareLayers.layerOrDefault(compareLayerId)
 
     if (currentVizData == null || currentVizData.points.isEmpty()) {
         Box(
@@ -229,6 +272,26 @@ fun CrossSectionTabScreen(
     val scrollState = rememberScrollState()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
+    // What the agreement says at the cursor, or null outside compare mode.
+    val compareChips: List<String>? = if (!compareOn) {
+        null
+    } else {
+        val agreement = compareAgreement
+        if (agreement == null) {
+            listOfNotNull(CompareReadout.emptyMessage(compareStatus))
+        } else {
+            val scrub = scrubDistanceNm
+            val point = if (scrub != null) {
+                currentVizData.points.minByOrNull { kotlin.math.abs(it.distanceNm - scrub) }
+            } else {
+                currentVizData.points.getOrNull(pointIndex)
+            }
+            point?.let {
+                CompareReadout.chips(agreement, compareLayer, it.pointIndex, hoverAltitudeFt) { m -> m.shortModelName() }
+            }.orEmpty()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -250,8 +313,16 @@ fun CrossSectionTabScreen(
             availableModels = availableModels,
             selectedModel = activeModel,
             onSelectModel = { model ->
+                // Picking a model always leaves compare and shows that model.
+                compare.exit()
                 crossSectionViewModel.selectModel(model)
                 briefingViewModel.selectModel(model)
+            },
+            compareOn = compareOn,
+            compareCount = compareModels.size,
+            onEnterCompare = {
+                compare.enter(activePresetId, preferredCompareLayer)
+                compareOpenFamily = null
             },
             onApplyAdvisoryPreset = { presetId ->
                 val preset = CrossSectionPresets.ADVISORY_PRESETS.firstOrNull { it.id == presetId }
@@ -289,6 +360,7 @@ fun CrossSectionTabScreen(
             scrubDistanceNm = scrubDistanceNm,
             hoverAltitudeFt = hoverAltitudeFt,
             effectiveLayers = effectiveLayers,
+            compareChips = compareChips,
             onOpenSounding = {
                 coroutineScope.launch {
                     scrollState.animateScrollTo(scrollState.maxValue)
@@ -317,7 +389,34 @@ fun CrossSectionTabScreen(
                 hoverAltitudeFt = altFt
             },
             showAdvisoryHighlight = advisoryHighlightVisible,
+            compare = if (compareOn) {
+                CompareCanvasLayer(compareLayer, compareAgreement, CompareReadout.emptyMessage(compareStatus))
+            } else {
+                null
+            },
         )
+
+        // 4b. Compare mode's controls under the chart (#1044): legend, family chips as a
+        // pick-one, the model chips. The route graph and Skew-T below still show one model.
+        if (compareOn) {
+            CompareBarView(
+                layer = compareLayer,
+                availableModels = availableModels,
+                includedModels = compareModels,
+                canExclude = { m -> CompareSelection.canExclude(compareChoices, m, availableModels) },
+                openFamily = compareOpenFamily,
+                onSelectFamily = { family -> compare.selectFamily(family, preferredCompareLayer) },
+                onOpenFamily = { family -> compareOpenFamily = family },
+                onSelectLayer = { id -> compare.selectLayer(id) },
+                onToggleModel = { m -> compare.toggleModel(m, availableModels) },
+            )
+            Text(
+                text = "Route graph and sounding below: ${activeModel.shortModelName()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
 
         // 5. Pixel-Aligned Route Graph Canvas + Controls
         RouteGraphSection(

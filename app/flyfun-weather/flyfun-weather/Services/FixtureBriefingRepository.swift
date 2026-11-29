@@ -370,6 +370,13 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
     func routeFronts(flightId: String, timestamp: String) async throws -> RouteFrontsResponse {
         throw APIError.notFound  // no fixture pack has front detection on
     }
+    /// Built by the server's own builder from `route-analyses.json`
+    /// (`scripts/export_compare_agreement_fixture.py`), over all its models; a
+    /// model subset gets the same answer, which is enough for the journeys.
+    func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement {
+        guard showcase(flightId) == nil, isBriefed(flightId) else { throw APIError.notFound }
+        return FixtureBriefingData.compareAgreement
+    }
 
     // MARK: Not yet needed by a journey
 

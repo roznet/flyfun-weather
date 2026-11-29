@@ -614,6 +614,21 @@ final class BriefingViewModel {
         )
     }
 
+    // MARK: - Compare agreement (#1044)
+
+    /// Model agreement for the cross-section compare mode over `models`.
+    func fetchCompareAgreement(models: [String]) async throws -> CompareAgreement {
+        guard let pack else { throw APIError.notFound }
+        return try await repository.compareAgreement(
+            flightId: flight.id, timestamp: pack.fetchTimestamp, models: models)
+    }
+
+    /// Identity of the compare request for the shown pack (empty before one loads).
+    func compareRequestKey(models: [String]) -> String {
+        guard let pack else { return "" }
+        return CompareModeModel.requestKey(flightId: flight.id, packTimestamp: pack.fetchTimestamp, models: models)
+    }
+
     // MARK: - Surface charts + GRAMET (#799)
 
     /// One chart's bytes — from the shared on-disk chart cache when present.

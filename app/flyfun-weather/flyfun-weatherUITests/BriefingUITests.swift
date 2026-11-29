@@ -219,6 +219,56 @@ final class BriefingUITests: FlyfunUITestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Journey (#1044) — cross-section compare mode. The Model menu's last
+    /// entry turns it on: the family chips become a pick-one over the server's
+    /// agreement (the fixture's ECMWF + GFS), Focus is hidden, and picking a
+    /// model in the same menu leaves it. The screenshots are the real check of
+    /// the textures.
+    @MainActor
+    func testCrossSectionCompareMode() throws {
+        let app = launchMockApp()
+        openFixture1Briefing(app)
+        switchToBriefingTab(app, "Cross-Section")
+        XCTAssertTrue(app.descendants(matching: .any)["crossSectionCanvas"].waitForExistence(timeout: Self.uiTimeout),
+                      "cross-section canvas should render")
+
+        let menu = app.descendants(matching: .any)["crossSectionModelMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: Self.uiTimeout), "the Model menu should be on the chrome bar")
+        menu.tap()
+        let entry = app.buttons["Compare models"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: Self.uiTimeout), "the Model menu should offer Compare models")
+        entry.tap()
+
+        let bar = app.descendants(matching: .any)["compareBar"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: Self.uiTimeout), "compare mode should show its bar")
+        XCTAssertTrue(app.descendants(matching: .any)["compareModel-gfs"].firstMatch.exists,
+                      "the model chips should list the briefing's models")
+        attachScreenshot(app, "Compare-1-icing")
+
+        let clouds = app.descendants(matching: .any)["compareFamily-clouds"].firstMatch
+        XCTAssertTrue(clouds.waitForExistence(timeout: Self.uiTimeout), "the clouds chip should be on the compare bar")
+        clouds.tap()
+        attachScreenshot(app, "Compare-2-clouds")
+
+        // Press and hold opens the family's methods.
+        clouds.press(forDuration: 0.8)
+        let nwp = app.descendants(matching: .any)["compareMethod-square-nwp-cloud-bands"].firstMatch
+        XCTAssertTrue(nwp.waitForExistence(timeout: Self.uiTimeout), "press-and-hold should open the methods row")
+        nwp.tap()
+        attachScreenshot(app, "Compare-3-nwp-clouds")
+
+        // Picking a model leaves compare.
+        menu.tap()
+        let gfs = app.buttons["GFS"].firstMatch
+        XCTAssertTrue(gfs.waitForExistence(timeout: Self.uiTimeout), "the Model menu should list GFS")
+        gfs.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: bar)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: Self.uiTimeout), .completed,
+                       "picking a model should leave compare mode")
+        XCTAssertTrue(app.descendants(matching: .any)["layerFamily-icing"].firstMatch.waitForExistence(timeout: Self.uiTimeout),
+                      "the single-model layer bar should be back")
+    }
+
     /// Journey 6 (#492) — Current Observations section. Open fixture-1, jump to
     /// the Observations scroll-spy section, and confirm the METAR/TAF/model
     /// comparison table renders. Also pins the responsive contract: the

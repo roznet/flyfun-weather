@@ -446,6 +446,17 @@ class ApiClient(
             "/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/sounding-profile/$pointIndex/${encodePathSegment(model)}"
         )
 
+    /** Model agreement for compare mode (#1043): every layer, for this model set. */
+    suspend fun getCompareAgreement(
+        flightId: String,
+        timestamp: String,
+        models: List<String>,
+    ): CompareAgreement =
+        get(
+            "/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/compare-agreement",
+            queryItems = listOf("models" to models.joinToString(",")),
+        )
+
     suspend fun getGramet(flightId: String, timestamp: String): ByteArray =
         requestRaw("/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/gramet")
 

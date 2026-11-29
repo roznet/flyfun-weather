@@ -48,6 +48,11 @@ object FixtureBriefingData {
         FixtureFiles.decode(SoundingProfileResponse.serializer(), "sounding-profile")
     }
 
+    /** Agreement across the fixture's ECMWF + GFS, exported by `scripts/export_compare_agreement_fixture.py`. */
+    val compareAgreement: CompareAgreement by lazy {
+        FixtureFiles.decode(CompareAgreement.serializer(), "compare-agreement")
+    }
+
     val aircraftPresets: PerformancePresetsResponse by lazy {
         FixtureFiles.decode(PerformancePresetsResponse.serializer(), "aircraft-presets")
     }
@@ -279,6 +284,12 @@ open class FixtureBriefingRepository(
         pointIndex: Int,
         model: String,
     ): SoundingProfileResponse = FixtureBriefingData.soundingProfile
+
+    override suspend fun compareAgreement(
+        flightId: String,
+        timestamp: String,
+        models: List<String>,
+    ): CompareAgreement = FixtureBriefingData.compareAgreement
 
     override suspend fun gramet(flightId: String, timestamp: String): ByteArray =
         throw ApiError.NotFound

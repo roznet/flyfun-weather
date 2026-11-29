@@ -15,6 +15,10 @@ struct CrossSectionRenderer {
     /// theme to this before drawing so every `ColorScales` lookup in the layer
     /// stack resolves against the same theme for the whole frame.
     var themeId: CrossSectionThemeID = .gramet
+    /// Compare mode (#1044): when set, the scene draws this one layer from the
+    /// server's agreement (plus terrain and the cruise line) instead of the
+    /// enabled single-model layers, and no advisory highlight.
+    var compare: CompareDrawing? = nil
 
     /// Lightweight position data for rendering the aircraft icon on the cross-section.
     struct AircraftPosition {
@@ -59,6 +63,15 @@ struct CrossSectionRenderer {
         // Render layers clipped to plot area
         var clipped = context
         clipped.clip(to: Path(skyRect))
+        if let compare {
+            let painter = CompareSectionPainter(drawing: compare)
+            painter.render(context: &clipped, transform: transform)
+            TerrainLayer().render(context: &clipped, transform: transform, data: data)
+            ReferenceLinesLayer().render(context: &clipped, transform: transform, data: data)
+            drawAxes(context: &context, transform: transform, data: data)
+            painter.renderMessage(context: &context, transform: transform)
+            return
+        }
         for layer in CrossSectionLayer.allLayers {
             // Terrain always renders (force-on, no UI toggle — mirrors the web
             // panel which omits the terrain group). Its position in `allLayers`

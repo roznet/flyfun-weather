@@ -256,6 +256,9 @@ final class AppState {
         // Remembered UI state that a journey toggles: start every launch from
         // the default so one tap is deterministic (#803).
         UserDefaults.standard.removeObject(forKey: ObservedDetailsFold.expandedDefaultsKey)
+        // Compare mode survives a relaunch (#1044): a journey that leaves it on
+        // must not open the next journey's cross-section in compare.
+        for key in CompareModeModel.persistedDefaultsKeys { UserDefaults.standard.removeObject(forKey: key) }
         for key in UserDefaults.standard.dictionaryRepresentation().keys
         where key.hasPrefix(AirportCardRules.departureOpenKeyPrefix) {
             UserDefaults.standard.removeObject(forKey: key)

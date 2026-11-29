@@ -10,6 +10,7 @@ import aero.flyfun.weather.data.BriefingRepository
 import aero.flyfun.weather.data.CachingBriefingRepository
 import aero.flyfun.weather.data.OnlineBriefingRepository
 import aero.flyfun.weather.model.*
+import aero.flyfun.weather.model.rules.CompareSelection
 import aero.flyfun.weather.model.rules.DebriefSectionRules
 import aero.flyfun.weather.service.FlightTrackingService
 import kotlinx.coroutines.CancellationException
@@ -1089,6 +1090,20 @@ class BriefingViewModel(
         val flightId = currentFlightId ?: _flight.value?.id ?: return null
         val packTs = _selectedPack.value?.fetchTimestamp ?: return null
         return runCatching { repository.soundingProfile(flightId, packTs, pointIndex, model) }.getOrNull()
+    }
+
+    /** The compare request's identity for the pack shown, or null before a pack is loaded (#1044). */
+    fun compareRequestKey(models: List<String>): String? {
+        val flightId = currentFlightId ?: _flight.value?.id ?: return null
+        val packTs = _selectedPack.value?.fetchTimestamp ?: return null
+        return CompareSelection.requestKey(flightId, packTs, models)
+    }
+
+    /** The server's model agreement for compare mode; throws so the mode can say why it is empty. */
+    suspend fun loadCompareAgreement(models: List<String>): CompareAgreement {
+        val flightId = currentFlightId ?: _flight.value?.id ?: throw ApiError.NotFound
+        val packTs = _selectedPack.value?.fetchTimestamp ?: throw ApiError.NotFound
+        return repository.compareAgreement(flightId, packTs, models)
     }
 
     suspend fun loadAdvisoryDetail(
