@@ -56,7 +56,7 @@ private func point(_ index: Int, _ distance: Double, intervals: [AgreementInterv
 
     @Test func pathPreEncodesTheTimestampAndModels() {
         let p = CompareAgreement.path(flightId: "f1", timestamp: "2026-11-29T10:00:00+00:00", models: ["ecmwf", "gfs"])
-        #expect(p.hasPrefix("/api/flights/f1/packs/2026-11-29T10:00:00"))
+        #expect(p.hasPrefix("/api/flights/f1/packs/2026-11-29T10%3A00%3A00+00%3A00/"))
         #expect(p.hasSuffix("/compare-agreement?models=ecmwf,gfs"))
         #expect(CompareAgreement.cacheEndpoint(models: ["ecmwf", "gfs"]) == "compare-agreement-ecmwf-gfs")
     }
