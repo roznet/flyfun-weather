@@ -1,14 +1,14 @@
 /** Compare cross-section interaction: hover crosshair, click-to-select, per-model tooltip. */
 
-import type { VizPoint } from '../types';
 import type { CompareSectionRenderer, CompareModelData } from './compare-renderer';
 import type { ComparableLayer } from './compare-layers';
+import type { AgreementInterval, AgreementValue, CompareAgreement } from '../../types/compare';
 import {
   getCanvasX, getCanvasY, findNearestPointIndex, ensureTooltip as ensureTooltipEl,
   positionTooltip, hideTooltip as hideTooltipEl, findNearbyWaypoint,
-  fmtFL, altInBand,
+  fmtFL,
 } from '../interaction-utils';
-import { getZonesForLayer } from './compare-zone-access';
+import { intervalAt } from './compare-paint';
 import { modelLabel } from '../../utils';
 
 export interface CompareInteractionCallbacks {
@@ -17,7 +17,7 @@ export interface CompareInteractionCallbacks {
 }
 
 export interface CompareInteractionHandle {
-  update(datasets: CompareModelData[], layer: ComparableLayer | null): void;
+  update(datasets: CompareModelData[], layer: ComparableLayer | null, agreement: CompareAgreement | null): void;
   destroy(): void;
 }
 
@@ -25,6 +25,7 @@ export function attachCompareInteraction(
   renderer: CompareSectionRenderer,
   datasets: CompareModelData[],
   layer: ComparableLayer | null,
+  agreement: CompareAgreement | null,
   callbacks: CompareInteractionCallbacks,
 ): CompareInteractionHandle {
   const canvas = renderer.getCanvas();
@@ -35,6 +36,7 @@ export function attachCompareInteraction(
 
   let currentDatasets = datasets;
   let currentLayer = layer;
+  let currentAgreement = agreement;
   let tooltip: HTMLElement | null = null;
 
   /** Render crosshair + tooltip at the event position (shared by move/down). */
@@ -129,31 +131,27 @@ export function attachCompareInteraction(
     // Layer name
     sections.push(`<strong>${currentLayer.name}</strong>`);
 
-    // Per-model details
-    const modelLines: string[] = [];
-    let hitCount = 0;
-
-    for (const dataset of currentDatasets) {
-      const point = dataset.data.points[idx];
-      if (!point) continue;
-
-      const label = modelLabel(dataset.model);
-      const hit = currentLayer.type === 'band'
-        ? bandHitTest(point, currentLayer.id, hoverAltFt)
-        : lineHitTest(point, currentLayer, hoverAltFt);
-
-      if (hit) {
-        hitCount++;
-        modelLines.push(`${label} \u2713 ${hit}`);
-      } else {
-        modelLines.push(`<span style="opacity:0.5">${label} \u2717</span>`);
+    if (!currentAgreement) {
+      sections.push('<span style="opacity:0.6">Loading model agreement\u2026</span>');
+    } else if (currentLayer.type === 'band') {
+      const point = currentAgreement.bands[currentLayer.id]?.[idx];
+      const iv = intervalAt(point, hoverAltFt);
+      if (iv) {
+        sections.push(formatIntervalReadout(iv, currentLayer.id));
+      } else if (point?.by_model) {
+        // Convection outside a tower: still show each model's risk here.
+        sections.push(Object.entries(point.by_model)
+          .map(([m, v]) => `${modelLabel(m)} ${fmtValue(v, currentLayer!.id)}`).join(' \u00b7 '));
       }
-    }
-
-    sections.push(modelLines.join('<br>'));
-
-    if (currentDatasets.length > 1) {
-      sections.push(`Agreement: ${hitCount}/${currentDatasets.length} models`);
+      if (point && point.no_data.length > 0) {
+        sections.push(`<span style="opacity:0.6">No data: ${point.no_data.map(modelLabel).join(', ')}</span>`);
+      }
+    } else {
+      const lp = currentAgreement.lines[currentLayer.id]?.[idx];
+      if (lp && lp.with_data > 0 && lp.min_ft !== null && lp.max_ft !== null && lp.mean_ft !== null) {
+        sections.push(`${fmtFL(lp.min_ft)}\u2013${fmtFL(lp.max_ft)}, mean ${Math.round(lp.mean_ft).toLocaleString()} ft`
+          + ` (${lp.with_data} model${lp.with_data === 1 ? '' : 's'})`);
+      }
     }
 
     tooltip.innerHTML = sections.map((s) => `<div class="tt-section">${s}</div>`).join('');
@@ -168,9 +166,10 @@ export function attachCompareInteraction(
   canvas.addEventListener('pointercancel', handlePointerCancel);
 
   return {
-    update(newDatasets, newLayer) {
+    update(newDatasets, newLayer, newAgreement) {
       currentDatasets = newDatasets;
       currentLayer = newLayer;
+      currentAgreement = newAgreement;
     },
     destroy() {
       canvas.removeEventListener('pointermove', renderAt);
@@ -190,34 +189,23 @@ export function attachCompareInteraction(
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Hit-test for band layers using the shared zone accessor. */
-function bandHitTest(point: VizPoint, layerId: string, hoverAltFt: number): string | null {
-  // Inversions show strength rather than generic severity
-  if (layerId === 'inversion-bands') {
-    for (const inv of point.inversions) {
-      if (altInBand(hoverAltFt, inv.baseFt, inv.topFt)) {
-        return `+${inv.strengthC.toFixed(1)}\u00B0C`;
-      }
-    }
-    return null;
-  }
+const TIER_PHRASE: Record<string, string> = { all: 'all agree', most: 'most agree', some: 'few agree' };
 
-  const zones = getZonesForLayer(layerId, point);
-  for (const z of zones) {
-    if (altInBand(hoverAltFt, z.baseFt, z.topFt)) {
-      return `${z.severity} ${fmtFL(z.baseFt)}\u2013${fmtFL(z.topFt)}`;
-    }
-  }
-  return null;
+function fmtValue(v: AgreementValue, layerId: string): string {
+  if (typeof v === 'number') return `${v}%`;
+  if (layerId === 'inversion-bands') return v === 'none' ? '\u2717' : '\u2713';
+  return v;
 }
 
-/** Hit-test for line layers: check proximity to the altitude value. */
-function lineHitTest(point: VizPoint, layer: ComparableLayer, hoverAltFt: number): string | null {
-  if (!layer.lineAccessor) return null;
-  const val = layer.lineAccessor(point);
-  if (val === null) return null;
-  if (Math.abs(hoverAltFt - val) <= 1500) {
-    return `${Math.round(val).toLocaleString()} ft`;
+/** "ECMWF severe · GFS light · ICON moderate · 3 of 3, most reach moderate,
+ *  worst severe": everything read from the server interval. */
+export function formatIntervalReadout(iv: AgreementInterval, layerId: string): string {
+  const models = Object.entries(iv.by_model)
+    .map(([m, v]) => `${modelLabel(m)} ${fmtValue(v, layerId)}`).join(' \u00b7 ');
+  let summary = `${iv.agree} of ${iv.with_data}, ${TIER_PHRASE[iv.tier] ?? iv.tier}`;
+  if (layerId !== 'inversion-bands') {
+    if (iv.tier !== 'some') summary += `, most reach ${fmtValue(iv.severity, layerId)}`;
+    summary += `, worst ${fmtValue(iv.worst, layerId)}`;
   }
-  return null;
+  return `${models}<br>${summary}<br><span style="opacity:0.6">${fmtFL(iv.base_ft)}\u2013${fmtFL(iv.top_ft)}</span>`;
 }

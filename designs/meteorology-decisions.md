@@ -8620,3 +8620,44 @@ The worst airports are islands and fjord-side fields (Greek islands, Madeira,
 the Azores, the Channel Islands, northern Norway), not high ones. The fix to
 try would be a land-preferring blend (drop sea cells from the 4-point
 weights), not an elevation correction.
+
+## 92. Compare view: models agree on CAT and inversions within ±1,000 ft (#1043)
+
+**Date:** 2026-11-29 · **Issue:** #1043 · **Related:** #1044
+**Status:** Web compare view; phones follow in #1044
+
+### Context
+
+The compare view now shows how many models agree at each point and altitude
+(texture tiers: all / most / one or a few), counted on the server
+(`analysis/compare_agreement.py`). For icing and clouds, agreement is exact
+overlap. CAT and inversion layers are thin (often a few hundred feet), and two
+models that put the same shear layer 500 ft apart would never overlap, so the
+view would call every CAT layer a one-model opinion.
+
+### Choice
+
+- A model **agrees** with a CAT or inversion interval when it has that layer
+  within **±1,000 ft** of it (`TURBULENCE_TOLERANCE_FT`). The tolerance widens
+  who agrees, not what is drawn: only altitudes where some model really has
+  the layer are painted.
+- The denominator is the models **with data at that point** (out of domain,
+  past the horizon, or no native field for an NWP-only method), so a missing
+  model never reads as disagreement.
+- Tiers: `all` = every model with data, `most` = more than half, `some` = at
+  least one and half or fewer.
+- Colour = the **majority severity**: per-model values sorted descending
+  (absent = 0) at index `floor(N/2)`, the value more than half reach. In a
+  `some` interval that is zero, so the colour is the value every model that
+  has it reaches (one model: its own).
+- Icing adds a dashed outline where the worst model is moderate or above and
+  worse than the colour drawn.
+- Convection counts a model as firing from `low` up; `marginal` does not count
+  (the single-model view does not draw it either).
+
+### Accepted consequence
+
+±1,000 ft is a display judgement, not a verified vertical error of the CAT
+diagnostic. Two genuinely distinct layers whose edges are less than 1,000 ft
+apart count as agreeing. Nothing is graded from this view; advisories are
+unchanged.

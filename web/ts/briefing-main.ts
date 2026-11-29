@@ -1851,6 +1851,14 @@ async function init(): Promise<void> {
         }
       }
 
+      // Agreement is computed on the server for exactly these models (#1043);
+      // the store skips the fetch when it already has (or is fetching) them.
+      const selectedModels = datasets.map((d) => d.model);
+      void store.getState().loadCompareAgreement(selectedModels);
+      const agreementKey = state.currentPack
+        ? `${state.currentPack.fetch_timestamp}|${selectedModels.join(',')}` : null;
+      const agreement = state.compareAgreementKey === agreementKey ? state.compareAgreement : null;
+
       if (datasets.length > 0) {
         // Create/reuse compare renderer
         if (!compareRenderer) {
@@ -1860,16 +1868,16 @@ async function init(): Promise<void> {
         const layer = getComparableLayer(state.vizSettings.compareLayer) ?? null;
         compareRenderer.setModelData(datasets);
         compareRenderer.setCompareLayer(layer);
-        compareRenderer.setBandMode(state.vizSettings.compareBandMode ?? 'consensus-outline');
+        compareRenderer.setAgreement(agreement);
         compareRenderer.setSelectedPointIndex(state.selectedPointIndex ?? -1);
         compareRenderer.render();
 
         // Attach or update compare interaction
         if (compareInteraction) {
-          compareInteraction.update(datasets, layer);
+          compareInteraction.update(datasets, layer, agreement);
         } else {
           compareInteraction = attachCompareInteraction(
-            compareRenderer, datasets, layer, {
+            compareRenderer, datasets, layer, agreement, {
               onSelectPoint: (idx) => store.getState().setSelectedPoint(idx),
             },
           );
@@ -1884,7 +1892,6 @@ async function init(): Promise<void> {
         onLayoutChange: (l) => store.getState().setLayout(l),
         onCompareLayerChange: (layerId) => store.getState().setCompareLayer(layerId),
         onCompareModelToggle: (model, enabled) => store.getState().setCompareModel(model, enabled),
-        onCompareBandModeChange: (mode) => store.getState().setCompareBandMode(mode),
         onThemeChange: (themeId) => store.getState().setVizTheme(themeId, flyfunOverrides()),
         onPresetChange: (presetId) => handlePresetChange(presetId),
       }, availableModels);
@@ -2803,6 +2810,11 @@ async function init(): Promise<void> {
     }
     if (state.selectedModel !== prev.selectedModel) {
       renderPointSections(state);
+      renderVisualization(state);
+    }
+    // The compare view's server agreement landed (#1043): repaint it.
+    if (state.compareAgreement !== prev.compareAgreement && state.vizSettings.layout === 'compare'
+        && state.vizSettings === prev.vizSettings) {
       renderVisualization(state);
     }
     if (state.vizSettings !== prev.vizSettings) {

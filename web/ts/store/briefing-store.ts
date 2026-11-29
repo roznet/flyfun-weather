@@ -4,6 +4,7 @@ import { createStore } from 'zustand/vanilla';
 import type { DataStatus, ElevationProfile, FlightResponse, ForecastSnapshot, LiveLayer, LiveTickEntry, PackMeta, RecapForecast, RecapResponse, RouteAnalysesManifest, WeatherDigest } from './types';
 import type { AltitudeTableResult, RouteAdvisoriesManifest } from '../types/advisories';
 import type { RouteFrontsManifest } from '../types/fronts';
+import type { CompareAgreement } from '../types/compare';
 import type { RouteWindOverlay, TimeOptionsResponse } from '../adapters/api-adapter';
 import type { DisplayMode, Tier } from '../types/metrics';
 import type { VizLayout, VizSettings } from '../visualization/types';
@@ -150,7 +151,6 @@ function loadVizSettings(): VizSettings {
     routeGraphRightMetric: 'temperature',
     compareLayer: 'icing-bands',
     compareModels: {},
-    compareBandMode: 'consensus-outline',
     cloudStyle: 'square',
     mapFrontsVisible: false,
     mapForecastOverlayVisible: true,
@@ -194,6 +194,11 @@ export interface BriefingState {
   snapshot: ForecastSnapshot | null;
   digest: WeatherDigest | null;
   routeAnalyses: RouteAnalysesManifest | null;
+  /** Server-computed model agreement for the compare view (#1043), for the
+   *  model set in `compareAgreementKey`. Fetched on demand in compare layout. */
+  compareAgreement: CompareAgreement | null;
+  /** `<pack timestamp>|<models>` the agreement above (or the fetch in flight) is for. */
+  compareAgreementKey: string | null;
   routeAdvisories: RouteAdvisoriesManifest | null;
   /** Experimental Hewson front-detection artifact (#196). null unless the
    *  "Auto Front Detection" pref was on at generation time. Feeds the route-map
@@ -315,6 +320,9 @@ export interface BriefingState {
   generateDigest: () => Promise<void>;
   sendEmail: () => Promise<void>;
   loadAltAdvisories: () => Promise<void>;
+  /** Fetch the compare-view agreement for `models` unless it is already
+   *  loaded (or loading) for this pack and model set. */
+  loadCompareAgreement: (models: string[]) => Promise<void>;
   computeAltAdvisories: () => Promise<void>;
   toggleAltView: () => void;
   /** Poll the timing-scenario scan for the current pack (backoff, stops on
@@ -352,7 +360,6 @@ export interface BriefingState {
   setObservedRadius: (radiusNm: number | null) => void;
   setCompareLayer: (layerId: string) => void;
   setCompareModel: (model: string, enabled: boolean) => void;
-  setCompareBandMode: (mode: import('../visualization/types').CompareBandMode) => void;
   initCompareModels: (models: string[]) => void;
   /** Set the user's own theme. A hand-picked theme drops any active emulation,
    *  so the caller passes FlyFun's resolved methods exactly as for
@@ -451,6 +458,8 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
   snapshot: null,
   digest: null,
   routeAnalyses: null,
+  compareAgreement: null,
+  compareAgreementKey: null,
   routeAdvisories: null,
   routeFronts: null,
   altAdvisories: null,
@@ -576,7 +585,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
                       : available[0];
       }
       const progress = get().live?.progress;
-      set({ currentPack: pack, snapshot, digest, routeAnalyses, routeAdvisories, routeFronts, elevationProfile, altitudeTable, selectedModel, advisoryAltitudeOverride: null, altAdvisories: null, windOverlay: null, showingAlt: false, selectedPointIndex: null, timeOptions: null, live: null, liveOffline: false, loading: false });
+      set({ currentPack: pack, snapshot, digest, routeAnalyses, compareAgreement: null, compareAgreementKey: null, routeAdvisories, routeFronts, elevationProfile, altitudeTable, selectedModel, advisoryAltitudeOverride: null, altAdvisories: null, windOverlay: null, showingAlt: false, selectedPointIndex: null, timeOptions: null, live: null, liveOffline: false, loading: false });
       // #898: the glance, highlight, storms and ribbon ride only on /live.
       // A full refresh inside the window now writes the new pack's layer
       // before it completes, so the snapshot overlay already carries that
@@ -1511,10 +1520,21 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
     saveVizSettings(updated);
   },
 
-  setCompareBandMode: (mode) => {
-    const updated = { ...get().vizSettings, compareBandMode: mode };
-    set({ vizSettings: updated });
-    saveVizSettings(updated);
+  loadCompareAgreement: async (models: string[]) => {
+    const { flight, currentPack } = get();
+    if (!flight || !currentPack || models.length === 0) return;
+    const key = `${currentPack.fetch_timestamp}|${models.join(',')}`;
+    if (get().compareAgreementKey === key) return;
+    set({ compareAgreementKey: key });
+    try {
+      const agreement = await api.fetchCompareAgreement(flight.id, currentPack.fetch_timestamp, models);
+      // Drop a late answer for a pack or model set the viewer has left.
+      if (get().compareAgreementKey === key) set({ compareAgreement: agreement });
+    } catch {
+      // Keep the key: a pack without route analyses would otherwise be
+      // re-requested on every render. Switching models or packs retries.
+      if (get().compareAgreementKey === key) set({ compareAgreement: null });
+    }
   },
 
   initCompareModels: (models: string[]) => {

@@ -19,6 +19,7 @@ import type {
 } from '../store/types';
 import type { AltitudeTableResult, RouteAdvisoriesManifest } from '../types/advisories';
 import type { RouteFrontsManifest } from '../types/fronts';
+import type { CompareAgreement } from '../types/compare';
 import type { SoundingProfileData } from '../visualization/skewt/types';
 import { API_BASE, apiFetch, redirectToLogin } from '../utils';
 
@@ -583,6 +584,20 @@ export async function fetchRouteAnalyses(
 ): Promise<RouteAnalysesManifest> {
   return apiFetch<RouteAnalysesManifest>(
     `/flights/${encodeURIComponent(flightId)}/packs/${encodeURIComponent(timestamp)}/route-analyses`
+  );
+}
+
+// --- Compare agreement (#1043) ---
+
+/** Server-computed model agreement for the compare view over `models`. */
+export async function fetchCompareAgreement(
+  flightId: string,
+  timestamp: string,
+  models: string[],
+): Promise<CompareAgreement> {
+  const q = encodeURIComponent(models.join(','));
+  return apiFetch<CompareAgreement>(
+    `/flights/${encodeURIComponent(flightId)}/packs/${encodeURIComponent(timestamp)}/compare-agreement?models=${q}`
   );
 }
 

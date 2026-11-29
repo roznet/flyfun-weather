@@ -756,33 +756,33 @@ Single source of truth for all color/opacity functions used by cross-section ban
 
 ## Compare Mode
 
-Fourth layout mode (`'compare'`): renders a single layer across all models simultaneously, highlighting where models agree or disagree. Located in `web/ts/visualization/cross-section/compare-renderer.ts`.
+Fourth layout mode (`'compare'`): one layer across the selected models, showing where they agree. Renderer `web/ts/visualization/cross-section/compare-renderer.ts`, styles and geometry `compare-paint.ts`, readout `compare-interaction.ts`.
 
-### Comparable Layers (`compare-layers.ts`)
+**The server counts, the web paints (#1043).** Agreement comes from `GET /flights/{id}/packs/{ts}/compare-agreement?models=a,b,c` (`weatherbrief.analysis.compare_agreement.build_compare_agreement`, types in `web/ts/types/compare.ts`). The store fetches it on demand in compare layout (`loadCompareAgreement`, keyed by pack + model list) and the renderer draws nothing for the layer until it lands. No tier, ratio, majority or envelope is computed on the client, so iOS/Android (#1044) can draw the same picture from the same payload.
 
-Two types of comparable layers:
-- **Band layers**: clouds (DD/NWP), icing (Ogimet-DD/NWP, SFIP), CAT, inversions, convective — use zone data from `compare-zone-access.ts`
-- **Line layers**: freezing level, −10°C, −20°C, LCL, LFC, EL — use `lineAccessor` to extract altitude values; rendered as min/max envelope + mean line
+### Payload
 
-### Band Rendering Modes (`CompareBandMode`)
+- `bands[layerId][i]`: per route point (manifest order), `with_data`, `no_data` (models with no data here: out of domain, past horizon, no native field), and `intervals`: `{base_ft, top_ft, with_data, agree, tier, severity, worst, by_model, worse_outline?}`. Convection points add `by_model` (each model's risk), `firing`, `most_fire`, `majority_risk`.
+- `lines[layerId][i]`: `{with_data, min_ft, max_ft, mean_ft}` for the level lines.
+- Rules (tier thresholds, majority severity, ±1,000 ft CAT/inversion tolerance, marginal convection not counting) live only in the Python module; rationale in meteorology-decisions §92.
 
-| Mode | Technique | Agreement signal |
-|------|-----------|-----------------|
-| **Overlay** | Each model's hatched layer drawn at `2.0/N` alpha on offscreen canvas, composited onto main | Overlapping areas compound darker naturally |
-| **Overlay Soft** | Each model's zones drawn as feathered gradient fills (`1.4/N` alpha, 15% edge feather) directly on canvas | Soft fills compound where models overlap — denser = more agreement; GRAMET-like aesthetic |
-| **Consensus** | Sweep-line merges zones across models into consensus intervals; fill alpha = `0.08 + 0.82 × ratio²` | Non-linear: single-model areas faint, full-agreement vivid |
-| **Consensus+Outlines** | Same as consensus, plus per-model zone boundary lines in distinct colors from `theme.compareModelColors` | Consensus fill + colored outlines show each model's exact boundaries |
+### Drawing
 
-### Consensus Fill Alpha Curve
+One channel per question: **colour = what the models say** (the single-model scales: `nwpCloudFill`, `icingRiskColor`, `theme.sfipIcing`, `catRiskColor`, convective `hatchColor`), **texture = how many agree**.
 
-`alpha = 0.08 + 0.82 × ratio²` where `ratio = agreeing_models / total_models`. With 3 models:
-- 1/3 agreement → alpha ≈ 0.17 (faint wash)
-- 2/3 agreement → alpha ≈ 0.44 (moderate)
-- 3/3 agreement → alpha ≈ 0.90 (vivid)
+| Tier | Clouds / icing | CAT / inversions (hue ramp) |
+|---|---|---|
+| `all` | solid fill + crisp edge | alpha 0.85 + edge |
+| `most` | diagonal stripes (~50% area) | alpha 0.48 |
+| `some` | sparse dots (clouds) / thin hatch (icing), dotted edge | alpha 0.18 + dashed edge |
 
-### Layer Base Colors
+- Icing: dashed dark outline (`WORST_OUTLINE`) on intervals with `worse_outline`.
+- Convection: tier-textured tower per point column, full-height `bgWash` only where `most_fire`, and one 6 px strip per model along the top (`stripColor` of that model's risk, grey for no data), named once under the strips.
+- Level lines: min/max band + mean line from `lines`.
+- **Flat cells, not smoothed.** Each interval is a rectangle over its point's column (midpoint to midpoint). Interval stacks split differently at every point, and interpolating between them drew sawtooth tapers that looked like weather structure.
+- Legend: three swatches (all / most / one or a few) plus the worst-case outline line for icing, in `renderCompareControls` (`panel.ts`).
 
-Consensus and overlay-soft modes use a single base RGB per layer from the theme. Both DD and NWP cloud layers use `theme.nwpClouds.brightRgb` for consistent appearance.
+The old four `CompareBandMode` modes (overlay, overlay soft, consensus, consensus + per-model outlines) and the client-side `buildConsensusIntervals` are gone; `theme.compareModelColors` is no longer used here (still used by the Skew-T compare).
 
 ## Gotchas
 
