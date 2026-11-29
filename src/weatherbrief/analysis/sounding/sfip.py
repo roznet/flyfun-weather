@@ -2,17 +2,35 @@
 
 Fuzzy-logic membership functions combined with weights to produce a 0–100
 icing potential index. Two variants: SFIP_O (full, with CLW data from GFS)
-and SFIP_4 (proxy, using dewpoint depression + NWP cloud cover).
+and a proxy (dewpoint depression + NWP cloud cover). The legacy code called
+the proxy "SFIP_4"; it is not the paper's SFIP4 (which uses real CLW).
 
 References:
-  - Belo-Pereira (2015). Comparison of in-flight aircraft icing algorithms.
+  - Belo-Pereira (2015). Comparison of in-flight aircraft icing algorithms
+    based on ECMWF forecasts. Meteorol. Appl. 22:705-715.
   - Morcrette et al. (2019). Development and evaluation of in-flight icing
     index forecast for aviation.
+
+Two formulations, picked by ``WB_SFIP`` (#1049, meteorology-decisions §93):
+
+- ``legacy`` (the default until the corpus and PIREP replay has run): the
+  additive form below, ``0.35·M_T + 0.15·M_RH + 0.35·M_CLW + 0.15·M_VV``. Its
+  weights, CLW curve and thresholds are not the paper's and call nearly every
+  saturated supercooled level SEVERE.
+- ``paper``: Belo-Pereira (2015) eq. 3, temperature multiplying the rest:
+  SFIPO ``M_T × (0.35·M_RH + 0.20·M_ω + 0.45·M_CLW)`` (M_ω = 0 when the model
+  has no omega), and SFIP2 ``M_T × M_RH`` (capped at MODERATE) when it has no
+  cloud water. M_CLW and M_ω follow the paper's Figure 4, thresholds its
+  Table 7. M_T and M_RH stay ours. The paper's SFIP4 (0.55·RH + 0.45·CLW) is
+  not used for no-omega models: with its 0.50 severe threshold, saturated air
+  alone (0.55) would be SEVERE, the over-call this switch exists to fix.
 """
 
 from __future__ import annotations
 
+import logging
 import math
+import os
 
 from weatherbrief.analysis.sounding.icing_common import (
     group_icing_levels,
@@ -35,16 +53,55 @@ _W_RH_FULL = 0.15
 _W_CLW_FULL = 0.35
 _W_VV_FULL = 0.15
 
-# --- SFIP_4 weights (proxy variant, without CLW) ---
+# --- Legacy proxy weights (no CLW; not the paper's SFIP4) ---
 _W_T_PROXY = 0.40
 _W_RH_PROXY = 0.25
 _W_CLW_PROXY = 0.25
 _W_VV_PROXY = 0.10
 
-# --- GA-tuned severity thresholds ---
+# --- GA-tuned severity thresholds (legacy) ---
 _SFIP_NONE = 15.0
 _SFIP_LIGHT = 30.0
 _SFIP_MODERATE = 55.0
+
+logger = logging.getLogger(__name__)
+
+# ── Formulation switch (#1049) ───────────────────────────────────────
+
+SFIP_MODE_ENV = "WB_SFIP"
+SFIP_MODES = ("legacy", "paper")
+_warned_sfip_modes: set[str] = set()
+
+
+def sfip_mode() -> str:
+    """``paper`` or ``legacy`` (the default, and any other value)."""
+    mode = os.environ.get(SFIP_MODE_ENV, "").strip().lower()
+    if mode in SFIP_MODES:
+        return mode
+    if mode and mode not in _warned_sfip_modes:
+        # Called per level: warn once per bad value, not per call.
+        _warned_sfip_modes.add(mode)
+        logger.warning("%s=%r is not legacy or paper: using legacy", SFIP_MODE_ENV, mode)
+    return "legacy"
+
+
+# --- Paper weights (Belo-Pereira 2015, Table 3), applied inside M_T × (...) ---
+# SFIPO. Without omega the ω term is 0 (neutral), not re-weighted.
+_P_O_RH, _P_O_VV, _P_O_CLW = 0.35, 0.20, 0.45
+
+# --- Paper thresholds (Table 7, the TSS-maximising ones), 0–100 scale ---
+# LIGHT starts at the paper's trace-or-greater, MODERATE at moderate-or-
+# greater, SEVERE at severe. ``None`` = the variant never reaches that tier.
+_PAPER_THRESHOLDS: dict[str, tuple[float, float, float | None]] = {
+    "sfipo": (25.0, 35.0, 55.0),
+    # SFIP2 (T and RH only): the paper finds T–RH cannot separate
+    # moderate-or-greater icing, so it is capped at MODERATE.
+    "sfip2": (45.0, 80.0, None),
+}
+
+# Paper M_CLW: linear from 0 to 1 at this mixing ratio (99th percentile of
+# moderate-or-greater icing reports in the paper's ECMWF sample).
+_PAPER_CLW_FULL_G_KG = 0.4
 
 
 # ── Membership functions ─────────────────────────────────────────────
@@ -172,6 +229,35 @@ def membership_vv(omega_pa_s: float | None) -> float:
         return -0.3
 
 
+def membership_clw_paper(clw_g_kg: float) -> float:
+    """Belo-Pereira (2015) Fig. 4d: linear from 0 to 1 at 0.4 g/kg."""
+    if clw_g_kg <= 0.0:
+        return 0.0
+    return min(1.0, clw_g_kg / _PAPER_CLW_FULL_G_KG)
+
+
+def membership_vv_paper(omega_pa_s: float | None) -> float:
+    """Belo-Pereira (2015) Fig. 4c, omega in Pa/s (negative = ascent).
+
+    1 at ω ≤ −0.5, linear to 0 at ω = 0, linear to −0.4 at ω = +1, −0.4 beyond.
+    ``None`` (no omega) is 0: neutral, neither ascent nor subsidence.
+    """
+    if omega_pa_s is None:
+        return 0.0
+    if omega_pa_s <= -0.5:
+        return 1.0
+    if omega_pa_s <= 0.0:
+        return -omega_pa_s / 0.5
+    if omega_pa_s <= 1.0:
+        return -0.4 * omega_pa_s
+    return -0.4
+
+
+def paper_formulation(variant: str) -> str:
+    """Which paper version a variant uses: ``sfipo`` (CLW) or ``sfip2`` (no CLW)."""
+    return "sfip2" if variant.startswith("proxy") else "sfipo"
+
+
 def glaciation_factor(clw_g_kg: float, icmr_g_kg: float, temperature_c: float | None = None) -> float:
     """Liquid fraction multiplier — delegates to ``icing_common.glaciation_factor``."""
     from weatherbrief.analysis.sounding.icing_common import glaciation_factor as _glac
@@ -221,8 +307,11 @@ def compute_sfip_level(
     omega_pa_s: float | None,
     cloud_cover_at_band: float,
     clw_interpolated: bool = False,
+    mode: str | None = None,
 ) -> tuple[float, float, str, str]:
     """Compute SFIP for a single pressure level.
+
+    ``mode`` is ``legacy`` or ``paper``; ``None`` reads ``WB_SFIP``.
 
     Returns (sfip_raw, sfip_100, severity_str, variant_str).
     Temperature gating: returns zeros outside [0, -25]°C.
@@ -259,6 +348,16 @@ def compute_sfip_level(
 
     m_t = membership_temperature(temperature_c)
     m_rh = membership_rh(rh_pct)
+
+    if (mode or sfip_mode()) == "paper":
+        sfip_value = _paper_value(
+            m_t, m_rh, clw_g_kg, icmr_g_kg, omega_pa_s, temperature_c, variant,
+        )
+        sfip_raw = max(0.0, min(1.0, sfip_value))
+        sfip_100 = round(sfip_raw * 100.0, 1)
+        severity = sfip_to_risk(sfip_100, variant=variant, mode="paper").value.upper()
+        return sfip_raw, sfip_100, severity, variant
+
     m_vv = membership_vv(omega_pa_s)
 
     if clw_g_kg is not None:
@@ -274,7 +373,7 @@ def compute_sfip_level(
             + _W_VV_FULL * m_vv
         )
     else:
-        # Proxy variant (SFIP_4)
+        # Legacy proxy variant (not the paper's SFIP4)
         m_clw_p = membership_clw_proxy(dewpoint_depression_c, rh_pct, cloud_cover_at_band)
         sfip_value = (
             _W_T_PROXY * m_t
@@ -285,16 +384,53 @@ def compute_sfip_level(
 
     sfip_raw = max(0.0, min(1.0, sfip_value))
     sfip_100 = round(sfip_raw * 100.0, 1)
-    severity = sfip_to_risk(sfip_100).value.upper()
+    severity = sfip_to_risk(sfip_100, mode="legacy").value.upper()
 
     return sfip_raw, sfip_100, severity, variant
+
+
+def _paper_value(
+    m_t: float,
+    m_rh: float,
+    clw_g_kg: float | None,
+    icmr_g_kg: float | None,
+    omega_pa_s: float | None,
+    temperature_c: float,
+    variant: str,
+) -> float:
+    """Belo-Pereira (2015) eq. 3: M_T multiplies the weighted sum."""
+    form = paper_formulation(variant)
+    if form == "sfip2":
+        return m_t * m_rh
+    assert clw_g_kg is not None  # sfipo is the CLW formulation
+    m_clw = membership_clw_paper(clw_g_kg)
+    if icmr_g_kg is not None and icmr_g_kg > 0:
+        m_clw *= glaciation_factor(clw_g_kg, icmr_g_kg, temperature_c)
+    m_vv = membership_vv_paper(omega_pa_s)
+    return m_t * (_P_O_RH * m_rh + _P_O_VV * m_vv + _P_O_CLW * m_clw)
 
 
 # ── Severity mapping ─────────────────────────────────────────────────
 
 
-def sfip_to_risk(sfip_100: float) -> IcingRisk:
-    """Map SFIP 0–100 to IcingRisk using GA-tuned thresholds."""
+def sfip_to_risk(
+    sfip_100: float, variant: str = "full", mode: str | None = None,
+) -> IcingRisk:
+    """Map SFIP 0–100 to IcingRisk.
+
+    ``legacy``: one GA-tuned set (15 / 30 / 55) for every variant. ``paper``:
+    the variant's Table 7 thresholds (``_PAPER_THRESHOLDS``). ``mode=None``
+    reads ``WB_SFIP``.
+    """
+    if (mode or sfip_mode()) == "paper":
+        light, moderate, severe = _PAPER_THRESHOLDS[paper_formulation(variant)]
+        if severe is not None and sfip_100 >= severe:
+            return IcingRisk.SEVERE
+        if sfip_100 >= moderate:
+            return IcingRisk.MODERATE
+        if sfip_100 >= light:
+            return IcingRisk.LIGHT
+        return IcingRisk.NONE
     if sfip_100 >= _SFIP_MODERATE:
         return IcingRisk.SEVERE
     if sfip_100 >= _SFIP_LIGHT:
@@ -354,6 +490,7 @@ def assess_sfip_zones(
 
     dd_clouds = dd_cloud_layers or []
     nwp_clouds = nwp_cloud_layers or []
+    mode = sfip_mode()
 
     # Compute SFIP for each level
     sfip_levels: list[tuple[DerivedLevel, IcingType, IcingRisk, float]] = []
@@ -386,6 +523,7 @@ def assess_sfip_zones(
             omega_pa_s=lv.omega_pa_s,
             cloud_cover_at_band=cloud_cover,
             clw_interpolated=lv.clw_interpolated,
+            mode=mode,
         )
 
         # Store on level
@@ -397,7 +535,7 @@ def assess_sfip_zones(
         if sfip_100 <= 0:
             continue
 
-        risk = sfip_to_risk(sfip_100)
+        risk = IcingRisk(severity.lower())
         if risk == IcingRisk.NONE:
             continue
 

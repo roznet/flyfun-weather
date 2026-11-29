@@ -8661,3 +8661,53 @@ view would call every CAT layer a one-model opinion.
 diagnostic. Two genuinely distinct layers whose edges are less than 1,000 ft
 apart count as agreeing. Nothing is graded from this view; advisories are
 unchanged.
+
+## 93. SFIP realigned with Belo-Pereira (2015), behind `WB_SFIP` (#1049)
+
+**Date:** 2026-11-29 · **Issue:** #1049 · **Status:** `legacy` by default until the replay
+
+### Context
+
+SFIP called nearly every saturated supercooled level SEVERE. A review against
+the source (Belo-Pereira 2015, Meteorol. Appl. 22:705, eq. 3, Fig. 4, Tables 3
+and 7) found two departures doing most of it: temperature was added as a
+weighted term (0.35·M_T) instead of multiplying the rest, and the CLW curve
+reached 0.3 at 0.01 g/kg where the paper's linear curve gives 0.025. A
+saturated level at -5..-14 °C started at 0.49 before any liquid; about
+0.006 g/kg of CLW then made it SEVERE. The thresholds alone were not the cause
+(severe 0.55 in both). On a synthetic set of in-cloud supercooled levels:
+57 % SEVERE legacy, 13 % faithful SFIPO.
+
+### Decision
+
+`WB_SFIP=paper` (`analysis/sounding/sfip.py`):
+
+- SFIPO `M_T × (0.35·M_RH + 0.20·M_ω + 0.45·M_CLW)`; no omega → M_ω = 0.
+- M_CLW linear to 1 at 0.4 g/kg; M_ω the paper's curve (1 at ≤ -0.5 Pa/s,
+  -0.4 at +1 Pa/s).
+- Thresholds from Table 7: LIGHT at trace-or-greater 0.25, MODERATE 0.35,
+  SEVERE 0.55.
+- No cloud water: SFIP2 `M_T × M_RH`, LIGHT 0.45, MODERATE 0.80, capped at
+  MODERATE, because the paper finds T and RH alone cannot separate
+  moderate-or-greater icing.
+- Kept ours: M_T (stricter than the paper below -14 °C) and M_RH, the in-cloud
+  gate, CLW ≤ 0 → NONE, dry-bulb icing type.
+
+Rejected: the paper's SFIP4 for no-omega models (0.55·RH + 0.45·CLW, severe at
+0.50), because saturated air alone scores 0.55 = SEVERE. Rejected: changing
+only the thresholds (moves almost nothing).
+
+### What still holds
+
+SFIP is a likelihood score. The paper's severity skill is weak (moderate-or-
+greater ROC area 0.64) and its thresholds maximise TSS, so even the paper
+version calls saturated supercooled cloud MODERATE readily. SFIP grades the
+icing card only for `icing_method = sfip_nwp` profiles; elsewhere it is the
+cross-section band, Skew-T panel and compare layer.
+
+### Going live
+
+Replay on the Mac with both values: `scripts/sfip_replay_compare.py` (corpus
+and staging) and `scripts/icing_pirep_collector.py score` (US PIREPs, #1003).
+Flip to `paper` on the droplet if SEVERE drops sharply without SFIP's TSS
+falling, then record the numbers here.

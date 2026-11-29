@@ -105,6 +105,16 @@ Per-level index stored in `icing_index_nwp` (separate from `icing_index` used by
 
 **Variant naming:** `full`, `full_no_vv`, `interp`, `interp_no_vv`, `proxy`, `proxy_no_vv`
 
+**Two formulations, `WB_SFIP` (#1049, meteorology-decisions §93).** The table above is `legacy`, the default. Its weights, CLW curve (0.3 at 0.01 g/kg, 1.0 at 0.2) and thresholds (15 / 30 / 55) are not the source paper's, and together they put nearly every saturated supercooled level at SEVERE. `WB_SFIP=paper` follows Belo-Pereira (2015):
+
+| Variant | Formula | LIGHT / MODERATE / SEVERE |
+|---|---|---|
+| full, interp (CLW, omega) | SFIPO `M_T × (0.35·M_RH + 0.20·M_ω + 0.45·M_CLW)` | 25 / 35 / 55 |
+| full_no_vv, interp_no_vv | same, M_ω = 0 (neutral) | 25 / 35 / 55 |
+| proxy, proxy_no_vv (no CLW) | SFIP2 `M_T × M_RH` | 45 / 80 / never (capped at MODERATE) |
+
+M_CLW is linear 0 to 1 at 0.4 g/kg (glaciation factor still applied), M_ω is 1 at ω ≤ -0.5 Pa/s, 0 at 0, -0.4 at +1 Pa/s. M_T and M_RH stay ours. Both modes keep the in-cloud gate and CLW ≤ 0 → NONE. The paper's own no-omega SFIP4 (0.55·RH + 0.45·CLW, severe at 0.50) is not used: saturated air alone would be SEVERE. `scripts/sfip_replay_compare.py` replays stored packs under both; `WB_SFIP=paper scripts/icing_pirep_collector.py score` scores against US PIREPs. Gotcha: the legacy code called its proxy "SFIP_4", which is not the paper's SFIP4.
+
 ---
 
 ## Shared Utilities (`icing_common.py`)
