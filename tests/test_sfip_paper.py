@@ -1,7 +1,8 @@
 """SFIP ``WB_SFIP=paper``: Belo-Pereira (2015) formulation (#1049, §93).
 
-Expected values come from the paper (eq. 3, Fig. 4, Tables 3 and 7) and the
-membership curves we keep (``membership_temperature``, ``membership_rh``).
+Expected values come from the paper (eq. 3, Fig. 4, Tables 3 and 7): paper mode
+uses the paper's own M_T and M_RH (``membership_temperature_paper``,
+``membership_rh_paper``); legacy keeps ours.
 """
 
 import logging
@@ -13,6 +14,8 @@ from weatherbrief.analysis.sounding.sfip import (
     assess_sfip_zones,
     compute_sfip_level,
     membership_clw_paper,
+    membership_rh_paper,
+    membership_temperature_paper,
     membership_vv_paper,
     paper_formulation,
     sfip_mode,
@@ -27,12 +30,52 @@ def _clean_env(monkeypatch):
     sfip._warned_sfip_modes.clear()
 
 
-def _level(mode, *, t=-8.0, rh=98.0, dd=0.3, clw=0.05, icmr=None, omega=-0.2):
+def _level(mode, *, t=-8.0, rh=98.0, dd=0.3, clw=0.05, icmr=None, omega=-0.2, alt=None):
     return compute_sfip_level(
         temperature_c=t, rh_pct=rh, dewpoint_depression_c=dd,
         clw_g_kg=clw, icmr_g_kg=icmr, omega_pa_s=omega,
-        cloud_cover_at_band=90.0, mode=mode,
+        cloud_cover_at_band=90.0, mode=mode, altitude_ft=alt,
     )
+
+
+# ── the paper's M_T and M_RH (Fig. 4) ────────────────────────────────
+
+
+@pytest.mark.parametrize("t, above, low", [
+    (1.0, 0.0, 0.0), (0.8, 0.0, 0.0), (0.4, 0.1, 0.5), (0.0, 0.2, 1.0),
+    (-2.25, 0.6, 1.0), (-4.5, 1.0, 1.0), (-12.0, 1.0, 1.0),
+    (-20.0, 0.5, 0.5), (-28.0, 0.0, 0.0),
+])
+def test_paper_temperature_curve(t, above, low):
+    assert membership_temperature_paper(t, 8000.0) == pytest.approx(above)
+    assert membership_temperature_paper(t) == pytest.approx(above)  # unknown altitude: above FL50
+    assert membership_temperature_paper(t, 3000.0) == pytest.approx(low)
+
+
+@pytest.mark.parametrize("rh, above, low", [
+    (60.0, 0.0, 0.0), (80.0, 0.37, 0.37), (85.0, 0.53, 0.53), (90.0, 0.75, 0.75),
+    (95.0, 1.0, 0.75 + 0.25 * 5 / 7), (97.0, 1.0, 1.0), (100.0, 1.0, 1.0),
+])
+def test_paper_rh_curve(rh, above, low):
+    assert membership_rh_paper(rh, 8000.0) == pytest.approx(above)
+    assert membership_rh_paper(rh, 3000.0) == pytest.approx(low)
+
+
+def test_paper_scores_near_freezing_below_fl50_only():
+    # -0.5 °C, saturated, CLW 0.1, ω -0.2: M_T 1 at 3,000 ft, 0.29 at 8,000 ft.
+    low = _level("paper", t=-0.5, rh=100.0, clw=0.1, alt=3000.0)
+    high = _level("paper", t=-0.5, rh=100.0, clw=0.1, alt=8000.0)
+    assert low[2] == "MODERATE"  # 0.35 + 0.08 + 0.1125 = 0.5425
+    assert high[2] == "NONE"
+    assert _level("legacy", t=-0.5, rh=100.0, clw=0.1, alt=3000.0)[1] == _level(
+        "legacy", t=-0.5, rh=100.0, clw=0.1, alt=8000.0)[1]  # legacy ignores altitude
+
+
+def test_paper_range_reaches_above_zero_and_below_minus_25():
+    assert _level("paper", t=0.4, rh=100.0, clw=0.2, alt=3000.0)[1] > 0
+    assert _level("paper", t=-26.0, rh=100.0, clw=0.4, omega=-1.0)[1] > 0
+    assert _level("legacy", t=0.4, rh=100.0, clw=0.2)[1] == 0
+    assert _level("legacy", t=-26.0, rh=100.0, clw=0.4, omega=-1.0)[1] == 0
 
 
 # ── the switch ───────────────────────────────────────────────────────
@@ -120,12 +163,12 @@ def test_legacy_thresholds_unchanged():
 
 
 def test_stratiform_deck_moderate_not_severe():
-    # M_T(-8)=1, M_RH(98)=0.96, M_ω(-0.2)=0.4, M_CLW(0.05)=0.125
-    # paper: 0.35*0.96 + 0.20*0.4 + 0.45*0.125 = 0.4723
-    # legacy: 0.35 + 0.15*0.96 + 0.35*0.7 = 0.739
+    # paper: M_T(-8)=1, M_RH(98)=1, M_ω(-0.2)=0.4, M_CLW(0.05)=0.125
+    #   0.35 + 0.20*0.4 + 0.45*0.125 = 0.48625
+    # legacy (our M_RH(98)=0.96): 0.35 + 0.15*0.96 + 0.35*0.7 = 0.739
     _, paper100, paper_sev, _ = _level("paper")
     _, legacy100, legacy_sev, _ = _level("legacy")
-    assert paper100 == pytest.approx(47.2, abs=0.1)
+    assert paper100 == pytest.approx(48.6, abs=0.1)
     assert paper_sev == "MODERATE"
     assert legacy100 == pytest.approx(73.9, abs=0.1)
     assert legacy_sev == "SEVERE"
@@ -145,9 +188,12 @@ def test_subsidence_lowers_the_score():
 
 
 def test_temperature_multiplies_everything():
-    # M_T(-20) = exp(-0.4*6) ≈ 0.0907: even a wet saturated level is faint.
+    # Paper M_T(-20) = 0.5 halves a level that is otherwise 1.0; M_T(-27) = 1/16.
     _, v, sev, _ = _level("paper", t=-20.0, rh=100.0, clw=0.4, omega=-1.0)
-    assert v == pytest.approx(0.0907 * 100.0, abs=0.2)
+    assert v == pytest.approx(50.0, abs=0.1)
+    assert sev == "MODERATE"
+    _, v, sev, _ = _level("paper", t=-27.0, rh=100.0, clw=0.4, omega=-1.0)
+    assert v == pytest.approx(6.2, abs=0.1)
     assert sev == "NONE"
 
 
@@ -177,10 +223,10 @@ def test_clw_zero_still_none():
 
 
 def test_proxy_saturated_capped_at_moderate():
-    # SFIP2 = M_T * M_RH = 1 * 0.98
+    # SFIP2 = M_T * M_RH = 1 * 1 (paper M_RH saturates at 95 %)
     _, v, sev, variant = _level("paper", rh=99.0, clw=None, omega=None)
     assert variant == "proxy_no_vv"
-    assert v == pytest.approx(98.0, abs=0.1)
+    assert v == pytest.approx(100.0, abs=0.1)
     assert sev == "MODERATE"
     assert _level("legacy", rh=99.0, clw=None, omega=None)[2] == "SEVERE"
 

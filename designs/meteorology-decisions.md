@@ -8690,8 +8690,13 @@ saturated level at -5..-14 °C started at 0.49 before any liquid; about
 - No cloud water: SFIP2 `M_T × M_RH`, LIGHT 0.45, MODERATE 0.80, capped at
   MODERATE, because the paper finds T and RH alone cannot separate
   moderate-or-greater icing.
-- Kept ours: M_T (stricter than the paper below -14 °C) and M_RH, the in-cloud
-  gate, CLW ≤ 0 → NONE, dry-bulb icing type.
+- M_T and M_RH: the paper's Fig. 4 curves (since 2026-11-29, see "Paper
+  curves" below; the first version kept ours). M_T 0 at +0.8 °C, 0.2 at 0,
+  1 from -4.5 to -12, linear to 0 at -28; at or below FL50 (5,000 ft MSL
+  here) the plateau runs up to 0 °C. M_RH 0 at 60 %, 0.75 at 90, 1 at 95 %
+  (97 % at or below FL50). Paper mode scores +0.8 to -28 °C.
+- Kept ours (stricter than the paper): the in-cloud gate, CLW ≤ 0 → NONE,
+  the glaciation factor on CLW, dry-bulb icing type.
 
 Rejected: the paper's SFIP4 for no-omega models (0.55·RH + 0.45·CLW, severe at
 0.50), because saturated air alone scores 0.55 = SEVERE. Rejected: changing
@@ -8743,3 +8748,39 @@ water (81 of 96 points): a run difference, not a formula one. One method
 difference: supercooled cloud at -0.5..-1 °C (800 hPa, RH 95 %, CLW 0.02 g/kg)
 is MODERATE on Windy and NONE for us, because M_T is 0.2–0.4 there and the
 paper form multiplies by it.
+
+### Paper curves (2026-11-29)
+
+The first paper mode kept our M_T and M_RH, and the PIREP score showed what
+that cost once M_T multiplies: below -14 °C our M_T (0.30 at -17, 0.09 at -20)
+cut SFIP to 11 % POD (legacy 36 %), and 150 of the 333 icing reports paper
+stopped flagging were there. Decision (owner, 2026-11-29): `WB_SFIP=paper`
+follows the paper in full on the curves too — Fig. 4 M_T and M_RH with the
+FL50 split, scored from +0.8 to -28 °C (`membership_temperature_paper`,
+`membership_rh_paper`; `compute_sfip_level` takes `altitude_ft`).
+
+US PIREPs, same 14 days, known altitude, nearest column:
+
+| | POD | false | skill (95 %) | mod+ on NEG / LGT / MOD | SEVERE share of flags |
+|---|---|---|---|---|---|
+| legacy | 53 % | 32 % | +0.21 (+0.17..+0.25) | 31 / 52 / 55 % | 86 % |
+| paper, our curves | 42 % | 23 % | +0.19 (+0.15..+0.22) | 18 / 37 / 40 % | 46 % |
+| paper, paper curves | 46 % | 25 % | +0.20 (+0.16..+0.24) | 22 / 40 / 46 % | 50 % |
+
+By model temperature (skill; MOD reports called mod+), legacy → paper curves:
+0..-2 °C +0.16 → +0.09 (50 → 32 %, n = 172 icing / 133 NEG); -2..-5 +0.25 →
++0.24; -5..-14 +0.25 → +0.25; -14..-20 +0.14 → +0.13 (34 → 22 %; with our
+curves it was +0.07 and 5 %).
+
+Replay with the paper curves, in-cloud supercooled levels SEVERE legacy →
+paper: corpus ECMWF 61 → 0 %, GFS 23 → 3 %, ICON 26 → 18 %, Météo-France
+76 → 0 %; staging ECMWF 37 → 4 %, GFS 13 → 1 %, ICON 14 → 3 %, Météo-France,
+UKMO and GEM → 0 %. Staging cruise band: 127 of 868 pack × model worst grades
+change, 4 of them upward. Windy level check (above): SEVERE at 700 / 600 hPa
+9 / 8 % (Windy 1 / 0 %, legacy 18 / 20 %).
+
+Known limit: just below freezing above FL50 the paper's own M_T is small
+(0.2 at 0 °C, 0.38 at -1 °C), so supercooled cloud at 0..-2 °C scores low
+(skill +0.09 against legacy's +0.16 on a small sample). That is the method,
+not our implementation. The gates stay stricter than the paper: in-cloud
+gate, CLW ≤ 0 → NONE, glaciation factor on CLW.

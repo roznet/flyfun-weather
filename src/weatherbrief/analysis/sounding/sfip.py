@@ -229,6 +229,55 @@ def membership_vv(omega_pa_s: float | None) -> float:
         return -0.3
 
 
+#: FL50 split in the paper's M_T and M_RH (Fig. 4): at or below it the M_T
+#: plateau runs up to 0 °C and M_RH saturates at 97 % instead of 95 %. Applied
+#: to the level's altitude (ft MSL), not pressure altitude.
+_PAPER_LOW_FT = 5000.0
+
+
+def _paper_low(altitude_ft: float | None) -> bool:
+    return altitude_ft is not None and altitude_ft <= _PAPER_LOW_FT
+
+
+def membership_temperature_paper(t_celsius: float, altitude_ft: float | None = None) -> float:
+    """Belo-Pereira (2015) Fig. 4 M_T, read off the plot.
+
+    Above FL50: 0 at +0.8 °C, 0.2 at 0 °C, 1 from -4.5 to -12 °C, linear to 0
+    at -28 °C. At or below FL50 the plateau runs up to 0 °C (then 0 at +0.8).
+    ``altitude_ft`` None means above FL50.
+    """
+    t = t_celsius
+    if t >= 0.8 or t <= -28.0:
+        return 0.0
+    if t <= -12.0:
+        return (t + 28.0) / 16.0
+    if _paper_low(altitude_ft):
+        return 1.0 if t <= 0.0 else (0.8 - t) / 0.8
+    if t <= -4.5:
+        return 1.0
+    if t <= 0.0:
+        return 0.2 + 0.8 * (-t) / 4.5
+    return 0.2 * (0.8 - t) / 0.8
+
+
+#: (RH %, M_RH) breakpoints of the paper's M_RH above FL50; at or below FL50 the
+#: last point moves to 97 %.
+_PAPER_RH_POINTS = ((60.0, 0.0), (80.0, 0.37), (85.0, 0.53), (90.0, 0.75), (95.0, 1.0))
+
+
+def membership_rh_paper(rh_percent: float, altitude_ft: float | None = None) -> float:
+    """Belo-Pereira (2015) Fig. 4 M_RH, read off the plot (piecewise linear)."""
+    pts = list(_PAPER_RH_POINTS)
+    if _paper_low(altitude_ft):
+        pts[-1] = (97.0, 1.0)
+    if rh_percent <= pts[0][0]:
+        return 0.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if rh_percent <= x1:
+            return y0 + (y1 - y0) * (rh_percent - x0) / (x1 - x0)
+    return 1.0
+
+
 def membership_clw_paper(clw_g_kg: float) -> float:
     """Belo-Pereira (2015) Fig. 4d: linear from 0 to 1 at 0.4 g/kg."""
     if clw_g_kg <= 0.0:
@@ -308,13 +357,17 @@ def compute_sfip_level(
     cloud_cover_at_band: float,
     clw_interpolated: bool = False,
     mode: str | None = None,
+    altitude_ft: float | None = None,
 ) -> tuple[float, float, str, str]:
     """Compute SFIP for a single pressure level.
 
     ``mode`` is ``legacy`` or ``paper``; ``None`` reads ``WB_SFIP``.
+    ``altitude_ft`` (ft MSL) selects the paper curves' FL50 branch; None reads
+    as above FL50. Legacy ignores it.
 
     Returns (sfip_raw, sfip_100, severity_str, variant_str).
-    Temperature gating: returns zeros outside [0, -25]°C.
+    Temperature gating: legacy returns zeros outside [0, -25]°C; paper
+    outside the paper's M_T range (+0.8 to -28 °C).
 
     Variant values:
       - ``"full"``: CLW from GRIB2, omega available
@@ -332,8 +385,13 @@ def compute_sfip_level(
     else:
         variant = "proxy" if has_vv else "proxy_no_vv"
 
+    paper = (mode or sfip_mode()) == "paper"
+
     # Temperature gating
-    if temperature_c >= 0.0 or temperature_c < -25.0:
+    if paper:
+        if temperature_c >= 0.8 or temperature_c <= -28.0:
+            return 0.0, 0.0, "NONE", variant
+    elif temperature_c >= 0.0 or temperature_c < -25.0:
         return 0.0, 0.0, "NONE", variant
 
     # Cloud gating for full variant: no measured liquid water → no icing.
@@ -346,10 +404,9 @@ def compute_sfip_level(
     if clw_g_kg is not None and clw_g_kg <= 0:
         return 0.0, 0.0, "NONE", variant
 
-    m_t = membership_temperature(temperature_c)
-    m_rh = membership_rh(rh_pct)
-
-    if (mode or sfip_mode()) == "paper":
+    if paper:
+        m_t = membership_temperature_paper(temperature_c, altitude_ft)
+        m_rh = membership_rh_paper(rh_pct, altitude_ft)
         sfip_value = _paper_value(
             m_t, m_rh, clw_g_kg, icmr_g_kg, omega_pa_s, temperature_c, variant,
         )
@@ -357,6 +414,9 @@ def compute_sfip_level(
         sfip_100 = round(sfip_raw * 100.0, 1)
         severity = sfip_to_risk(sfip_100, variant=variant, mode="paper").value.upper()
         return sfip_raw, sfip_100, severity, variant
+
+    m_t = membership_temperature(temperature_c)
+    m_rh = membership_rh(rh_pct)
 
     # Legacy ω curve. Deliberately separate from ``membership_vv_paper``
     # (used by ``_paper_value``): the two formulations keep their own curves.
@@ -455,7 +515,7 @@ def _classify_icing_type(temperature_c: float) -> IcingType:
         MIXED: −10°C to −3°C
         RIME:  < −10°C
     """
-    if -3.0 <= temperature_c <= 0.0:
+    if -3.0 <= temperature_c < 0.8:  # paper mode scores up to +0.8 °C
         return IcingType.CLEAR
     if -10.0 <= temperature_c < -3.0:
         return IcingType.MIXED
@@ -530,6 +590,7 @@ def assess_sfip_zones(
             cloud_cover_at_band=cloud_cover,
             clw_interpolated=lv.clw_interpolated,
             mode=mode,
+            altitude_ft=lv.altitude_ft,
         )
 
         # Store on level
