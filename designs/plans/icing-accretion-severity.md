@@ -83,11 +83,19 @@ microphysics, which we cannot do.
 
 ## How it combines with what we have
 
-- **Likelihood gates, rate grades.** An accretion grade applies only at levels
-  that an icing method already flags (in cloud, supercooled). The rate then
-  sets light / moderate / severe. A level with high likelihood and a tiny rate
-  is LIGHT, not SEVERE; a high rate is never ignored for a low likelihood
-  score as long as the level is in cloud and supercooled.
+- **Where the rate grades: every in-cloud supercooled level with model
+  liquid water**, whether or not a likelihood method flagged it. "In cloud" is
+  the same gate the method uses for that model (NWP cloud layers where the
+  model has them, DD layers otherwise); "supercooled" is -25 °C < T < 0 °C;
+  liquid water is LWC > 0. The rate sets light / moderate / severe there, and a
+  rate below the light threshold is NONE.
+- **Inside method zones**, the zone's severity becomes the accretion grade (a
+  high-likelihood level with a tiny rate is LIGHT, not SEVERE). **Outside
+  them**, an in-cloud level with a rate at or above light makes a new zone,
+  marked as accretion-only so Phase 0 and the replay can count how often the
+  methods miss accretion the model's water implies.
+- **Levels with no LWC** (no liquid, or a model without the field) keep the
+  method's own severity, unchanged.
 - **Aircraft-specific.** The rate depends on airspeed, so it belongs at grade
   time (the icing card has the aircraft), not in the aircraft-agnostic
   sounding. The sounding can store a reference rate at a standard speed for
@@ -106,8 +114,12 @@ fallback) as candidate severity methods on the stored ECMWF columns, with a
 sweep over MVD (12 to 25 µm) and cylinder size. Report, per reported class
 (NEG, light, moderate, severe): the share graded moderate or worse, the TSS
 for moderate-or-worse, and how it compares to SFIP (legacy and paper) and
-Ogimet-NWP. Gate to continue: the rate separates MOD reports from LGT reports
-better than SFIP does, without losing detection. Decide MVD and cylinder here.
+Ogimet-NWP. Score levels warmer and colder than -5 °C separately: α3 = 1 over-calls in
+the glaze range near 0 °C while depleted model LWC under-calls everywhere, and
+one pooled sweep would mix the two biases. Also count accretion-only zones
+(rate at light or more where no method flagged icing) and how many verify.
+Gate to continue: the rate separates MOD reports from LGT reports better than
+SFIP does, without losing detection. Decide MVD and cylinder here.
 
 **Phase 1: library function.** `analysis/sounding/accretion.py`: pure
 functions `collision_efficiency(mvd_um, tas_ms, diameter_m, temp_c, p_hpa)`,
