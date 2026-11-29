@@ -467,3 +467,27 @@ test.describe('Cross-section layer bar', () => {
     await expect(page.locator('.viz-layer-detail')).toHaveCount(0);
   });
 });
+
+test.describe('Compare view agreement (#1043)', () => {
+  test('asks the server for the selected models and shows the tier legend', async ({ page }) => {
+    await mockBriefingApi(page);
+    const requested: string[] = [];
+    await page.route(`**/packs/*/compare-agreement**`, route => {
+      requested.push(new URL(route.request().url()).searchParams.get('models') ?? '');
+      return route.fulfill({ json: { models: ['ecmwf', 'gfs'], tolerance_ft: {}, bands: {}, lines: {} } });
+    });
+    await page.addInitScript(() => localStorage.setItem('wb_displayMode', 'full'));
+    await page.goto(`/briefing.html?flight=${FLIGHT_ID}`);
+    await page.locator('[data-layout="compare"]').first().click({ force: true });
+    await page.selectOption('#compare-layer-select', 'icing-bands');
+    await expect(page.locator('.viz-agree-legend')).toBeVisible();
+    await expect(page.locator('.viz-agree-legend')).toContainText('worst model is worse');
+    // The old client-side band-mode selector is gone.
+    await expect(page.locator('#compare-band-mode-select')).toHaveCount(0);
+    await expect.poll(() => requested.length).toBeGreaterThan(0);
+    expect(requested[0]).toBe('ecmwf,gfs');
+    // Turning a model off asks again for the new set.
+    await page.locator('[data-compare-model="gfs"]').click();
+    await expect.poll(() => requested.at(-1)).toBe('ecmwf');
+  });
+});

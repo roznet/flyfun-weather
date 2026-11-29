@@ -6,7 +6,6 @@ import type { AdvisoryHighlights } from '../types/advisories';
 // --- Settings ---
 
 export type VizLayout = 'cross-section' | 'map' | 'split' | 'compare';
-export type CompareBandMode = 'overlay' | 'overlay-soft' | 'consensus' | 'consensus-outline';
 
 export interface VizSettings {
   layout: VizLayout;
@@ -40,7 +39,6 @@ export interface VizSettings {
   routeGraphRightMetric: string;  // 'none' to disable right axis
   compareLayer: string;
   compareModels: Record<string, boolean>;
-  compareBandMode: CompareBandMode;
   /** The user's own cross-section theme. An emulation never writes it; the
    *  drawn theme is derived (`effectiveThemeId`, #597). */
   vizTheme?: string;

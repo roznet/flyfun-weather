@@ -3732,6 +3732,60 @@ def get_route_analyses(
     return FileResponse(ra_path, media_type="application/json")
 
 
+_COMPARE_CACHE: dict[tuple[str, float, tuple[str, ...]], dict] = {}
+_COMPARE_CACHE_MAX = 32
+_COMPARE_CACHE_LOCK = threading.Lock()
+
+
+def _compare_agreement_cached(ra_path: Path, models: tuple[str, ...]) -> dict:
+    """Build (or reuse) the compare-agreement payload for one pack + model set.
+
+    Keyed on the file's mtime so a re-written pack never serves stale counts.
+    The cache is small and per process: a pack's compare view is usually
+    opened a few times in a row with the same models.
+    """
+    from weatherbrief.analysis.compare_agreement import build_compare_agreement
+
+    key = (str(ra_path), ra_path.stat().st_mtime, models)
+    with _COMPARE_CACHE_LOCK:
+        hit = _COMPARE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    manifest = json_mod.loads(ra_path.read_text())
+    payload = build_compare_agreement(manifest, list(models) or None)
+    with _COMPARE_CACHE_LOCK:
+        if len(_COMPARE_CACHE) >= _COMPARE_CACHE_MAX:
+            _COMPARE_CACHE.pop(next(iter(_COMPARE_CACHE)))
+        _COMPARE_CACHE[key] = payload
+    return payload
+
+
+@router.get("/{timestamp}/compare-agreement")
+def get_compare_agreement(
+    flight_id: str,
+    timestamp: str,
+    models: str = Query("", description="Comma-separated models to compare; empty = all"),
+    user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
+) -> dict:
+    """Model agreement for the cross-section compare view (#1043).
+
+    Per route point and comparable layer: agreement intervals (tier, majority
+    severity, worst, per-model values) and level-line min/max/mean, over the
+    models the viewer selected. Clients only paint this; see
+    ``analysis/compare_agreement.py`` for the rules.
+    """
+    pack_dir = _get_pack_dir_released(db, flight_id, timestamp, viewer_id=user_id)
+    ra_path = pack_dir / "route_analyses.json"
+    if not ra_path.exists():
+        raise HTTPException(status_code=404, detail="Route analyses not available")
+    chosen = tuple(m.strip() for m in models.split(",") if m.strip())
+    try:
+        return _compare_agreement_cached(ra_path, chosen)
+    except (json_mod.JSONDecodeError, OSError, ValueError):
+        raise HTTPException(status_code=404, detail="Route analyses not readable")
+
+
 @router.get("/{timestamp}/alternates")
 def get_alternates(
     flight_id: str,

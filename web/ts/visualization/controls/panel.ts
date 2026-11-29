@@ -1,6 +1,6 @@
 /** Visualization control panel: layout toggle, model selector, layer checkboxes, map controls. */
 
-import type { VizLayout, VizSettings, CompareBandMode, LayerGroup } from '../types';
+import type { VizLayout, VizSettings, LayerGroup } from '../types';
 import type { DisplayMode } from '../../types/metrics';
 import {
   getLayerGroups, getPreferredLayerForGroup, getPresets, getPreset,
@@ -1144,7 +1144,6 @@ export interface CompareControlCallbacks {
   onLayoutChange: (layout: VizLayout) => void;
   onCompareLayerChange: (layerId: string) => void;
   onCompareModelToggle: (model: string, enabled: boolean) => void;
-  onCompareBandModeChange: (mode: CompareBandMode) => void;
   onThemeChange?: (themeId: string) => void;
   onPresetChange?: (presetId: string | null) => void;
 }
@@ -1186,26 +1185,12 @@ export function renderCompareControls(
   html += '</select>';
   html += '</div>';
 
-  // Band mode selector (only visible when a band layer is selected)
+  // Agreement legend (band layers only): texture = how many models agree.
+  // The tiers themselves are decided by the server (#1043).
   const selectedLayer = getComparableLayer(settings.compareLayer);
-  const isBand = selectedLayer?.type === 'band';
-  const bandModeStyle = isBand ? '' : ' style="display:none"';
-  const bm = settings.compareBandMode ?? 'consensus-outline';
-  html += `<div class="viz-band-mode-selector"${bandModeStyle}>`;
-  html += `<span class="viz-toggle-label">${t('viz.bandMode')}</span>`;
-  html += '<select id="compare-band-mode-select" class="viz-model-select">';
-  const bandModes: { value: CompareBandMode; label: string }[] = [
-    { value: 'overlay', label: t('viz.bandMode.overlay') },
-    { value: 'overlay-soft', label: t('viz.bandMode.overlaySoft') },
-    { value: 'consensus', label: t('viz.bandMode.consensus') },
-    { value: 'consensus-outline', label: t('viz.bandMode.consensusOutline') },
-  ];
-  for (const mode of bandModes) {
-    const selected = bm === mode.value ? ' selected' : '';
-    html += `<option value="${mode.value}"${selected}>${mode.label}</option>`;
+  if (selectedLayer?.type === 'band') {
+    html += renderAgreementLegend(selectedLayer.group === 'Icing');
   }
-  html += '</select>';
-  html += '</div>';
 
   // Theme selector
   const currentTheme = getActiveThemeId();
@@ -1253,14 +1238,6 @@ export function renderCompareControls(
     });
   }
 
-  // Wire band mode selector
-  const bandModeSelect = container.querySelector('#compare-band-mode-select') as HTMLSelectElement | null;
-  if (bandModeSelect) {
-    bandModeSelect.addEventListener('change', () => {
-      callbacks.onCompareBandModeChange(bandModeSelect.value as CompareBandMode);
-    });
-  }
-
   // Wire model chips
   container.querySelectorAll('[data-compare-model]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1288,4 +1265,23 @@ export function renderCompareControls(
       showThemePreview(themeId as ThemeId, { cloudStyle: settings.cloudStyle });
     });
   }
+}
+
+/** Three-swatch legend for the compare view's agreement tiers (#1043), plus
+ *  the icing worst-case outline. Neutral grey: the colour itself is the
+ *  field's own scale, the texture is what this legend explains. */
+function renderAgreementLegend(withWorstOutline: boolean): string {
+  const c = 'rgba(90, 90, 110, 0.85)';
+  const swatch = (bg: string, border: string) =>
+    `<span class="viz-agree-swatch" style="display:inline-block;width:18px;height:11px;vertical-align:middle;margin:0 3px 0 8px;background:${bg};border:${border}"></span>`;
+  let html = '<div class="viz-agree-legend" style="display:flex;align-items:center;flex-wrap:wrap;font-size:12px">';
+  html += `<span class="viz-toggle-label">${t('viz.agree.title')}</span>`;
+  html += swatch(c, `1px solid ${c}`) + t('viz.agree.all');
+  html += swatch(`repeating-linear-gradient(135deg, ${c} 0 2px, transparent 2px 4px)`, `1px solid ${c}`) + t('viz.agree.most');
+  html += swatch(`radial-gradient(${c} 0.9px, transparent 1.3px) 0 0 / 4px 4px`, `1px dotted ${c}`) + t('viz.agree.some');
+  if (withWorstOutline) {
+    html += swatch('transparent', '1.5px dashed rgba(40, 20, 60, 0.95)') + t('viz.agree.worst');
+  }
+  html += '</div>';
+  return html;
 }
