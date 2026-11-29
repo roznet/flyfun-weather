@@ -127,6 +127,14 @@ export const WORST_OUTLINE = { color: 'rgba(40, 20, 60, 0.95)', width: 1.4, dash
 
 const patternCache = new Map<string, CanvasPattern | null>();
 
+/** Texture geometry, px. Coverage (share of the area inked) sets how much of
+ *  the severity colour shows through: dots ~17%, hatch ~28%, stripes ~78%. */
+const TEXTURE_GEOMETRY = {
+  dots: { tile: 5, radius: 1.15 },
+  hatch: { tile: 6, lineWidth: 1.2 },
+  stripes: { tile: 6, lineWidth: 3.3 },
+} as const;
+
 /** Build (or reuse) a canvas pattern for a texture in a given ink. */
 export function makePattern(
   ctx: CanvasRenderingContext2D,
@@ -136,7 +144,7 @@ export function makePattern(
   const key = `${pattern}|${ink}`;
   const hit = patternCache.get(key);
   if (hit !== undefined) return hit;
-  const size = pattern === 'dots' ? 6 : pattern === 'hatch' ? 7 : 6;
+  const size = TEXTURE_GEOMETRY[pattern].tile;
   const tile = document.createElement('canvas');
   tile.width = size;
   tile.height = size;
@@ -146,12 +154,12 @@ export function makePattern(
   t.strokeStyle = ink;
   if (pattern === 'dots') {
     t.beginPath();
-    t.arc(size / 2, size / 2, 1.1, 0, Math.PI * 2);
+    t.arc(size / 2, size / 2, TEXTURE_GEOMETRY.dots.radius, 0, Math.PI * 2);
     t.fill();
   } else {
     // Diagonal lines (bottom-left to top-right), drawn across the tile edges
-    // so the pattern tiles seamlessly. Stripes cover ~50%, hatch is thin.
-    t.lineWidth = pattern === 'stripes' ? size / 2 : 1;
+    // so the pattern tiles seamlessly.
+    t.lineWidth = TEXTURE_GEOMETRY[pattern].lineWidth;
     t.beginPath();
     for (const off of [-size, 0, size]) {
       t.moveTo(off, size);
