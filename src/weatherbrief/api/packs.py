@@ -3741,14 +3741,16 @@ _COMPARE_CACHE_LOCK = threading.Lock()
 def _compare_agreement_cached(ra_path: Path, models: tuple[str, ...]) -> dict:
     """Build (or reuse) the compare-agreement payload for one pack + model set.
 
-    Keyed on the file's mtime so a re-written pack never serves stale counts.
+    Keyed on the file's mtime (ns) and size so a re-written pack never serves
+    stale counts, even within the filesystem's timestamp granularity.
     The cache is small and per process: a pack's compare view is usually
     opened a few times in a row with the same models.
     """
     from weatherbrief.analysis.compare_agreement import build_compare_agreement
 
     models = tuple(dict.fromkeys(models))  # a,a and a are the same request
-    key = (str(ra_path), ra_path.stat().st_mtime, models)
+    st = ra_path.stat()
+    key = (str(ra_path), st.st_mtime_ns, st.st_size, models)
     with _COMPARE_CACHE_LOCK:
         hit = _COMPARE_CACHE.get(key)
         if hit is not None:
