@@ -8731,8 +8731,15 @@ skill inside model-liquid cloud +0.08 → +0.11. Mixed against the flip rule:
 SEVERE drops sharply and skill holds within noise, but fewer MOD reports get a
 moderate call. Owner's decision.
 
-Windy cross-check (ECMWF 00Z → 17Z 11-29, worst 6,400–18,000 ft, 783 points
-over France): SEVERE share legacy 27 %, paper 12 %, Windy 1 %; MOD+ legacy 35 %,
-paper 28 %, Windy 28 %. Same SW–NE band, ours narrower. A third of the Windy
-MOD/SEV points we miss are dry at every level we receive: the a2 delivery has
-no 750/650/550 hPa, so mid-level layers fall between 800/700/600/500.
+Windy cross-check (17Z 11-29, ~800 points over France; Windy on the ECMWF 06Z
+run, ours the 00Z control forecast, so positions differ by a run). Windy's
+altitude stops (2000/3000/4200/5500 m) are our 800/700/600/500 hPa levels, so
+the comparison is level for level. SEVERE share at 700 hPa: legacy 18 %, paper
+8 %, Windy 1 % (600 hPa: 20 / 7 / 0 %); MOD+ at 700: legacy 21 %, paper 18 %,
+Windy 16 %. Windy's grade rises with RH and the presence of cloud water but
+not with its amount, and it almost never says SEVERE. Where Windy has icing
+and every one of our methods says none, our 00Z column mostly has no cloud
+water (81 of 96 points): a run difference, not a formula one. One method
+difference: supercooled cloud at -0.5..-1 °C (800 hPa, RH 95 %, CLW 0.02 g/kg)
+is MODERATE on Windy and NONE for us, because M_T is 0.2–0.4 there and the
+paper form multiplies by it.
