@@ -617,8 +617,9 @@ final class OnlineBriefingRepository: BriefingRepository {
     }
 
     func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement {
-        try await client.requestURL(
-            CompareAgreement.path(flightId: flightId, timestamp: timestamp, models: models))
+        // Plain decoder: see `CompareAgreement.decode(from:)`.
+        try CompareAgreement.decode(from: await client.requestDataURL(
+            CompareAgreement.path(flightId: flightId, timestamp: timestamp, models: models)))
     }
 
     func skewtImage(flightId: String, timestamp: String, icao: String, model: String) async throws -> Data {

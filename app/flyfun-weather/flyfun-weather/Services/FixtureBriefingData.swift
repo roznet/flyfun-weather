@@ -68,7 +68,11 @@ enum FixtureBriefingData {
     static let routeAnalyses: RouteAnalysesResponse = FixtureFiles.decode(RouteAnalysesResponse.self, "route-analyses")
 
     /// Model agreement for compare mode (#1044), from the server's builder.
-    static let compareAgreement: CompareAgreement = FixtureFiles.decode(CompareAgreement.self, "compare-agreement")
+    // Plain decoder, keys verbatim: see `CompareAgreement.decode(from:)`.
+    static let compareAgreement: CompareAgreement = {
+        do { return try CompareAgreement.decode(from: FixtureFiles.data("compare-agreement")) }
+        catch { fatalError("fixture compare-agreement.json no longer decodes: \(error)") }
+    }()
 
     /// The same route with a live climb / cruise / descent path (#1005).
     static let routeAnalysesLive: RouteAnalysesResponse = FixtureFiles.decode(RouteAnalysesResponse.self, "route-analyses-live")

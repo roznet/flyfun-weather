@@ -30,6 +30,9 @@ struct CrossSectionView: View {
     @State private var compare = CompareModeModel()
     /// The family whose methods row is open in compare mode, if any.
     @State private var compareOpenFamily: LayerFamily?
+    /// Bumped by the Retry button after an offline / error answer: the load is
+    /// keyed on it too, so the same request runs again without leaving the tab.
+    @State private var compareRetry = 0
     @State private var canvasSize: CGSize = .zero
     @State private var scrubDistanceNm: Double?
     @State private var scrubAltitudeFt: Double?
@@ -95,7 +98,7 @@ struct CrossSectionView: View {
         .onChange(of: viewModel.focusIntent) { applyFocusIntent() }
         // Compare: one request per pack × model set, re-run when either changes
         // (or compare turns on); switching layer needs none (#1044).
-        .task(id: compareRequestKey) { await loadCompareAgreement() }
+        .task(id: "\(compareRequestKey)#\(compareRetry)") { await loadCompareAgreement() }
         // What FlyFun, the compact chips and the advisory chip resolve through:
         // the methods this briefing actually graded with (#605).
         .onChange(of: manifestGradedMethods, initial: true) { _, methods in
@@ -256,13 +259,20 @@ struct CrossSectionView: View {
     /// Under the chart in compare mode: the route graph and Skew-T below still
     /// show one model, so say which.
     private var singleModelCaption: some View {
-        Label("Route graph and sounding below: \(viewModel.selectedModel.shortModelName)",
-              systemImage: "cloud.sun")
-            .font(.caption)
-            .foregroundStyle(Theme.textMuted)
-            .padding(.horizontal, Theme.cardPadding)
-            .padding(.top, Theme.spacingS)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: Theme.spacingS) {
+            Label("Route graph and sounding below: \(viewModel.selectedModel.shortModelName)",
+                  systemImage: "cloud.sun")
+                .foregroundStyle(Theme.textMuted)
+            Spacer(minLength: 0)
+            if compare.status == .offline || compare.status == .error {
+                Button("Retry") { compareRetry += 1 }
+                    .accessibilityIdentifier("compare-retry")
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, Theme.cardPadding)
+        .padding(.top, Theme.spacingS)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var singleModelPhoneBand: some View {

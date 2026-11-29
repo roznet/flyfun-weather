@@ -151,8 +151,11 @@ final class CompareModeModel {
 
     /// Fetch the agreement for this pack and model set, unless it is already
     /// loaded. One call returns every layer, so switching layer never comes
-    /// here. A failure leaves `loadedKey` unset, so the next appearance retries.
+    /// here. A failure leaves `loadedKey` unset, so the next appearance (or Retry) retries.
     func load(key: String, fetch: () async throws -> CompareAgreement) async {
+        // Only a ready answer short-circuits. An in-flight load for the same key
+        // may be a cancelled task's, which resets to idle when it unwinds, so a
+        // repeat request must run rather than wait on it.
         guard key != loadedKey || status != .ready else { return }
         if key != loadedKey {
             agreement = nil

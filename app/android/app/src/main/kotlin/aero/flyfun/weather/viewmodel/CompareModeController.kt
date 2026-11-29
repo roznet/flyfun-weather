@@ -82,7 +82,7 @@ class CompareModeController(private val store: CompareStore) {
 
     // Layer
 
-    /** Pick a family: its last method this session, else [preferred]. The family shown keeps its method. */
+    /** Pick a family: its last method while this tab is shown (the controller lives with the tab), else [preferred]. The family shown keeps its method. */
     fun selectFamily(family: LayerFamily, preferred: (LayerFamily) -> CompareLayer?) {
         if (family == layer.family) return
         val last = lastLayerByFamily[family]?.let { CompareLayers.layer(it) }
@@ -119,6 +119,8 @@ class CompareModeController(private val store: CompareStore) {
      * so the next appearance retries.
      */
     suspend fun load(key: String, fetch: suspend () -> CompareAgreement) {
+        // Only a ready answer short-circuits: an in-flight load for the same key may be a
+        // cancelled effect's, which resets to IDLE when it unwinds.
         if (key == loadedKey && _status.value == CompareStatus.READY) return
         if (key != loadedKey) _agreement.value = null
         loadedKey = key

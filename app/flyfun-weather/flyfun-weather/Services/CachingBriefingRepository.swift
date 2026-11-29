@@ -602,12 +602,12 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         do {
             let data = try await client.requestDataURL(
                 CompareAgreement.path(flightId: flightId, timestamp: timestamp, models: models))
-            let decoded = try JSONDecoder.weatherBrief.decode(CompareAgreement.self, from: data)
+            let decoded = try CompareAgreement.decode(from: data)
             try? await cache.writeData(data, flightId: flightId, timestamp: timestamp, endpoint: endpoint)
             return decoded
         } catch {
             if let data = await cache.readData(flightId: flightId, timestamp: timestamp, endpoint: endpoint),
-               let decoded = try? JSONDecoder.weatherBrief.decode(CompareAgreement.self, from: data) {
+               let decoded = try? CompareAgreement.decode(from: data) {
                 return decoded
             }
             throw error

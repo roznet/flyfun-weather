@@ -46,12 +46,38 @@ private func point(_ index: Int, _ distance: Double, intervals: [AgreementInterv
 
     @Test func valuesDecodeAsLabelOrPercent() throws {
         let json = #"{"models":["ecmwf","gfs"],"tolerance_ft":{"cat-bands":1000},"lines":{},"bands":{"square-cloud-bands":[{"point_index":0,"distance_nm":0,"with_data":2,"no_data":[],"intervals":[{"base_ft":1000,"top_ft":3000,"with_data":2,"agree":2,"tier":"all","severity":62.5,"worst":80,"by_model":{"ecmwf":62.5,"gfs":80}}]}]}}"#
-        let a = try JSONDecoder.weatherBrief.decode(CompareAgreement.self, from: Data(json.utf8))
+        let a = try CompareAgreement.decode(from: Data(json.utf8))
         let iv = try #require(a.bands["square-cloud-bands"]?.first?.intervals.first)
         #expect(iv.severity == .percent(62.5))
         #expect(iv.byModel["gfs"] == .percent(80))
         #expect(iv.worseOutline == nil)
         #expect(a.toleranceFt["cat-bands"] == 1000)
+    }
+
+    /// A newer server (a new tier, a dropped field) draws an emptier picture,
+    /// never fails the whole payload into "could not be loaded".
+    @Test func unknownTierAndMissingFieldsStillDecode() throws {
+        let json = #"{"models":["ecmwf","gfs"],"bands":{"icing-bands":[{"point_index":3,"intervals":[{"base_ft":1000,"top_ft":3000,"tier":"half","severity":"light"}]}]}}"#
+        let a = try CompareAgreement.decode(from: Data(json.utf8))
+        let point = try #require(a.bands["icing-bands"]?.first)
+        #expect(point.pointIndex == 3)
+        #expect(point.noData.isEmpty)
+        let iv = try #require(point.intervals.first)
+        #expect(iv.tier == .some)
+        #expect(iv.worst == .label("none"))
+        #expect(iv.byModel.isEmpty)
+        #expect(a.lines.isEmpty && a.toleranceFt.isEmpty)
+    }
+
+    /// Model keys keep their underscore: a snake-case decoder would turn
+    /// `icon_d2` into `iconD2` and drop that model from every lookup.
+    @Test func underscoreModelKeysSurvive() throws {
+        let json = #"{"models":["ecmwf","icon_d2"],"tolerance_ft":{},"lines":{},"bands":{"thermo-convective-bg":[{"point_index":0,"distance_nm":0,"with_data":2,"no_data":["icon_d2"],"by_model":{"ecmwf":"low","icon_d2":"none"},"intervals":[{"base_ft":0,"top_ft":3000,"with_data":2,"agree":1,"tier":"some","severity":"none","worst":"low","by_model":{"ecmwf":"low","icon_d2":"none"}}]}]}}"#
+        let a = try CompareAgreement.decode(from: Data(json.utf8))
+        let point = try #require(a.bands["thermo-convective-bg"]?.first)
+        #expect(point.byModel?["icon_d2"] == "none")
+        #expect(point.intervals.first?.byModel["icon_d2"] == .label("none"))
+        #expect(point.noData == ["icon_d2"])
     }
 
     @Test func pathPreEncodesTheTimestampAndModels() {

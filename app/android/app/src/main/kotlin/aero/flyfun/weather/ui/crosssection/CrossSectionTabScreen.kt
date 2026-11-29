@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,6 +44,7 @@ import aero.flyfun.weather.model.SoundingProfileResponse
 import aero.flyfun.weather.model.rules.CompareLayers
 import aero.flyfun.weather.model.rules.CompareReadout
 import aero.flyfun.weather.model.rules.CompareSelection
+import aero.flyfun.weather.model.rules.CompareStatus
 import aero.flyfun.weather.model.viz.CrossSectionPresets
 import aero.flyfun.weather.model.viz.LayerFamily
 import aero.flyfun.weather.ui.briefing.shortModelName
@@ -121,6 +123,8 @@ fun CrossSectionTabScreen(
     val compareAgreement by compare.agreement.collectAsState()
     val compareStatus by compare.status.collectAsState()
     var compareOpenFamily by remember { mutableStateOf<LayerFamily?>(null) }
+    // Bumped by Retry after an offline / error answer: the load is keyed on it too.
+    var compareRetry by remember { mutableStateOf(0) }
 
     // 1. Sync briefing data into CrossSectionViewModel
     LaunchedEffect(routeAnalyses, elevation, selectedPack, flight, snapshot, advisories, routeFronts) {
@@ -192,7 +196,7 @@ fun CrossSectionTabScreen(
     val compareOn = compareIsOn && availableModels.size >= CompareSelection.MINIMUM_MODELS
     val compareModels = CompareSelection.includedModels(compareChoices, availableModels)
     val compareKey = if (compareOn) briefingViewModel.compareRequestKey(compareModels) else null
-    LaunchedEffect(compareKey) {
+    LaunchedEffect(compareKey, compareRetry) {
         val key = compareKey ?: return@LaunchedEffect
         compare.load(key) { briefingViewModel.loadCompareAgreement(compareModels) }
     }
@@ -410,12 +414,17 @@ fun CrossSectionTabScreen(
                 onSelectLayer = { id -> compare.selectLayer(id) },
                 onToggleModel = { m -> compare.toggleModel(m, availableModels) },
             )
-            Text(
-                text = "Route graph and sounding below: ${activeModel.shortModelName()}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Route graph and sounding below: ${activeModel.shortModelName()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp).weight(1f),
+                )
+                if (compareStatus == CompareStatus.OFFLINE || compareStatus == CompareStatus.ERROR) {
+                    TextButton(onClick = { compareRetry++ }) { Text("Retry") }
+                }
+            }
         }
 
         // 5. Pixel-Aligned Route Graph Canvas + Controls
