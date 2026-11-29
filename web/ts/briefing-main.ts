@@ -1868,7 +1868,7 @@ async function init(): Promise<void> {
         const layer = getComparableLayer(state.vizSettings.compareLayer) ?? null;
         compareRenderer.setModelData(datasets);
         compareRenderer.setCompareLayer(layer);
-        compareRenderer.setAgreement(agreement);
+        compareRenderer.setAgreement(agreement, state.compareAgreementStatus);
         compareRenderer.setSelectedPointIndex(state.selectedPointIndex ?? -1);
         compareRenderer.render();
 
@@ -2813,8 +2813,9 @@ async function init(): Promise<void> {
       renderVisualization(state);
     }
     // The compare view's server agreement landed (#1043): repaint it.
-    if (state.compareAgreement !== prev.compareAgreement && state.vizSettings.layout === 'compare'
-        && state.vizSettings === prev.vizSettings) {
+    if ((state.compareAgreement !== prev.compareAgreement
+         || state.compareAgreementStatus !== prev.compareAgreementStatus)
+        && state.vizSettings.layout === 'compare' && state.vizSettings === prev.vizSettings) {
       renderVisualization(state);
     }
     if (state.vizSettings !== prev.vizSettings) {

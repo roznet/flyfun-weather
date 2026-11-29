@@ -352,14 +352,14 @@ def build_compare_agreement(manifest: dict, models: Optional[list[str]] = None) 
     """Agreement payload for the compare view over ``models``.
 
     ``models`` defaults to every model in the manifest; unknown names are
-    dropped. Points keep the manifest's order, the same order the clients walk.
+    dropped (all unknown → no models, empty intervals). Points keep the manifest's order, the same order the clients walk.
     """
     available = list(manifest.get("models") or [])
     # dict.fromkeys: drop repeats (a repeated model would count twice in
     # with_data) while keeping the requested order, which sets strip order.
+    # An empty request means all models; a request naming only unknown models
+    # gets an empty answer, never a different model set than it asked for.
     chosen = [m for m in dict.fromkeys(models or available) if m in available]
-    if not chosen:
-        chosen = available
 
     analyses = manifest.get("analyses") or []
 

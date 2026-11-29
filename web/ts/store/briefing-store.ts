@@ -182,6 +182,9 @@ function loadVizSettings(): VizSettings {
   return defaults;
 }
 
+/** When the last transient compare-agreement failure happened (retry guard). */
+let compareAgreementErrorAt = 0;
+
 function saveVizSettings(settings: VizSettings): void {
   try { localStorage.setItem('wb_vizSettings', JSON.stringify(settings)); } catch { /* ignore */ }
 }
@@ -199,6 +202,8 @@ export interface BriefingState {
   compareAgreement: CompareAgreement | null;
   /** `<pack timestamp>|<models>` the agreement above (or the fetch in flight) is for. */
   compareAgreementKey: string | null;
+  /** Fetch state of the agreement above, so the view can say why it is empty. */
+  compareAgreementStatus: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error';
   routeAdvisories: RouteAdvisoriesManifest | null;
   /** Experimental Hewson front-detection artifact (#196). null unless the
    *  "Auto Front Detection" pref was on at generation time. Feeds the route-map
@@ -460,6 +465,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
   routeAnalyses: null,
   compareAgreement: null,
   compareAgreementKey: null,
+  compareAgreementStatus: 'idle',
   routeAdvisories: null,
   routeFronts: null,
   altAdvisories: null,
@@ -585,7 +591,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
                       : available[0];
       }
       const progress = get().live?.progress;
-      set({ currentPack: pack, snapshot, digest, routeAnalyses, compareAgreement: null, compareAgreementKey: null, routeAdvisories, routeFronts, elevationProfile, altitudeTable, selectedModel, advisoryAltitudeOverride: null, altAdvisories: null, windOverlay: null, showingAlt: false, selectedPointIndex: null, timeOptions: null, live: null, liveOffline: false, loading: false });
+      set({ currentPack: pack, snapshot, digest, routeAnalyses, compareAgreement: null, compareAgreementKey: null, compareAgreementStatus: 'idle', routeAdvisories, routeFronts, elevationProfile, altitudeTable, selectedModel, advisoryAltitudeOverride: null, altAdvisories: null, windOverlay: null, showingAlt: false, selectedPointIndex: null, timeOptions: null, live: null, liveOffline: false, loading: false });
       // #898: the glance, highlight, storms and ribbon ride only on /live.
       // A full refresh inside the window now writes the new pack's layer
       // before it completes, so the snapshot overlay already carries that
@@ -1524,16 +1530,25 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
     const { flight, currentPack } = get();
     if (!flight || !currentPack || models.length === 0) return;
     const key = `${currentPack.fetch_timestamp}|${models.join(',')}`;
-    if (get().compareAgreementKey === key) return;
-    set({ compareAgreementKey: key });
+    if (get().compareAgreementKey === key) {
+      // Same pack and models: only a transient failure is worth asking
+      // again, and not more often than every 30 s (the repaint after an
+      // error would otherwise re-fetch in a loop against a failing server).
+      if (get().compareAgreementStatus !== 'error' || Date.now() - compareAgreementErrorAt < 30_000) return;
+    }
+    set({ compareAgreementKey: key, compareAgreement: null, compareAgreementStatus: 'loading' });
     try {
       const agreement = await api.fetchCompareAgreement(flight.id, currentPack.fetch_timestamp, models);
       // Drop a late answer for a pack or model set the viewer has left.
-      if (get().compareAgreementKey === key) set({ compareAgreement: agreement });
-    } catch {
-      // Keep the key: a pack without route analyses would otherwise be
-      // re-requested on every render. Switching models or packs retries.
-      if (get().compareAgreementKey === key) set({ compareAgreement: null });
+      if (get().compareAgreementKey === key) set({ compareAgreement: agreement, compareAgreementStatus: 'ready' });
+    } catch (err) {
+      if (get().compareAgreementKey !== key) return;
+      // 404 = this pack has no route analyses: never asked again for it.
+      // Anything else (5xx, network) may pass: retried on a later repaint,
+      // at most every 30 s (see the guard above).
+      const notFound = (err as { status?: number })?.status === 404;
+      if (!notFound) compareAgreementErrorAt = Date.now();
+      set({ compareAgreement: null, compareAgreementStatus: notFound ? 'unavailable' : 'error' });
     }
   },
 
