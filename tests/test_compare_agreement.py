@@ -150,6 +150,30 @@ def test_model_selection_restricts_and_drops_unknown():
     assert iv["tier"] == TIER_ALL and iv["with_data"] == 1
 
 
+def test_repeated_model_counts_once():
+    m = _manifest([{
+        "ecmwf": _sounding(icing_zones=_icing((4000, 6000, "moderate"))),
+        "gfs": _sounding(),
+    }], models=("ecmwf", "gfs"))
+    payload = build_compare_agreement(m, ["gfs", "ecmwf", "gfs"])
+    assert payload["models"] == ["gfs", "ecmwf"]
+    [iv] = _intervals(payload, "icing-bands")
+    assert iv["with_data"] == 2 and iv["tier"] == TIER_SOME
+
+
+def test_malformed_zone_is_skipped_not_fatal():
+    m = _manifest([{
+        "ecmwf": _sounding(icing_zones=[{"top_ft": 6000, "risk": "severe"},
+                                        {"base_ft": None, "top_ft": 5000, "risk": "light"},
+                                        {"base_ft": 4000, "top_ft": 6000, "risk": "moderate"}],
+                           cloud_layers=[{"base_ft": 1000}]),
+    }], models=("ecmwf",))
+    payload = build_compare_agreement(m)
+    [iv] = _intervals(payload, "icing-bands")
+    assert iv["severity"] == "moderate"
+    assert _intervals(payload, "square-cloud-bands") == []
+
+
 # --- Turbulence tolerance -----------------------------------------------------
 
 def _cat(*zones):

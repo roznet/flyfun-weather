@@ -9,6 +9,7 @@ import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -3732,7 +3733,7 @@ def get_route_analyses(
     return FileResponse(ra_path, media_type="application/json")
 
 
-_COMPARE_CACHE: dict[tuple[str, float, tuple[str, ...]], dict] = {}
+_COMPARE_CACHE: "OrderedDict[tuple[str, float, tuple[str, ...]], dict]" = OrderedDict()
 _COMPARE_CACHE_MAX = 32
 _COMPARE_CACHE_LOCK = threading.Lock()
 
@@ -3746,17 +3747,21 @@ def _compare_agreement_cached(ra_path: Path, models: tuple[str, ...]) -> dict:
     """
     from weatherbrief.analysis.compare_agreement import build_compare_agreement
 
+    models = tuple(dict.fromkeys(models))  # a,a and a are the same request
     key = (str(ra_path), ra_path.stat().st_mtime, models)
     with _COMPARE_CACHE_LOCK:
         hit = _COMPARE_CACHE.get(key)
+        if hit is not None:
+            _COMPARE_CACHE.move_to_end(key)  # least recently used goes first
     if hit is not None:
         return hit
     manifest = json_mod.loads(ra_path.read_text())
     payload = build_compare_agreement(manifest, list(models) or None)
     with _COMPARE_CACHE_LOCK:
-        if len(_COMPARE_CACHE) >= _COMPARE_CACHE_MAX:
-            _COMPARE_CACHE.pop(next(iter(_COMPARE_CACHE)))
         _COMPARE_CACHE[key] = payload
+        _COMPARE_CACHE.move_to_end(key)
+        while len(_COMPARE_CACHE) > _COMPARE_CACHE_MAX:
+            _COMPARE_CACHE.popitem(last=False)
     return payload
 
 
@@ -3782,7 +3787,8 @@ def get_compare_agreement(
     chosen = tuple(m.strip() for m in models.split(",") if m.strip())
     try:
         return _compare_agreement_cached(ra_path, chosen)
-    except (json_mod.JSONDecodeError, OSError, ValueError):
+    except (json_mod.JSONDecodeError, OSError, ValueError, TypeError, AttributeError, KeyError):
+        logger.warning("compare-agreement failed for %s/%s", flight_id, timestamp, exc_info=True)
         raise HTTPException(status_code=404, detail="Route analyses not readable")
 
 

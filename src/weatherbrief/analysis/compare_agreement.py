@@ -84,15 +84,31 @@ class _LayerSpec:
     per_point_models: bool = False
 
 
+def _bounds(z: Any) -> Optional[tuple[float, float]]:
+    """(base, top) of a raw zone dict, or None when it is malformed.
+
+    Packs are written from pydantic models, so a zone always has both today;
+    an odd old pack must cost one zone, not the whole compare view.
+    """
+    if not isinstance(z, dict):
+        return None
+    try:
+        base, top = float(z["base_ft"]), float(z["top_ft"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (base, top) if top > base else None
+
+
 def _risk_zones(key: str) -> Callable[[Optional[dict]], Optional[list[_Zone]]]:
     def get(s: Optional[dict]) -> Optional[list[_Zone]]:
         if s is None:
             return None
         out = []
         for z in s.get(key) or []:
-            rank = _rank(RISK_ORDER, z.get("risk"))
-            if rank > 0:
-                out.append(_Zone(float(z["base_ft"]), float(z["top_ft"]), float(rank)))
+            b = _bounds(z)
+            rank = _rank(RISK_ORDER, z.get("risk")) if b else 0
+            if b and rank > 0:
+                out.append(_Zone(b[0], b[1], float(rank)))
         return out
 
     return get
@@ -112,19 +128,17 @@ def _cat_zones(s: Optional[dict]) -> Optional[list[_Zone]]:
     layers = (s.get("vertical_motion") or {}).get("cat_risk_layers") or []
     out = []
     for z in layers:
-        rank = _rank(RISK_ORDER, z.get("risk"))
-        if rank > 0:
-            out.append(_Zone(float(z["base_ft"]), float(z["top_ft"]), float(rank)))
+        b = _bounds(z)
+        rank = _rank(RISK_ORDER, z.get("risk")) if b else 0
+        if b and rank > 0:
+            out.append(_Zone(b[0], b[1], float(rank)))
     return out
 
 
 def _inversion_zones(s: Optional[dict]) -> Optional[list[_Zone]]:
     if s is None:
         return None
-    return [
-        _Zone(float(z["base_ft"]), float(z["top_ft"]), 1.0)
-        for z in s.get("inversion_layers") or []
-    ]
+    return [_Zone(*b, 1.0) for z in s.get("inversion_layers") or [] if (b := _bounds(z))]
 
 
 def _cover_pct(layer: dict) -> float:
@@ -137,19 +151,13 @@ def _cover_pct(layer: dict) -> float:
 def _dd_cloud_zones(s: Optional[dict]) -> Optional[list[_Zone]]:
     if s is None:
         return None
-    return [
-        _Zone(float(z["base_ft"]), float(z["top_ft"]), _cover_pct(z))
-        for z in s.get("cloud_layers") or []
-    ]
+    return [_Zone(*b, _cover_pct(z)) for z in s.get("cloud_layers") or [] if (b := _bounds(z))]
 
 
 def _nwp_cloud_zones(s: Optional[dict]) -> Optional[list[_Zone]]:
     if s is None or s.get("nwp_cloud_layers") is None:
         return None
-    return [
-        _Zone(float(z["base_ft"]), float(z["top_ft"]), _cover_pct(z))
-        for z in s["nwp_cloud_layers"]
-    ]
+    return [_Zone(*b, _cover_pct(z)) for z in s["nwp_cloud_layers"] if (b := _bounds(z))]
 
 
 def _convective_zones(key: str, needs_block: bool) -> Callable[[Optional[dict]], Optional[list[_Zone]]]:
@@ -162,10 +170,10 @@ def _convective_zones(key: str, needs_block: bool) -> Callable[[Optional[dict]],
             # data, not "no convection". The thermo track always ran.
             return None if needs_block else []
         rank = _rank(CONVECTIVE_ORDER, block.get("risk_level"))
-        base, top = block.get("base_ft"), block.get("top_ft")
-        if rank < CONVECTIVE_FIRE_MIN_RANK or base is None or top is None:
+        b = _bounds(block)
+        if rank < CONVECTIVE_FIRE_MIN_RANK or b is None:
             return []
-        return [_Zone(float(base), float(top), float(rank))]
+        return [_Zone(b[0], b[1], float(rank))]
 
     return get
 
@@ -347,7 +355,9 @@ def build_compare_agreement(manifest: dict, models: Optional[list[str]] = None) 
     dropped. Points keep the manifest's order, the same order the clients walk.
     """
     available = list(manifest.get("models") or [])
-    chosen = [m for m in (models or available) if m in available]
+    # dict.fromkeys: drop repeats (a repeated model would count twice in
+    # with_data) while keeping the requested order, which sets strip order.
+    chosen = [m for m in dict.fromkeys(models or available) if m in available]
     if not chosen:
         chosen = available
 
