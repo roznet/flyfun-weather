@@ -239,6 +239,33 @@ extension CrossSectionSharedStateTests {
             #expect(m.agreement == nil)
             #expect(m.emptyMessage != nil)
         }
+
+        /// #1046: the default set goes as `[]`, the cache entry the offline
+        /// bundle carries; a subset goes by name.
+        @Test func allModelsRequestAsEmptySoTheBundleServesThem() {
+            let m = CompareModeModel(defaults: defaults)
+            let all = ["ecmwf", "gfs", "icon"]
+            #expect(m.requestModels(from: all) == [])
+            #expect(CompareAgreement.cacheEndpoint(models: m.requestModels(from: all)) == "compare-agreement")
+            m.toggleModel("icon", available: all)
+            #expect(m.isSubset(of: all))
+            #expect(m.requestModels(from: all) == ["ecmwf", "gfs"])
+            m.includeAll(available: all)
+            #expect(!m.isSubset(of: all))
+            #expect(m.requestModels(from: all) == [])
+        }
+
+        @Test func offlineWithASubsetSaysSo() async {
+            let m = CompareModeModel(defaults: defaults)
+            let all = ["ecmwf", "gfs", "icon"]
+            let offline = APIError.networkError(URLError(.notConnectedToInternet))
+            await m.load(key: "all") { throw offline }
+            #expect(m.status == .offline)
+            #expect(m.emptyMessage(available: all) == "Needs a connection to compare models")
+            m.toggleModel("icon", available: all)
+            await m.load(key: "subset") { throw offline }
+            #expect(m.emptyMessage(available: all) == "Needs a connection to compare this set")
+        }
     }
 }
 

@@ -145,6 +145,22 @@ object CompareSelection {
         return choices + available.associateWith { it in shown && it != model }
     }
 
+    /** Whether some model chip is unticked, so the set is not the default one. */
+    fun isSubset(choices: Map<String, Boolean>, available: List<String>): Boolean =
+        includedModels(choices, available) != available
+
+    /**
+     * The `models` to send for the agreement. All models go as an empty list (the server's
+     * "every model"), whose cache entry `compare-agreement` is the one the offline bundle
+     * carries (#1046), so the default set draws in the air.
+     */
+    fun requestModels(choices: Map<String, Boolean>, available: List<String>): List<String> =
+        if (isSubset(choices, available)) includedModels(choices, available) else emptyList()
+
+    /** The choices with every model ticked ("Use all models" when offline with a subset). */
+    fun includeAll(choices: Map<String, Boolean>, available: List<String>): Map<String, Boolean> =
+        choices + available.associateWith { true }
+
     /** `ecmwf=1,gfs=0`, for SharedPreferences. */
     fun encode(choices: Map<String, Boolean>): String =
         choices.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${if (it.value) 1 else 0}" }
@@ -322,11 +338,13 @@ object CompareReadout {
     private fun grouped(ft: Double): String = String.format(Locale.US, "%,d", ft.roundToInt())
 
     /** What the chart says instead of a picture, or null while there is one. */
-    fun emptyMessage(status: CompareStatus): String? = when (status) {
+    fun emptyMessage(status: CompareStatus, subset: Boolean = false): String? = when (status) {
         CompareStatus.READY -> null
         CompareStatus.IDLE, CompareStatus.LOADING -> "Loading model agreement…"
         CompareStatus.UNAVAILABLE -> "Model agreement is not available for this briefing"
-        CompareStatus.OFFLINE -> "Needs a connection to compare models"
+        // Only the default set is in the offline bundle (#1046).
+        CompareStatus.OFFLINE ->
+            if (subset) "Needs a connection to compare this set" else "Needs a connection to compare models"
         CompareStatus.ERROR -> "Model agreement could not be loaded"
     }
 }

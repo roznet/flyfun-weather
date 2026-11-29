@@ -382,3 +382,49 @@ def test_endpoint_404_without_route_analyses(client_and_db):
     Path(pack_dir_for(DEV_USER_ID, flight.id, ts)).mkdir(parents=True, exist_ok=True)
     resp = client.get(f"/api/flights/{flight.id}/packs/{ts}/compare-agreement")
     assert resp.status_code == 404
+
+
+# --- Offline bundle (#1046) ------------------------------------------------------
+
+def test_bundle_carries_agreement_for_default_model_set(client_and_db):
+    """/bundle's compare-agreement equals the endpoint's all-models answer.
+
+    The phones request ``models=[]`` (cache key ``compare-agreement``) when no
+    model chip is unticked, so this bundled entry is what they draw offline.
+    The explicit full list gives the same answer, so online and offline agree.
+    """
+    from flyfun_common.db import DEV_USER_ID
+    from weatherbrief.storage.flights import pack_dir_for
+
+    client, Session = client_and_db
+    flight, ts = _seed_pack(Session, "bundle")
+    pack_dir = Path(pack_dir_for(DEV_USER_ID, flight.id, ts))
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    (pack_dir / "route_analyses.json").write_text(json.dumps(_manifest([{
+        "ecmwf": _sounding(icing_zones=_icing((4000, 6000, "moderate"))),
+        "gfs": _sounding(icing_zones=_icing((4000, 6000, "light"))),
+        "icon": _sounding(),
+    }])))
+
+    resp = client.get(f"/api/flights/{flight.id}/packs/{ts}/bundle")
+    assert resp.status_code == 200, resp.text
+    bundled = resp.json()["compare-agreement"]
+
+    default = client.get(f"/api/flights/{flight.id}/packs/{ts}/compare-agreement").json()
+    explicit = client.get(f"/api/flights/{flight.id}/packs/{ts}/compare-agreement",
+                          params={"models": "ecmwf,gfs,icon"}).json()
+    assert bundled == default == explicit
+    assert bundled["models"] == ["ecmwf", "gfs", "icon"]
+
+
+def test_bundle_without_route_analyses_has_no_agreement(client_and_db):
+    """An old or partial pack: the key is absent, which clients read as an old bundle."""
+    from flyfun_common.db import DEV_USER_ID
+    from weatherbrief.storage.flights import pack_dir_for
+
+    client, Session = client_and_db
+    flight, ts = _seed_pack(Session, "bundle-empty")
+    Path(pack_dir_for(DEV_USER_ID, flight.id, ts)).mkdir(parents=True, exist_ok=True)
+    resp = client.get(f"/api/flights/{flight.id}/packs/{ts}/bundle")
+    assert resp.status_code == 200, resp.text
+    assert "compare-agreement" not in resp.json()

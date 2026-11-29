@@ -206,7 +206,7 @@ Shipped as `/bundle` (not `/companion` as originally planned).
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/api/flights/{id}/packs/{ts}/bundle` | GET | Single gzipped JSON object keyed by cache-endpoint name (`advisories`, `snapshot`, `route-analyses`, `elevation`, `digest`, `altitude-table`) plus pre-computed sounding profiles for every (point, model). For full offline display + client Skew-T. |
+| `/api/flights/{id}/packs/{ts}/bundle` | GET | Single gzipped JSON object keyed by cache-endpoint name (`advisories`, `snapshot`, `route-analyses`, `elevation`, `digest`, `altitude-table`, `compare-agreement` for all models, #1046) plus pre-computed sounding profiles for every (point, model). For full offline display + client Skew-T. |
 
 Implementation notes (`packs.py::get_bundle`):
 - Response is `gzip`-compressed with `Content-Encoding: gzip`; an `X-Uncompressed-Length` header lets the client show accurate download progress (URLSession transparently decompresses).
