@@ -3787,9 +3787,12 @@ def get_compare_agreement(
     chosen = tuple(m.strip() for m in models.split(",") if m.strip())
     try:
         return _compare_agreement_cached(ra_path, chosen)
-    except (json_mod.JSONDecodeError, OSError, ValueError, TypeError, AttributeError, KeyError):
-        logger.warning("compare-agreement failed for %s/%s", flight_id, timestamp, exc_info=True)
+    except (json_mod.JSONDecodeError, OSError):
         raise HTTPException(status_code=404, detail="Route analyses not readable")
+    except (ValueError, TypeError, AttributeError, KeyError):
+        # A manifest shape the builder does not handle: a bug, not a missing file.
+        logger.error("compare-agreement build failed for %s/%s", flight_id, timestamp, exc_info=True)
+        raise HTTPException(status_code=500, detail="Model agreement could not be computed")
 
 
 @router.get("/{timestamp}/alternates")

@@ -150,6 +150,14 @@ def test_model_selection_restricts_and_drops_unknown():
     assert iv["tier"] == TIER_ALL and iv["with_data"] == 1
 
 
+def test_only_unknown_models_gives_empty_answer():
+    m = _manifest([{"ecmwf": _sounding(icing_zones=_icing((4000, 6000, "moderate")))}],
+                  models=("ecmwf",))
+    payload = build_compare_agreement(m, ["nope"])
+    assert payload["models"] == []
+    assert payload["bands"]["icing-bands"][0]["intervals"] == []
+
+
 def test_repeated_model_counts_once():
     m = _manifest([{
         "ecmwf": _sounding(icing_zones=_icing((4000, 6000, "moderate"))),

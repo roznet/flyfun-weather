@@ -40,6 +40,7 @@ export class CompareSectionRenderer {
   private datasets: CompareModelData[] = [];
   private compareLayer: ComparableLayer | null = null;
   private agreement: CompareAgreement | null = null;
+  private agreementStatus = 'idle';
   private selectedPointIndex = -1;
 
   constructor(container: HTMLElement) {
@@ -68,8 +69,9 @@ export class CompareSectionRenderer {
   }
 
   /** Server agreement for the selected models (null while it loads). */
-  setAgreement(agreement: CompareAgreement | null): void {
+  setAgreement(agreement: CompareAgreement | null, status = 'ready'): void {
     this.agreement = agreement;
+    this.agreementStatus = status;
   }
 
   setSelectedPointIndex(index: number): void {
@@ -131,6 +133,17 @@ export class CompareSectionRenderer {
       } else {
         this.renderLineEnvelope(ctx, transform);
       }
+    } else if (this.compareLayer) {
+      // Say why the layer is empty instead of a blank sky.
+      const msg = this.agreementStatus === 'unavailable' ? 'Model agreement not available for this briefing'
+        : this.agreementStatus === 'error' ? 'Model agreement could not be loaded'
+        : 'Loading model agreement\u2026';
+      ctx.save();
+      ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isDarkTheme() ? '#d1d5db' : '#495057';
+      ctx.fillText(msg, plotArea.left + plotArea.width / 2, plotArea.top + plotArea.height / 2);
+      ctx.restore();
     }
 
     // Terrain and reference lines (from first dataset)
