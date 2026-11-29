@@ -8784,3 +8784,23 @@ Known limit: just below freezing above FL50 the paper's own M_T is small
 (skill +0.09 against legacy's +0.16 on a small sample). That is the method,
 not our implementation. The gates stay stricter than the paper: in-cloud
 gate, CLW ≤ 0 → NONE, glaciation factor on CLW.
+
+### Where `paper` still differs from the paper
+
+Everything else in `WB_SFIP=paper` is the paper's (eq. 3 weights, Fig. 4
+curves, Table 7 thresholds). These are the remaining departures, each a
+decision, not an oversight:
+
+| Departure | Paper | Ours | Why | PIREP-tested |
+|---|---|---|---|---|
+| In-cloud gate | none: the M_T multiplier and the curves do the gating | a level scores only inside an NWP cloud layer (full/interp) or a DD cloud layer (proxy) | keeps SFIP bands on the same cloud as the cross-section; clear-air levels never carry icing | no |
+| No cloud water | SFIPO still scores RH and ω when CLW = 0 (up to 0.55 = SEVERE with saturated ascent) | CLW ≤ 0 → NONE (#807) | a model that resolves no liquid is not forecasting icing; stricter than Ogimet-NWP's glaciation floor | no |
+| Glaciation factor | not in the paper | M_CLW × glaciation factor when ice is present | thin liquid in an ice-dominant mix is not a full liquid load | no |
+| No ω (ICON) | SFIP4 = M_T × (0.55·M_RH + 0.45·M_CLW), SEVERE at 0.50 | SFIPO with M_ω = 0, SFIPO thresholds | with SFIP4, saturated air alone scores 0.55 = SEVERE | indirectly (ICON is not in the US PIREP set) |
+| No cloud water at all (AROME, UKV, GEM; ECMWF off-GRIB) | SFIP2 = M_T × M_RH, SEVERE at 0.85 | SFIP2, capped at MODERATE | the paper finds T and RH alone cannot separate moderate-or-greater icing | no (US set is ECMWF with CLW) |
+| Trace category | trace-or-greater at 0.25 | trace shown as LIGHT (no TRACE grade in `IcingRisk`) | never hide icing the paper would flag | n/a (label only) |
+| Humidity reference | ECMWF native RH (over water above 0 °C, over ice below -23 °C, mixed between) | RH recomputed from T and Td over water (MetPy, `thermodynamics.py`) | one RH for every model; reads slightly drier in the mixed-phase range, so it errs low | no |
+| FL50 split | pressure altitude | level altitude, ft MSL | the column has no pressure altitude per level; within a few hundred ft of FL50 | n/a |
+
+The first three are where a future PIREP variant (about 4 min each on the
+collector snapshot) would say whether going fully paper adds skill.
