@@ -137,3 +137,10 @@ def test_trace_rate_is_none_and_makes_no_zone():
     assert assess_iar_zones(levels, [_cloud(2000.0, 20000.0)]) == []
     assert 0 < levels[0].iar_mm_h < iar.IAR_TRACE_MM_H
 
+
+
+def test_zones_regrade_at_another_speed():
+    slow = assess_iar_zones(_column(), [_cloud(2000.0, 20000.0)], tas_kt=90.0)
+    fast = assess_iar_zones(_column(), [_cloud(2000.0, 20000.0)], tas_kt=280.0)
+    assert slow[0].risk == IcingRisk.LIGHT and fast[0].risk == IcingRisk.SEVERE
+    assert fast[0].max_rate_mm_h > 2 * slow[0].max_rate_mm_h

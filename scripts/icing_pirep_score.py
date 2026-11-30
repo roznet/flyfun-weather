@@ -5,7 +5,7 @@ hindcast table) asks about the SLD signals, this asks whether the product's
 icing methods agree with what pilots reported:
 
 - **Icing methods**: the product's own Ogimet-NWP, Ogimet-DD, SFIP (legacy and
-  paper, #1049), IENG and IAR (#1051)
+  paper, #1049), IENG and IAR (#1051; also at each reporter's class speed)
   zones, run through ``analyze_sounding`` on each stored column, against three
   plain baselines (cloud cover, humidity, cloud liquid water). A method that
   cannot beat a baseline adds nothing.
@@ -74,7 +74,19 @@ METHODS = {
     "IENG": "ieng_icing_zones",
     "Ogimet-NWP": "icing_ogimet_nwp_zones",
     "IAR": "iar_zones",
+    "IAR-aircraft": "iar_zones",
 }
+#: ``IAR-aircraft`` grades each report at its reporting aircraft's speed
+#: (``aircraft_tas_kt``) instead of the 140 kt reference: a typical true
+#: airspeed where icing is met (climb, descent, low cruise), per class. Leading
+#: edge and kinetic heating stay at the reference (#1054), so the jet
+#: rows over-call.
+AIRCRAFT_CLASS_TAS_KT = {"SEP": 120.0, "MEP": 160.0, "SET": 200.0, "MET": 220.0, "JET": 280.0}
+#: Airliners, regionals and turboprops the GA type table does not carry.
+_EXTRA_CLASSES = (
+    (re.compile(r"^(DH8|AT[4-7]|SF34|SW[234]|JS[34]|D328|B190|E120|SB20)"), "MET"),
+    (re.compile(r"^(A3\d\d|A2\d|B7\d|B3[0-9X]|BCS|CRJ|E1[3-9]\d|E[2-9]\d[A-Z0-9]?$|E75|MD\d|DC\d|GLF|GL[5-7X]|CL[36]|F2TH|FA[5-8]|LJ\d)"), "JET"),
+)
 #: SFIP formulation per SFIP row.
 SFIP_MODES = {"SFIP": "legacy", "SFIP-paper": "paper"}
 #: Severity is also scored either side of this: IAR's freezing efficiency of 1
@@ -204,8 +216,37 @@ def column_inputs(payload: dict, valid: datetime):
     return levels, hourly
 
 
-def column_zones(payload: dict, valid: datetime) -> dict[str, list[tuple[float, float, int]]] | None:
-    """{method: [(base_ft, top_ft, risk rank)]}, None when the analysis fails."""
+_type_classes: dict[str, str] | None = None
+
+
+def aircraft_class(aircraft: str | None) -> str | None:
+    """SEP / MEP / SET / MET / JET for an ICAO type designator, None if unknown."""
+    global _type_classes
+    if _type_classes is None:
+        from weatherbrief.storage.aircraft_types import load_aircraft_types
+
+        _type_classes = {t["icao"].upper(): t["category"] for t in load_aircraft_types()
+                         if t.get("icao") and t.get("category")}
+    icao = (aircraft or "").strip().upper()
+    if not icao:
+        return None
+    if icao in _type_classes:
+        return _type_classes[icao]
+    return next((cls for pattern, cls in _EXTRA_CLASSES if pattern.match(icao)), None)
+
+
+def aircraft_tas_kt(aircraft: str | None) -> float:
+    """The speed ``IAR-aircraft`` grades a report at (reference when unknown)."""
+    from weatherbrief.analysis.sounding.iar import IAR_REFERENCE_TAS_KT
+
+    return AIRCRAFT_CLASS_TAS_KT.get(aircraft_class(aircraft), IAR_REFERENCE_TAS_KT)
+
+
+def column_zones(payload: dict, valid: datetime) -> dict | None:
+    """{method: [(base_ft, top_ft, risk rank)]}, None when the analysis fails.
+
+    ``IAR-aircraft`` holds {tas_kt: zones} for every class speed (and the
+    reference); ``for_report`` picks the report's."""
     from weatherbrief.analysis.sounding import analyze_sounding
 
     levels, hourly = column_inputs(payload, valid)
@@ -218,7 +259,32 @@ def column_zones(payload: dict, valid: datetime) -> dict[str, list[tuple[float, 
     zones = {name: getattr(sounding, attr) for name, attr in METHODS.items()}
     for name, mode in SFIP_MODES.items():
         zones[name] = sfip_zones(sounding, hourly, mode)
-    return {name: [(z.base_ft, z.top_ft, RISK_RANK[z.risk.value]) for z in zs] for name, zs in zones.items()}
+    out = {name: _ranked(zs) for name, zs in zones.items()}
+    out["IAR-aircraft"] = {tas: _ranked(iar_zones_at(sounding, tas)) for tas in _iar_speeds()}
+    return out
+
+
+def _ranked(zones) -> list[tuple[float, float, int]]:
+    return [(z.base_ft, z.top_ft, RISK_RANK[z.risk.value]) for z in zones]
+
+
+def _iar_speeds() -> list[float]:
+    from weatherbrief.analysis.sounding.iar import IAR_REFERENCE_TAS_KT
+
+    return sorted({IAR_REFERENCE_TAS_KT, *AIRCRAFT_CLASS_TAS_KT.values()})
+
+
+def iar_zones_at(sounding, tas_kt: float) -> list:
+    """IAR re-graded at ``tas_kt`` on copies of the sounding's levels."""
+    from weatherbrief.analysis.sounding.iar import assess_iar_zones
+
+    return assess_iar_zones([lv.model_copy() for lv in sounding.derived_levels],
+                            sounding.nwp_cloud_layers, dd_cloud_layers=sounding.cloud_layers, tas_kt=tas_kt)
+
+
+def for_report(zones: dict, tas_kt: float) -> dict[str, list[tuple[float, float, int]]]:
+    """A column's zones as one report sees them (``IAR-aircraft`` at its speed)."""
+    return {**zones, "IAR-aircraft": zones["IAR-aircraft"][tas_kt]}
 
 
 def sfip_zones(sounding, hourly, mode: str) -> list:
@@ -293,6 +359,8 @@ class Scored:
     state: str = "clear"
     temp_c: float = 0.0
     near_miss: dict[str, bool] = field(default_factory=dict)
+    #: Reporting aircraft's class (``aircraft_class``), "unknown" when not typed.
+    aircraft_class: str = "unknown"
 
     @property
     def icing(self) -> bool:
@@ -333,9 +401,10 @@ def _collect_hour(conn, data: ScoreData, valid_s: str, valid: datetime, grid, co
             zone_cache[cell] = column_zones(cols[cell], valid)
         return zone_cache[cell]
 
-    for lat, lon, alt_ft, truth, report, temp_c, flt_lvl_type, clouds_json, icing_json, lead_h in conn.execute(
+    for (lat, lon, alt_ft, truth, report, temp_c, flt_lvl_type, clouds_json, icing_json, lead_h,
+         aircraft) in conn.execute(
             "SELECT p.lat, p.lon, p.alt_ft, p.truth, p.report, d.temp_c, d.flt_lvl_type, d.clouds_json,"
-            " d.icing_json, s.lead_h FROM pireps p"
+            " d.icing_json, s.lead_h, p.aircraft FROM pireps p"
             " JOIN samples s ON s.pirep_id = p.id AND s.model = ? AND s.status = 'ok'"
             " JOIN pirep_details d ON d.pirep_id = p.id WHERE s.valid = ?", (MODEL, valid_s)).fetchall():
         candidate = truth in hc.TRUTH_CLASSES
@@ -362,6 +431,8 @@ def _collect_hour(conn, data: ScoreData, valid_s: str, valid: datetime, grid, co
         if zones is None:
             data.skipped["sounding analysis failed"] += 1
             continue
+        tas = aircraft_tas_kt(aircraft)
+        zones = for_report(zones, tas)
         nearest = {m: zone_risk(zones[m], target) for m in METHODS}
         base_nearest = baseline_flags(levels, target)
         nearby, base_nearby = dict(nearest), dict(base_nearest)
@@ -372,6 +443,7 @@ def _collect_hour(conn, data: ScoreData, valid_s: str, valid: datetime, grid, co
             if other is None:
                 data.neighbour_failures += 1
             else:
+                other = for_report(other, tas)
                 for m in METHODS:
                     nearby[m] = max(nearby[m], zone_risk(other[m], target))
             for name, flag in baseline_flags(cols[cell]["levels"], target).items():
@@ -379,7 +451,8 @@ def _collect_hour(conn, data: ScoreData, valid_s: str, valid: datetime, grid, co
         near_miss = {m: zone_risk(zones[m], target, NEAR_MISS_FT) >= RISK_RANK["light"] for m in METHODS}
         data.reports.append(Scored(truth, valid_s, lead_h, target.known_altitude,
                                    nearest, nearby, base_nearest, base_nearby,
-                                   model_state(levels, target), t_k - hc.T0_K, near_miss))
+                                   model_state(levels, target), t_k - hc.T0_K, near_miss,
+                                   aircraft_class(aircraft) or "unknown"))
 
 
 def _collect_temperature(data: ScoreData, levels: dict, alt_ft: int, temp_c: float | None,
@@ -485,6 +558,14 @@ def _skill_table(title: str, reports: list[Scored]) -> list[str]:
         wide = skill([r.base_nearby[name] for r in reports], icing, hours)
         out.append(f"{'= ' + name:<20}{_skill_cells(near)}{_skill_cells(wide)}")
     return out
+
+
+def _aircraft_line(reports: list[Scored]) -> str:
+    """How many reports ``IAR-aircraft`` graded at each class speed."""
+    counts = Counter(r.aircraft_class for r in reports)
+    cells = [f"{c} {AIRCRAFT_CLASS_TAS_KT[c]:.0f} kt: {counts[c]}" for c in AIRCRAFT_CLASS_TAS_KT]
+    cells.append(f"unknown type (140 kt reference): {counts['unknown']}")
+    return "\nIAR-aircraft, reports by aircraft class and the speed graded at: " + ", ".join(cells)
 
 
 def _severity_table(reports: list[Scored], title: str = "") -> list[str]:
@@ -604,6 +685,7 @@ def format_score(data: ScoreData, attribution: bool = False) -> str:
     out.extend(_skill_table("Known icing altitude, leads +1 to +6 h", [r for r in known if r.lead_h <= 6]))
     out.extend(_skill_table("Known icing altitude, leads +7 to +12 h", [r for r in known if r.lead_h > 6]))
     out.extend(_skill_table("Every report, unknown altitudes included", data.reports))
+    out.append(_aircraft_line(known))
     out.extend(_severity_table(known))
     out.extend(_severity_table([r for r in known if r.temp_c >= WARM_COLD_SPLIT_C],
                                f", model at or above {WARM_COLD_SPLIT_C:.0f} C"))

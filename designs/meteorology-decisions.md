@@ -8848,6 +8848,10 @@ only: GFS and ICON liquid water is not validated by it. No LWC (AROME, UKV,
 GEM, ECMWF outside GRIB): no IAR.
 
 **PIREP-tested.** Not yet: the scorer rows (`IAR`, and `SFIP-paper` next to
-`SFIP` legacy) are built and wait for a run on the collector database. The gate
+`SFIP` legacy) are built and wait for a run on the collector database. An
+`IAR-aircraft` row grades each report at its reporter's class speed (SEP 120,
+MEP 160, SET 200, MET 220, JET 280 kt TAS; unknown type at 140), to show whether
+the aircraft's speed improves the match; it keeps the 3-inch edge and no
+kinetic heating, so its jet reports over-call (#1054). The gate
 to go further (display, then the card in shadow) is that IAR separates moderate
 from light reports better than SFIP without losing detection.

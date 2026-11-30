@@ -141,6 +141,8 @@ def assess_iar_zones(
     levels: list[DerivedLevel],
     nwp_cloud_layers: list[EnhancedCloudLayer] | None,
     dd_cloud_layers: list[EnhancedCloudLayer] | None = None,
+    *,
+    tas_kt: float = IAR_REFERENCE_TAS_KT,
 ) -> list[IarZone]:
     """IAR at each in-cloud supercooled level with liquid water, as zones.
 
@@ -148,7 +150,8 @@ def assess_iar_zones(
     (NWP layers when the model has an envelope, DD layers otherwise),
     ``IAR_MIN_TEMP_C < T < 0``, and ``cloud_liquid_water_g_m3 > 0``. Levels
     without LWC (a model without the field) are skipped: IAR says nothing
-    there. Stores ``iar_mm_h`` on every gated level.
+    there. Stores ``iar_mm_h`` on every gated level, so a caller grading at
+    another ``tas_kt`` (the PIREP scorer, the card later) passes copies.
     """
     if not levels:
         return []
@@ -163,7 +166,7 @@ def assess_iar_zones(
             continue
         if not is_in_cloud_layer(lv, clouds):
             continue
-        rate = accretion_rate_mm_h(lwc, t, p)
+        rate = accretion_rate_mm_h(lwc, t, p, tas_kt=tas_kt)
         lv.iar_mm_h = round(rate, 2)
         risk = iar_to_risk(rate)
         if risk == IcingRisk.NONE:

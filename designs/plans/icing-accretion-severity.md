@@ -138,6 +138,11 @@ Built (2026-11-30): the scorer has an `IAR` row (reference 140 kt, 20 µm, 3-inc
 cylinder) and an `SFIP-paper` row next to `SFIP` (legacy), both SFIP rows
 recomputed whatever `WB_SFIP` says. The severity table adds a "MOD vs LGT
 skill" column and is repeated for the model at or above and below -5 °C. The
+An `IAR-aircraft` row grades each report at its reporting aircraft's speed
+(PIREP type → SEP 120 / MEP 160 / SET 200 / MET 220 / JET 280 kt TAS, a typical
+speed where icing is met; unknown types at the 140 kt reference), with the
+leading edge kept at 3 inches and no kinetic heating, so jets over-call until
+the speed follow-up (#1054) lands. The
 MVD and cylinder sweep and the LWC-threshold fallback are not built yet: run the
 scorer as is first, and add the sweep if the IAR row looks worth tuning.
 

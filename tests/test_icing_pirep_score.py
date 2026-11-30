@@ -69,11 +69,12 @@ _seq = iter(range(1, 10_000))
 
 
 def _store_report(conn, lat: float, lon: float, alt: int, truth: str, *, fl: str = "OTHER", report: str = "ZZZ UA",
-                  temp: float | None = None, icing: list | None = None, clouds: list | None = None) -> None:
+                  temp: float | None = None, icing: list | None = None, clouds: list | None = None,
+                  aircraft: str | None = None) -> None:
     valid = ic._iso(VALID)
     with conn:
         cur = conn.execute("INSERT INTO pireps (valid, lat, lon, alt_ft, aircraft, icing, report, truth)"
-                           " VALUES (?,?,?,?,?,?,?,?)", (valid, lat, lon, alt, f"ZZ{next(_seq)}", None, report, truth))
+                           " VALUES (?,?,?,?,?,?,?,?)", (valid, lat, lon, alt, aircraft or f"ZZ{next(_seq)}", None, report, truth))
         conn.execute("INSERT INTO pirep_details VALUES (?,?,?,?,?,?,?,?,?,?)",
                      (cur.lastrowid, "awc", valid, None, "PIREP", fl, temp, json.dumps(icing) if icing else None, None,
                       json.dumps(clouds) if clouds else None))
@@ -316,3 +317,31 @@ def test_severity_table_has_the_warm_cold_split_and_mod_vs_lgt_skill(tmp_path, c
     out = capsys.readouterr().out
     assert "MOD vs LGT skill" in out
     assert "model at or above -5 C" in out and "model below -5 C" in out
+
+
+@pytest.mark.parametrize("icao, cls", [
+    ("C172", "SEP"), ("SR22", "SEP"), ("BE58", "MEP"), ("PC12", "SET"), ("BE20", "MET"), ("C25B", "JET"),
+    ("DH8D", "MET"), ("AT72", "MET"), ("B738", "JET"), ("A320", "JET"), ("CRJ9", "JET"), ("E75L", "JET"),
+    ("B3XM", "JET"), ("UNKN", None), ("", None), (None, None),
+])
+def test_aircraft_class(icao, cls):
+    assert sc.aircraft_class(icao) == cls
+
+
+def test_aircraft_speed_falls_back_to_the_reference():
+    assert sc.aircraft_tas_kt("C172") == 120.0
+    assert sc.aircraft_tas_kt("B738") == 280.0
+    assert sc.aircraft_tas_kt("UNKN") == 140.0
+
+
+def test_iar_aircraft_grades_each_report_at_its_speed(conn):
+    _store_report(conn, 40.0, -100.0, 6000, "rime_mod", aircraft="C172")
+    _store_report(conn, 40.0, -100.0, 6000, "rime_mod", aircraft="B738")
+    _store_report(conn, 40.0, -100.0, 6000, "rime_mod", aircraft="ZZ99")
+    data = sc.collect(conn)
+    by_class = {r.aircraft_class: r for r in data.reports}
+    assert set(by_class) == {"SEP", "JET", "unknown"}
+    # Same cloud: moderate at the 140 kt reference, light at 120 kt, moderate at 280 kt.
+    assert {c: (r.nearest["IAR"], r.nearest["IAR-aircraft"]) for c, r in by_class.items()} == {
+        "SEP": (2, 1), "JET": (2, 2), "unknown": (2, 2)}
+    assert "SEP 120 kt: 1" in sc._aircraft_line(data.reports)
