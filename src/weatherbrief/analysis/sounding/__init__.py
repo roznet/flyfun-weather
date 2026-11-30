@@ -451,6 +451,7 @@ def analyze_sounding_lite(
         icing_ogimet_dd_zones=[],
         icing_ogimet_nwp_zones=[],
         sfip_zones=[],
+        iar_zones=[],
         ieng_icing_zones=[],
         sld_zones=[],
         inversion_layers=inversion_layers,
@@ -497,6 +498,7 @@ def _analyze_sounding_heavy(
     from weatherbrief.analysis.sounding.inversions import detect_inversions
     from weatherbrief.analysis.sounding.precipitation import assess_precipitation
     from weatherbrief.analysis.sounding.prepare import levels_above_ground
+    from weatherbrief.analysis.sounding.iar import assess_iar_zones
     from weatherbrief.analysis.sounding.sfip import assess_sfip_zones
     from weatherbrief.analysis.sounding.sld import assess_sld_zones
     from weatherbrief.analysis.sounding.thermodynamics import (
@@ -571,6 +573,12 @@ def _analyze_sounding_heavy(
         nwp_cloud_mid_pct=hourly.cloud_cover_mid_pct if hourly else None,
         nwp_cloud_high_pct=hourly.cloud_cover_high_pct if hourly else None,
         nwp_cloud_diagnostics=hourly.nwp_cloud_diagnostics if hourly else None,
+    )
+
+    # IAR (#1051): accretion-rate severity at a reference GA speed. Display
+    # and PIREP scoring only, no advisory reads it.
+    iar_zones = assess_iar_zones(
+        derived_levels, nwp_cloud_layers, dd_cloud_layers=cloud_layers,
     )
 
     # Opt-in RH/PW severity upgrade (``icing_severity_enhance`` preference).
@@ -654,6 +662,7 @@ def _analyze_sounding_heavy(
     result.icing_ogimet_dd_zones = icing_zones
     result.icing_ogimet_nwp_zones = icing_ogimet_nwp_zones
     result.sfip_zones = sfip_zones
+    result.iar_zones = iar_zones
     result.ieng_icing_zones = ieng_icing_zones
     result.sld_zones = sld_zones
     result.inversion_layers = inversion_layers
