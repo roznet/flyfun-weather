@@ -56,7 +56,7 @@ What each column means is in the `score.py` docstring; the short version:
 
 | Column | Meaning |
 |---|---|
-| `bound` | share of the drawn front length with one of our lines parallel (≤45°) and inside the slope-aware window: ≤150 km along, −150 to 150 + shift km across, + toward the cold air. Shift: `SLOPE_SHIFT_KM` (warm 100/220/450, cold 50/110/240 km at 925/850/700). |
+| `bound` | share of the drawn front length with one of our lines parallel (≤45°) and inside the slope-aware window: ≤150 km along, −150 to 150 + shift km across, + toward the cold air. Shift: `SLOPE_SHIFT_KM`, measured (925 75; 850 75; 700 warm 250, cold 150, occluded 125 km). |
 | `false` | share of our line length matching no drawn front that way. |
 | `type` (`n`) | on matched cold/warm cells away from junctions, how often our label is the drawn one. Junctions (within 150 km of a drawn front of another type) and occlusions are counted apart. |
 | offset | median signed across-front distance, by type (`c`/`w`/`o`), km toward the cold side. |
@@ -160,8 +160,10 @@ Report to the user, briefly:
   as any calibration change does.
 - **False alarms against DWD have a floor**: DWD draws fewer fronts than the θe field holds.
   Compare variants with each other, not against zero.
-- **700 hPa against surface fronts** is meaningful only through the slope window. If the
-  measured offsets settle away from `SLOPE_SHIFT_KM`, update the table and `score-all --rescore`.
+- **700 hPa against surface fronts** is meaningful only through the slope window. The tally's
+  offset median is censored by that window (it drifts to the window centre), so don't tune the
+  table from it: re-derive `SLOPE_SHIFT_KM` from offsets in a wide window (−400 to +800 km),
+  then `score-all --rescore` and `record --replace` every time.
 - **METAR passage thresholds are a first guess** (`detect_passages`). Before quoting the
   METAR lines of the tally, check a few events against the charts.
 

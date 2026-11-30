@@ -16,8 +16,8 @@ Run with the repo venv (it imports weatherbrief). Definitions, all per
 * boundary  share of the reference front length with one of our lines that runs
             roughly parallel (<= 45°), within 150 km along the front, and within
             [-150, 150 + slope shift] km across it, positive toward the cold air.
-            The shift (SLOPE_SHIFT_KM) is the textbook displacement of a sloping
-            front at that level; the measured offsets refine it over time.
+            The shift (SLOPE_SHIFT_KM) is the measured displacement of a sloping
+            front at that level (wide-window offsets, see the table).
 * false     share of our line length that matches no reference front that way.
 * type      on matched cold/warm cells away from junctions (a reference cell
             within 150 km of a reference front of another type), how often our
@@ -70,10 +70,15 @@ PRESETS = ("default", "sensitive", "strict")
 VARIANTS = PRESETS + ("gap75", "motion", "multilevel")
 # Expected displacement of a sloping front toward the cold air at each level, km
 # (warm ~1:150, cold ~1:80; occluded treated as cold). Refined from `offset`.
+# Measured, not textbook (2026-11-30, 25 DWD times 20-30 Nov): peak of the across-front
+# offset of every parallel line cell within +-150 km along and -400..+800 km across, so
+# the window itself doesn't censor it (the matched-offset median only finds the window's
+# centre). The textbook 220/450 km warm shifts were 2-3x too large. 700 warm peaks near
+# +200 with a second bump at +400-450; 250 keeps part of it. Re-derive with a wide window.
 SLOPE_SHIFT_KM = {
-    925: {"warm": 100, "cold": 50, "occluded": 50},
-    850: {"warm": 220, "cold": 110, "occluded": 110},
-    700: {"warm": 450, "cold": 240, "occluded": 240},
+    925: {"warm": 75, "cold": 75, "occluded": 75},
+    850: {"warm": 75, "cold": 75, "occluded": 75},
+    700: {"warm": 250, "cold": 150, "occluded": 125},
 }
 PRESSURE_KINK_HPA_H = 0.3                  # METAR passage: tendency after − before, hPa/h
 MOTION_STILL_KM = 10.0                     # < 10 km in 3 h (~2 kt): quasi-stationary
