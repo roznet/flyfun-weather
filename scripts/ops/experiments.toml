@@ -46,7 +46,7 @@ commands = [
 ]
 max_lines = 30
 decide_by = "2027-03-31"
-decision = "Enough US icing reports (NEG included) with ECMWF columns to score Ogimet, SFIP, IENG and the SLD signals on our feed? Then score them and delete the collector; phase B (06/18Z runs) decided after a few weeks of data."
+decision = "Enough US icing reports (NEG included) with ECMWF columns to score Ogimet, SFIP (legacy and paper), IENG, IAR (severity from accretion rate, #1051) and the SLD signals on our feed? Then score them and delete the collector; phase B (06/18Z runs) decided after a few weeks of data."
 good = "Last AWC hour within 2 h; samples mostly ok (sfc_only means the a2 delivery has no US area); run_missing / pruned rare; a few hundred new reports a day in winter."
 thread = "Issue 1003: US PIREP icing calibration collector"
 

@@ -8804,3 +8804,50 @@ decision, not an oversight:
 
 The first three are where a future PIREP variant (about 4 min each on the
 collector snapshot) would say whether going fully paper adds skill.
+
+## 94. IAR: icing severity from the ice accretion rate, shadow only (#1051)
+
+**Decision.** Add a fifth icing method, **IAR** (Ice Accretion Rate), that
+grades severity from how fast ice would build up on a leading edge rather than
+from a likelihood score. It is computed on every sounding
+(`analysis/sounding/iar.py`, `SoundingAnalysis.iar_zones`,
+`DerivedLevel.iar_mm_h`) and scored on the US PIREPs next to the other methods
+(`scripts/icing_pirep_score.py`). **No advisory reads it**: live grades do not
+change. Plan: `designs/plans/icing-accretion-severity.md`.
+
+**Why.** The likelihood indices separate "icing / no icing" far better than
+"how bad" (Belo-Pereira 2015: SFIP ROC 0.82 for any icing, 0.64 for moderate or
+worse), yet the card reads their MODERATE / SEVERE as severity. The FAA / NWS
+intensity scale is an accretion rate, and we already have the main input, the
+model's supercooled liquid water.
+
+**Formula.** Makkonen (2000) / ISO 12494 for a cylinder, thickness rate
+`α1 · LWC · V / ρ_ice`, with `α1` from the Finstad et al. (1988) fit (inertia
+parameter K, Langmuir parameter φ). Sticking and freezing efficiencies are 1:
+dry rime growth, an upper bound near 0 °C.
+
+| Choice | Value | Why |
+|---|---|---|
+| Reference airspeed | 140 kt TAS | a typical GA cruise; the card would recompute at the flight's speed |
+| Droplet MVD | 20 µm | classic stratiform value (FAA Appendix C); models do not publish it |
+| Leading edge | 3-inch (7.62 cm) cylinder | the standard reference body |
+| Ice density | 880 kg/m³ | hard rime (Politovich 2003 uses 820 rime / 917 glaze) |
+| Temperature range | -25 < T < 0 °C | same span as SFIP |
+| Gate | in cloud (NWP layers when the model has an envelope, DD layers otherwise), LWC > 0 | a level without the model's liquid water says nothing about accretion |
+| Light / moderate / severe | 6.35 / 25.4 / 76.2 mm/h (¼, 1, 3 in/h) | Jeck 2001, Politovich 2003 |
+| Trace | 1 mm/h up to light, shown as LIGHT | no TRACE grade in `IcingRisk`; detection is not lost |
+
+At the reference values, 0.2 g/m³ of liquid near -5 °C is about 26 mm/h, just
+moderate; severe needs about 0.6 g/m³.
+
+**Known limits.** Model LWC is a grid-box mean and NWP schemes deplete
+supercooled liquid, so IAR will under-call where the model is too dry; freezing
+efficiency 1 over-calls in the glaze range near 0 °C. The scorer therefore
+repeats the severity table above and below -5 °C. The US PIREP set is ECMWF
+only: GFS and ICON liquid water is not validated by it. No LWC (AROME, UKV,
+GEM, ECMWF outside GRIB): no IAR.
+
+**PIREP-tested.** Not yet: the scorer rows (`IAR`, and `SFIP-paper` next to
+`SFIP` legacy) are built and wait for a run on the collector database. The gate
+to go further (display, then the card in shadow) is that IAR separates moderate
+from light reports better than SFIP without losing detection.

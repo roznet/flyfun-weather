@@ -906,6 +906,9 @@ class DerivedLevel(BaseModel):
     sfip_100: Optional[float] = None  # SFIP index 0–100
     sfip_severity: Optional[str] = None  # "NONE"/"LIGHT"/"MODERATE"/"SEVERE" (GA mapping)
     sfip_variant: Optional[str] = None  # "full", "proxy", or "interp"
+    # IAR (#1051): ice accretion rate on a 3-inch cylinder at the reference
+    # speed, mm/h. Set on in-cloud supercooled levels with model LWC only.
+    iar_mm_h: Optional[float] = None
     clw_interpolated: bool = False  # True when CLW came from spatial interpolation
     precip_phase: Optional[str] = None  # PrecipPhase value for this level
 
@@ -1013,6 +1016,23 @@ class SfipZone(BaseModel):
     mean_temperature_c: Optional[float] = None
     mean_rh_pct: Optional[float] = None
     variant: str = "full"  # "full" or "proxy"
+
+
+class IarZone(BaseModel):
+    """IAR (ice accretion rate) zone: severity from how fast ice builds up (#1051).
+
+    Display and PIREP scoring only; no advisory reads it yet.
+    """
+
+    base_ft: float
+    top_ft: float
+    base_pressure_hpa: Optional[int] = None
+    top_pressure_hpa: Optional[int] = None
+    risk: IcingRisk = IcingRisk.NONE
+    icing_type: IcingType = IcingType.NONE
+    max_rate_mm_h: Optional[float] = None
+    mean_temperature_c: Optional[float] = None
+    mean_lwc_g_m3: Optional[float] = None
 
 
 class SldZone(BaseModel):
@@ -1188,6 +1208,7 @@ class SoundingAnalysis(BaseModel):
     icing_zones: list[IcingZone] = Field(default_factory=list)
     icing_ogimet_nwp_zones: list[IcingZone] = Field(default_factory=list)
     sfip_zones: list[SfipZone] = Field(default_factory=list)
+    iar_zones: list[IarZone] = Field(default_factory=list)
     ieng_icing_zones: list[IcingZone] = Field(default_factory=list)
     sld_zones: list[SldZone] = Field(default_factory=list)
     inversion_layers: list[InversionLayer] = Field(default_factory=list)

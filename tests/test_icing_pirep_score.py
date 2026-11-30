@@ -293,3 +293,26 @@ def test_score_on_an_empty_database_says_so(tmp_path, capsys):
     ic.open_db(tmp_path).close()
     assert ic.main(["--out", str(tmp_path), "score"]) == 0
     assert "0 icing or NEG reports scored" in capsys.readouterr().out
+
+
+def test_column_zones_score_iar_and_both_sfip_formulations(monkeypatch):
+    monkeypatch.setenv("WB_SFIP", "paper")  # the SFIP rows ignore the switch
+    zones = sc.column_zones(_column(True), VALID)
+    assert set(zones) == set(sc.METHODS)
+    monkeypatch.setenv("WB_SFIP", "legacy")
+    assert sc.column_zones(_column(True), VALID) == zones
+    # 0.2 g/m3 of liquid at -3..-6 C: about 1 in/h at 140 kt, moderate.
+    assert max(rank for _, _, rank in zones["IAR"]) == sc.RISK_RANK["moderate"]
+    assert sc.column_zones(_column(False), VALID)["IAR"] == []
+
+
+def test_severity_table_has_the_warm_cold_split_and_mod_vs_lgt_skill(tmp_path, capsys):
+    db = ic.open_db(tmp_path)
+    _store_column(db, 40.0, -100.0, _column(True))
+    _store_report(db, 40.0, -100.0, 8000, "rime_mod", temp=-9.0)
+    _store_report(db, 40.0, -100.0, 8000, "rime_lgt", temp=-9.0)
+    db.close()
+    assert ic.main(["--out", str(tmp_path), "score"]) == 0
+    out = capsys.readouterr().out
+    assert "MOD vs LGT skill" in out
+    assert "model at or above -5 C" in out and "model below -5 C" in out

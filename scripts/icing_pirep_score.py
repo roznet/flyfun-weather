@@ -4,11 +4,14 @@
 hindcast table) asks about the SLD signals, this asks whether the product's
 icing methods agree with what pilots reported:
 
-- **Icing methods**: the product's own Ogimet-NWP, Ogimet-DD, SFIP and IENG
+- **Icing methods**: the product's own Ogimet-NWP, Ogimet-DD, SFIP (legacy and
+  paper, #1049), IENG and IAR (#1051)
   zones, run through ``analyze_sounding`` on each stored column, against three
   plain baselines (cloud cover, humidity, cloud liquid water). A method that
   cannot beat a baseline adds nothing.
-- **Severity**: how often a method says moderate or worse, per reported class.
+- **Severity**: how often a method says moderate or worse, per reported class,
+  how well that separates moderate from light reports, and the same either side
+  of -5 C (IAR over-calls near 0 C, where not all the water freezes).
 - **Temperature** at the report's altitude and **sky** cover.
 - **Attribution** (``score --attribution``): what the model showed where each
   report was (clear, ice-only cloud, cloud with liquid), so a miss reads as the
@@ -62,12 +65,21 @@ BOOTSTRAP_DRAWS = 1000
 ICING_CLASSES = tuple(t for t in hc.TRUTH_CLASSES if t != "neg")
 LIGHT_CLASSES = ("rime_lgt", "clr_mxd_lgt")
 MODERATE_CLASSES = ("rime_mod", "clr_mxd_mod")
+#: name -> SoundingAnalysis zone attribute. The two SFIP rows are recomputed
+#: under each formulation (#1049) whatever ``WB_SFIP`` says; see ``column_zones``.
 METHODS = {
     "SFIP": "sfip_zones",
+    "SFIP-paper": "sfip_zones",
     "Ogimet-DD": "icing_ogimet_dd_zones",
     "IENG": "ieng_icing_zones",
     "Ogimet-NWP": "icing_ogimet_nwp_zones",
+    "IAR": "iar_zones",
 }
+#: SFIP formulation per SFIP row.
+SFIP_MODES = {"SFIP": "legacy", "SFIP-paper": "paper"}
+#: Severity is also scored either side of this: IAR's freezing efficiency of 1
+#: over-calls in the glaze range near 0 C (plan, Phase 0).
+WARM_COLD_SPLIT_C = -5.0
 BASELINES = ("humidity >= 80%", "any cloud liquid", "cloud cover >= 50%")
 #: Cloud liquid at or above this is supercooled liquid (the baseline's threshold).
 CLOUD_LIQUID_MIN = 1e-6
@@ -203,8 +215,26 @@ def column_zones(payload: dict, valid: datetime) -> dict[str, list[tuple[float, 
         return None
     if sounding is None:
         return None
-    return {name: [(z.base_ft, z.top_ft, RISK_RANK[z.risk.value]) for z in getattr(sounding, attr)]
-            for name, attr in METHODS.items()}
+    zones = {name: getattr(sounding, attr) for name, attr in METHODS.items()}
+    for name, mode in SFIP_MODES.items():
+        zones[name] = sfip_zones(sounding, hourly, mode)
+    return {name: [(z.base_ft, z.top_ft, RISK_RANK[z.risk.value]) for z in zs] for name, zs in zones.items()}
+
+
+def sfip_zones(sounding, hourly, mode: str) -> list:
+    """SFIP re-run on copies of the sounding's levels under one formulation."""
+    from weatherbrief.analysis.sounding.sfip import assess_sfip_zones
+
+    return assess_sfip_zones(
+        [lv.model_copy() for lv in sounding.derived_levels],
+        dd_cloud_layers=sounding.cloud_layers,
+        nwp_cloud_layers=sounding.nwp_cloud_layers or [],
+        nwp_cloud_low_pct=hourly.cloud_cover_low_pct,
+        nwp_cloud_mid_pct=hourly.cloud_cover_mid_pct,
+        nwp_cloud_high_pct=hourly.cloud_cover_high_pct,
+        nwp_cloud_diagnostics=hourly.nwp_cloud_diagnostics,
+        mode=mode,
+    )
 
 
 def zone_risk(zones: list[tuple[float, float, int]], target: Target, tol_ft: float = ALT_TOL_FT) -> int:
@@ -429,9 +459,12 @@ def _signed(v: float | None) -> str:
     return "-" if v is None else f"{v:+.2f}"
 
 
+def _spread(s: Skill) -> str:
+    return "" if s.low is None else f"{s.low:+.2f}..{s.high:+.2f}"
+
+
 def _skill_cells(s: Skill) -> str:
-    spread = "" if s.low is None else f"{s.low:+.2f}..{s.high:+.2f}"
-    return f"{_share(s.pod):>6}{_share(s.false_alarm):>7}{_signed(s.value):>7} {spread:<13}"
+    return f"{_share(s.pod):>6}{_share(s.false_alarm):>7}{_signed(s.value):>7} {_spread(s):<13}"
 
 
 def _skill_table(title: str, reports: list[Scored]) -> list[str]:
@@ -454,16 +487,24 @@ def _skill_table(title: str, reports: list[Scored]) -> list[str]:
     return out
 
 
-def _severity_table(reports: list[Scored]) -> list[str]:
+def _severity_table(reports: list[Scored], title: str = "") -> list[str]:
+    """Share graded moderate or worse per reported class, and how well that
+    separates moderate from light reports (skill = POD on moderate minus the
+    share of light reports graded moderate)."""
     groups = (("NEG", [r for r in reports if r.truth == "neg"]),
               ("light", [r for r in reports if r.truth in LIGHT_CLASSES]),
               ("moderate", [r for r in reports if r.truth in MODERATE_CLASSES]))
-    out = ["\nShare of reports where the method says moderate or worse (nearest column):",
-           f"{'method':<20}" + "".join(f"{f'{n} ({len(g)})':>16}" for n, g in groups)]
+    graded = groups[1][1] + groups[2][1]
+    out = [f"\nShare of reports where the method says moderate or worse (nearest column){title}:",
+           f"{'method':<20}" + "".join(f"{f'{n} ({len(g)})':>16}" for n, g in groups)
+           + f"{'MOD vs LGT skill':>18} {'95% range':<13}"]
     for name in METHODS:
         cells = [None if not g else sum(r.nearest[name] >= RISK_RANK["moderate"] for r in g) / len(g)
                  for _, g in groups]
-        out.append(f"{name:<20}" + "".join(f"{_share(c):>16}" for c in cells))
+        sep = skill([r.nearest[name] >= RISK_RANK["moderate"] for r in graded],
+                    [r.truth in MODERATE_CLASSES for r in graded], [r.hour for r in graded])
+        out.append(f"{name:<20}" + "".join(f"{_share(c):>16}" for c in cells)
+                   + f"{_signed(sep.value):>18} {_spread(sep):<13}")
     return out
 
 
@@ -564,6 +605,10 @@ def format_score(data: ScoreData, attribution: bool = False) -> str:
     out.extend(_skill_table("Known icing altitude, leads +7 to +12 h", [r for r in known if r.lead_h > 6]))
     out.extend(_skill_table("Every report, unknown altitudes included", data.reports))
     out.extend(_severity_table(known))
+    out.extend(_severity_table([r for r in known if r.temp_c >= WARM_COLD_SPLIT_C],
+                               f", model at or above {WARM_COLD_SPLIT_C:.0f} C"))
+    out.extend(_severity_table([r for r in known if r.temp_c < WARM_COLD_SPLIT_C],
+                               f", model below {WARM_COLD_SPLIT_C:.0f} C"))
     out.extend(_temperature_lines(data))
     out.extend(_sky_lines(data))
     if attribution:

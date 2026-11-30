@@ -46,6 +46,7 @@ from weatherbrief.models.analysis import (  # noqa: F401
     RouteSunAnalysis,
     RouteWindOverlay,
     SfipZone,
+    IarZone,
     SunPoint,
     SunSideSegment,
     SunSideSummary,

@@ -1,9 +1,14 @@
-# Icing severity from ice accretion rate (plan)
+# IAR: icing severity from ice accretion rate (plan)
 
-> **Status (2026-11-29): plan, nothing built.** Issue #1051. Depends on SFIP realigned
-> with the paper (#1049, meteorology-decisions §93), and on the US PIREP
-> collector (#1003) for validation. Read `designs/icing-models-analysis.md`
-> first: that is how icing is computed today.
+> **Status (2026-11-30): Phase 0 scorer and Phase 1 library built, display
+> and card not started.** Issue #1051. The method is called **IAR** (Ice
+> Accretion Rate), next to Ogimet, IENG and SFIP. `analysis/sounding/iar.py`
+> computes it on every sounding (`SoundingAnalysis.iar_zones`,
+> `DerivedLevel.iar_mm_h`) for display and scoring only: no advisory reads it.
+> `scripts/icing_pirep_score.py` scores it on the US PIREPs next to the other
+> methods (meteorology-decisions §94). Depends on SFIP realigned with the paper
+> (#1049, §93) and on the US PIREP collector (#1003) for validation. Read
+> `designs/icing-models-analysis.md` first: that is how icing is computed today.
 
 ## Why
 
@@ -59,6 +64,10 @@ thickness rate ≈ (dM/dt) / (ρ_ice · D)    (m/s on the leading edge, small-ac
 - `ρ_ice`: ~880 kg/m³ for hard rime; 917 for glaze (Politovich 2003 uses
   820 / 917).
 
+The cylinder diameter cancels in the thickness rate, which is simply
+`α1 · LWC · V / ρ_ice`: D only enters through `α1` (a blunter edge catches a
+smaller share of the drops).
+
 A coarser fallback, useful as a Phase 0 baseline: grade LWC alone against the
 per-aircraft LWC thresholds in Politovich (2003) Table 2 (for a 3-inch
 cylinder at 700 hPa, -10 °C, 15 µm: about 0.03 / 0.13 / 0.38 g/m³ for light /
@@ -68,7 +77,7 @@ moderate / heavy). Same physics, with E and V folded into the thresholds.
 
 | Input | Source today | Gap |
 |---|---|---|
-| LWC (g/m³) | `DerivedLevel.cloud_liquid_water_g_m3` (CLWMR × air density, `_enrich_lwc`) for ECMWF (Europe GRIB), ICON, GFS / HRRR | None for AROME, UKV, GEM, or ECMWF outside GRIB coverage: no accretion grade there |
+| LWC (g/m³) | `DerivedLevel.cloud_liquid_water_g_m3` (CLWMR × air density, `_enrich_lwc`) for ECMWF (Europe GRIB), ICON, GFS / HRRR | None for AROME, UKV, GEM, or ECMWF outside GRIB coverage: no IAR grade there |
 | Temperature, pressure | every sounding | none |
 | Airspeed | `RouteContext.cruise_groundspeed_kt` at grade time | groundspeed, not TAS; flight-path presets carry climb / descent rates only. First version: groundspeed, or a TAS from the aircraft type when we have one |
 | Droplet MVD | not in any model output | assume 15 to 20 µm (tune in Phase 0). Large drops and SLD stay with the SLD work (#411, §84) |
@@ -89,10 +98,10 @@ microphysics, which we cannot do.
   model has them, DD layers otherwise); "supercooled" is -25 °C < T < 0 °C;
   liquid water is LWC > 0. The rate sets light / moderate / severe there, and a
   rate below the light threshold is NONE.
-- **Inside method zones**, the zone's severity becomes the accretion grade (a
+- **Inside method zones**, the zone's severity becomes the IAR grade (a
   high-likelihood level with a tiny rate is LIGHT, not SEVERE). **Outside
   them**, an in-cloud level with a rate at or above light makes a new zone,
-  marked as accretion-only so Phase 0 and the replay can count how often the
+  marked as IAR-only so Phase 0 and the replay can count how often the
   methods miss accretion the model's water implies.
 - **Levels with no LWC** (no liquid, or a model without the field) keep the
   method's own severity, unchanged.
@@ -102,7 +111,7 @@ microphysics, which we cannot do.
   the cross-section and Skew-T. Same split SLD aloft uses today (computed from
   `derived_levels` when the card grades).
 - **FIKI.** The card already decides what a FIKI aircraft may stay in; the
-  accretion grade only changes the severity it reads, not the FIKI rules.
+  IAR grade only changes the severity it reads, not the FIKI rules.
 - **Shadow first**, like SLD: computed and recorded, card unchanged, until the
   replay says it is safe.
 
@@ -116,26 +125,39 @@ sweep over MVD (12 to 25 µm) and cylinder size. Report, per reported class
 for moderate-or-worse, and how it compares to SFIP (legacy and paper) and
 Ogimet-NWP. Score levels warmer and colder than -5 °C separately: α3 = 1 over-calls in
 the glaze range near 0 °C while depleted model LWC under-calls everywhere, and
-one pooled sweep would mix the two biases. Also count accretion-only zones
+one pooled sweep would mix the two biases. Also count IAR-only zones
 (rate at light or more where no method flagged icing) and how many verify.
 Gate to continue: the rate separates MOD reports from LGT reports better than
 SFIP does, without losing detection. Decide MVD and cylinder here.
 
-**Phase 1: library function.** `analysis/sounding/accretion.py`: pure
-functions `collision_efficiency(mvd_um, tas_ms, diameter_m, temp_c, p_hpa)`,
-`accretion_rate_mm_h(lwc_g_m3, tas_ms, ...)`, `accretion_to_risk(rate)`, unit
-tested against hand calculations and the Finstad fit's published curves.
-Per-level reference rate stored on `DerivedLevel` (new optional field) at a
-standard GA speed, for display.
+The collector stores ECMWF columns only, so Phase 0 says nothing about GFS or
+ICON, whose LWC differs (GFS is drier). Before IAR reads any non-ECMWF model on
+the card, check its LWC on the same reports or on the eval corpus replay.
 
-**Phase 2: display.** Cross-section and Skew-T show the accretion grade next
+Built (2026-11-30): the scorer has an `IAR` row (reference 140 kt, 20 µm, 3-inch
+cylinder) and an `SFIP-paper` row next to `SFIP` (legacy), both SFIP rows
+recomputed whatever `WB_SFIP` says. The severity table adds a "MOD vs LGT
+skill" column and is repeated for the model at or above and below -5 °C. The
+MVD and cylinder sweep and the LWC-threshold fallback are not built yet: run the
+scorer as is first, and add the sweep if the IAR row looks worth tuning.
+
+**Phase 1: library function (built).** `analysis/sounding/iar.py`: pure
+functions `collision_efficiency(mvd_um, tas_ms, diameter_m, temp_c, p_hpa)`,
+`accretion_rate_mm_h(lwc_g_m3, temp_c, p_hpa, *, tas_kt, mvd_um, diameter_m)`,
+`iar_to_risk(rate)` and `assess_iar_zones(...)`, unit tested in
+`tests/test_iar.py` against hand calculations and the Finstad curve.
+`DerivedLevel.iar_mm_h` holds the reference rate on each gated level and
+`SoundingAnalysis.iar_zones` the graded zones (`IarZone`). Trace (1 mm/h up to
+the light threshold) is folded into LIGHT so detection is not lost.
+
+**Phase 2: display.** Cross-section and Skew-T show the IAR grade next
 to the likelihood bands (web first, then iOS / Android). Compare-agreement
 layer if wanted.
 
 **Phase 3: the icing card, in shadow.** At grade time, recompute the rate at
-the flight's speed for the zones the card reads; record the accretion-based
+the flight's speed for the zones the card reads; record the IAR-based
 grade on `ModelAdvisoryResult.shadow` (as SLD does). Env switch
-`WB_ICING_ACCRETION=shadow|live|off`. Corpus replay with
+`WB_IAR=shadow|live|off`. Corpus replay with
 `scripts/rerun_advisories_diff.py` on the Mac, then decide live.
 
 **Phase 4 (optional): refinements.** Freezing fraction near 0 °C (glaze),
@@ -145,7 +167,7 @@ per-aircraft-class leading-edge size and TAS, a temperature-dependent MVD.
 
 1. Reference speed for display: one GA value (e.g. 140 kt TAS), or one per
    aircraft class (piston, turboprop, jet)?
-2. On the card, does the accretion grade **replace** the method's severity
+2. On the card, does the IAR grade **replace** the method's severity
    inside flagged zones (recommended, once validated), or only **cap** it?
 3. Models without LWC (AROME, UKV, GEM): keep their likelihood severity as is,
    or cap them at MODERATE as SFIP paper mode does?
