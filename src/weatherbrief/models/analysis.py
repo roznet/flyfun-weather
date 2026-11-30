@@ -907,7 +907,8 @@ class DerivedLevel(BaseModel):
     sfip_severity: Optional[str] = None  # "NONE"/"LIGHT"/"MODERATE"/"SEVERE" (GA mapping)
     sfip_variant: Optional[str] = None  # "full", "proxy", or "interp"
     # IAR (#1051): ice accretion rate on a 3-inch cylinder at the reference
-    # speed, mm/h. Set on in-cloud supercooled levels with model LWC only.
+    # speed, mm/h. Set on in-cloud supercooled levels with model LWC only:
+    # None means not gated; a gated level with no ice carries a value < 1.
     iar_mm_h: Optional[float] = None
     clw_interpolated: bool = False  # True when CLW came from spatial interpolation
     precip_phase: Optional[str] = None  # PrecipPhase value for this level

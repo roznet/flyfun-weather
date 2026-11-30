@@ -39,6 +39,7 @@ merge, and no orography (freezing level and convective top are dropped).
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -85,7 +86,7 @@ AIRCRAFT_CLASS_TAS_KT = {"SEP": 120.0, "MEP": 160.0, "SET": 200.0, "MET": 220.0,
 #: Airliners, regionals and turboprops the GA type table does not carry.
 _EXTRA_CLASSES = (
     (re.compile(r"^(DH8|AT[4-7]|SF34|SW[234]|JS[34]|D328|B190|E120|SB20)"), "MET"),
-    (re.compile(r"^(A3\d\d|A2\d|B7\d|B3[0-9X]|BCS|CRJ|E1[3-9]\d|E[2-9]\d[A-Z0-9]?$|E75|MD\d|DC\d|GLF|GL[5-7X]|CL[36]|F2TH|FA[5-8]|LJ\d)"), "JET"),
+    (re.compile(r"^(A3\d\d|A2[0-3]N|B7\d|B3[0-9X]|BCS|CRJ|E1[3-9]\d|E[2-9]\d[A-Z0-9]?$|E75|MD\d|DC(8\d|9\d|10)|GLF|GL[5-7X]|CL[36]|F2TH|FA[5-8]|LJ\d)"), "JET"),
 )
 #: SFIP formulation per SFIP row.
 SFIP_MODES = {"SFIP": "legacy", "SFIP-paper": "paper"}
@@ -216,22 +217,22 @@ def column_inputs(payload: dict, valid: datetime):
     return levels, hourly
 
 
-_type_classes: dict[str, str] | None = None
+@functools.lru_cache(maxsize=1)
+def _type_classes() -> dict[str, str]:
+    """ICAO designator → class from the GA aircraft type table."""
+    from weatherbrief.storage.aircraft_types import load_aircraft_types
+
+    return {t["icao"].upper(): t["category"] for t in load_aircraft_types()
+            if t.get("icao") and t.get("category")}
 
 
 def aircraft_class(aircraft: str | None) -> str | None:
     """SEP / MEP / SET / MET / JET for an ICAO type designator, None if unknown."""
-    global _type_classes
-    if _type_classes is None:
-        from weatherbrief.storage.aircraft_types import load_aircraft_types
-
-        _type_classes = {t["icao"].upper(): t["category"] for t in load_aircraft_types()
-                         if t.get("icao") and t.get("category")}
     icao = (aircraft or "").strip().upper()
     if not icao:
         return None
-    if icao in _type_classes:
-        return _type_classes[icao]
+    if icao in _type_classes():
+        return _type_classes()[icao]
     return next((cls for pattern, cls in _EXTRA_CLASSES if pattern.match(icao)), None)
 
 

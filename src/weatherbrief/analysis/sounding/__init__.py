@@ -489,6 +489,7 @@ def _analyze_sounding_heavy(
         enrich_cloud_top_uncertainty,
     )
     from weatherbrief.analysis.sounding.convective import effective_cape
+    from weatherbrief.analysis.sounding.iar import assess_iar_zones
     from weatherbrief.analysis.sounding.icing import (
         SeverityEnhanceInputs,
         assess_icing_zones_ieng,
@@ -498,7 +499,6 @@ def _analyze_sounding_heavy(
     from weatherbrief.analysis.sounding.inversions import detect_inversions
     from weatherbrief.analysis.sounding.precipitation import assess_precipitation
     from weatherbrief.analysis.sounding.prepare import levels_above_ground
-    from weatherbrief.analysis.sounding.iar import assess_iar_zones
     from weatherbrief.analysis.sounding.sfip import assess_sfip_zones
     from weatherbrief.analysis.sounding.sld import assess_sld_zones
     from weatherbrief.analysis.sounding.thermodynamics import (
