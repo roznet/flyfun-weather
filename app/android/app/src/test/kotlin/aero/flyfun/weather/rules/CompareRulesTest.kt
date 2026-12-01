@@ -236,7 +236,6 @@ class CompareRulesTest {
         assertEquals(1f, CompareTiers.textureInkAlpha(0.9f), 0f)
     }
 
-
     /** #1046: the default set goes as [], the cache entry the offline bundle carries. */
     @Test
     fun `all models request as empty so the bundle serves them`() {
