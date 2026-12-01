@@ -98,7 +98,7 @@ async function stubArchive(page: Page, flights: ReturnType<typeof flight>[]): Pr
       }));
     route.fulfill({ json: {
       view: 'list', total: rows.length, limit: 20, offset: 0, rows,
-      facets: { source: 'forecast', tags: {}, outcomes: {}, not_recorded: 0 },
+      facets: { source: 'forecast', tags: {}, outcomes: {}, not_recorded: 0, aircraft: [] },
     } });
   });
   return () => seenQueries;
@@ -273,7 +273,7 @@ test.describe('past filter', () => {
       }));
       route.fulfill({ json: {
         view: 'list', total: rows.length, limit: 20, offset: 0, rows,
-        facets: { source: 'forecast', tags: { ICE: 1 }, outcomes: {}, not_recorded: 1 },
+        facets: { source: 'forecast', tags: { ICE: 1 }, outcomes: {}, not_recorded: 1, aircraft: [] },
       } });
     });
     await page.goto('/');
@@ -287,5 +287,48 @@ test.describe('past filter', () => {
     await expect.poll(() => seen.includes('ICE')).toBe(true);
     await expect(page.locator('.past-flights-list .flight-card')).toHaveCount(1);
     await expect(page.locator('[data-past-tag="ICE"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('hides zero-count chips and switches aircraft in one tap (#1055)', async ({ page }) => {
+    await stubPage(page);
+    await stubList(page, withPast(6));
+    const seen: string[] = [];
+    await page.route(/\/api\/flights\/archive(\?.*)?$/, route => {
+      const url = new URL(route.request().url());
+      const ac = url.searchParams.get('aircraft');
+      seen.push(ac ?? '');
+      const all = withPast(6).filter(f => f.section === 'past');
+      const rows = (ac === '2' ? all.slice(0, 2) : all).map(f => ({
+        id: f.id, departure_time: f.departure_time, departure: f.waypoints[0],
+        destination: f.waypoints[1], route_name: f.route_name, trip: null,
+        forecast_tags: {}, forecast_worst: null, tags_recorded: true, reported_tags: [],
+        decision: null, debriefed: false, differs_from_forecast: false, distance_nm: null,
+        aircraft: null,
+      }));
+      route.fulfill({ json: {
+        view: 'list', total: rows.length, limit: 20, offset: 0, rows,
+        facets: {
+          source: 'forecast', tags: { ICE: 0, TS: 2 }, outcomes: { flown: 0, cancelled: 1 }, not_recorded: 0,
+          aircraft: [
+            { key: '2', label: 'ZZ-DEMO', icao_type: 'SR22', count: 2 },
+            { key: '1', label: 'ZZ-OWN', icao_type: 'C172', count: 4 },
+          ],
+        },
+      } });
+    });
+    await page.goto('/');
+    await page.locator('#past-flights-toggle').click();
+    await expect(page.locator('[data-past-tag="TS"]')).toBeVisible();
+    await expect(page.locator('[data-past-tag="ICE"]')).toHaveCount(0);
+    await expect(page.locator('[data-past-outcome="flown"]')).toHaveCount(0);
+    await expect(page.locator('[data-past-outcome="cancelled"]')).toBeVisible();
+
+    await page.locator('[data-past-aircraft="2"]').click();
+    await expect.poll(() => seen.includes('2')).toBe(true);
+    await expect(page.locator('.past-flights-list .flight-card')).toHaveCount(2);
+    await expect(page.locator('[data-past-aircraft="2"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('[data-past-aircraft="1"]').click();
+    await expect.poll(() => seen.at(-1)).toBe('1');
+    await expect(page.locator('[data-past-aircraft="2"]')).toHaveAttribute('aria-pressed', 'false');
   });
 });

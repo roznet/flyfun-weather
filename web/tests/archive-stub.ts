@@ -11,6 +11,6 @@ import type { Page } from '@playwright/test';
 export async function stubEmptyArchive(page: Page): Promise<void> {
   await page.route(/\/api\/flights\/archive(\?.*)?$/, route => route.fulfill({ json: {
     view: 'list', total: 0, limit: 20, offset: 0, rows: [],
-    facets: { source: 'forecast', tags: {}, outcomes: {}, not_recorded: 0 },
+    facets: { source: 'forecast', tags: {}, outcomes: {}, not_recorded: 0, aircraft: [] },
   } }));
 }

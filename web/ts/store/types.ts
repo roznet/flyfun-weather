@@ -2174,6 +2174,17 @@ export interface ArchiveRow {
   debriefed: boolean;
   differs_from_forecast: boolean;
   distance_nm: number | null;
+  /** The flight's aircraft (server label), null when it has none. */
+  aircraft: { key: string; label: string } | null;
+}
+
+/** One aircraft in the archive facets: `key` is the aircraft id as a string,
+ *  or `none` (flights with no aircraft, `label` null). Ordered by the server. */
+export interface ArchiveAircraftFacet {
+  key: string;
+  label: string | null;
+  icao_type: string | null;
+  count: number;
 }
 
 export interface ArchiveFacets {
@@ -2181,6 +2192,7 @@ export interface ArchiveFacets {
   tags: Record<string, number>;
   outcomes: Record<string, number>;
   not_recorded: number;
+  aircraft: ArchiveAircraftFacet[];
 }
 
 export interface ArchiveListResponse {

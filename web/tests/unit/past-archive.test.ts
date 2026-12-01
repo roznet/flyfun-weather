@@ -3,7 +3,8 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  archiveParams, EMPTY_PAST_FILTER, HAZARD_CHIPS, OUTCOME_CHIPS, pastFilterActive, toggleValue,
+  aircraftRowVisible, archiveParams, chipVisible, EMPTY_PAST_FILTER, HAZARD_CHIPS, OUTCOME_CHIPS,
+  pastFilterActive, toggleAircraft, toggleValue,
 } from '../../ts/helpers/past-archive';
 
 describe('archiveParams', () => {
@@ -13,12 +14,12 @@ describe('archiveParams', () => {
 
   it('maps search, chips, source, outcome and hide', () => {
     const p = archiveParams(
-      { q: ' LFAT ', tags: ['ICE', 'TS'], source: 'reported', outcomes: ['flown'], hideInactive: true },
+      { q: ' LFAT ', tags: ['ICE', 'TS'], source: 'reported', outcomes: ['flown'], hideInactive: true, aircraft: '7' },
       { limit: 20, offset: 40 },
     );
     expect(Object.fromEntries(p)).toEqual({
       q: 'LFAT', tags: 'ICE,TS', source: 'reported', outcome: 'flown',
-      hide: 'cancelled,monitoring', limit: '20', offset: '40',
+      hide: 'cancelled,monitoring', aircraft: '7', limit: '20', offset: '40',
     });
   });
 });
@@ -33,6 +34,23 @@ describe('chip helpers', () => {
     expect(pastFilterActive(EMPTY_PAST_FILTER)).toBe(false);
     expect(pastFilterActive({ ...EMPTY_PAST_FILTER, hideInactive: true })).toBe(true);
     expect(pastFilterActive({ ...EMPTY_PAST_FILTER, q: '  ' })).toBe(false);
+    expect(pastFilterActive({ ...EMPTY_PAST_FILTER, aircraft: 'none' })).toBe(true);
+  });
+
+  it('hides a chip counted 0 unless it is on (#1055)', () => {
+    expect(chipVisible(false, 0)).toBe(false);
+    expect(chipVisible(true, 0)).toBe(true);
+    expect(chipVisible(false, 3)).toBe(true);
+    expect(chipVisible(false, undefined)).toBe(true);
+  });
+
+  it('selects one aircraft at a time and shows the row for 2+ aircraft', () => {
+    expect(toggleAircraft(null, '7')).toBe('7');
+    expect(toggleAircraft('7', '9')).toBe('9');
+    expect(toggleAircraft('9', '9')).toBeNull();
+    expect(aircraftRowVisible(null, 1)).toBe(false);
+    expect(aircraftRowVisible(null, 2)).toBe(true);
+    expect(aircraftRowVisible('7', 1)).toBe(true);
   });
 
   it('keeps the chip order shared with iOS and Android', () => {

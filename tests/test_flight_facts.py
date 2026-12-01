@@ -20,6 +20,7 @@ from weatherbrief.db.models import (
     FlightFactsRow,
     FlightRow,
     FlightSubscriptionRow,
+    UserAircraftRow,
 )
 from weatherbrief.debriefs.taxonomy import ConditionTag, Decision
 from weatherbrief.storage.debriefs import upsert_debrief
@@ -444,6 +445,41 @@ class TestArchiveApi:
     def test_unknown_tag_is_422(self, client, archive):
         assert client.get("/api/flights/archive", params={"tags": "XYZ"}).status_code == 422
         assert client.get("/api/flights/archive", params={"from": "2026-05-02", "to": "2026-05-01"}).status_code == 422
+
+    def test_aircraft_filter_and_facet(self, client, Session_, archive):
+        s = Session_()
+        own = UserAircraftRow(user_id=DEV_USER_ID, icao_type="C172", tail_number="ZZ-OWN")
+        demo = UserAircraftRow(user_id=DEV_USER_ID, icao_type="SR22", nickname="Demo")
+        s.add_all([own, demo])
+        s.flush()
+        for fid, ac in (("a-ice", own), ("a-ts", own), ("a-cxl", demo)):
+            s.get(FlightRow, fid).aircraft_id = ac.id
+        s.commit()
+        own_id, demo_id = str(own.id), str(demo.id)
+        s.close()
+
+        body = _get(client)
+        # Stable order by label, no-aircraft last; label nickname > registration.
+        assert body["facets"]["aircraft"] == [
+            {"key": demo_id, "label": "Demo", "icao_type": "SR22", "count": 1},
+            {"key": own_id, "label": "ZZ-OWN", "icao_type": "C172", "count": 2},
+            {"key": "none", "label": None, "icao_type": None, "count": 1},
+        ]
+        assert body["rows"][0]["aircraft"] == {"key": own_id, "label": "ZZ-OWN"}
+        assert body["rows"][3]["aircraft"] is None
+
+        body = _get(client, aircraft=own_id)
+        assert [r["id"] for r in body["rows"]] == ["a-ice", "a-ts"]
+        # Other facets follow the aircraft filter; the aircraft facet ignores it.
+        assert body["facets"]["outcomes"]["cancelled"] == 0 and body["facets"]["tags"]["TS"] == 2
+        assert [e["count"] for e in body["facets"]["aircraft"]] == [1, 2, 1]
+        assert [r["id"] for r in _get(client, aircraft=f"{demo_id},none")["rows"]] == ["a-cxl", "a-mon"]
+        # The aircraft facet follows the other filters.
+        assert [e["key"] for e in _get(client, tags="WIND")["facets"]["aircraft"]] == [demo_id]
+        # A selected aircraft stays listed at 0 so its chip can be turned off.
+        facet = _get(client, tags="WIND", aircraft=own_id)["facets"]["aircraft"]
+        assert [(e["key"], e["count"]) for e in facet] == [(demo_id, 1), (own_id, 0)]
+        assert client.get("/api/flights/archive", params={"aircraft": "abc"}).status_code == 422
 
     def test_flights_list_unchanged(self, client, archive):
         assert client.get("/api/flights").status_code == 200

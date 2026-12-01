@@ -64,7 +64,10 @@ nudge flights are not repeated). Filters combine with AND:
 `q` (`api/flight_search` unchanged), `tags` (OR, in `source=forecast|reported`),
 `outcome` (OR of flown, cancelled, monitoring, debriefed, differs), `hide`
 (same keys, excluded; one tap = `hide=cancelled,monitoring`), `from` / `to`
-(UTC departure date). Unknown tag or outcome is 422.
+(UTC departure date), `aircraft` (#1055: `flights.aircraft_id` values, OR;
+`none` = no aircraft, also what a flight shows once its aircraft is deleted,
+since the FK is SET NULL). Unknown tag or outcome, or a non-numeric aircraft,
+is 422; an id that is not one of the user's matches nothing.
 
 Views: `list` (rows, `limit` 1-200 default 20, `offset`), `calendar&year=`
 (per day count and worst forecast status), `map` (airports with counts,
@@ -73,8 +76,14 @@ line oriented from the alphabetically first end, `unplaced` = flights without
 coordinates).
 
 Facets on every view: per tag, matches of every filter except `tags`; per
-outcome, every filter except `outcome`; `not_recorded` within the current
-filter. A chip's count is what turning it on alone would give.
+outcome, every filter except `outcome`; per aircraft (a list of
+`{key, label, icao_type, count}`), every filter except `aircraft`, only
+aircraft with a match plus any selected one at 0, ordered by label with
+`none` last (stable, so chips don't jump); `not_recorded` within the current
+filter. A chip's count is what turning it on alone would give. The aircraft
+label is the server's (nickname, else registration, else type name); list
+rows carry `aircraft: {key, label}` or null. The aircraft is read live from
+`flights.aircraft_id`, not frozen in `flight_facts`.
 
 `GET /api/flights` is unchanged.
 
@@ -87,6 +96,12 @@ Android `PastChips` / `PastFilter` (`model/PastArchiveModels.kt`). The filter
 to query mapping is the only client logic; rows, counts and grouping by
 month come from the server's order.
 
+- Chip visibility (#1055, web): a counted chip the server counted 0 for is
+  hidden unless it is on (`chipVisible`); "Reported" and "Hide cancelled and
+  monitor only" carry no count and always show. Aircraft chips sit on their
+  own row above the hazards, shown only with 2+ aircraft in the facet (or one
+  selected); single select (`toggleAircraft`), so switching aircraft is one
+  tap. iOS and Android have neither yet (the fields are additive).
 - Web: the Past section of `flights.html` reads the archive (list view)
   instead of the `past` slice of `GET /api/flights` (which it now asks with
   `past_limit=0`). Search box + chips drive the query; paging is "Load more".

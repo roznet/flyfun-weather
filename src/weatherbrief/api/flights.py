@@ -1940,6 +1940,7 @@ def get_flight_archive(
     hide: str | None = Query(default=None, max_length=64),
     date_from: date_t | None = Query(default=None, alias="from"),
     date_to: date_t | None = Query(default=None, alias="to"),
+    aircraft: str | None = Query(default=None, max_length=64),
     view: Literal["list", "calendar", "map"] = Query(default="list"),
     year: int | None = Query(default=None, ge=2000, le=2100),
     limit: int = Query(default=20, ge=1, le=200),
@@ -1948,23 +1949,25 @@ def get_flight_archive(
     db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     """Past-flights finder (#1031): the owner's Past flights filtered by
-    route, hazard tags, outcome and date, as a list, a calendar or a map,
+    route, hazard tags, outcome, aircraft and date, as a list, a calendar or a map,
     with the facet counts every chip shows. Subscribed flights never appear.
     See ``api/flight_archive`` for the filter and facet rules."""
-    from weatherbrief.api.flight_archive import OUTCOMES, build_archive, parse_csv
+    from weatherbrief.api.flight_archive import OUTCOMES, build_archive, parse_aircraft, parse_csv
     from weatherbrief.storage.flight_facts import ARCHIVE_TAGS
 
     try:
         tag_list = parse_csv(tags, ARCHIVE_TAGS, "tags", upper=True)
         outcome_list = parse_csv(outcome, OUTCOMES, "outcome", upper=False)
         hide_list = parse_csv(hide, OUTCOMES, "hide", upper=False)
+        aircraft_list = parse_aircraft(aircraft)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="'from' is after 'to'")
     return build_archive(
         db, user_id, q=q, tags=tag_list, source=source, outcome=outcome_list, hide=hide_list,
-        date_from=date_from, date_to=date_to, view=view, year=year, limit=limit, offset=offset,
+        date_from=date_from, date_to=date_to, aircraft=aircraft_list, view=view, year=year,
+        limit=limit, offset=offset,
     )
 
 
