@@ -1,0 +1,6 @@
+- Compare mode on the cross-section: see where the weather models agree or differ along your route, also offline.
+- Past flights: search your earlier flights and filter them by aircraft or by the hazards they had.
+- The latest weather pack now downloads by itself on any connection when you open a briefing.
+- The VMC card now names the parts of the flight you'll be in cloud, instead of just "at cruise".
+- Advisory timings read more naturally ("about 20 min in").
+- Visibility now uses the ICON model too, plus fixes to icing advisories.
