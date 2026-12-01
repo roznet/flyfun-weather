@@ -1,0 +1,5 @@
+- Compare mode on the cross-section: see where the weather models agree or differ along your route, also offline.
+- Past flights: search your earlier flights, filter by aircraft or by the hazards they had.
+- Timing scenarios: see how leaving earlier or later changes the weather on your route.
+- The latest weather pack now downloads by itself when you open a briefing.
+- Clearer wording in briefings, plus fixes to icing and visibility.
