@@ -14,11 +14,14 @@ Filters, all optional and combined with AND:
 - ``hide``: the same outcome keys, excluded (the one-tap "hide cancelled and
   monitor only" is ``hide=cancelled,monitoring``).
 - ``from`` / ``to``: departure date (UTC), inclusive.
+- ``aircraft``: aircraft ids (``flights.aircraft_id``), OR; ``none`` = flights
+  with no aircraft (never set, or its aircraft was deleted).
 
 Facets: per tag, the flights matching every filter except ``tags`` that carry
 that tag (in the current ``source``); per outcome, every filter except
-``outcome`` (``hide`` still applies). So a chip's count is what you get by
-turning that chip on alone. ``not_recorded`` counts the flights in the
+``outcome`` (``hide`` still applies); per aircraft, every filter except
+``aircraft``, one entry per aircraft present with its label. So a chip's
+count is what you get by turning that chip on alone. ``not_recorded`` counts the flights in the
 current filter whose forecast tags were never recorded (forecast tags,
 whatever the ``source``). Dates are UTC departure dates.
 
@@ -36,13 +39,40 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from weatherbrief.api.flight_search import matches as search_matches, parse_query
-from weatherbrief.db.models import FlightFactsRow
+from weatherbrief.db.models import FlightFactsRow, UserAircraftRow
 from weatherbrief.storage.flight_facts import ARCHIVE_TAGS, facts_dict, worst_status
 
 OUTCOMES: list[str] = ["flown", "cancelled", "monitoring", "debriefed", "differs"]
 VIEWS = ("list", "calendar", "map")
 SOURCES = ("forecast", "reported")
 MAX_LIMIT = 200
+#: ``aircraft`` filter / facet key for flights with no aircraft.
+NO_AIRCRAFT = "none"
+
+
+def parse_aircraft(raw: str | None) -> list[str]:
+    """Split the ``aircraft`` comma list into facet keys (an id or
+    ``none``); ValueError on anything else."""
+    if not raw:
+        return []
+    vals = [v.strip().lower() for v in raw.split(",") if v.strip()]
+    bad = [v for v in vals if v != NO_AIRCRAFT and not v.isdigit()]
+    if bad:
+        raise ValueError(f"Unknown aircraft: {', '.join(bad)}")
+    return [v if v == NO_AIRCRAFT else str(int(v)) for v in vals]
+
+
+def aircraft_label(row: UserAircraftRow) -> str:
+    """Short chip label: the nickname, else the registration, else the type
+    name (or the ICAO type when the type table does not know it)."""
+    from weatherbrief.storage.aircraft_types import get_aircraft_type
+
+    if row.nickname:
+        return row.nickname
+    if row.tail_number:
+        return row.tail_number
+    info = get_aircraft_type(row.icao_type)
+    return f"{info['manufacturer']} {info['model']}" if info else row.icao_type
 
 
 def parse_csv(raw: str | None, allowed: list[str], name: str, *, upper: bool) -> list[str]:
@@ -95,6 +125,12 @@ def past_items(db: Session, user_id: str, *, now: datetime | None = None) -> lis
         ).scalars().all()
     }
     trips = bulk_trip_refs(db, user_id)
+    ac_ids = {f.aircraft_id for f in past if f.aircraft_id is not None}
+    aircraft = {
+        r.id: r for r in db.execute(
+            select(UserAircraftRow).where(UserAircraftRow.id.in_(ac_ids))
+        ).scalars().all()
+    } if ac_ids else {}
     items = []
     for f in past:
         facts = facts_dict(facts_rows.get(f.id))
@@ -102,6 +138,7 @@ def past_items(db: Session, user_id: str, *, now: datetime | None = None) -> lis
         decision = d.decision.value if d is not None else None
         wps = [w.upper() for w in (f.waypoints or [])]
         trip = trips.get(f.id)
+        ac = aircraft.get(f.aircraft_id) if f.aircraft_id is not None else None
         items.append({
             "flight": f,
             "facts": facts,
@@ -110,11 +147,14 @@ def past_items(db: Session, user_id: str, *, now: datetime | None = None) -> lis
             "dep": facts["departure_icao"] or (wps[0] if wps else None),
             "dest": facts["destination_icao"] or (wps[-1] if len(wps) >= 2 else None),
             "trip": trip,
+            "aircraft": ac,
+            "aircraft_key": str(ac.id) if ac is not None else NO_AIRCRAFT,
         })
     return items
 
 
-def _filter(items, *, tokens, tags, source, outcome, hide, date_from, date_to, skip: str | None = None):
+def _filter(items, *, tokens, tags, source, outcome, hide, date_from, date_to, aircraft,
+            skip: str | None = None):
     out = []
     for it in items:
         f = it["flight"]
@@ -131,6 +171,8 @@ def _filter(items, *, tokens, tags, source, outcome, hide, date_from, date_to, s
         if skip != "tags" and tags and not (_source_tags(it, source) & set(tags)):
             continue
         if skip != "outcome" and outcome and not (it["outcomes"] & set(outcome)):
+            continue
+        if skip != "aircraft" and aircraft and it["aircraft_key"] not in aircraft:
             continue
         out.append(it)
     return out
@@ -153,6 +195,10 @@ def _row(it: dict) -> dict:
         "debriefed": it["decision"] is not None,
         "differs_from_forecast": facts["differs_from_forecast"],
         "distance_nm": facts["distance_nm"],
+        "aircraft": (
+            {"key": it["aircraft_key"], "label": aircraft_label(it["aircraft"])}
+            if it["aircraft"] is not None else None
+        ),
     }
 
 
@@ -205,6 +251,28 @@ def _map(items) -> dict:
     }
 
 
+def _aircraft_facet(items, counted, selected: list[str]) -> list[dict]:
+    """One entry per aircraft among ``counted`` (every filter but
+    ``aircraft``), plus each selected one at 0 so its chip stays to turn it
+    off; labels come from ``items`` (all Past flights). Ordered by label (a
+    stable order, so chips don't jump as other filters change their counts);
+    flights with no aircraft as one ``none`` entry last (label null, the
+    client names it)."""
+    entries: dict[str, dict] = {}
+    for it in items:
+        ac = it["aircraft"]
+        entries.setdefault(it["aircraft_key"], {
+            "key": it["aircraft_key"],
+            "label": aircraft_label(ac) if ac is not None else None,
+            "icao_type": ac.icao_type if ac is not None else None,
+            "count": 0,
+        })
+    for it in counted:
+        entries[it["aircraft_key"]]["count"] += 1
+    shown = [e for e in entries.values() if e["count"] > 0 or e["key"] in selected]
+    return sorted(shown, key=lambda e: (e["key"] == NO_AIRCRAFT, (e["label"] or "").lower(), e["key"]))
+
+
 def build_archive(
     db: Session,
     user_id: str,
@@ -216,6 +284,7 @@ def build_archive(
     hide: list[str] | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    aircraft: list[str] | None = None,
     view: Literal["list", "calendar", "map"] = "list",
     year: int | None = None,
     limit: int = 20,
@@ -226,15 +295,17 @@ def build_archive(
     now = now or datetime.now(timezone.utc)
     items = past_items(db, user_id, now=now)
     kw = dict(tokens=parse_query(q), tags=tags or [], source=source, outcome=outcome or [],
-              hide=hide or [], date_from=date_from, date_to=date_to)
+              hide=hide or [], date_from=date_from, date_to=date_to, aircraft=aircraft or [])
     matched = _filter(items, **kw)
     without_tags = _filter(items, **kw, skip="tags")
     without_outcome = _filter(items, **kw, skip="outcome")
+    without_aircraft = _filter(items, **kw, skip="aircraft")
     facets = {
         "source": source,
         "tags": {t: sum(1 for it in without_tags if t in _source_tags(it, source)) for t in ARCHIVE_TAGS},
         "outcomes": {o: sum(1 for it in without_outcome if o in it["outcomes"]) for o in OUTCOMES},
         "not_recorded": sum(1 for it in matched if not it["facts"]["tags_recorded"]),
+        "aircraft": _aircraft_facet(items, without_aircraft, aircraft or []),
     }
     out: dict = {"view": view, "total": len(matched), "facets": facets}
     if view == "list":

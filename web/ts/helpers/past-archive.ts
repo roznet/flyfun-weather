@@ -41,15 +41,37 @@ export interface PastFilterState {
   source: ArchiveSource;
   outcomes: string[];
   hideInactive: boolean;
+  /** One aircraft facet key (an aircraft id, or `none`), or null for all.
+   *  Single select so switching aircraft is one tap; the server takes a list. */
+  aircraft: string | null;
 }
 
 export const EMPTY_PAST_FILTER: PastFilterState = {
-  q: '', tags: [], source: 'forecast', outcomes: [], hideInactive: false,
+  q: '', tags: [], source: 'forecast', outcomes: [], hideInactive: false, aircraft: null,
 };
 
 /** True when anything narrows the past list (search, chip or hide). */
 export function pastFilterActive(s: PastFilterState): boolean {
-  return s.q.trim() !== '' || s.tags.length > 0 || s.outcomes.length > 0 || s.hideInactive;
+  return s.q.trim() !== '' || s.tags.length > 0 || s.outcomes.length > 0 || s.hideInactive
+    || s.aircraft != null;
+}
+
+/** A counted chip shows unless the server counted 0 for it: an empty chip
+ *  only leads to an empty list. A chip that is on always shows, so it can be
+ *  turned off; before the counts arrive (`undefined`) every chip shows. */
+export function chipVisible(on: boolean, count: number | undefined): boolean {
+  return on || count !== 0;
+}
+
+/** Tap on an aircraft chip: select it alone, or clear it when it was on. */
+export function toggleAircraft(current: string | null, key: string): string | null {
+  return current === key ? null : key;
+}
+
+/** The aircraft chip row is worth showing only when the flights span two or
+ *  more aircraft (counted by the server), or one is selected. */
+export function aircraftRowVisible(selected: string | null, facetCount: number): boolean {
+  return selected != null || facetCount >= 2;
 }
 
 /** Add or remove one value, keeping the chip order stable. */
@@ -69,6 +91,7 @@ export function archiveParams(
   if (s.source !== 'forecast') p.set('source', s.source);
   if (s.outcomes.length) p.set('outcome', s.outcomes.join(','));
   if (s.hideInactive) p.set('hide', HIDE_INACTIVE.join(','));
+  if (s.aircraft != null) p.set('aircraft', s.aircraft);
   p.set('limit', String(page.limit));
   if (page.offset > 0) p.set('offset', String(page.offset));
   return p;

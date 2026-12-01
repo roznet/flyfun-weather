@@ -44,7 +44,7 @@ function deferred<T>() {
 }
 
 function page(rows: unknown[], total = rows.length): ArchiveListResponse {
-  return { view: 'list', rows, total, limit: 20, offset: 0, facets: { source: 'forecast', tags: {}, outcomes: {}, not_recorded: 0 } } as ArchiveListResponse;
+  return { view: 'list', rows, total, limit: 20, offset: 0, facets: { source: 'forecast', tags: {}, outcomes: {}, not_recorded: 0, aircraft: [] } } as ArchiveListResponse;
 }
 
 beforeEach(() => {

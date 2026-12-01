@@ -1,7 +1,7 @@
 /** DOM management for the Flights list page. */
 
 import type { ArchiveFacets, ArchiveRow, BriefingStatusInfo, CoveragePending, DebriefStats, FlightResponse, TripResponse, TripSummary } from '../store/types';
-import { EMPTY_PAST_FILTER, HAZARD_CHIPS, OUTCOME_CHIPS, pastFilterActive, toggleValue, type PastFilterState } from '../helpers/past-archive';
+import { aircraftRowVisible, chipVisible, EMPTY_PAST_FILTER, HAZARD_CHIPS, OUTCOME_CHIPS, pastFilterActive, toggleAircraft, toggleValue, type PastFilterState } from '../helpers/past-archive';
 import type { RefreshEntry } from '../adapters/api-adapter';
 import { $, escapeHtml, formatDate, formatDepartureTime, formatAlt, isFlightPast, flightTitle, flightRouteCompact } from '../utils';
 import { MAX_QUERY_LEN, matchesQuery, parseQuery } from '../helpers/flight-search';
@@ -596,24 +596,47 @@ export function renderPastRow(r: ArchiveRow, selected: boolean): string {
   `;
 }
 
-/** The chip row under the past search box, with the server's counts. */
+/** The chip rows under the past search box, with the server's counts.
+ *  Counted chips the server counted 0 for are hidden unless on (#1055). */
 export function renderPastChips(f: PastFilterState, facets: ArchiveFacets | null): string {
   const count = (n: number | undefined) =>
     n != null ? ` <span class="past-chip-count">${n}</span>` : '';
   const hazardClass = f.source === 'reported' ? 'past-chip past-chip-reported' : 'past-chip';
   const hazards = HAZARD_CHIPS.map(c => {
     const on = f.tags.includes(c.tag);
-    return `<button type="button" class="${hazardClass}${on ? ' is-on' : ''}" data-past-tag="${c.tag}" aria-pressed="${on}">${escapeHtml(t(c.labelKey))}${count(facets?.tags[c.tag])}</button>`;
+    const n = facets?.tags[c.tag];
+    if (!chipVisible(on, n)) return '';
+    return `<button type="button" class="${hazardClass}${on ? ' is-on' : ''}" data-past-tag="${c.tag}" aria-pressed="${on}">${escapeHtml(t(c.labelKey))}${count(n)}</button>`;
   }).join('');
   const reported = f.source === 'reported';
   const source = `<button type="button" class="past-chip past-chip-reported${reported ? ' is-on' : ''}" data-past-source aria-pressed="${reported}">${escapeHtml(t('past.chipReported'))}</button>`;
   const outcomes = OUTCOME_CHIPS.map(c => {
     const on = f.outcomes.includes(c.key);
-    return `<button type="button" class="past-chip${on ? ' is-on' : ''}" data-past-outcome="${c.key}" aria-pressed="${on}">${escapeHtml(t(c.labelKey))}${count(facets?.outcomes[c.key])}</button>`;
+    const n = facets?.outcomes[c.key];
+    if (!chipVisible(on, n)) return '';
+    return `<button type="button" class="past-chip${on ? ' is-on' : ''}" data-past-outcome="${c.key}" aria-pressed="${on}">${escapeHtml(t(c.labelKey))}${count(n)}</button>`;
   }).join('');
   const hide = `<button type="button" class="past-chip${f.hideInactive ? ' is-on' : ''}" data-past-hide aria-pressed="${f.hideInactive}">${escapeHtml(t('past.chipHideInactive'))}</button>`;
+  const aircraftFacets = facets?.aircraft ?? [];
+  let aircraftRow = '';
+  if (aircraftRowVisible(f.aircraft, aircraftFacets.length)) {
+    const chips = aircraftFacets.map(a => {
+      const on = f.aircraft === a.key;
+      if (!chipVisible(on, a.count)) return '';
+      const label = a.label ?? t('past.chipNoAircraft');
+      const title = a.icao_type ? ` title="${escapeHtml(a.icao_type)}"` : '';
+      return `<button type="button" class="past-chip past-chip-aircraft${on ? ' is-on' : ''}" data-past-aircraft="${escapeHtml(a.key)}" aria-pressed="${on}"${title}>${escapeHtml(label)}${count(a.count)}</button>`;
+    }).join('');
+    // A selected aircraft the facets no longer list (deleted meanwhile) still
+    // gets a chip, so the filter can be turned off.
+    const orphan = f.aircraft != null && !aircraftFacets.some(a => a.key === f.aircraft)
+      ? `<button type="button" class="past-chip past-chip-aircraft is-on" data-past-aircraft="${escapeHtml(f.aircraft)}" aria-pressed="true">${escapeHtml(t('past.chipAircraftGone'))}</button>`
+      : '';
+    aircraftRow = `<div class="past-chip-row" role="group" aria-label="${escapeHtml(t('past.aircraftLabel'))}">${chips}${orphan}</div>`;
+  }
   return `
     <div class="past-chips" role="group" aria-label="${escapeHtml(t('past.chipsLabel'))}">
+      ${aircraftRow}
       <div class="past-chip-row">${hazards}${source}</div>
       <div class="past-chip-row">${outcomes}${hide}</div>
     </div>
@@ -890,6 +913,11 @@ export function renderFlightList(
     container.querySelectorAll<HTMLElement>('[data-past-outcome]').forEach((chip) => {
       chip.addEventListener('click', () => {
         filters.onPastFilter({ outcomes: toggleValue(f.outcomes, chip.dataset.pastOutcome!) });
+      });
+    });
+    container.querySelectorAll<HTMLElement>('[data-past-aircraft]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        filters.onPastFilter({ aircraft: toggleAircraft(f.aircraft, chip.dataset.pastAircraft!) });
       });
     });
     container.querySelector('[data-past-source]')?.addEventListener('click', () => {

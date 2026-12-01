@@ -262,7 +262,7 @@ Key exports: `build_report`, `report_for_flight`, `outcomes_from_answers`, `push
 → Full doc: debrief-report.md
 
 ### past-flights
-Past-flights finder, server side (#1031): the durable `flight_facts` record per flight (route ends and line, forecast hazard tags from the last briefing before departure, reported tags, debrief outcome) that outlives T2 retention, its write paths (pack finalize, debrief saves, window-close freeze, retention guard before T2, one-off backfill) and `GET /api/flights/archive` (owned Past flights filtered by route / tags / outcome / date as a list, calendar or map, with server-side facet counts).
+Past-flights finder, server side (#1031): the durable `flight_facts` record per flight (route ends and line, forecast hazard tags from the last briefing before departure, reported tags, debrief outcome) that outlives T2 retention, its write paths (pack finalize, debrief saves, window-close freeze, retention guard before T2, one-off backfill) and `GET /api/flights/archive` (owned Past flights filtered by route / tags / outcome / aircraft / date as a list, calendar or map, with server-side facet counts).
 Key exports: `update_flight_facts`, `update_flight_outcome`, `ARCHIVE_TAG_MAP`, `ARCHIVE_TAGS`, `forecast_tags_from_manifest`, `build_archive`, `FlightFactsRow`, `flight_facts_backfill.backfill`
 → Full doc: past-flights.md
 
