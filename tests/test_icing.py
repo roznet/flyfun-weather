@@ -701,7 +701,8 @@ def test_resolve_analyses_sfip_nwp_converts_without_mutation():
     dd_zone = IcingZone(base_ft=5000, top_ft=10000, risk=IcingRisk.LIGHT, icing_type=IcingType.RIME)
     sfip_zone = SfipZone(
         base_ft=7000, top_ft=12000, risk=IcingRisk.MODERATE,
-        icing_type=IcingType.MIXED, mean_sfip_100=45.0, variant="full",
+        icing_type=IcingType.MIXED, mean_sfip_100=45.0, mean_wet_bulb_c=-6.5,
+        variant="full",
     )
     sa = SoundingAnalysis(icing_zones=[dd_zone], sfip_zones=[sfip_zone])
     rpa = RoutePointAnalysis(
@@ -716,6 +717,7 @@ def test_resolve_analyses_sfip_nwp_converts_without_mutation():
     assert converted.base_ft == 7000
     assert converted.risk == IcingRisk.MODERATE
     assert converted.mean_icing_index == 45.0
+    assert converted.mean_wet_bulb_c == -6.5
     assert rpa.sounding["gfs"].icing_zones[0].risk == IcingRisk.LIGHT
 
 

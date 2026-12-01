@@ -47,6 +47,7 @@ from weatherbrief.models import (
     RouteAdvisoriesManifest,
     RouteCrossSection,
     RoutePoint,
+    SfipZone,
     SoundingAnalysis,
     WaypointAnalysis,
     WaypointForecast,
@@ -316,3 +317,54 @@ def test_text_digest_prints_the_zones_the_card_graded(sample_route):
     text = format_digest(snapshot, target_time, route_advisories=graded)
     assert "2467" in text and "1609" not in text
     assert "1609" in format_digest(snapshot, target_time)
+
+
+# ── SFIP-graded packs reach the digest (prod: digest_unknown on sfip_nwp) ──
+
+
+_SFIP_GRADED = {"icing_method": "sfip_nwp", "cloud_source": "nwp", "convective_method": "nwp"}
+
+
+def _sfip_snapshot(sample_route, target_time, wet_bulb_c):
+    """A pack graded on SFIP: the digest swaps in the SFIP zones (#1013)."""
+    sfip = SfipZone(base_ft=8084, top_ft=9084, risk=IcingRisk.LIGHT,
+                    icing_type=IcingType.MIXED, mean_sfip_100=74.6,
+                    mean_temperature_c=-3.7, mean_wet_bulb_c=wet_bulb_c, mean_rh_pct=92)
+    sounding = SoundingAnalysis(sfip_zones=[sfip], nwp_cloud_layers=[])
+    return ForecastSnapshot(
+        route=sample_route, target_date="2026-02-17", fetch_date="2026-02-15",
+        days_out=2,
+        forecasts=[WaypointForecast(
+            waypoint=sample_route.waypoints[0], model=ModelSource.UKMO,
+            fetched_at=datetime(2026, 2, 15, tzinfo=timezone.utc),
+            hourly=[HourlyForecast(time=target_time)],
+        )],
+        analyses=[WaypointAnalysis(
+            waypoint=sample_route.waypoints[0], target_time=target_time,
+            sounding={"ukmo": sounding},
+        )],
+    )
+
+
+def test_digest_prints_sfip_zone_with_its_wet_bulb(sample_route):
+    target_time = datetime(2026, 2, 17, 9, 0, 0)
+    snapshot = _sfip_snapshot(sample_route, target_time, wet_bulb_c=-4.2)
+    graded = RouteAdvisoriesManifest(engine_methods=_SFIP_GRADED)
+    ctx = build_digest_context(snapshot, target_time, route_advisories=graded)
+    assert "light mixed 8084-9084ft (Tw=-4C)" in ctx
+
+
+@pytest.mark.parametrize("prompt", ["llm", "text"])
+def test_digest_survives_a_zone_without_wet_bulb(sample_route, prompt):
+    """A graded zone with no Tw drops the Tw note; it used to raise TypeError."""
+    from weatherbrief.digest.text import format_digest
+
+    target_time = datetime(2026, 2, 17, 9, 0, 0)
+    snapshot = _sfip_snapshot(sample_route, target_time, wet_bulb_c=None)
+    graded = RouteAdvisoriesManifest(engine_methods=_SFIP_GRADED)
+    if prompt == "llm":
+        out = build_digest_context(snapshot, target_time, route_advisories=graded)
+    else:
+        out = format_digest(snapshot, target_time, route_advisories=graded)
+    assert "light mixed 8084-9084ft" in out
+    assert "Tw=" not in out

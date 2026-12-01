@@ -649,9 +649,12 @@ def _format_sounding_context(soundings: dict[str, SoundingAnalysis]) -> list[str
         # cross-section deliberately draws nothing for.
         for zone in (z for z in sa.icing_zones if z.is_hazardous):
             sld = " SLD!" if zone.sld_risk else ""
+            # Tw is optional: a zone whose levels carry no humidity has none, and
+            # one missing value must not take the whole digest down.
+            tw = f" (Tw={zone.mean_wet_bulb_c:.0f}C)" if zone.mean_wet_bulb_c is not None else ""
             lines.append(
                 f"  Icing zone [{model_short_label(model)}]: {zone.risk.value} {zone.icing_type.value} "
-                f"{zone.base_ft:.0f}-{zone.top_ft:.0f}ft (Tw={zone.mean_wet_bulb_c:.0f}C){sld}"
+                f"{zone.base_ft:.0f}-{zone.top_ft:.0f}ft{tw}{sld}"
             )
 
         # Graded on the NWP envelope (resolved, #1013): the "NWP cloud" lines

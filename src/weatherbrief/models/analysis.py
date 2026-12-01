@@ -1015,6 +1015,7 @@ class SfipZone(BaseModel):
     icing_type: IcingType = IcingType.NONE
     mean_sfip_100: Optional[float] = None
     mean_temperature_c: Optional[float] = None
+    mean_wet_bulb_c: Optional[float] = None
     mean_rh_pct: Optional[float] = None
     variant: str = "full"  # "full" or "proxy"
 

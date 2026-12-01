@@ -336,6 +336,19 @@ def test_zones_with_clw():
     assert zones[0].risk != IcingRisk.NONE
 
 
+def test_zones_carry_mean_wet_bulb():
+    """A zone averages its levels' wet-bulb, like Ogimet zones do (digest Tw)."""
+    levels = [
+        _level(800, 6500, -6.0, -7.0, 95.0, 1.0, clw=0.15),
+        _level(750, 8000, -9.0, -10.0, 96.0, 1.0, clw=0.20),
+    ]
+    levels[0].wet_bulb_c = -6.4
+    levels[1].wet_bulb_c = -9.2
+    zones = assess_sfip_zones(levels, nwp_cloud_layers=[_nwp_cloud(4000, 11000)])
+    assert len(zones) == 1
+    assert zones[0].mean_wet_bulb_c == -7.8
+
+
 def test_zones_without_clw():
     """Proxy variant without CLW data produces zones when in cloud layer."""
     levels = [
