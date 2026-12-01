@@ -201,14 +201,15 @@ attach the wrong binary.
 ## §A8 — App Store screenshots (`scripts/ios_screenshots.py`)
 
 Screenshots are regenerated, not hand-made: `python3 scripts/ios_screenshots.py` runs
-`ScreenshotUITests` on iPhone 17 (6.3", 1206x2622), iPhone 17 Pro Max (6.9", 1320x2868) and
+`ScreenshotUITests` on iPhone 17 (6.3", 1206x2622), iPhone 18 Pro Max (6.9", 1320x2868) and
 iPad Pro 13" (2064x2752), with the status bar pinned to 9:41, and writes
 `build/appstore-screenshots/<device>/<light|dark>/NN-screen.png`. `--appearance dark` adds a
 dark set; `--wait` queues behind another `xcodebuild test`. The sizes follow Apple's table
 (2026-10): iPhone needs 6.3" **and** 6.9" (or 6.5" in its place), iPad needs 13"; the store
 scales the rest. Without the 6.9" set the 1.0-era 6.5" set would keep showing on large
-iPhones. The iPad has no `02-advisories`: its summary already shows the advisory list, so
-the shot repeated `01`.
+iPhones. The set is six screens, the owner's pick (2026-12-01): `01-briefing`,
+`03-cross-section`, `05-skewt`, `08-flights`, `09-live`, `10-cells-map` (numbers kept from the
+longer set so the names stay stable), the same on every device and on Android.
 
 **Only when the screens change.** A new App Store version inherits the previous version's
 screenshots, so a release that didn't touch the screens needs neither a capture nor an
@@ -234,9 +235,13 @@ upload. Two layers make that automatic:
 A capture re-dates the fixture to tomorrow, so a fresh capture always differs from the store
 and always uploads: the decision lives in `--if-changed`, not in the checksums.
 
-The journey drives the mock app on **one real briefing**, `app/fixtures/showcase/
-showcase.json` (EGTF→LSGS 2026-10-12: IFR stratus at Fairoaks clearing to CAVOK over the
-Alps; the ECMWF cross-section shows the terrain). Choices baked into it:
+The journey drives the mock app on **two real flights** in `app/fixtures/showcase/`:
+`showcase.json` (EGTF→LSGS 2026-10-12: IFR stratus at Fairoaks clearing to CAVOK over the
+Alps; the ECMWF cross-section shows the terrain) for 01–08, and `showcase-live.json`
+(EGTF→LFMD 2026-11-20, pinned on prod, at its 08:54Z tick: 77 of 558 NM flown, cells and
+an EMBD TS SIGMET just ahead) for 09-live (Observed: airport cards + route ribbon) and
+10-cells-map (the route map's radar cells alone: radar None, satellite and lightning off,
+set as `@AppStorage` launch arguments). Choices baked into them:
 
 - *Only what the app draws.* The fixture serves no live layer, no surface-chart manifest and
   no GRAMET, and the mock serves no radar/satellite tiles, so every screen is a native render
@@ -244,6 +249,17 @@ Alps; the ECMWF cross-section shows the terrain). Choices baked into it:
 - *Always tomorrow.* `FixtureShowcase` shifts every date in the file by whole days at load so
   the flight departs tomorrow (UTC); the exporter presents the pack as D-1 (briefed the day
   before) so nothing is stamped in the future. Times of day are untouched.
+- *The live flight is today, at its tick.* `showcase-live.json` (it has a `live.tick_at`)
+  shifts to today instead, keeps its D-0 pack, and loading it pins `AppClock` (device clock +
+  an offset only this DEBUG mock sets) 3 min after the tick, so ages, staleness and the live
+  window read as they did in flight. The flight list, briefing, Observed and map read
+  `AppClock`; caches and intents keep `Date()`. The exporter (`--live --tick HH:MM`) adds the
+  `/live/at` tick and the cell frame that tick's ribbon was built from, with the listing from
+  the server's own `frames_status`. Cell display files live 24 h on the droplet: the exporter
+  reads them from the eval-set's `demo-fixtures/<flight>/cells/` (copied off the mini's
+  `observed-archive/cells/display`; 20 Nov is in the NAS `keep-days.json`).
+- *Same fixtures on Android.* `scripts/capture/android_store.py` runs the Play set from them
+  (see `designs/android-play-release.md`).
 - *ECMWF only, fictional aircraft.* The repo is public: the exporter keeps one model's
   soundings (1.1 MB of JSON instead of ~4 MB) and swaps the aircraft for `ZZ-DEMO`, and
   refuses to write if the real registration survives.

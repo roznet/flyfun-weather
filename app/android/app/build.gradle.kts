@@ -88,6 +88,12 @@ android {
         getByName("main") {
             resources.srcDir("../../fixtures")
         }
+        // The store-screenshot showcase (app/fixtures/showcase/*.json) rides in the test APK only,
+        // as assets: ShowcaseScreenshotJourney copies it into the app's files dir and passes the
+        // paths as launch extras, so neither the debug nor the release app carries it.
+        getByName("androidTest") {
+            assets.srcDir("../../fixtures/showcase")
+        }
     }
 
     packaging {

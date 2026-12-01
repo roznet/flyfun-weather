@@ -1,5 +1,6 @@
 package aero.flyfun.weather.viewmodel
 
+import aero.flyfun.weather.model.AppClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import aero.flyfun.weather.data.BriefingRepository
@@ -82,7 +83,7 @@ class FlightListViewModel(
         tripRepository = newTripRepo
     }
 
-    fun loadFlights(nowEpochMs: Long = System.currentTimeMillis()) {
+    fun loadFlights(nowEpochMs: Long = AppClock.nowMs()) {
         _isLoading.value = true
         _errorMessage.value = null
         scope.launch {
@@ -103,16 +104,16 @@ class FlightListViewModel(
         }
     }
 
-    fun setOrder(newOrder: FlightOrder, nowEpochMs: Long = System.currentTimeMillis()) {
+    fun setOrder(newOrder: FlightOrder, nowEpochMs: Long = AppClock.nowMs()) {
         _order.value = newOrder
         recomputeGroups(nowEpochMs)
     }
 
-    fun toggleOrder(nowEpochMs: Long = System.currentTimeMillis()) {
+    fun toggleOrder(nowEpochMs: Long = AppClock.nowMs()) {
         setOrder(_order.value.toggled, nowEpochMs)
     }
 
-    fun setSearchQuery(query: String, nowEpochMs: Long = System.currentTimeMillis()) {
+    fun setSearchQuery(query: String, nowEpochMs: Long = AppClock.nowMs()) {
         _searchQuery.value = query
         recomputeGroups(nowEpochMs)
     }
@@ -147,7 +148,7 @@ class FlightListViewModel(
         _selectedFlightIds.value = _flights.value.map { it.id }.toSet()
     }
 
-    fun deleteFlight(flightId: String, nowEpochMs: Long = System.currentTimeMillis()) {
+    fun deleteFlight(flightId: String, nowEpochMs: Long = AppClock.nowMs()) {
         scope.launch {
             runCatching {
                 repository.deleteFlight(flightId)
@@ -161,7 +162,7 @@ class FlightListViewModel(
         }
     }
 
-    fun deleteSelectedFlights(nowEpochMs: Long = System.currentTimeMillis()) {
+    fun deleteSelectedFlights(nowEpochMs: Long = AppClock.nowMs()) {
         val ids = _selectedFlightIds.value.toList()
         if (ids.isEmpty()) return
         scope.launch {
@@ -183,7 +184,7 @@ class FlightListViewModel(
      * membership is the trip's legs (`POST /api/trips/{id}/legs`, which also takes a leg out of
      * its previous trip); never `/move`, which would replace each flight and drop its briefings.
      */
-    fun moveSelectedFlightsToTrip(tripId: String?, nowEpochMs: Long = System.currentTimeMillis()) {
+    fun moveSelectedFlightsToTrip(tripId: String?, nowEpochMs: Long = AppClock.nowMs()) {
         val ids = _selectedFlightIds.value.toList()
         if (ids.isEmpty()) return
         val repo = tripRepository ?: return
@@ -286,7 +287,7 @@ class FlightListViewModel(
         _errorMessage.value = null
     }
 
-    private fun recomputeGroups(nowEpochMs: Long = System.currentTimeMillis()) {
+    private fun recomputeGroups(nowEpochMs: Long = AppClock.nowMs()) {
         val query = _searchQuery.value.trim().lowercase()
         val filtered = if (query.isEmpty()) {
             _flights.value

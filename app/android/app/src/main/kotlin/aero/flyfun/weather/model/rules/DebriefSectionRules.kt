@@ -1,5 +1,6 @@
 package aero.flyfun.weather.model.rules
 
+import aero.flyfun.weather.model.AppClock
 import aero.flyfun.weather.model.DebriefAnswerItem
 import aero.flyfun.weather.model.DebriefQuestion
 import aero.flyfun.weather.model.DebriefReport
@@ -40,7 +41,7 @@ object DebriefSectionRules {
     }
 
     /** Whether the section is due (#1024): owner, and the report is built or the window is over. */
-    fun isDue(flight: FlightResponse?, nowEpochMs: Long = System.currentTimeMillis(), started: Boolean = false): Boolean {
+    fun isDue(flight: FlightResponse?, nowEpochMs: Long = AppClock.nowMs(), started: Boolean = false): Boolean {
         if (flight == null || !flight.isEditable) return false
         return flight.debriefReady || flight.hasLiveObservationWindowEnded(nowEpochMs, started)
     }

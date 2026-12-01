@@ -324,20 +324,20 @@ data class FlightResponse(
      * Mirrors `_flight_end_utc` in `api/flights.py`: an in-progress flight has not ended yet,
      * and the exact landing instant is still not ended (`>` rather than `>=`).
      */
-    fun hasEnded(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+    fun hasEnded(nowEpochMs: Long = AppClock.nowMs()): Boolean {
         val dep = departureEpochMs ?: return false
         val durationMs = (flightDurationHours * 3_600_000.0).toLong()
         return nowEpochMs > dep + durationMs
     }
 
     /** Whether the flight has already landed (`departure + duration < now`). */
-    fun isPast(nowEpochMs: Long = System.currentTimeMillis()): Boolean = hasEnded(nowEpochMs)
+    fun isPast(nowEpochMs: Long = AppClock.nowMs()): Boolean = hasEnded(nowEpochMs)
 
     /**
      * Server-computed section (`future` / `recent` / `past`), falling back to a
      * 7-day date cutoff when absent (offline cache or older response).
      */
-    fun resolvedSection(nowEpochMs: Long = System.currentTimeMillis()): FlightSection {
+    fun resolvedSection(nowEpochMs: Long = AppClock.nowMs()): FlightSection {
         FlightSection.fromString(section)?.let { return it }
         val dep = departureEpochMs ?: return FlightSection.FUTURE
         if (!hasEnded(nowEpochMs)) return FlightSection.FUTURE
@@ -356,7 +356,7 @@ data class FlightResponse(
      * server's own window moves with the take-off.
      */
     fun hasLiveObservationWindowEnded(
-        nowEpochMs: Long = System.currentTimeMillis(),
+        nowEpochMs: Long = AppClock.nowMs(),
         started: Boolean = false,
     ): Boolean {
         val dep = departureEpochMs ?: return false
@@ -371,7 +371,7 @@ data class FlightResponse(
      * [hasLiveObservationWindowEnded]).
      */
     fun isInLiveObservationWindow(
-        nowEpochMs: Long = System.currentTimeMillis(),
+        nowEpochMs: Long = AppClock.nowMs(),
         started: Boolean = false,
     ): Boolean {
         val dep = departureEpochMs ?: return false
@@ -386,7 +386,7 @@ data class FlightResponse(
      * [trackingWindowEndEpochMs] with `started = true` (#874).
      */
     fun isInTrackingWindow(
-        nowEpochMs: Long = System.currentTimeMillis(),
+        nowEpochMs: Long = AppClock.nowMs(),
         started: Boolean = false,
     ): Boolean {
         val dep = departureEpochMs ?: return false
@@ -412,7 +412,7 @@ data class FlightResponse(
      * (`now > departure + min(duration + 3h, 12h)`).
      * Mirrors `_classify_refresh_time` in `api/packs.py` (`_INFLIGHT_GRACE = 3h`, `_MAX_INFLIGHT_WINDOW = 12h`).
      */
-    fun isHistoricalForRefresh(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+    fun isHistoricalForRefresh(nowEpochMs: Long = AppClock.nowMs()): Boolean {
         val dep = departureEpochMs ?: return false
         val windowHours = min(flightDurationHours + 3.0, 12.0)
         val liveEndMs = dep + (windowHours * 3_600_000.0).toLong()
@@ -425,7 +425,7 @@ data class FlightResponse(
      * reason rather than a date one. Mirrors `refreshGate` in iOS
      * `BriefingContainerView`.
      */
-    fun refreshGate(nowEpochMs: Long = System.currentTimeMillis()): RefreshGate? = when {
+    fun refreshGate(nowEpochMs: Long = AppClock.nowMs()): RefreshGate? = when {
         !isEditable -> RefreshGate.SUBSCRIBER
         isHistoricalForRefresh(nowEpochMs) -> RefreshGate.HISTORICAL
         else -> null
@@ -453,7 +453,7 @@ data class FlightResponse(
         fun groupFlights(
             flights: List<FlightResponse>,
             order: FlightOrder = FlightOrder.FURTHEST_FIRST,
-            nowEpochMs: Long = System.currentTimeMillis(),
+            nowEpochMs: Long = AppClock.nowMs(),
         ): List<FlightGroup> {
             val future = mutableListOf<FlightResponse>()
             val recent = mutableListOf<FlightResponse>()
@@ -499,7 +499,7 @@ typealias FlightGroup = FlightResponse.FlightGroup
 fun groupFlights(
     flights: List<FlightResponse>,
     order: FlightOrder = FlightOrder.FURTHEST_FIRST,
-    nowEpochMs: Long = System.currentTimeMillis(),
+    nowEpochMs: Long = AppClock.nowMs(),
 ): List<FlightGroup> = FlightResponse.groupFlights(flights, order, nowEpochMs)
 
 /**

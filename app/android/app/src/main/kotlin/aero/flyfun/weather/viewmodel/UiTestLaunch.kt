@@ -15,6 +15,12 @@ data class UiTestLaunch(
     val mockLive: Boolean = false,
     /** Start the fixture account with first-run setup not done (#900), as iOS `FLYFUN_MOCK_SETUP=1`. */
     val setupPending: Boolean = false,
+    /**
+     * Store-screenshot showcase files (`FLYFUN_MOCK_SHOWCASE` / `FLYFUN_MOCK_SHOWCASE_LIVE`, as iOS):
+     * absolute paths the journey copied into the app's files dir. When any is set, the showcase
+     * flights are the only ones served (see `ShowcaseBriefingRepository`).
+     */
+    val showcasePaths: List<String> = emptyList(),
 ) {
     companion object {
         const val EXTRA_UITEST = "FLYFUN_UITEST"
@@ -22,6 +28,8 @@ data class UiTestLaunch(
         const val EXTRA_MOCK_OFFLINE = "FLYFUN_MOCK_OFFLINE"
         const val EXTRA_MOCK_LIVE = "FLYFUN_MOCK_LIVE"
         const val EXTRA_MOCK_SETUP = "FLYFUN_MOCK_SETUP"
+        const val EXTRA_MOCK_SHOWCASE = "FLYFUN_MOCK_SHOWCASE"
+        const val EXTRA_MOCK_SHOWCASE_LIVE = "FLYFUN_MOCK_SHOWCASE_LIVE"
 
         /**
          * The launch a test asked for, from a lookup of the intent's string extras; null when
@@ -34,6 +42,8 @@ data class UiTestLaunch(
                 offline = extra(EXTRA_MOCK_OFFLINE) == "1",
                 mockLive = extra(EXTRA_MOCK_LIVE) == "1",
                 setupPending = extra(EXTRA_MOCK_SETUP) == "1",
+                showcasePaths = listOf(EXTRA_MOCK_SHOWCASE, EXTRA_MOCK_SHOWCASE_LIVE)
+                    .mapNotNull { extra(it)?.takeIf(String::isNotEmpty) },
             )
         }
     }

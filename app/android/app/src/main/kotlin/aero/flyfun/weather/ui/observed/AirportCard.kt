@@ -1,5 +1,6 @@
 package aero.flyfun.weather.ui.observed
 
+import aero.flyfun.weather.model.AppClock
 import aero.flyfun.weather.model.AirportObservation
 import aero.flyfun.weather.model.LiveFocus
 import aero.flyfun.weather.model.LiveGlanceTerminal
@@ -102,7 +103,7 @@ fun AirportCardsSection(
     destination: LiveGlanceTerminal?,
     flightId: String,
     modifier: Modifier = Modifier,
-    nowMs: Long = System.currentTimeMillis(),
+    nowMs: Long = AppClock.nowMs(),
     onSelectFocus: ((LiveFocus) -> Unit)? = null,
 ) {
     val slots = AirportCardRules.slots(departure, destination)
@@ -173,7 +174,7 @@ fun AirportCard(
     role: Role,
     modifier: Modifier = Modifier,
     wide: Boolean = false,
-    nowMs: Long = System.currentTimeMillis(),
+    nowMs: Long = AppClock.nowMs(),
     showBorder: Boolean = true,
     onSelectFocus: ((LiveFocus) -> Unit)? = null,
 ) {

@@ -1,5 +1,6 @@
 package aero.flyfun.weather.ui.map
 
+import aero.flyfun.weather.model.AppClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -325,7 +326,7 @@ fun RouteMapTabScreen(
             radarOpacity = session.radarOpacity,
             frames = imageryState.frames,
             failed = imageryState.failed,
-            nowMs = System.currentTimeMillis(),
+            nowMs = AppClock.nowMs(),
         )
     }
     val observedChips = imagery.chips + listOfNotNull(

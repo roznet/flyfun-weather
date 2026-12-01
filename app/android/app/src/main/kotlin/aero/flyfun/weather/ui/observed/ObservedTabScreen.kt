@@ -1,5 +1,6 @@
 package aero.flyfun.weather.ui.observed
 
+import aero.flyfun.weather.model.AppClock
 import aero.flyfun.weather.data.FixtureBriefingRepository
 import aero.flyfun.weather.model.BriefingTab
 import aero.flyfun.weather.model.FeedbackRequest
@@ -61,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -107,11 +109,11 @@ fun ObservedTabScreen(
     val isOnline by rememberIsOnline()
 
     // Ticks once a minute so the ages ("8 min", "12 min ago") move without a reload.
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { mutableLongStateOf(AppClock.nowMs()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
-            nowMs = System.currentTimeMillis()
+            nowMs = AppClock.nowMs()
         }
     }
 
@@ -319,6 +321,7 @@ fun ObservedTabScreen(
                                 departure = glance.departure,
                                 destination = glance.destination,
                                 flightId = currentFlightId,
+                                modifier = Modifier.testTag("airportCards"),
                                 nowMs = nowMs,
                                 onSelectFocus = handleFocus,
                             )
@@ -329,6 +332,7 @@ fun ObservedTabScreen(
                                 progress = flightProgress,
                                 waypoints = waypoints,
                                 onOpenMap = onOpenMapTab,
+                                modifier = Modifier.testTag("observedRibbon"),
                                 onSelectFocus = handleFocus,
                             )
                         }

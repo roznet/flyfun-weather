@@ -1123,7 +1123,7 @@ class BriefingViewModel(
         private const val TAG = "BriefingViewModel"
 
         /** Whether a flight's target date (YYYY-MM-DD) is today or later; blank/unparsable → true. */
-        internal fun isTodayOrFuture(targetDate: String?, today: java.time.LocalDate = java.time.LocalDate.now()): Boolean {
+        internal fun isTodayOrFuture(targetDate: String?, today: java.time.LocalDate = AppClock.today()): Boolean {
             if (targetDate.isNullOrBlank()) return true
             val date = runCatching { java.time.LocalDate.parse(targetDate.take(10)) }.getOrNull() ?: return true
             return !date.isBefore(today)

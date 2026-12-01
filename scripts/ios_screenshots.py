@@ -9,7 +9,7 @@ battery and signal), and exports the captures as PNGs named by screen:
     build/appstore-screenshots/<device>/<light|dark>/NN-screen.png
 
 The defaults are the sizes App Store Connect requires: iPhone 17 (6.3",
-1206x2622), iPhone 17 Pro Max (6.9", 1320x2868 — without it the store wants a
+1206x2622), iPhone 18 Pro Max (6.9", 1320x2868 — without it the store wants a
 6.5" set instead) and iPad Pro 13" (2064x2752). Anything else is scaled down
 from those by the store.
 
@@ -22,7 +22,7 @@ store already matches and uploads nothing.
 Usage:
     python3 scripts/ios_screenshots.py
     python3 scripts/ios_screenshots.py --if-changed
-    python3 scripts/ios_screenshots.py --device "iPhone 17 Pro Max" --appearance light --appearance dark
+    python3 scripts/ios_screenshots.py --device "iPhone 18 Pro Max" --appearance light --appearance dark
 """
 
 from __future__ import annotations
@@ -42,13 +42,13 @@ import ios_test  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST = "flyfun-weatherUITests/ScreenshotUITests/testCaptureStoreScreenshots"
-DEFAULT_DEVICES = ["iPhone 17", "iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"]
+DEFAULT_DEVICES = ["iPhone 17", "iPhone 18 Pro Max", "iPad Pro 13-inch (M5)"]
 BUNDLE_ID = "net.ro-z.flyfun-weather"
 # What ScreenshotUITests captures: a run missing any of them fails.
-EXPECTED = ["01-briefing", "02-advisories", "03-cross-section", "04-why-red",
-            "05-skewt", "06-map", "07-discussion", "08-flights", "09-live", "10-cells-map"]
-# The iPad's summary already shows the advisory list, so 02 would repeat 01.
-IPAD_SKIPS = {"02-advisories"}
+# The owner's six (2026-12-01): numbers kept from the longer set, so names stay stable.
+EXPECTED = ["01-briefing", "03-cross-section", "05-skewt", "08-flights", "09-live", "10-cells-map"]
+# Screens the iPad set leaves out (none since the six-screen set dropped 02-advisories).
+IPAD_SKIPS: set[str] = set()
 # What can change a screenshot: the drawing code, its assets, the fixture and the
 # journey. Models/Services/AppIntents are left out on purpose — almost every
 # release touches them, and a decoding change that alters a screen also fails

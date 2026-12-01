@@ -1,5 +1,6 @@
 package aero.flyfun.weather.viewmodel
 
+import aero.flyfun.weather.model.AppClock
 import aero.flyfun.weather.data.BriefingRepository
 import aero.flyfun.weather.data.MapsApi
 import aero.flyfun.weather.model.ForecastDayEntry
@@ -33,7 +34,7 @@ import kotlin.math.abs
  */
 class RouteCellsModel(
     private val repository: BriefingRepository,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = AppClock::nowMs,
 ) {
     data class State(
         /** Null until the first refresh finished. */
@@ -116,7 +117,7 @@ class RouteCellsModel(
  */
 class RouteLightningModel(
     private val repository: BriefingRepository,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = AppClock::nowMs,
 ) {
     data class State(
         val layer: ObservedLightningRules.State = ObservedLightningRules.State.Loading,
@@ -215,7 +216,7 @@ class RouteObservedImageryModel(
  */
 class RouteAirportOverlayModel(
     private val api: MapsApi?,
-    private val clock: () -> Instant = { Instant.now() },
+    private val clock: () -> Instant = { AppClock.instant() },
 ) {
     /** The grid slot for this flight, plus the models that carry airport data for it. */
     data class Slot(val day: Int, val hour: Int, val models: List<String>) {

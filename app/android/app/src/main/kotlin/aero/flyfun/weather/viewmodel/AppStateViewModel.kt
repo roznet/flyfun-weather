@@ -11,6 +11,8 @@ import aero.flyfun.common.InMemoryTokenStore
 import aero.flyfun.common.JwtClaims
 import aero.flyfun.common.TokenStore
 import aero.flyfun.weather.data.AirportDatabaseService
+import aero.flyfun.weather.data.ShowcaseBriefingRepository
+import aero.flyfun.weather.data.ShowcaseFixture
 import aero.flyfun.weather.data.AndroidTokenStore
 import aero.flyfun.weather.data.ApiClient
 import aero.flyfun.weather.data.BriefingCache
@@ -396,7 +398,12 @@ class AppStateViewModel(
      */
     fun startUiTestSession(launch: UiTestLaunch) {
         if (!launch.mock) return
-        fixtureBriefingRepo = FixtureBriefingRepository(mockLive = launch.mockLive)
+        fixtureBriefingRepo = if (launch.showcasePaths.isNotEmpty()) {
+            // A broken showcase file must fail the screenshot run loudly.
+            ShowcaseBriefingRepository(launch.showcasePaths.map { ShowcaseFixture.load(it) })
+        } else {
+            FixtureBriefingRepository(mockLive = launch.mockLive)
+        }
         fixtureTripRepo = FixtureTripRepository()
         fixtureSetupRepo = FixtureSetupRepository(setupCompleted = !launch.setupPending)
         _showSetupWizard.value = false

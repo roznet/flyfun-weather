@@ -95,10 +95,18 @@ before it reaches the server). OAuth sign-in uses the `flyfunweather://` scheme.
 4. App content forms — drafted below.
 5. Store listing: `app/android/play/listing/default/` (title, short and full
    description, `icon.png` 512² from the iOS `AppLogo.png`, `feature-graphic.png`
-   1024×500, `phone/*.png`), pushed with `play.py listing --images`. Screenshots
-   are the release build on the `flyfun_pixel10_api37` emulator in Demo Mode
-   (fixture data only). The demo fixture's cross-section and Observed tab are
-   too sparse to show, so those two are missing; no tablet set yet.
+   1024×500, `phone/*.png`), pushed with `play.py listing --images`. The phone
+   screenshots are regenerated, not hand-made: `scripts/capture/android_store.py`
+   runs `ShowcaseScreenshotJourney` on the iOS store set's showcase fixtures
+   (`app/fixtures/showcase/`, see `designs/references/ios-release.md` §A8) and
+   writes `phone/NN-<screen>.png`: the same six screens as the App Store set
+   (briefing, cross-section, Skew-T, flights, the live Observed tab and the
+   radar-cells map). The
+   fixtures ride in the test APK as assets and are copied into the app's files
+   dir (`FLYFUN_MOCK_SHOWCASE[_LIVE]` extras, debug only): neither app build
+   packages them. `ShowcaseFixture` shifts the dates as iOS does and pins
+   `AppClock` after the live tick. The script pins `ANDROID_SERIAL` to the
+   emulator, so a phone on Wi-Fi adb never gets the debug build. No tablet set yet.
 
 ## App content (drafted answers)
 
@@ -131,4 +139,4 @@ before it reaches the server). OAuth sign-in uses the `flyfunweather://` scheme.
 ## Not yet done
 
 - R8 (`isMinifyEnabled`) off: enable only with a full drive of the release build.
-- Cross-section, Observed and tablet screenshots (needs a richer demo fixture).
+- Tablet screenshots (`tenInchScreenshots`): add a tablet AVD to `android_store.py`.

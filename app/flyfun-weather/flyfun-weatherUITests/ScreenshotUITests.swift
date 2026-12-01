@@ -1,7 +1,8 @@
 import XCTest
 
 /// App Store screenshots of two real flights (`app/fixtures/showcase/`, see
-/// `FixtureShowcase`): a briefing for tomorrow (`showcase.json`, 01–08) and one
+/// `FixtureShowcase`): six screens, the owner's pick (2026-12-01) — a briefing for
+/// tomorrow (`showcase.json`: 01 briefing, 03 cross-section, 05 Skew-T, 08 flights) and one
 /// caught mid-flight today (`showcase-live.json`, 09–10: the Observed tab's
 /// airport cards and route ribbon, then the route map's radar cells). Not a regression journey, but every capture is a hard
 /// assertion — a store set missing a screen must fail, not ship short — and
@@ -60,22 +61,6 @@ final class ScreenshotUITests: FlyfunUITestCase {
         waitForBriefingLoaded(app)
         capture(app, "01-briefing")
 
-        let advisories = app.buttons["Advisories"].firstMatch
-        XCTAssertTrue(advisories.waitForExistence(timeout: Self.uiTimeout), "the Advisories pill should be shown")
-        advisories.tap()
-        // The iPad's summary already shows the whole advisory list, so the pill
-        // doesn't scroll and this would be 01 again.
-        if UIDevice.current.userInterfaceIdiom != .pad {
-            capture(app, "02-advisories")
-        }
-
-        let why = app.buttons["advisoryWhy-vfr_feasibility"].firstMatch
-        XCTAssertTrue(why.waitForExistence(timeout: Self.uiTimeout), "VFR Feasibility should offer 'Why it's RED'")
-        why.tap()
-        capture(app, "04-why-red")
-        app.swipeDown(velocity: .fast)
-        sleep(1)
-
         switchToBriefingTab(app, "Cross-Section")
         XCTAssertTrue(app.descendants(matching: .any)["crossSectionCanvas"].firstMatch
                         .waitForExistence(timeout: Self.uiTimeout), "the cross-section should render")
@@ -85,12 +70,6 @@ final class ScreenshotUITests: FlyfunUITestCase {
         XCTAssertTrue(sounding.waitForExistence(timeout: Self.uiTimeout), "the cross-section should offer the Sounding")
         sounding.tap()
         capture(app, "05-skewt")
-
-        switchToBriefingTab(app, "Map")
-        capture(app, "06-map")
-
-        switchToBriefingTab(app, "Discussion")
-        capture(app, "07-discussion")
         app.terminate()
 
         try captureLiveFlight()
