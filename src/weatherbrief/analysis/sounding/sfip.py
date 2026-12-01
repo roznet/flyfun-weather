@@ -650,6 +650,7 @@ def _build_sfip_zone(
 
     # Mean values
     t_vals = [lv.temperature_c for lv in levels_in_zone if lv.temperature_c is not None]
+    wb_vals = [lv.wet_bulb_c for lv in levels_in_zone if lv.wet_bulb_c is not None]
     rh_vals = [lv.relative_humidity_pct for lv in levels_in_zone if lv.relative_humidity_pct is not None]
 
     # Variant: use first level's variant (all levels in a zone should have same variant)
@@ -664,6 +665,7 @@ def _build_sfip_zone(
         icing_type=dominant_type,
         mean_sfip_100=round(sum(sfip_values) / len(sfip_values), 1) if sfip_values else None,
         mean_temperature_c=round(sum(t_vals) / len(t_vals), 1) if t_vals else None,
+        mean_wet_bulb_c=round(sum(wb_vals) / len(wb_vals), 1) if wb_vals else None,
         mean_rh_pct=round(sum(rh_vals) / len(rh_vals), 0) if rh_vals else None,
         variant=variant,
     )

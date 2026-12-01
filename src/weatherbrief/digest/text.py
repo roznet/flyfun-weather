@@ -285,10 +285,13 @@ def _format_sounding_analysis(soundings: dict[str, SoundingAnalysis]) -> list[st
         if icing_zones:
             for zone in icing_zones:
                 sld_str = " SLD!" if zone.sld_risk else ""
+                tw_str = (
+                    f" (Tw={zone.mean_wet_bulb_c:.0f}C)"
+                    if zone.mean_wet_bulb_c is not None else ""
+                )
                 lines.append(
                     f"  Icing [{model_short_label(model)}]: {zone.risk.value} {zone.icing_type.value} "
-                    f"{zone.base_ft:.0f}-{zone.top_ft:.0f}ft "
-                    f"(Tw={zone.mean_wet_bulb_c:.0f}C){sld_str}"
+                    f"{zone.base_ft:.0f}-{zone.top_ft:.0f}ft{tw_str}{sld_str}"
                 )
 
         # Precipitation

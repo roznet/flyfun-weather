@@ -277,6 +277,7 @@ def _resolve_sounding(
                     risk=z.risk,
                     icing_type=z.icing_type,
                     mean_temperature_c=z.mean_temperature_c,
+                    mean_wet_bulb_c=z.mean_wet_bulb_c,
                     mean_rh_pct=z.mean_rh_pct,
                     mean_icing_index=z.mean_sfip_100,
                 )
