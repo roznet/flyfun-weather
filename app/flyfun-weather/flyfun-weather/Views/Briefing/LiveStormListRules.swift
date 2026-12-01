@@ -52,7 +52,7 @@ enum LiveStormListRules {
     }
 
     /// The list's caption: what it holds and the frame it was read from.
-    static func caption(_ storms: LiveStorms, now: Date = Date()) -> String {
+    static func caption(_ storms: LiveStorms, now: Date = AppClock.now()) -> String {
         var parts = ["Cells within \(corridorText(storms)) of track, in route order"]
         if let frame = storms.frameTime.flatMap(Date.parseISO8601) {
             parts.append("radar \(LiveTime.zulu(frame)) (\(LiveTime.ageLabel(from: frame, now: now)))")

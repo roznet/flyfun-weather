@@ -1,7 +1,9 @@
 import XCTest
 
-/// App Store screenshots of one real briefing (`app/fixtures/showcase/showcase.json`, see
-/// `FixtureShowcase`). Not a regression journey, but every capture is a hard
+/// App Store screenshots of two real flights (`app/fixtures/showcase/`, see
+/// `FixtureShowcase`): a briefing for tomorrow (`showcase.json`, 01–08) and one
+/// caught mid-flight today (`showcase-live.json`, 09–10: the Observed tab's
+/// airport cards and route ribbon, then the route map's radar cells). Not a regression journey, but every capture is a hard
 /// assertion — a store set missing a screen must fail, not ship short — and
 /// it runs only when asked —
 /// `scripts/ios_screenshots.py` sets `TEST_RUNNER_FLYFUN_SCREENSHOTS=1` and
@@ -10,11 +12,26 @@ final class ScreenshotUITests: FlyfunUITestCase {
 
     /// The fixture's absolute path on the host, which the simulator app can
     /// read: nothing is copied into the app bundle.
-    static let showcasePath = URL(fileURLWithPath: #filePath)
+    static let showcaseDir = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // → flyfun-weatherUITests/
         .deletingLastPathComponent()  // → app/flyfun-weather/
         .deletingLastPathComponent()  // → app/
-        .appendingPathComponent("fixtures/showcase/showcase.json").path
+        .appendingPathComponent("fixtures/showcase")
+    static let showcaseEnvironment = [
+        "FLYFUN_MOCK_SHOWCASE": showcaseDir.appendingPathComponent("showcase.json").path,
+        "FLYFUN_MOCK_SHOWCASE_LIVE": showcaseDir.appendingPathComponent("showcase-live.json").path,
+    ]
+    static let liveCardPrefix = "flightCard-egtf_lfmd-"
+    /// The route map's Observed layers for 10: the cells alone over the base
+    /// map — no radar tiles or satellite (the mock serves no imagery, and the
+    /// store shows only what the app draws), no lightning. `@AppStorage` reads
+    /// the launch-argument domain.
+    static let cellsMapDefaults = [
+        "-mapObservedOverlay", "",
+        "-mapObservedSatellite", "NO",
+        "-mapObservedCells", "YES",
+        "-mapObservedLightning", "NO",
+    ]
     /// The flight id carries its date, which the date shift moves with the
     /// rest: match the card by the route part only.
     static let cardPrefix = "flightCard-egtf_big_rem_sapre_lsgs-"
@@ -31,7 +48,7 @@ final class ScreenshotUITests: FlyfunUITestCase {
 
     @MainActor
     func testCaptureStoreScreenshots() throws {
-        let app = launchMockApp(environment: ["FLYFUN_MOCK_SHOWCASE": Self.showcasePath])
+        let app = launchMockApp(environment: Self.showcaseEnvironment, arguments: Self.cellsMapDefaults)
 
         revealFlightList(app)
         let card = app.descendants(matching: .any)
@@ -74,6 +91,34 @@ final class ScreenshotUITests: FlyfunUITestCase {
 
         switchToBriefingTab(app, "Discussion")
         capture(app, "07-discussion")
+        app.terminate()
+
+        try captureLiveFlight()
+    }
+
+    /// 09–10 from the in-flight showcase, in a fresh launch: the app's clock
+    /// reads the recorded tick, so the briefing opens on Observed by itself.
+    @MainActor
+    private func captureLiveFlight() throws {
+        let app = launchMockApp(environment: Self.showcaseEnvironment, arguments: Self.cellsMapDefaults)
+        revealFlightList(app)
+        let card = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", Self.liveCardPrefix)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: Self.uiTimeout), "the live showcase flight should be listed")
+        card.tap()
+        waitForBriefingLoaded(app)
+        switchToBriefingTab(app, "Observed")
+
+        // The highlight leads; the airport cards and the ribbon follow it.
+        let airports = app.buttons["Airports"].firstMatch
+        XCTAssertTrue(airports.waitForExistence(timeout: Self.uiTimeout), "the Observed tab should offer its airport cards")
+        airports.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["airportCards"].firstMatch
+                        .waitForExistence(timeout: Self.uiTimeout), "the airport cards should render")
+        capture(app, "09-live")
+
+        switchToBriefingTab(app, "Map")
+        capture(app, "10-cells-map")
     }
 
     @MainActor

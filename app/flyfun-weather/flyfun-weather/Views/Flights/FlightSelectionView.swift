@@ -51,7 +51,7 @@ struct FlightSelectionView: View {
     /// Ids of the selectable flights in the "Past" group — what **Select All
     /// Past** ticks. Mirrors the web's `selectablePast`.
     static func pastIDs(_ flights: [FlightResponse], order: FlightOrder = .furthestFirst,
-                        now: Date = Date()) -> [String] {
+                        now: Date = AppClock.now()) -> [String] {
         FlightListView.groupedFlights(selectable(flights), order: order, now: now)
             .first { $0.title == "Past" }?
             .flights.map(\.id) ?? []

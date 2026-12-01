@@ -1130,7 +1130,7 @@ struct FlightListView: View {
     static func groupedFlights(
         _ flights: [FlightResponse],
         order: FlightOrder = .furthestFirst,
-        now: Date = Date()
+        now: Date = AppClock.now()
     ) -> [FlightGroup] {
         func date(_ f: FlightResponse) -> Date { f.departureDate ?? now }
         func bucketed(_ future: [FlightResponse], _ recent: [FlightResponse], _ past: [FlightResponse]) -> [FlightGroup] {

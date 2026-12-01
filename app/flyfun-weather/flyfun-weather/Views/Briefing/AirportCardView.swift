@@ -240,8 +240,8 @@ struct AirportCard: View {
             FlowLayout(spacing: 6) {
                 Image(systemName: "clock").foregroundStyle(Theme.textMuted)
                 if let at = (block.airport?.metarTime ?? block.metarTime).flatMap(Date.parseISO8601) {
-                    Text("METAR \(LiveTime.zulu(at)) · \(LiveTime.ageLabel(from: at, now: context.date))")
-                        .foregroundStyle(context.date.timeIntervalSince(at) > LiveTime.staleAfter ? Color.orange : Theme.textMuted)
+                    Text("METAR \(LiveTime.zulu(at)) · \(LiveTime.ageLabel(from: at, now: AppClock.shifted(context.date)))")
+                        .foregroundStyle(AppClock.shifted(context.date).timeIntervalSince(at) > LiveTime.staleAfter ? Color.orange : Theme.textMuted)
                 }
                 if block.airport?.metarReportType == "SPECI" {
                     Text("SPECI")
@@ -516,7 +516,7 @@ struct ObservedOfflineBanner: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             Label {
-                Text("Offline · showing data from \(LiveTime.zulu(since)), \(LiveTime.ageLabel(from: since, now: context.date))")
+                Text("Offline · showing data from \(LiveTime.zulu(since)), \(LiveTime.ageLabel(from: since, now: AppClock.shifted(context.date)))")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)

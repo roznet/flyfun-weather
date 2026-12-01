@@ -21,7 +21,7 @@ final class RouteCellsModel {
     /// Path of `display` — the map rebuilds its overlays only when it changes.
     private(set) var displayPath: String?
     /// Bumped on every refresh so the badge re-reads the clock.
-    private(set) var now = Date()
+    private(set) var now = AppClock.now()
     /// True once a refresh finished (successfully or not), so a list can tell
     /// "loading" from "nothing here".
     private(set) var hasLoaded = false
@@ -61,7 +61,7 @@ final class RouteCellsModel {
 
     /// Fetch the listing (TTL; `force` skips it — a pilot's pull-to-refresh)
     /// and the display file that pairs with `radarStamp`.
-    func refresh(radarStamp: String?, box: ObservedMapImagery.LatLonBox?, at time: Date = Date(),
+    func refresh(radarStamp: String?, box: ObservedMapImagery.LatLonBox?, at time: Date = AppClock.now(),
                  force: Bool = false) async {
         token += 1
         let mine = token

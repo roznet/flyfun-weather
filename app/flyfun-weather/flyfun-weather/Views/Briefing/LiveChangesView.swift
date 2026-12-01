@@ -48,7 +48,7 @@ struct LiveChangesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     ForEach(rows) { change in
-                        LiveChangeRow(change: change, now: context.date)
+                        LiveChangeRow(change: change, now: AppClock.shifted(context.date))
                     }
                 }
                 // #669: what cleared on the weather within the hour, plain,
@@ -56,7 +56,7 @@ struct LiveChangesView: View {
                 if !changes.clearedItems.isEmpty {
                     Divider()
                     ForEach(changes.clearedItems) { change in
-                        LiveChangeRow(change: change, now: context.date, cleared: true)
+                        LiveChangeRow(change: change, now: AppClock.shifted(context.date), cleared: true)
                     }
                 }
             }

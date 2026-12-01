@@ -127,7 +127,7 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// a card's Recent-debrief nudge matches the list's Recent group instead of
     /// never appearing. The Future boundary is duration-aware on both sides —
     /// the server's `_flight_has_ended` — so an in-progress flight stays Future.
-    func resolvedSection(now: Date = Date()) -> FlightSection {
+    func resolvedSection(now: Date = AppClock.now()) -> FlightSection {
         if let section, let parsed = FlightSection(rawValue: section) { return parsed }
         guard let dep = departureDate else { return .future }
         if !hasEnded(now: now) { return .future }
@@ -166,7 +166,7 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// 30 minutes ago on a 3-hour trip is still in progress, not past. A
     /// zero-duration flight (a real case — the add-flight flow confirms it) is
     /// past the instant it departs. `now` is a parameter for deterministic tests.
-    func hasEnded(now: Date = Date()) -> Bool {
+    func hasEnded(now: Date = AppClock.now()) -> Bool {
         guard let departure = departureDate else { return false }
         return now > departure.addingTimeInterval(flightDurationHours * 3600)
     }
@@ -187,7 +187,7 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// as late as the server would still take the flight off and fly it
     /// (#874): a leg that takes off after its planned arrival keeps tracking
     /// until it lands. `now` is a parameter for deterministic testing.
-    func isInTrackingWindow(now: Date = Date(), started: Bool = false) -> Bool {
+    func isInTrackingWindow(now: Date = AppClock.now(), started: Bool = false) -> Bool {
         guard let departure = departureDate, let end = trackingWindowEnd(started: started) else { return false }
         let start = departure.addingTimeInterval(-2 * 3600)
         return now >= start && now <= end
@@ -209,7 +209,7 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// `started` stretches the end as `isInTrackingWindow` does (#874): the
     /// server moves its own window with the take-off.
     /// `now` is a parameter for deterministic testing.
-    func isInLiveObservationWindow(now: Date = Date(), started: Bool = false) -> Bool {
+    func isInLiveObservationWindow(now: Date = AppClock.now(), started: Bool = false) -> Bool {
         guard let departure = departureDate else { return false }
         let start = departure.addingTimeInterval(-3 * 3600)
         return now >= start && !hasLiveObservationWindowEnded(now: now, started: started)
@@ -218,7 +218,7 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// Whether the live-observation window is over (arrival + 1h has passed;
     /// for a started flight, the latest take-off + duration + 1h, #874), so a
     /// poll loop can stop for good rather than idling.
-    func hasLiveObservationWindowEnded(now: Date = Date(), started: Bool = false) -> Bool {
+    func hasLiveObservationWindowEnded(now: Date = AppClock.now(), started: Bool = false) -> Bool {
         guard let departure = departureDate else { return true }
         let delay = started ? Self.maxTakeoffDelayHours : 0
         return now > departure.addingTimeInterval((delay + flightDurationHours + 1) * 3600)
@@ -234,7 +234,7 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// period where a pilot most wants to re-pull. Keep the two constants in step
     /// with `_INFLIGHT_GRACE` / `_MAX_INFLIGHT_WINDOW` server-side.
     /// `now` is a parameter for deterministic testing.
-    func isHistoricalForRefresh(now: Date = Date()) -> Bool {
+    func isHistoricalForRefresh(now: Date = AppClock.now()) -> Bool {
         guard let departure = departureDate else { return false }
         guard departure < now else { return false }
         let grace: TimeInterval = 3 * 3600

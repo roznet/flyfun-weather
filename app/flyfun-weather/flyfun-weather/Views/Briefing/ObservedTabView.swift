@@ -184,11 +184,11 @@ struct ObservedGlanceCard: View {
             VStack(alignment: .leading, spacing: Theme.spacingM) {
                 HStack(spacing: Theme.spacingM) {
                     if let departure = viewModel.flight.waypoints.first {
-                        airportTile(role: "Departure", icao: departure, now: context.date)
+                        airportTile(role: "Departure", icao: departure, now: AppClock.shifted(context.date))
                     }
                     if let destination = viewModel.flight.waypoints.last,
                        viewModel.flight.waypoints.count > 1 {
-                        airportTile(role: "Destination", icao: destination, now: context.date)
+                        airportTile(role: "Destination", icao: destination, now: AppClock.shifted(context.date))
                     }
                 }
                 FlowLayout(spacing: Theme.spacingS) {
@@ -392,9 +392,9 @@ struct ObservedNowView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         if let valid = validTime(entry.kind).flatMap(Date.parseISO8601) {
-                            Text(LiveTime.ageLabel(from: valid, now: context.date))
+                            Text(LiveTime.ageLabel(from: valid, now: AppClock.shifted(context.date)))
                                 .font(.caption)
-                                .foregroundStyle(context.date.timeIntervalSince(valid) > LiveTime.staleAfter
+                                .foregroundStyle(AppClock.shifted(context.date).timeIntervalSince(valid) > LiveTime.staleAfter
                                                  ? Color.orange : Theme.textMuted)
                         }
                     }
@@ -490,7 +490,7 @@ struct ObservedCellsSection: View {
             muted(status)
         } else {
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                muted(L.caption(storms, now: context.date), font: .caption)
+                muted(L.caption(storms, now: AppClock.shifted(context.date)), font: .caption)
             }
             let ahead = L.ahead(storms)
             let behind = L.behind(storms)

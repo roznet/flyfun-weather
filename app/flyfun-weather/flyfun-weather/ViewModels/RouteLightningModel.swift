@@ -15,7 +15,7 @@ final class RouteLightningModel {
     private(set) var drawable: [ObservedLightning.DrawableFlash] = []
     /// Bumped on every refresh: the badge re-reads the clock and the map
     /// replaces its overlay (the fade moved on).
-    private(set) var now = Date()
+    private(set) var now = AppClock.now()
     private(set) var revision = 0
 
     /// MTG LI lands every 10 min; a 2-minute poll keeps the fade and the
@@ -41,7 +41,7 @@ final class RouteLightningModel {
         }
     }
 
-    func refresh(box: ObservedMapImagery.LatLonBox, at time: Date = Date()) async {
+    func refresh(box: ObservedMapImagery.LatLonBox, at time: Date = AppClock.now()) async {
         token += 1
         let mine = token
         do {

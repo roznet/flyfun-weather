@@ -76,8 +76,10 @@ class FlyfunUITestCase: XCTestCase {
     /// a cached list (offline banner + read-only rows) for the offline journey.
     /// `environment` adds launch variables (e.g. `FLYFUN_MOCK_LIVE_JSON`).
     @MainActor
-    func launchMockApp(offline: Bool = false, environment: [String: String] = [:]) -> XCUIApplication {
+    func launchMockApp(offline: Bool = false, environment: [String: String] = [:],
+                       arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments += arguments
         app.launchEnvironment["FLYFUN_UITEST"] = "1"
         app.launchEnvironment["FLYFUN_MOCK"] = "1"
         if offline { app.launchEnvironment["FLYFUN_MOCK_OFFLINE"] = "1" }

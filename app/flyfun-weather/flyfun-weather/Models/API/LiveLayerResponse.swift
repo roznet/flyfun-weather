@@ -413,7 +413,7 @@ nonisolated enum LiveTime {
 
     /// "just now" / "12 min ago" / "2 h 5 min ago". A future instant (clock
     /// skew) reads as "just now".
-    static func ageLabel(from date: Date, now: Date = Date()) -> String {
+    static func ageLabel(from date: Date, now: Date = AppClock.now()) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)
         if minutes < 1 { return String(localized: "just now") }
         if minutes < 60 { return String(localized: "\(minutes) min ago") }

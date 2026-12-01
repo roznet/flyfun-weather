@@ -18,7 +18,7 @@ final class RouteObservedImageryModel {
     private(set) var failed: Set<String> = []
     private(set) var legends: [String: ObservedImagerySourceStatus] = [:]
     /// Bumped on every poll so the age badges re-read the clock.
-    private(set) var now = Date()
+    private(set) var now = AppClock.now()
 
     static let refreshInterval: TimeInterval = 60
     static let pollInterval: Duration = .seconds(120)
@@ -43,14 +43,14 @@ final class RouteObservedImageryModel {
     /// the screen, or the wanted set changes and `.task(id:)` restarts).
     func poll(_ sources: [String]) async {
         while !Task.isCancelled {
-            now = Date()
+            now = AppClock.now()
             await refresh(sources)
             try? await Task.sleep(for: Self.pollInterval)
         }
     }
 
     /// Fetch every source whose listing is missing or older than the TTL.
-    func refresh(_ sources: [String], at time: Date = Date()) async {
+    func refresh(_ sources: [String], at time: Date = AppClock.now()) async {
         let due = sources.filter { source in
             !pending.contains(source)
                 && (frames[source] == nil

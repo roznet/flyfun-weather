@@ -245,7 +245,7 @@ final class BriefingViewModel {
 
     /// Whether the flight is due its Debrief section (#1024): owner, and the
     /// server built the report at window close or the live window is over.
-    func wantsDebriefSection(now: Date = Date()) -> Bool {
+    func wantsDebriefSection(now: Date = AppClock.now()) -> Bool {
         guard flight.isEditable else { return false }
         return flight.debriefReady == true
             || flight.hasLiveObservationWindowEnded(now: now, started: isStartedNotLanded())
@@ -360,7 +360,7 @@ final class BriefingViewModel {
     /// (departure −3 h … arrival +1 h): on the day, what is happening now is
     /// what the pilot opens the app for. A deep-link that already moved the
     /// selection off Advisory is left alone.
-    func reconcileTabs(now: Date = Date()) {
+    func reconcileTabs(now: Date = AppClock.now()) {
         if !tabs.contains(selectedTab) { selectedTab = .advisory }
         if observedRequested, showsObservedTab {
             // An explicit push tap wins over the once-per-open default, and
@@ -697,7 +697,7 @@ final class BriefingViewModel {
     /// treated as eligible — better to cache than to silently skip.
     private static func isTodayOrFuture(_ date: Date?) -> Bool {
         guard let date else { return true }
-        return date >= Calendar.current.startOfDay(for: Date())
+        return date >= Calendar.current.startOfDay(for: AppClock.now())
     }
 
     /// Download the current pack for offline access.

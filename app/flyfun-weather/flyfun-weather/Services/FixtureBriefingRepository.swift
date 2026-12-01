@@ -34,24 +34,31 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
     /// flight list can read it synchronously, like `CachingBriefingRepository`.
     nonisolated let isServingCachedFlights: Bool
 
-    /// A real briefing for App Store screenshots (`FLYFUN_MOCK_SHOWCASE=<path>`,
-    /// see `FixtureShowcase`). When set it is the only flight listed, so the
-    /// screenshots show no test fixtures.
-    let showcase: FixtureShowcase?
+    /// Real briefings for App Store screenshots (`FLYFUN_MOCK_SHOWCASE=<path>`
+    /// and `FLYFUN_MOCK_SHOWCASE_LIVE=<path>`, see `FixtureShowcase`). When set
+    /// they are the only flights listed, so the screenshots show no test
+    /// fixtures.
+    let showcases: [FixtureShowcase]
 
     init(offline: Bool = false) {
         self.isServingCachedFlights = offline
-        if let path = ProcessInfo.processInfo.environment["FLYFUN_MOCK_SHOWCASE"], !path.isEmpty {
-            // try! like the fixtures below: a broken file must fail loudly.
-            self.showcase = try! FixtureShowcase.load(path: path)
-        } else {
-            self.showcase = nil
-        }
+        let env = ProcessInfo.processInfo.environment
+        // try! like the fixtures below: a broken file must fail loudly.
+        self.showcases = ["FLYFUN_MOCK_SHOWCASE", "FLYFUN_MOCK_SHOWCASE_LIVE"]
+            .compactMap { env[$0].flatMap { $0.isEmpty ? nil : $0 } }
+            .map { try! FixtureShowcase.load(path: $0) }
+        // The live showcase replays a recorded moment: the app's clock reads it.
+        if let clock = showcases.compactMap(\.clock).first { AppClock.pin(to: clock) }
     }
 
-    /// The showcase, when `flightId` is its flight.
+    /// The showcase, when `flightId` is one.
     private func showcase(_ flightId: String) -> FixtureShowcase? {
-        showcase.flatMap { $0.flight.id == flightId ? $0 : nil }
+        showcases.first { $0.flight.id == flightId }
+    }
+
+    /// The live showcase's cell overlay, if one is loaded.
+    private var showcaseCells: (frames: CellFramesResponse, display: CellDisplay)? {
+        showcases.lazy.compactMap { s in s.cellFrames.flatMap { f in s.cellDisplay.map { (f, $0) } } }.first
     }
 
     /// Offline, `fixture-1` is the one flight with a "downloaded" pack, so it
@@ -89,7 +96,7 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
     /// (#607); they are separate rows from `fixture-1`/`fixture-2` precisely so
     /// the older journeys keep asserting against untouched fixtures.
     private var allFlights: [FlightResponse] {
-        if let showcase { return [showcase.flight] }
+        if !showcases.isEmpty { return showcases.map(\.flight) }
         return (flightsFixture.map(withMockDebrief) + FixtureTripData.legs + createdFlights)
             .filter { !deletedFlightIds.contains($0.id) }
     }
@@ -326,9 +333,13 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
         throw FixtureError.notProvided("observedTile")
     }
     func observedCellFrames() async throws -> CellFramesResponse {
+        if let cells = showcaseCells { return cells.frames }
         throw FixtureError.notProvided("observedCellFrames")
     }
+    /// The showcase serves its one frame, already clipped to its route, for
+    /// any path: the map asks for that frame's key and the route box.
     func observedCellDisplay(path: String) async throws -> CellDisplay {
+        if let cells = showcaseCells { return cells.display }
         throw FixtureError.notProvided("observedCellDisplay")
     }
     func observedFlashes(path: String) async throws -> ObservedFlashesResponse {

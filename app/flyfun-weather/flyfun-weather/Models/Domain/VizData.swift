@@ -450,7 +450,7 @@ nonisolated struct VizCurrentConditions: Equatable {
         observations: RouteObservations?,
         sigmets: RouteSigmets?,
         terrainProfile: [TerrainPoint]?,
-        now: Date = Date()
+        now: Date = AppClock.now()
     ) -> VizCurrentConditions? {
         var airports: [VizMetarColumn] = []
         for a in observations?.airports ?? [] {

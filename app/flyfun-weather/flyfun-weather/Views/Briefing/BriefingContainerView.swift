@@ -717,13 +717,13 @@ private struct ObservedAsOfRow: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let stale = context.date.timeIntervalSince(date) > LiveTime.staleAfter
+            let stale = AppClock.shifted(context.date).timeIntervalSince(date) > LiveTime.staleAfter
             HStack(spacing: 6) {
                 Image(systemName: stale ? "clock.badge.exclamationmark" : "dot.radiowaves.left.and.right")
                     .font(.caption)
                 Text("Observed as of \(LiveTime.zulu(date))")
                     .font(.caption.weight(.semibold))
-                Text(LiveTime.ageLabel(from: date, now: context.date))
+                Text(LiveTime.ageLabel(from: date, now: AppClock.shifted(context.date)))
                     .font(.caption)
                 Spacer(minLength: 0)
             }

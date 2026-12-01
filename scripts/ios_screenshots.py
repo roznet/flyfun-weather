@@ -1,6 +1,7 @@
 """Capture the App Store screenshots from the showcase fixture.
 
-Runs ScreenshotUITests (the mock app on `app/fixtures/showcase/showcase.json`, see
+Runs ScreenshotUITests (the mock app on `app/fixtures/showcase/showcase.json` and
+`showcase-live.json`, see
 scripts/export_showcase_fixture_ios.py) on each device and appearance through
 ios_test.py, with the status bar pinned to Apple's marketing state (9:41, full
 battery and signal), and exports the captures as PNGs named by screen:
@@ -45,7 +46,7 @@ DEFAULT_DEVICES = ["iPhone 17", "iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"]
 BUNDLE_ID = "net.ro-z.flyfun-weather"
 # What ScreenshotUITests captures: a run missing any of them fails.
 EXPECTED = ["01-briefing", "02-advisories", "03-cross-section", "04-why-red",
-            "05-skewt", "06-map", "07-discussion", "08-flights"]
+            "05-skewt", "06-map", "07-discussion", "08-flights", "09-live", "10-cells-map"]
 # The iPad's summary already shows the advisory list, so 02 would repeat 01.
 IPAD_SKIPS = {"02-advisories"}
 # What can change a screenshot: the drawing code, its assets, the fixture and the
@@ -60,6 +61,7 @@ CAPTURE_INPUTS = [
     f"{APP}/flyfun-weather/Resources",
     f"{APP}/flyfun-weather/Services/FixtureShowcaseData.swift",
     f"{APP}/flyfun-weather/Services/FixtureBriefingRepository.swift",
+    f"{APP}/flyfun-weather/Services/AppClock.swift",
     f"{APP}/flyfun-weatherUITests/ScreenshotUITests.swift",
     "app/fixtures/showcase",
     "scripts/ios_screenshots.py",

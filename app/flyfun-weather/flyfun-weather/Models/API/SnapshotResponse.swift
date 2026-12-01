@@ -577,7 +577,7 @@ nonisolated struct SigmetAlongRoute: Codable, Identifiable, Sendable {
     /// the server looks ahead for these, and a row must not read as active.
     /// Nil once valid, or without a parseable start. Mirrors the web's
     /// `sigmetPendingFrom`.
-    func pendingFrom(now: Date = Date()) -> String? {
+    func pendingFrom(now: Date = AppClock.now()) -> String? {
         guard let validFrom, let start = Date.parseISO8601(validFrom), start > now else { return nil }
         return LiveTime.zulu(start)
     }

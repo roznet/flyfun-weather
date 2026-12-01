@@ -47,7 +47,7 @@ struct ObservedAlertsCard: View {
                         ObservedNutshellLineRow(viewModel: viewModel, line: line)
                     }
                     ForEach(alertChanges) { change in
-                        LiveChangeRow(change: change, now: context.date)
+                        LiveChangeRow(change: change, now: AppClock.shifted(context.date))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,9 +83,9 @@ struct ObservedHighlightCard: View {
                 // #816: the age, re-read each minute; orange once stale (a
                 // line carried forward over unchanged ticks gets old).
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(Self.caption(highlight, now: context.date))
+                    Text(Self.caption(highlight, now: AppClock.shifted(context.date)))
                         .font(.caption)
-                        .foregroundStyle(Self.isStale(highlight, now: context.date) ? Color.orange : Theme.textMuted)
+                        .foregroundStyle(Self.isStale(highlight, now: AppClock.shifted(context.date)) ? Color.orange : Theme.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("observedHighlightCaption")
                 }

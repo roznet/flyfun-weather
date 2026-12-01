@@ -19,6 +19,9 @@ private let showcasePath = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()  // → app/
     .appendingPathComponent("fixtures/showcase/showcase.json").path
 
+private let liveShowcasePath = URL(fileURLWithPath: showcasePath)
+    .deletingLastPathComponent().appendingPathComponent("showcase-live.json").path
+
 @Suite struct FixtureShowcaseTests {
 
     @Test func decodesAsAnEcmwfOnlyBriefing() throws {
@@ -53,5 +56,38 @@ private let showcasePath = URL(fileURLWithPath: #filePath)
     @Test func refusesTextWithNoTargetDate() {
         // Nothing to anchor the shift on: a silent no-op would leave a stale fixture.
         #expect(FixtureShowcase.shiftDates(in: #"{"a": "2026-10-12"}"#, toDepartTomorrowFrom: Date()) == nil)
+    }
+
+    // MARK: Live showcase (09-live, 10-cells-map)
+
+    @Test func liveShowcaseFliesTodayWithItsTickAndCells() throws {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let now = try #require(utc.date(from: DateComponents(year: 2027, month: 3, day: 31, hour: 22)))
+        let showcase = try FixtureShowcase.load(path: liveShowcasePath, now: now)
+        #expect(showcase.flight.targetDate == "2027-03-31")
+        #expect(showcase.routeAnalyses.models == ["ecmwf"])
+        #expect(showcase.flight.aircraft?.tailNumber == "ZZ-DEMO")
+        // The tick is the pack's, so the briefing adopts it (`applyLive`).
+        #expect(LiveTime.sameInstant(showcase.liveLayer.packTimestamp, showcase.pack.fetchTimestamp))
+        #expect(showcase.liveLayer.glance != nil)
+        #expect(showcase.liveLayer.ribbon != nil)
+        let clock = try #require(showcase.clock)
+        #expect(utc.component(.day, from: clock) == 31)
+        // The cells frame is current at the pinned clock, so the map draws it.
+        let frames = try #require(showcase.cellFrames)
+        #expect(!(showcase.cellDisplay?.cells.isEmpty ?? true))
+        guard case .ok = CellsOverlay.match(frames, radarStamp: nil, now: clock) else {
+            Issue.record("the showcase cell frame should be current at the pinned clock")
+            return
+        }
+        // …and the flight is inside its live window, so it opens on Observed.
+        #expect(showcase.flight.isInLiveObservationWindow(now: clock))
+    }
+
+    @Test func briefingShowcaseHasNoClock() throws {
+        let showcase = try FixtureShowcase.load(path: showcasePath)
+        #expect(showcase.clock == nil)
+        #expect(showcase.cellFrames == nil)
     }
 }
