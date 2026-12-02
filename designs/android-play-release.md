@@ -136,7 +136,19 @@ before it reaches the server). OAuth sign-in uses the `flyfunweather://` scheme.
   - *Shared:* none (LLM and weather providers act as service providers).
   - *Encrypted in transit:* yes. *Deletion:* yes, in-app plus the web URL.
 
+## R8 and pinned transitive SDKs
+
+- R8 is on for release (`isMinifyEnabled`, `isShrinkResources`): Play flags a bundle with 0%
+  obfuscation. Keep rules live in `app/proguard-rules.pro` (kotlinx.serialization serializers
+  under `aero.flyfun.**`). The bundle embeds `mapping.txt` under `BUNDLE-METADATA`, so Play
+  deobfuscates crash stacks with no separate upload. Debug builds and the instrumented journeys
+  stay unminified, so a change that adds reflection or a new serialization pattern needs a
+  release drive on the emulator. The first R8 build (2026-12) was driven in demo mode only:
+  flights list, briefing tabs, cross-section and skew-T.
+- `androidx.fragment` is declared only to pin it: firebase-messaging drags in 1.1.0 through
+  `play-services-base`, which Play reports as an outdated SDK. Bump it when Play flags it again.
+
 ## Not yet done
 
-- R8 (`isMinifyEnabled`) off: enable only with a full drive of the release build.
+- R8 release build: drive sign-in, live server responses and FCM push before shipping it.
 - Tablet screenshots (`tenInchScreenshots`): add a tablet AVD to `android_store.py`.

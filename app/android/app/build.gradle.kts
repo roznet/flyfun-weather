@@ -58,7 +58,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: Play flags a release with 0% obfuscation. Rules in proguard-rules.pro;
+            // mapping.txt goes up with the bundle so Play deobfuscates crash stacks.
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (uploadKey != null) signingConfig = signingConfigs.getByName("upload")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -128,6 +131,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.fragment)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
