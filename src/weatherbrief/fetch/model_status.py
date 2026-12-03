@@ -34,7 +34,9 @@ class ModelMetadata:
 META_URLS: dict[str, str] = {
     "gfs": "https://api.open-meteo.com/data/ncep_gfs025/static/meta.json",
     "ecmwf": "https://api.open-meteo.com/data/ecmwf_ifs025/static/meta.json",
-    "icon": "https://api.open-meteo.com/data/dwd_icon/static/meta.json",
+    # Open-Meteo moved ICON global to the native grid on 2026-12-02 and now
+    # 307-redirects dwd_icon/ here; follow_redirects below covers the next move.
+    "icon": "https://api.open-meteo.com/data/dwd_icon_global_native/static/meta.json",
     # No "ukmo": live UKMO is Met Office UKV from AWS (#937), tracked by the
     # ukmo:ukv freshness source, not Open-Meteo's meta.json.
     "meteofrance": "https://api.open-meteo.com/data/meteofrance_arpege_world025/static/meta.json",
@@ -90,7 +92,7 @@ def fetch_model_metadata(
     def _fetch_one(model: str, url: str) -> tuple[str, ModelMetadata | None]:
         for attempt in range(_META_MAX_RETRIES):
             try:
-                resp = httpx.get(url, timeout=timeout)
+                resp = httpx.get(url, timeout=timeout, follow_redirects=True)
                 resp.raise_for_status()
                 return model, _parse_meta(model, resp.json())
             except Exception as exc:
