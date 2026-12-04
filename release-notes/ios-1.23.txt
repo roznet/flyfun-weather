@@ -1,0 +1,3 @@
+- Explore: open the cross-section or Skew-T full screen, pinch to zoom, drag to pan, and tap any point to read the weather there level by level. Touch and hold, then drag, to scrub along the route.
+- Explore has its own layout for iPhone portrait, landscape and iPad, and replaces the old iPhone landscape view. Hide the controls for an unobstructed view.
+- The full-screen Skew-T keeps its shape as you zoom and shows every value at the level under your finger.
