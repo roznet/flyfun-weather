@@ -1106,6 +1106,20 @@ class BriefingViewModel(
         return repository.compareAgreement(flightId, packTs, models)
     }
 
+    /** Point-inspector rows for the pack shown (#963); throws when the server has none. */
+    suspend fun loadInspectorRows(): InspectorRows {
+        val flightId = currentFlightId ?: _flight.value?.id ?: throw ApiError.NotFound
+        val packTs = _selectedPack.value?.fetchTimestamp ?: throw ApiError.NotFound
+        return repository.inspectorRows(flightId, packTs)
+    }
+
+    /** Identity of the inspector request for the pack shown, or null before a pack loads. */
+    fun inspectorRequestKey(): String? {
+        val flightId = currentFlightId ?: _flight.value?.id ?: return null
+        val packTs = _selectedPack.value?.fetchTimestamp ?: return null
+        return "$flightId/$packTs"
+    }
+
     suspend fun loadAdvisoryDetail(
         advisoryId: String,
         alt: Boolean = false,

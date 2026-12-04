@@ -53,6 +53,11 @@ object FixtureBriefingData {
         FixtureFiles.decode(CompareAgreement.serializer(), "compare-agreement")
     }
 
+    /** Inspector rows for the fixture briefing, exported by `scripts/export_inspector_rows_fixture.py` (#963). */
+    val inspectorRows: InspectorRows by lazy {
+        FixtureFiles.decode(InspectorRows.serializer(), "inspector-rows")
+    }
+
     val aircraftPresets: PerformancePresetsResponse by lazy {
         FixtureFiles.decode(PerformancePresetsResponse.serializer(), "aircraft-presets")
     }
@@ -290,6 +295,9 @@ open class FixtureBriefingRepository(
         timestamp: String,
         models: List<String>,
     ): CompareAgreement = FixtureBriefingData.compareAgreement
+
+    override suspend fun inspectorRows(flightId: String, timestamp: String): InspectorRows =
+        FixtureBriefingData.inspectorRows
 
     override suspend fun gramet(flightId: String, timestamp: String): ByteArray =
         throw ApiError.NotFound
