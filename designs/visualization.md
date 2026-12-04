@@ -557,7 +557,8 @@ comment of 2026-12-04.
   (close, layers sheet, inspector), collapsible side inspector. Tablet: controls on
   top, chart and a persistent inspector panel (Skew-T beside the chart when on).
 - **Inspector rows come from the server** (`weatherbrief.storage.inspector_rows`,
-  sidecar `inspector_rows.json.gz` written with the route analyses, served by
+  sidecar `inspector_rows.json.gz` written with the route analyses (an older pack, or a
+  sidecar from an older `version`, is rebuilt on first request and written back), served by
   `GET /api/flights/{id}/packs/{ts}/inspector-rows` with the live overlay applied, and
   carried in the offline bundle as `inspector-rows`). One row per band / line / column
   at each route point and model: `{layer, group, kind, base_ft, top_ft, text, swatch}`,

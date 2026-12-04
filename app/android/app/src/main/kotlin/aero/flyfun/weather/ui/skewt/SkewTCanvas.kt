@@ -236,6 +236,7 @@ fun SkewTCanvas(
         )
     }
     val plotConfig = viewConfig.copy(tMin = fit.tMin, tMax = fit.tMax)
+    val plotLeft = leftMarginPx + (availPlotW - fit.width) / 2f
     // The one transform for drawing and for the tap / drag handlers (#963): they used a
     // throwaway one with a dummy width and the full config, wrong once the window zooms.
     val plotTransform = SkewTTransform(
@@ -246,7 +247,6 @@ fun SkewTCanvas(
         config = plotConfig,
     )
     val currentTransform by rememberUpdatedState(plotTransform)
-    val plotLeft = leftMarginPx + (availPlotW - fit.width) / 2f
     val canvasHeightDp = with(density) { (fit.height + topMarginPx + bottomMarginPx).toDp() }
 
     Box(modifier = Modifier.fillMaxWidth().height(canvasHeightDp)) {

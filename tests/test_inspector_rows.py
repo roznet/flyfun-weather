@@ -195,6 +195,9 @@ def test_sidecar_round_trip_and_fallback(tmp_path):
     (tmp_path / SIDECAR_FILENAME).write_bytes(b"not gzip")
     (tmp_path / "route_analyses.json").write_text(json.dumps(ra))
     assert load_inspector_rows(tmp_path)["models"] == build_inspector_rows(ra, None)["models"]
+    # The rebuild is cached: the next request reads the sidecar, no temp file left.
+    assert read_inspector_sidecar(tmp_path) == build_inspector_rows(ra, None)
+    assert not list(tmp_path.glob("*.tmp"))
     assert load_inspector_rows(tmp_path / "missing") is None
 
 

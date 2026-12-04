@@ -53,6 +53,8 @@ import gzip
 import json
 import logging
 import math
+import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -560,11 +562,17 @@ def write_inspector_sidecar(pack_dir: Path, ra_data: dict, elevation: dict | Non
     payload = build_inspector_rows(ra_data, elevation)
     if not payload["points"]:
         return 0
-    data = gzip.compress(json.dumps(payload, separators=(",", ":")).encode())
-    tmp = pack_dir / (SIDECAR_FILENAME + ".tmp")
-    tmp.write_bytes(data)
-    tmp.rename(pack_dir / SIDECAR_FILENAME)
+    _write_sidecar(pack_dir, payload)
     return len(payload["points"])
+
+
+def _write_sidecar(pack_dir: Path, payload: dict) -> None:
+    data = gzip.compress(json.dumps(payload, separators=(",", ":")).encode())
+    # Unique temp name: two requests rebuilding the same old pack must not
+    # interleave writes into one temp file before the atomic rename.
+    tmp = pack_dir / f"{SIDECAR_FILENAME}.{os.getpid()}.{threading.get_ident()}.tmp"
+    tmp.write_bytes(data)
+    tmp.replace(pack_dir / SIDECAR_FILENAME)
 
 
 def read_inspector_sidecar(pack_dir: Path) -> dict | None:
@@ -599,6 +607,14 @@ def load_inspector_rows(pack_dir: Path, snapshot: dict | None = None) -> dict | 
             except (ValueError, OSError):
                 elevation = None
         payload = build_inspector_rows(json.loads(ra_path.read_text()), elevation)
+        # Cache the rebuild (older pack, or a sidecar from an older version) so
+        # the next request reads it instead of building again. Best effort: a
+        # read-only pack dir still serves the rows.
+        if payload["points"]:
+            try:
+                _write_sidecar(pack_dir, payload)
+            except OSError:
+                logger.warning("Could not cache inspector sidecar in %s", pack_dir, exc_info=True)
     if snapshot:
         rows = observed_rows(snapshot.get("observed_conditions"),
                              [p["distance_nm"] for p in payload["points"]])

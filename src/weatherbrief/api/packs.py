@@ -3823,7 +3823,10 @@ def get_inspector_rows(
         snapshot = overlay_live(snapshot, layer, sharing)
     try:
         payload = load_inspector_rows(pack_dir, snapshot)
-    except (json_mod.JSONDecodeError, OSError):
+    except (ValueError, TypeError, AttributeError, KeyError, OSError):
+        # Same set as the bundle path. 404 on purpose: the phones fall back to
+        # the chip readout on 404; the log line is what flags a builder bug.
+        logger.error("inspector-rows failed for %s/%s", flight_id, timestamp, exc_info=True)
         raise HTTPException(status_code=404, detail="Route analyses not readable")
     if payload is None:
         raise HTTPException(status_code=404, detail="Route analyses not available")
