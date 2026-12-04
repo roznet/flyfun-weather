@@ -529,6 +529,51 @@ The registry includes 14 entries: cloud DD, cloud NWP, Ogimet-DD, Ogimet-NWP, SF
 
 Header/terrain/temperature/stability rows stay inline in `interaction.ts` (different shape — proximity-based not band-based).
 
+## Full-screen Explore on the phones (#963)
+
+The phones get a full-screen view of the cross-section and the Skew-T for reading
+detail. The web is out of scope (a browser zooms already). Plan: issue #963, Brice's
+comment of 2026-12-04.
+
+- **Gestures.** One finger moves the cursor, two fingers pinch and pan together (the
+  data point under the fingers' centroid stays under it; moving without spreading
+  pans), a double tap zooms 2× or back to the full route. Zoom is clamped to 8× on
+  distance and a 3,000 ft altitude span (`CrossSectionViewport`, the same struct on
+  iOS and Android).
+- **Zoom redraws, never scales a bitmap.** `CoordTransform` takes a window
+  (`distanceRange` / `altitudeRange` on iOS, `distanceStartNm…` on Android). Full
+  extent keeps the old clamping; a zoomed window maps values outside it outside the
+  plot and every layer is clipped to the plot rect, so a band keeps its shape. Axis
+  ticks come from the window (500 ft once the span is ≤ 4,000 ft), and waypoint
+  labels, the ribbon and the cursor show only inside it. While the fingers move, the
+  last drawing is shown through an affine preview (`ExploreMath.previewTransform` /
+  `ExploreMath.preview`) and the chart redraws at the live window when they lift, so a
+  pinch never re-runs the layer stack per frame.
+- **Orientation.** Follows the device, never forced. A phone in landscape opens
+  Explore (iPhone: the landscape layout *is* Explore; Android: turning sideways opens
+  it, turning back closes it). Portrait shows a one-time "turn sideways" hint.
+- **Layouts.** Phone portrait: chart, control row (close, ‹ ›, Skew-T, reset zoom,
+  layers), inspector list. Phone landscape: chart edge to edge, floating buttons
+  (close, layers sheet, inspector), collapsible side inspector. Tablet: controls on
+  top, chart and a persistent inspector panel (Skew-T beside the chart when on).
+- **Inspector rows come from the server** (`weatherbrief.storage.inspector_rows`,
+  sidecar `inspector_rows.json.gz` written with the route analyses, served by
+  `GET /api/flights/{id}/packs/{ts}/inspector-rows` with the live overlay applied, and
+  carried in the offline bundle as `inspector-rows`). One row per band / line / column
+  at each route point and model: `{layer, group, kind, base_ft, top_ft, text, swatch}`,
+  ordered top-down. `text` is the web tooltip's line (`tooltip-formatters.ts`), so the
+  wording has one owner; `swatch` is a colour *scale* plus its input, resolved on the
+  phone with the chart's theme so the key matches the band. The phone filters by the
+  layers drawn (with the toggle aliases), lists the whole column, and highlights the
+  rows containing the cursor altitude (lines within `LINE_TOLERANCE_FT` = 1,500 ft).
+  A server without the endpoint (404) leaves the chip readout in its place.
+- **Skew-T.** Pinch zooms 1–4× around the cursor level (`SkewTWindow`: log-pressure
+  narrows by the zoom and so does the skew shift, so `fit` keeps 45° isotherms); a
+  level inspector lists T, Td, wind and every side-panel variable at that level.
+  See skewt-canvas.md § Interaction.
+- **Not in v1:** compare mode (Explore opens only outside it), current-conditions
+  (METAR / SIGMET) rows, panning the Skew-T.
+
 ## Cloud Bands Factory
 
 All six cloud layers (DD/NWP × Soft/Natural/Square) come from a single `cloudLayer({source, style, ...})` factory in `cloud-bands-factory.ts`. The two axes are orthogonal:
