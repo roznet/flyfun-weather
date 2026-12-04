@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import aero.flyfun.weather.model.AdvisoryHighlights
@@ -41,6 +43,7 @@ import aero.flyfun.weather.model.viz.CloudStyle
 import aero.flyfun.weather.model.viz.ColorScales
 import aero.flyfun.weather.model.viz.CoordTransform
 import aero.flyfun.weather.model.viz.CrossSectionTheme
+import aero.flyfun.weather.model.viz.CrossSectionViewport
 import aero.flyfun.weather.model.viz.FlightPathDisplay
 import aero.flyfun.weather.model.viz.MonotoneCubicSpline
 import aero.flyfun.weather.model.viz.VizCloudLayer
@@ -90,6 +93,12 @@ fun CrossSectionCanvas(
     /** Compare mode (#1044): draw this layer from the server's agreement instead of the
      *  single-model weather layers. Sky, axes, terrain and the cruise line stay. */
     compare: CompareCanvasLayer? = null,
+    /** Full-screen Explore (#963): the zoom / pan window. Null shows the whole route. */
+    window: CrossSectionViewport? = null,
+    /** Fixed chart height; null fills the parent (Explore). */
+    chartHeight: Dp? = 295.dp,
+    /** False when the parent owns the gestures (Explore): no scrub handler here. */
+    handleGestures: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val drawnLayers = if (compare != null) compareChromeLayers(effectiveLayers) else effectiveLayers
@@ -102,6 +111,12 @@ fun CrossSectionCanvas(
     val marginBottomPx = with(density) { 30.dp.toPx() }
     val axisTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val waypointTextColor = MaterialTheme.colorScheme.onSurface
+    // One transform for drawing and for the gesture handler, so a tap maps to the
+    // point under the finger at any zoom.
+    val makeTransform = { w: Float, h: Float ->
+        crossSectionTransform(vizData, w, h, window, marginLeftPx, marginRightPx, marginTopPx, marginBottomPx)
+    }
+    val heightModifier = if (chartHeight != null) Modifier.height(chartHeight) else Modifier.fillMaxSize()
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -112,24 +127,16 @@ fun CrossSectionCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(295.dp)
-                .pointerInput(vizData.totalDistanceNm, vizData.maxAltitudeFt, vizData.points.size) {
+                .then(heightModifier)
+                .pointerInput(vizData.totalDistanceNm, vizData.maxAltitudeFt, vizData.points.size, window, handleGestures) {
+                    if (!handleGestures) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startPos = down.position
                         var lockedHorizontal: Boolean? = null
                         var lastPos = startPos
 
-                        val transform = CoordTransform(
-                            width = size.width.toFloat(),
-                            height = size.height.toFloat(),
-                            totalDistanceNm = max(1.0, vizData.totalDistanceNm),
-                            maxAltitudeFt = max(5000.0, vizData.maxAltitudeFt),
-                            marginLeft = marginLeftPx,
-                            marginRight = marginRightPx,
-                            marginTop = marginTopPx,
-                            marginBottom = marginBottomPx,
-                        )
+                        val transform = makeTransform(size.width.toFloat(), size.height.toFloat())
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -181,24 +188,22 @@ fun CrossSectionCanvas(
                     }
                 },
         ) {
-            val transform = CoordTransform(
-                width = size.width,
-                height = size.height,
-                totalDistanceNm = max(1.0, vizData.totalDistanceNm),
-                maxAltitudeFt = max(5000.0, vizData.maxAltitudeFt),
-                marginLeft = marginLeftPx,
-                marginRight = marginRightPx,
-                marginTop = marginTopPx,
-                marginBottom = marginBottomPx,
-            )
+            val transform = makeTransform(size.width, size.height)
 
-            // 1. Sky gradient + Night shading
-            drawSkyAndNightShading(
-                transform = transform,
-                nightIntervals = vizData.nightIntervals,
-                showNightShading = isLayerOn(drawnLayers, "night-shading", "day-night"),
-                theme = theme,
-            )
+            // 1. Sky gradient + Night shading (clipped: a zoomed night column may start off-plot)
+            clipRect(
+                left = transform.plotLeft,
+                top = transform.plotTop,
+                right = transform.plotRight,
+                bottom = transform.plotBottom,
+            ) {
+                drawSkyAndNightShading(
+                    transform = transform,
+                    nightIntervals = vizData.nightIntervals,
+                    showNightShading = isLayerOn(drawnLayers, "night-shading", "day-night"),
+                    theme = theme,
+                )
+            }
 
             // 2. Grid lines & Left/Right/Bottom Axis Labels
             drawGridAndAxes(
@@ -376,11 +381,13 @@ fun CrossSectionCanvas(
 
             // 10b. Advisory Highlight 6dp bottom verdict ribbon (just below plotBottom)
             vizData.advisoryHighlights?.takeIf { showAdvisoryHighlight && compare == null }?.let { highlights ->
-                drawAdvisoryRibbon(
-                    transform = transform,
-                    highlights = highlights,
-                    selectedModel = selectedModel,
-                )
+                clipRect(left = transform.plotLeft, top = 0f, right = transform.plotRight, bottom = size.height) {
+                    drawAdvisoryRibbon(
+                        transform = transform,
+                        highlights = highlights,
+                        selectedModel = selectedModel,
+                    )
+                }
             }
 
             // 11. Top waypoint markers, selected point indicator, active scrub crosshair, and linked Skew-T hover altitude line
@@ -396,6 +403,38 @@ fun CrossSectionCanvas(
             compare?.let { drawCompareMessage(transform, it, axisTextColor) }
         }
     }
+}
+
+/**
+ * The transform for a chart of [w] × [h] px showing [window] (or the whole route).
+ * Shared by [CrossSectionCanvas]'s drawing, its gesture handler and the Explore screen.
+ */
+internal fun crossSectionTransform(
+    vizData: VizRouteData,
+    w: Float,
+    h: Float,
+    window: CrossSectionViewport?,
+    marginLeft: Float,
+    marginRight: Float,
+    marginTop: Float,
+    marginBottom: Float,
+): CoordTransform {
+    val totalNm = max(1.0, vizData.totalDistanceNm)
+    val maxFt = max(5000.0, vizData.maxAltitudeFt)
+    return CoordTransform(
+        width = w,
+        height = h,
+        totalDistanceNm = totalNm,
+        maxAltitudeFt = maxFt,
+        marginLeft = marginLeft,
+        marginRight = marginRight,
+        marginTop = marginTop,
+        marginBottom = marginBottom,
+        distanceStartNm = window?.distanceStartNm ?: 0.0,
+        distanceEndNm = window?.distanceEndNm ?: totalNm,
+        altitudeStartFt = window?.altitudeStartFt ?: 0.0,
+        altitudeEndFt = window?.altitudeEndFt ?: maxFt,
+    )
 }
 
 /** Compare mode keeps only the chart's frame: day/night, terrain and the cruise / ceiling lines. */
@@ -490,7 +529,14 @@ private fun DrawScope.drawGridAndAxes(
     axisTextColor: Color,
 ) {
     val gridColor = Color(theme.gridLineColor)
-    val altStep = if (vizData.maxAltitudeFt <= 10000.0) 2000.0 else 5000.0
+    val altStep = if (transform.isZoomed) {
+        CoordTransform.altitudeTickInterval(transform.altitudeSpanFt)
+    } else if (vizData.maxAltitudeFt <= 10000.0) 2000.0 else 5000.0
+    val altTicks = if (transform.isZoomed) {
+        CoordTransform.ticks(transform.altitudeStartFt, transform.altitudeEndFt, altStep)
+    } else {
+        CoordTransform.ticks(0.0, vizData.maxAltitudeFt, altStep)
+    }
     val axisArgb = axisTextColor.toArgb()
     val mutedAxisArgb = axisTextColor.copy(alpha = 0.78f).toArgb()
 
@@ -521,8 +567,7 @@ private fun DrawScope.drawGridAndAxes(
     // Altitude horizontal grid lines + Left (ft / FL) and Right (ISA hPa) labels.
     // The hPa scale is the ISA standard atmosphere (as Web axes.ts), not model or
     // QNH pressure, so it is a reading aid rather than the actual pressure level.
-    var alt = 0.0
-    while (alt <= vizData.maxAltitudeFt) {
+    for (alt in altTicks) {
         val y = transform.altitudeToY(alt)
         drawLine(
             color = gridColor,
@@ -550,15 +595,21 @@ private fun DrawScope.drawGridAndAxes(
                 leftTextPaint,
             )
         }
-        alt += altStep
     }
 
     // Distance vertical grid lines + Bottom distance ticks ("0 nm", "25 nm", "50 nm"...)
-    val distStep = when {
+    val distStep = if (transform.isZoomed) {
+        CoordTransform.distanceTickInterval(transform.distanceSpanNm)
+    } else when {
         vizData.totalDistanceNm <= 80.0 -> 10.0
         vizData.totalDistanceNm <= 200.0 -> 25.0
         vizData.totalDistanceNm <= 500.0 -> 50.0
         else -> 100.0
+    }
+    val distTicks = if (transform.isZoomed) {
+        CoordTransform.ticks(transform.distanceStartNm, transform.distanceEndNm, distStep)
+    } else {
+        CoordTransform.ticks(0.0, vizData.totalDistanceNm, distStep)
     }
     val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = axisArgb
@@ -574,10 +625,9 @@ private fun DrawScope.drawGridAndAxes(
     }
 
     val distBaselineY = transform.plotBottom + 12.dp.toPx()
-    var dist = 0.0
-    while (dist <= vizData.totalDistanceNm) {
+    for (dist in distTicks) {
         val x = transform.distanceToX(dist)
-        if (dist > 0.0 && dist < vizData.totalDistanceNm) {
+        if (dist > transform.distanceStartNm && dist < transform.distanceEndNm) {
             drawLine(
                 color = gridColor,
                 start = Offset(x, transform.plotTop),
@@ -592,7 +642,6 @@ private fun DrawScope.drawGridAndAxes(
             distBaselineY,
             distPaint,
         )
-        dist += distStep
     }
 
     // Bottom waypoint UTC times ("08:00Z", "08:10Z", "08:45Z") with greedy non-overlapping culling
@@ -608,7 +657,7 @@ private fun DrawScope.drawGridAndAxes(
         } else {
             ""
         }
-        if (timeText.isEmpty()) continue
+        if (timeText.isEmpty() || !transform.isDistanceVisible(wp.distanceNm)) continue
         val halfW = timePaint.measureText(timeText) * 0.5f
         val x = transform.distanceToX(wp.distanceNm)
             .coerceIn(transform.plotLeft + halfW, transform.plotRight - halfW)
@@ -2023,6 +2072,7 @@ private fun DrawScope.drawWaypointsAndOverlays(
     val minWpGapPx = 4.dp.toPx()
     val wpBaselineY = transform.plotTop - 5.dp.toPx()
     for (wp in vizData.waypoints) {
+        if (!transform.isDistanceVisible(wp.distanceNm)) continue
         val x = transform.distanceToX(wp.distanceNm)
         drawLine(
             color = Color(0x55E2E8F0),
@@ -2053,7 +2103,9 @@ private fun DrawScope.drawWaypointsAndOverlays(
 
     // Selected route point indicator (when not actively scrubbing or alongside scrub)
     val points = vizData.points
-    if (points.isNotEmpty() && selectedPointIndex in points.indices) {
+    if (points.isNotEmpty() && selectedPointIndex in points.indices &&
+        transform.isDistanceVisible(points[selectedPointIndex].distanceNm)
+    ) {
         val selPt = points[selectedPointIndex]
         val selX = transform.distanceToX(selPt.distanceNm)
         drawLine(
@@ -2074,7 +2126,7 @@ private fun DrawScope.drawWaypointsAndOverlays(
     }
 
     // Active scrub vertical crosshair
-    if (scrubDistanceNm != null) {
+    if (scrubDistanceNm != null && transform.isDistanceVisible(scrubDistanceNm)) {
         val scrubX = transform.distanceToX(scrubDistanceNm)
         drawLine(
             color = Color(0xFF38BDF8),
@@ -2091,7 +2143,7 @@ private fun DrawScope.drawWaypointsAndOverlays(
     }
 
     // Linked Skew-T / Cross-section hover altitude horizontal dashed line
-    if (hoverAltitudeFt != null && hoverAltitudeFt in 0.0..vizData.maxAltitudeFt) {
+    if (hoverAltitudeFt != null && hoverAltitudeFt in transform.altitudeStartFt..transform.altitudeEndFt) {
         val hoverY = transform.altitudeToY(hoverAltitudeFt)
         drawLine(
             color = Color(0xFFFACC15),

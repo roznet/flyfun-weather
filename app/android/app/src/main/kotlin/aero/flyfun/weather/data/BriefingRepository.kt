@@ -81,6 +81,13 @@ interface BriefingRepository {
     suspend fun compareAgreement(flightId: String, timestamp: String, models: List<String>): CompareAgreement =
         throw ApiError.NotFound
 
+    /**
+     * Point-inspector rows for the full-screen Explore view (#963). Not found by default
+     * (and from servers before #963): Explore then falls back to the chip readout.
+     */
+    suspend fun inspectorRows(flightId: String, timestamp: String): InspectorRows =
+        throw ApiError.NotFound
+
     suspend fun gramet(flightId: String, timestamp: String): ByteArray
     suspend fun skewT(flightId: String, timestamp: String, icao: String, model: String): ByteArray
     suspend fun routeSkewT(flightId: String, timestamp: String, pointIndex: Int, model: String): ByteArray
@@ -249,6 +256,9 @@ open class OnlineBriefingRepository(
         timestamp: String,
         models: List<String>,
     ): CompareAgreement = api.getCompareAgreement(flightId, timestamp, models)
+
+    override suspend fun inspectorRows(flightId: String, timestamp: String): InspectorRows =
+        api.getInspectorRows(flightId, timestamp)
 
     override suspend fun gramet(flightId: String, timestamp: String): ByteArray =
         api.getGramet(flightId, timestamp)

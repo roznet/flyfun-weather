@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -32,15 +33,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
+import aero.flyfun.weather.model.InspectorRows
 import aero.flyfun.weather.model.SoundingProfileResponse
+import aero.flyfun.weather.ui.crosssection.explore.CrossSectionExploreScreen
+import android.content.res.Configuration
 import aero.flyfun.weather.model.rules.CompareLayers
 import aero.flyfun.weather.model.rules.CompareReadout
 import aero.flyfun.weather.model.rules.CompareSelection
@@ -276,6 +283,31 @@ fun CrossSectionTabScreen(
         }
     }
 
+    // Full-screen Explore (#963): opened by the expand button, and on a phone by turning it
+    // sideways (it closes again when turned back). Never forces the orientation.
+    val configuration = LocalConfiguration.current
+    val isPhone = configuration.smallestScreenWidthDp < 600
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var exploreOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isLandscape, isPhone) {
+        if (isPhone) exploreOpen = isLandscape
+    }
+    var inspectorRows by remember { mutableStateOf<InspectorRows?>(null) }
+    var inspectorLoading by remember { mutableStateOf(false) }
+    val inspectorKey = briefingViewModel.inspectorRequestKey()
+    LaunchedEffect(inspectorKey, exploreOpen) {
+        if (!exploreOpen || inspectorKey == null) return@LaunchedEffect
+        inspectorLoading = true
+        inspectorRows = try {
+            briefingViewModel.loadInspectorRows()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // older server or offline without a cached copy: the chip readout shows instead
+        }
+        inspectorLoading = false
+    }
+
     val scrollState = rememberScrollState()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -299,14 +331,8 @@ fun CrossSectionTabScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        // 1. Unified Layer Bar (Model pills + Focus/Emulate/Theme + Pinned Options button + Wrapping 7-Family Grid)
+    // The layer bar, shared by the tab and the full-screen Explore controls (#963).
+    val layerBar: @Composable () -> Unit = {
         LayerBarView(
             enabledLayers = enabledLayers,
             effectiveLayers = effectiveLayers,
@@ -359,6 +385,17 @@ fun CrossSectionTabScreen(
             advisoryHighlightOn = advisoryHighlightVisible,
             onToggleAdvisoryHighlight = { crossSectionViewModel.toggleAdvisoryHighlightVisible() },
         )
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // 1. Unified Layer Bar (Model pills + Focus/Emulate/Theme + Pinned Options button + Wrapping 7-Family Grid)
+        layerBar()
 
         // 2. Cockpit Readout Strip (with Sounding › quick-jump pill)
         CrossSectionReadoutBar(
@@ -374,6 +411,19 @@ fun CrossSectionTabScreen(
                 }
             },
         )
+
+        // 3. Full-screen Explore (#963). Compare mode is not in Explore v1.
+        if (!compareOn) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    onClick = { exploreOpen = true },
+                    modifier = Modifier.testTag("crossSectionExpand"),
+                ) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Explore", modifier = Modifier.padding(start = 4.dp))
+                }
+            }
+        }
 
         // 4. Interactive Cross-Section Canvas
         CrossSectionCanvas(
@@ -487,5 +537,26 @@ fun CrossSectionTabScreen(
         )
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (exploreOpen && !compareOn) {
+        CrossSectionExploreScreen(
+            vizData = currentVizData,
+            effectiveLayers = effectiveLayers,
+            cloudStyle = cloudStyle,
+            theme = effectiveTheme,
+            selectedModel = activeModel,
+            showAdvisoryHighlight = advisoryHighlightVisible,
+            selectedPointIndex = pointIndex,
+            onSelectPointIndex = { idx ->
+                crossSectionViewModel.selectPoint(idx)
+                briefingViewModel.setActivePointIndex(idx)
+            },
+            inspectorRows = inspectorRows,
+            inspectorLoading = inspectorLoading,
+            soundingProfile = soundingProfile,
+            controls = layerBar,
+            onClose = { exploreOpen = false },
+        )
     }
 }

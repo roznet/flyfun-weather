@@ -332,6 +332,15 @@ class CachingBriefingRepository(
             endpoint = CompareAgreement.cacheEndpoint(models),
         ) { online.compareAgreement(flightId, timestamp, models) }
 
+    /** Cached per pack: a pack's rows never change (the live overlay is refetched online). */
+    override suspend fun inspectorRows(flightId: String, timestamp: String): InspectorRows =
+        cachedFetch(
+            serializer = InspectorRows.serializer(),
+            flightId = flightId,
+            timestamp = timestamp,
+            endpoint = InspectorRows.CACHE_ENDPOINT,
+        ) { online.inspectorRows(flightId, timestamp) }
+
     override suspend fun gramet(flightId: String, timestamp: String): ByteArray =
         cachedRawFetch(
             flightId = flightId,

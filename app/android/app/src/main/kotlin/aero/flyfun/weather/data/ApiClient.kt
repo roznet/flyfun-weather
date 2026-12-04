@@ -457,6 +457,10 @@ class ApiClient(
             queryItems = listOf("models" to models.joinToString(",")),
         )
 
+    /** Point-inspector rows for the full-screen Explore view (#963). */
+    suspend fun getInspectorRows(flightId: String, timestamp: String): InspectorRows =
+        get("/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/inspector-rows")
+
     suspend fun getGramet(flightId: String, timestamp: String): ByteArray =
         requestRaw("/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/gramet")
 

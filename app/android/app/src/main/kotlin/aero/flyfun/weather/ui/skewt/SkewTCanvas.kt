@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import aero.flyfun.rzskewt.SkewTConfig
 import aero.flyfun.rzskewt.SkewTTransform
+import aero.flyfun.weather.model.viz.SkewTWindow
 import aero.flyfun.rzskewt.Thermodynamics
 import aero.flyfun.rzskewt.SKEW_SHIFT_DEG
 import aero.flyfun.rzskewt.fitSkewT
@@ -102,6 +104,13 @@ fun SkewTCanvas(
     sidePanelVisible: Boolean = true,
     /** Height ceiling; the canvas takes the fitted height up to this (#962). */
     maxHeight: Dp = 390.dp,
+    /**
+     * Full-screen Explore (#963): the zoomed pressure / temperature window, or null for the
+     * whole diagram. The plot then fits this window instead of the sounding's extent.
+     */
+    zoomWindow: SkewTWindow? = null,
+    /** Explore fills its pane: take the available height instead of the fitted one. */
+    fillHeight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isSystemInDarkTheme()
@@ -112,6 +121,12 @@ fun SkewTCanvas(
     }
 
     val config = remember { SkewTConfig(pBottom = 1050.0, pTop = 250.0, tMin = -60.0, tMax = 40.0) }
+    // The pressure range shown: the whole diagram, or Explore's zoom window (#963).
+    val viewConfig = if (zoomWindow != null) {
+        config.copy(pBottom = zoomWindow.pBottom, pTop = zoomWindow.pTop)
+    } else {
+        config
+    }
 
     // Skewed extent of everything drawn (T, Td, parcel; every model in compare mode) — the
     // fitted window is centred on it (#962).
@@ -188,7 +203,11 @@ fun SkewTCanvas(
     // fitSkewT): a narrow phone shows a window centred on the sounding and may shrink the
     // height; a wide (landscape/tablet) box shows the full range, narrowed and centred.
     val canvasW = constraints.maxWidth.toFloat()
-    val maxCanvasH = with(density) { maxHeight.toPx() }
+    val maxCanvasH = if (fillHeight && constraints.hasBoundedHeight) {
+        constraints.maxHeight.toFloat()
+    } else {
+        with(density) { maxHeight.toPx() }
+    }
     val totalAvailableW = (canvasW - leftMarginPx - rightMarginPx).coerceAtLeast(120f)
     val showSidePanel = sidePanelVisible && totalAvailableW >= flColumnWidthPx + sidePanelWidthPx + 130f
     val availPlotW = if (showSidePanel) {
@@ -196,14 +215,37 @@ fun SkewTCanvas(
     } else {
         totalAvailableW - flColumnWidthPx
     }.coerceAtLeast(80f)
-    val fit = fitSkewT(
-        availW = availPlotW,
-        availH = (maxCanvasH - topMarginPx - bottomMarginPx).coerceAtLeast(60f),
-        extent = soundingExtent,
-        config = config,
-        minHeight = with(density) { 200.dp.toPx() },
+    val fit = if (zoomWindow != null) {
+        // Zoomed: centre on the cursor level's (skewed) temperature with the window's
+        // smaller skew shift, so isotherms stay at 45° (iOS SkewTExploreView).
+        fitSkewT(
+            availW = availPlotW,
+            availH = (maxCanvasH - topMarginPx - bottomMarginPx).coerceAtLeast(60f),
+            extent = zoomWindow.skewedCentre..zoomWindow.skewedCentre,
+            config = viewConfig,
+            shiftDeg = zoomWindow.shiftDeg,
+            minHeight = with(density) { 200.dp.toPx() },
+        )
+    } else {
+        fitSkewT(
+            availW = availPlotW,
+            availH = (maxCanvasH - topMarginPx - bottomMarginPx).coerceAtLeast(60f),
+            extent = soundingExtent,
+            config = config,
+            minHeight = with(density) { 200.dp.toPx() },
+        )
+    }
+    val plotConfig = viewConfig.copy(tMin = fit.tMin, tMax = fit.tMax)
+    // The one transform for drawing and for the tap / drag handlers (#963): they used a
+    // throwaway one with a dummy width and the full config, wrong once the window zooms.
+    val plotTransform = SkewTTransform(
+        left = plotLeft,
+        top = topMarginPx,
+        width = fit.width,
+        height = fit.height,
+        config = plotConfig,
     )
-    val plotConfig = config.copy(tMin = fit.tMin, tMax = fit.tMax)
+    val currentTransform by rememberUpdatedState(plotTransform)
     val plotLeft = leftMarginPx + (availPlotW - fit.width) / 2f
     val canvasHeightDp = with(density) { (fit.height + topMarginPx + bottomMarginPx).toDp() }
 
@@ -211,17 +253,12 @@ fun SkewTCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                // The tap/drag handlers below only map y → pressure, which depends on the plot's
-                // top and height alone, not on the fitted width or window — hence the
-                // throwaway transform with a dummy width. Use the fitted `fit`/`plotConfig`
-                // if they ever need x (#962).
+                // The tap / drag handlers read the same fitted transform as the drawing.
                 .pointerInput(profile.pointIndex, profile.model) {
                     detectTapGestures { offset ->
-                        val plotHeight = (size.height - topMarginPx - bottomMarginPx).coerceAtLeast(1f)
-                        val plotBottom = topMarginPx + plotHeight
-                        if (offset.y in topMarginPx..plotBottom) {
-                            val t = SkewTTransform(leftMarginPx, topMarginPx, 100f, plotHeight, config)
-                            val p = t.yToPressure(offset.y).coerceIn(config.pTop, config.pBottom)
+                        val t = currentTransform
+                        if (offset.y in t.top..t.bottom) {
+                            val p = t.yToPressure(offset.y).coerceIn(t.config.pTop, t.config.pBottom)
                             localHoverPressureHpa = p
                             onHoverAltitudeChanged?.invoke(Thermodynamics.pressureToAltitudeFt(p))
                         } else {
@@ -233,30 +270,22 @@ fun SkewTCanvas(
                 .pointerInput(profile.pointIndex, profile.model) {
                     detectDragGestures(
                         onDragStart = { offset ->
-                            val plotHeight = (size.height - topMarginPx - bottomMarginPx).coerceAtLeast(1f)
-                            val t = SkewTTransform(leftMarginPx, topMarginPx, 100f, plotHeight, config)
-                            val p = t.yToPressure(offset.y).coerceIn(config.pTop, config.pBottom)
+                            val t = currentTransform
+                            val p = t.yToPressure(offset.y).coerceIn(t.config.pTop, t.config.pBottom)
                             localHoverPressureHpa = p
                             onHoverAltitudeChanged?.invoke(Thermodynamics.pressureToAltitudeFt(p))
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            val plotHeight = (size.height - topMarginPx - bottomMarginPx).coerceAtLeast(1f)
-                            val t = SkewTTransform(leftMarginPx, topMarginPx, 100f, plotHeight, config)
-                            val p = t.yToPressure(change.position.y).coerceIn(config.pTop, config.pBottom)
+                            val t = currentTransform
+                            val p = t.yToPressure(change.position.y).coerceIn(t.config.pTop, t.config.pBottom)
                             localHoverPressureHpa = p
                             onHoverAltitudeChanged?.invoke(Thermodynamics.pressureToAltitudeFt(p))
                         },
                     )
                 },
         ) {
-            val transform = SkewTTransform(
-                left = plotLeft,
-                top = topMarginPx,
-                width = fit.width,
-                height = fit.height,
-                config = plotConfig,
-            )
+            val transform = plotTransform
 
             val sidePanelLeft = transform.right + flColumnWidthPx
 
