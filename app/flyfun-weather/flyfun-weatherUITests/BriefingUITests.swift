@@ -205,6 +205,16 @@ final class BriefingUITests: FlyfunUITestCase {
             XCTAssertTrue(app.descendants(matching: .any)["layerFamily-clouds"].firstMatch
                 .waitForExistence(timeout: Self.uiTimeout), "the controls sheet holds the layer chips")
             app.buttons["Done"].firstMatch.tap()
+
+            // Hiding the controls leaves one way back (owner hit a dead end).
+            let hide = app.buttons["exploreHideChrome"].firstMatch
+            XCTAssertTrue(hide.waitForExistence(timeout: Self.uiTimeout), "landscape should offer Hide controls")
+            hide.tap()
+            let show = app.buttons["exploreShowChrome"].firstMatch
+            XCTAssertTrue(show.waitForExistence(timeout: Self.uiTimeout), "hidden controls need a Show button")
+            XCTAssertFalse(controls.exists, "the controls button should be hidden")
+            show.tap()
+            XCTAssertTrue(controls.waitForExistence(timeout: Self.uiTimeout), "Show should bring the controls back")
         } else {
             XCTAssertTrue(canvas.waitForExistence(timeout: Self.uiTimeout), "canvas should render in landscape")
             Thread.sleep(forTimeInterval: 2)

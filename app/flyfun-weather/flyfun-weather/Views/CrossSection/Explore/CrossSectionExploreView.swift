@@ -119,7 +119,17 @@ struct CrossSectionExploreView: View {
                 } else {
                     chartArea
                 }
-                if !chromeHidden { floatingButtons }
+                if chromeHidden {
+                    // The one way back: everything else, the controls sheet
+                    // included, is reached from the buttons it hid.
+                    floatingButton("eye", label: "Show controls", id: "exploreShowChrome") {
+                        withAnimation { chromeHidden = false }
+                    }
+                    .opacity(0.6)
+                    .padding(Theme.spacingS)
+                } else {
+                    floatingButtons
+                }
             }
             if !chromeHidden && !inspectorCollapsed && !showingSkewT {
                 Divider()
@@ -332,9 +342,6 @@ struct CrossSectionExploreView: View {
                 }
                 Section {
                     Button("Chart options…") { showingControls = false; showingOptions = true }
-                    if chromeHidden {
-                        Button("Show controls") { chromeHidden = false; showingControls = false }
-                    }
                 }
             }
             .navigationTitle("Explore")
