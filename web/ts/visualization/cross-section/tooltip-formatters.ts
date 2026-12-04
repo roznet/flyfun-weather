@@ -5,6 +5,10 @@
  * optional section header, a function to pull relevant zones from a
  * point, and a per-zone line formatter. `interaction.ts` iterates this
  * registry instead of carrying one if-block per layer.
+ *
+ * SYNC: `src/weatherbrief/storage/inspector_rows.py` words the phones' Explore
+ * inspector rows (#963) the same way; change a line here, change it there
+ * (its fixture test pins the server side only).
  */
 
 import type { VizPoint, VizRouteData, VizObservedPoint, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizSurfaceObscuration } from '../types';

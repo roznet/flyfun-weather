@@ -204,6 +204,13 @@ def save_route_analyses(
     if sidecar:
         _write_sounding_sidecar(pack_dir, manifest)
         _write_inspector_sidecar(pack_dir, manifest)
+    else:
+        # The inspector rows are read before route_analyses.json and cached on
+        # first build: a sidecar from the previous analyses would be served
+        # as-is, so drop it and let the next read rebuild from the new file.
+        from weatherbrief.storage.inspector_rows import SIDECAR_FILENAME
+
+        (pack_dir / SIDECAR_FILENAME).unlink(missing_ok=True)
     return ra_path
 
 

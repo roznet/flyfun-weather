@@ -571,8 +571,12 @@ def _write_sidecar(pack_dir: Path, payload: dict) -> None:
     # Unique temp name: two requests rebuilding the same old pack must not
     # interleave writes into one temp file before the atomic rename.
     tmp = pack_dir / f"{SIDECAR_FILENAME}.{os.getpid()}.{threading.get_ident()}.tmp"
-    tmp.write_bytes(data)
-    tmp.replace(pack_dir / SIDECAR_FILENAME)
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(pack_dir / SIDECAR_FILENAME)
+    finally:
+        # A failed write (disk full) must not leave one more uniquely named file.
+        tmp.unlink(missing_ok=True)
 
 
 def read_inspector_sidecar(pack_dir: Path) -> dict | None:

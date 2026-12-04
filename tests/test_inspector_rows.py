@@ -219,6 +219,9 @@ def test_save_route_analyses_writes_inspector_sidecar(tmp_path):
     save_route_analyses(tmp_path, manifest)
     payload = json.loads(gzip.decompress((tmp_path / SIDECAR_FILENAME).read_bytes()))
     assert payload["version"] == 1 and len(payload["points"]) == 1
+    # A rewrite without sidecars (eval rerun) drops the now-stale one.
+    save_route_analyses(tmp_path, manifest, sidecar=False)
+    assert not (tmp_path / SIDECAR_FILENAME).exists()
 
 
 # --- Endpoint + bundle -----------------------------------------------------------

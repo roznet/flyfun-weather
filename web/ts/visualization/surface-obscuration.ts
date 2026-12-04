@@ -9,6 +9,9 @@
  * The heuristic deliberately favours simple thresholds (1/3/5 km) over
  * full ICAO LVPs — easier to tune from pilot feedback after the layer
  * is in users' hands. See issue #125 for the spec.
+ *
+ * SYNC: `surface_obscuration` in `src/weatherbrief/storage/inspector_rows.py`
+ * ports these thresholds for the phones' Explore inspector rows (#963).
  */
 
 import type { VizSurfaceObscuration, VizCloudLayer } from './types';
