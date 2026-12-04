@@ -623,6 +623,18 @@ final class BriefingViewModel {
             flightId: flight.id, timestamp: pack.fetchTimestamp, models: models)
     }
 
+    /// Point-inspector rows for the Explore view (#963) of the shown pack.
+    func fetchInspectorRows() async throws -> InspectorRows {
+        guard let pack else { throw APIError.notFound }
+        return try await repository.inspectorRows(flightId: flight.id, timestamp: pack.fetchTimestamp)
+    }
+
+    /// Identity of the shown pack, to key the inspector load on.
+    var inspectorRequestKey: String {
+        guard let pack else { return "" }
+        return "\(flight.id)#\(pack.fetchTimestamp)"
+    }
+
     /// Identity of the compare request for the shown pack (empty before one loads).
     func compareRequestKey(models: [String]) -> String {
         guard let pack else { return "" }

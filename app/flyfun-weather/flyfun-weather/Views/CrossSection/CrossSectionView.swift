@@ -37,7 +37,8 @@ struct CrossSectionView: View {
     @State private var scrubDistanceNm: Double?
     @State private var scrubAltitudeFt: Double?
     @State private var showingOptions = false
-    @State private var chromeHidden = false
+    /// The full-screen Explore view (#963), opened by the expand button.
+    @State private var exploreOpen = false
     /// The family whose detail row is open on the layer bar, if any.
     @State private var openFamily: LayerFamily?
     /// The scroll viewport, and the height of everything stacked above the chart:
@@ -79,7 +80,9 @@ struct CrossSectionView: View {
     var body: some View {
         Group {
             if isLandscapeFocus {
-                landscapeFocus
+                // #963: iPhone landscape is the full-screen Explore view, in
+                // place (rotate back to leave, as with the old focus mode).
+                explore(onClose: nil)
             } else {
                 scrolling
             }
@@ -125,6 +128,9 @@ struct CrossSectionView: View {
         // content is not inset below the floating navigation bar, so the
         // readout — "Sounding ›" included — sat under it, unreachable. Both bars
         // go; rotating back to portrait is how you navigate.
+        .fullScreenCover(isPresented: $exploreOpen) {
+            explore(onClose: { exploreOpen = false })
+        }
         .toolbar(isLandscapeFocus ? .hidden : .automatic, for: .tabBar)
         .toolbar(isLandscapeFocus ? .hidden : .automatic, for: .navigationBar)
         // Gate the cross-section tips on this tab being on screen so they never
@@ -328,49 +334,36 @@ struct CrossSectionView: View {
         .id("skewt")
     }
 
-    // MARK: Landscape immersive focus
+    // MARK: Explore (#963)
 
-    /// The readout and one row of compact chips over a full-bleed chart. The
-    /// options button ends the chip row, so nothing is pinned into a corner the
-    /// readout's "Sounding ›" already uses (the two used to draw on top of each
-    /// other, #605). Double-tap the chart to hide every control.
-    private var landscapeFocus: some View {
-        VStack(spacing: 0) {
-            if !chromeHidden {
-                CrossSectionReadoutView(
-                    vizData: csVM.vizData ?? Self.emptyViz,
-                    scrubDistanceNm: scrubDistanceNm,
-                    scrubAltitudeFt: scrubAltitudeFt,
-                    onSounding: goToSounding,
-                    routeGraphMetricIds: [graphLeftMetricId, graphRightMetricId],
-                    currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true,
-                    compareChips: compareReadoutChips
-                )
-                HStack(spacing: Theme.spacingS) {
-                    if compareOn {
-                        // Led by the same Model menu, so compare can be left
-                        // here too; the model subset is in the options sheet.
-                        modelMenu
-                        CompareBarView(
-                            compare: compare, availableModels: viewModel.availableModels,
-                            gradedMethods: csVM.gradedMethods, style: .strip,
-                            openFamily: .constant(nil))
-                    } else {
-                        LayerBarView(
-                            csVM: csVM, style: .compact, wraps: false, openFamily: .constant(nil),
-                            allowsDetail: false, highlightAvailable: derivedHighlights != nil,
-                            onInteract: retireLayersTip)
-                    }
-                    optionsButton
-                }
-                .padding(.horizontal, Theme.cardPadding)
-                .padding(.vertical, 6)
-                .background(Theme.surface)
-            }
-            crossSectionCanvas
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// The full-screen Explore view over the same layer state, model and
+    /// crosshair as this page. Compare mode is not part of it (v1): it shows
+    /// the selected model.
+    private func explore(onClose: (() -> Void)?) -> some View {
+        CrossSectionExploreView(
+            viewModel: viewModel, csVM: csVM,
+            highlights: derivedHighlights,
+            aircraft: aircraftPosition,
+            cursorDistanceNm: $scrubDistanceNm,
+            cursorAltitudeFt: $scrubAltitudeFt,
+            onClose: onClose)
+    }
+
+    private var expandButton: some View {
+        Button {
+            exploreOpen = true
+            retireLayersTip()
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Theme.primary.opacity(0.12), in: Capsule())
+                .foregroundStyle(Theme.primary)
         }
-        .background(Theme.bg)
+        .buttonStyle(.plain)
+        .disabled(csVM.vizData == nil)
+        .accessibilityLabel("Explore full screen")
+        .accessibilityIdentifier("crossSectionExpand")
     }
 
     // MARK: Chrome bar (scrolling layouts)
@@ -387,6 +380,7 @@ struct CrossSectionView: View {
                 if mode == .regular { EmulateMenu(csVM: csVM) }
             }
             Spacer(minLength: 0)
+            expandButton
             optionsButton
         }
         .padding(.horizontal, Theme.cardPadding)
@@ -489,10 +483,7 @@ struct CrossSectionView: View {
                     CrossSectionCursorOverlay(data: vizData, cursorDistanceNm: cursor, aircraft: aircraft)
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
-                .modifier(ScrubGestures(
-                    scrollsWithPage: !isLandscapeFocus,
-                    onScrub: updateScrub(at:),
-                    onDoubleTap: { withAnimation { chromeHidden.toggle() } }))
+                .modifier(ScrubGestures(onScrub: updateScrub(at:)))
                 // A Canvas has no intrinsic a11y children, so expose it as a
                 // single element with a stable id. The XCUITest cross-section
                 // journey (#318) asserts this renders (only present once the
@@ -797,24 +788,16 @@ private struct CanvasAspectModifier: ViewModifier {
     }
 }
 
-/// The canvas's touch handling (#605). In a scroll view: tap to place the
-/// cursor; a sideways drag, or a hold then any drag, scrubs; a vertical drag
-/// scrolls the page (`ScrubPanGesture`). In landscape focus there is no page to
-/// scroll, so any drag scrubs at once and a double-tap hides the chrome.
+/// The canvas's touch handling on the page (#605): tap to place the cursor; a
+/// sideways drag, or a hold then any drag, scrubs; a vertical drag scrolls the
+/// page (`ScrubPanGesture`). Landscape and full screen are the Explore view
+/// (#963), which has its own gestures.
 private struct ScrubGestures: ViewModifier {
-    let scrollsWithPage: Bool
     let onScrub: (CGPoint) -> Void
-    let onDoubleTap: () -> Void
 
     func body(content: Content) -> some View {
-        if scrollsWithPage {
-            content
-                .gesture(ScrubPanGesture(onChanged: onScrub))
-                .onTapGesture(coordinateSpace: .local) { onScrub($0) }
-        } else {
-            content
-                .gesture(DragGesture(minimumDistance: 0).onChanged { onScrub($0.location) })
-                .simultaneousGesture(TapGesture(count: 2).onEnded(onDoubleTap))
-        }
+        content
+            .gesture(ScrubPanGesture(onChanged: onScrub))
+            .onTapGesture(coordinateSpace: .local) { onScrub($0) }
     }
 }

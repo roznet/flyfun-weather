@@ -74,6 +74,11 @@ enum FixtureBriefingData {
         catch { fatalError("fixture compare-agreement.json no longer decodes: \(error)") }
     }()
 
+    static let inspectorRows: InspectorRows = {
+        do { return try InspectorRows.decode(from: FixtureFiles.data("inspector-rows")) }
+        catch { fatalError("fixture inspector-rows.json no longer decodes: \(error)") }
+    }()
+
     /// The same route with a live climb / cruise / descent path (#1005).
     static let routeAnalysesLive: RouteAnalysesResponse = FixtureFiles.decode(RouteAnalysesResponse.self, "route-analyses-live")
 

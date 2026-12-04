@@ -171,45 +171,44 @@ final class BriefingUITests: FlyfunUITestCase {
         app.swipeDown()
 
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(canvas.waitForExistence(timeout: Self.uiTimeout), "canvas should render in landscape")
         if !isPad {
-            // iPhone landscape is the chart alone: the floating tab bar used to
-            // sit over the terrain and the distance axis.
+            // iPhone landscape is the full-screen Explore view (#963): the
+            // chart edge to edge, no control rows, a floating button for the
+            // controls sheet, and the tab bar gone.
+            let explore = app.descendants(matching: .any)["exploreCanvas"]
+            XCTAssertTrue(explore.waitForExistence(timeout: Self.uiTimeout), "landscape should show the Explore chart")
             let tabGone = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == false"),
                 object: app.tabBars.buttons["Cross-Section"])
             XCTAssertEqual(XCTWaiter.wait(for: [tabGone], timeout: Self.uiTimeout), .completed,
                            "landscape should hide the tab bar")
+            // Let the rotation animation finish before measuring.
+            Thread.sleep(forTimeInterval: 2)
+            // Asserted on FRAMES: XCUI's landscape screenshots come back rotated
+            // and cropped to the left half.
+            let controls = app.buttons["exploreControlsButton"].firstMatch
+            let frames = [
+                "window \(app.windows.firstMatch.frame)",
+                "controls \(controls.frame) hittable=\(controls.isHittable)",
+                "canvas \(explore.frame)",
+            ].joined(separator: "\n")
+            let layout = XCTAttachment(string: frames)
+            layout.name = "LayerBar-4-landscape-frames"
+            layout.lifetime = .keepAlways
+            add(layout)
+            XCTAssertTrue(controls.isHittable, "the controls button should be reachable in landscape")
+            XCTAssertFalse(app.descendants(matching: .any)["layerFamily-clouds"].firstMatch.isHittable,
+                           "landscape carries no chip row over the chart")
+            XCTAssertLessThanOrEqual(explore.frame.maxY, app.windows.firstMatch.frame.maxY + 1,
+                                     "the whole chart, axis included, should be on screen")
+            controls.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["layerFamily-clouds"].firstMatch
+                .waitForExistence(timeout: Self.uiTimeout), "the controls sheet holds the layer chips")
+            app.buttons["Done"].firstMatch.tap()
+        } else {
+            XCTAssertTrue(canvas.waitForExistence(timeout: Self.uiTimeout), "canvas should render in landscape")
+            Thread.sleep(forTimeInterval: 2)
         }
-        // Let the rotation animation finish before measuring.
-        Thread.sleep(forTimeInterval: 2)
-
-        // Landscape is asserted on FRAMES: XCUI's landscape screenshots come
-        // back rotated and cropped to the left half, so they cannot show a
-        // pinned control drawn over another one — the bug this layout fixed.
-        let sounding = app.buttons["Sounding"].firstMatch
-        let options = app.buttons["crossSectionOptions"].firstMatch
-        let cloudsChip = app.descendants(matching: .any)["layerFamily-clouds"].firstMatch
-        let frames = [
-            "window \(app.windows.firstMatch.frame)",
-            // iPhone landscape hides the navigation bar entirely.
-            "navBar \(app.navigationBars.firstMatch.exists ? "\(app.navigationBars.firstMatch.frame)" : "hidden")",
-            "sounding \(sounding.frame) hittable=\(sounding.isHittable)",
-            "options \(options.frame) hittable=\(options.isHittable)",
-            "cloudsChip \(cloudsChip.frame) hittable=\(cloudsChip.isHittable)",
-            "canvas \(canvas.frame)",
-        ].joined(separator: "\n")
-        let layout = XCTAttachment(string: frames)
-        layout.name = "LayerBar-4-landscape-frames"
-        layout.lifetime = .keepAlways
-        add(layout)
-        XCTAssertTrue(sounding.isHittable, "Sounding › should be reachable in landscape")
-        XCTAssertTrue(options.isHittable, "the options button should be reachable in landscape")
-        XCTAssertFalse(sounding.frame.intersects(options.frame), "Sounding › and the options button must not overlap")
-        XCTAssertTrue(cloudsChip.isHittable, "the family chips should be reachable in landscape")
-        XCTAssertLessThanOrEqual(cloudsChip.frame.maxY, canvas.frame.minY + 1, "the chips sit above the chart, not over it")
-        XCTAssertLessThanOrEqual(canvas.frame.maxY, app.windows.firstMatch.frame.maxY + 1,
-                                 "the whole chart, axis included, should be on screen")
 
         attachScreenshot(app, "LayerBar-4-landscape")
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -217,6 +216,55 @@ final class BriefingUITests: FlyfunUITestCase {
         screen.lifetime = .keepAlways
         add(screen)
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Journey (#963) — the full-screen Explore view from the expand button:
+    /// a tap pins the crosshair and the inspector lists the column (rows from
+    /// the server fixture), a double-tap zooms, ‹ › steps the point, the
+    /// Skew-T toggle shows the sounding at the same point, and Close returns.
+    /// The screenshots are the real check of crisp labels at zoom.
+    @MainActor
+    func testCrossSectionExplore() throws {
+        let app = launchMockApp()
+        openFixture1Briefing(app)
+        switchToBriefingTab(app, "Cross-Section")
+        let expand = app.buttons["crossSectionExpand"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: Self.uiTimeout), "the chart should offer Explore")
+        expand.tap()
+
+        let canvas = app.descendants(matching: .any)["exploreCanvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: Self.uiTimeout), "Explore should show the chart")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap()
+        let inspector = app.descendants(matching: .any)["exploreInspector"]
+        XCTAssertTrue(inspector.waitForExistence(timeout: Self.uiTimeout), "a tap should list the column")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Terrain'")).firstMatch
+            .waitForExistence(timeout: Self.uiTimeout), "the inspector lists the server's rows")
+        attachScreenshot(app, "Explore-1-inspector")
+
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        let zoomed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'zoomed'"),
+                                               object: canvas)
+        XCTAssertEqual(XCTWaiter.wait(for: [zoomed], timeout: Self.uiTimeout), .completed,
+                       "a double-tap should zoom")
+        attachScreenshot(app, "Explore-2-zoomed")
+        canvas.pinch(withScale: 2, velocity: 1)
+        attachScreenshot(app, "Explore-3-pinched")
+
+        let header = app.descendants(matching: .any)["exploreInspectorHeader"].firstMatch
+        let before = header.label
+        app.buttons["exploreNextPoint"].firstMatch.tap()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: header)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: Self.uiTimeout), .completed, "› should step the point")
+
+        app.buttons["exploreSkewTToggle"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["exploreSkewT"].waitForExistence(timeout: Self.uiTimeout),
+                      "the toggle should show the sounding")
+        attachScreenshot(app, "Explore-4-skewt")
+        app.buttons["exploreSkewTToggle"].firstMatch.tap()
+
+        app.buttons["exploreClose"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["crossSectionCanvas"].waitForExistence(timeout: Self.uiTimeout),
+                      "Close should return to the briefing page")
     }
 
     /// Journey (#1044) — cross-section compare mode. The Model menu's last
