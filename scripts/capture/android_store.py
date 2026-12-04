@@ -7,16 +7,17 @@ installs the debug app and its test APK, runs `ShowcaseScreenshotJourney` with
 the status bar in System UI demo mode (09:41, full battery and signal), and
 writes
 
-    app/android/play/listing/default/phone/NN-<screen>.png
+    build/playstore-screenshots/phone/NN-<screen>.png
 
 replacing every PNG there, which `scripts/play.py listing --images` uploads
-(it replaces the store's set whole). The App Store set's six screens:
+(it replaces the store's set whole). Generated, so not in git (like iOS's
+`build/appstore-screenshots/`): the code and fixtures that make them are. The App Store set's six screens:
 01-briefing 03-cross-section 05-skewt 08-flights 09-live 10-cells-map. Uses the running emulator, else boots `--avd` headless
 (and shuts it down after).
 
 Usage:
     python3 scripts/capture/android_store.py
-    python3 scripts/capture/android_store.py --out build/play-screenshots --no-build
+    python3 scripts/capture/android_store.py --out /tmp/play-shots --no-build
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ import android  # noqa: E402
 import common  # noqa: E402
 
 JOURNEY = f"{android.PACKAGE}.journeys.ShowcaseScreenshotJourney"
-LISTING = common.ROOT / "app/android/play/listing/default/phone"
+LISTING = common.ROOT / "build/playstore-screenshots/phone"
 # The App Store set's six, same names (the owner's pick, 2026-12-01).
 EXPECTED = ["01-briefing", "03-cross-section", "05-skewt", "08-flights", "09-live", "10-cells-map"]
 

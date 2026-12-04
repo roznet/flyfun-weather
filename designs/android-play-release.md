@@ -95,11 +95,13 @@ before it reaches the server). OAuth sign-in uses the `flyfunweather://` scheme.
 4. App content forms — drafted below.
 5. Store listing: `app/android/play/listing/default/` (title, short and full
    description, `icon.png` 512² from the iOS `AppLogo.png`, `feature-graphic.png`
-   1024×500, `phone/*.png`), pushed with `play.py listing --images`. The phone
-   screenshots are regenerated, not hand-made: `scripts/capture/android_store.py`
+   1024×500), pushed with `play.py listing --images`, which takes the phone
+   screenshots from `build/playstore-screenshots/phone/`. They are generated, so not
+   in git (like iOS's `build/appstore-screenshots/`; owner's rule, 2026-12-04), and
+   never hand-made: `scripts/capture/android_store.py`
    runs `ShowcaseScreenshotJourney` on the iOS store set's showcase fixtures
    (`app/fixtures/showcase/`, see `designs/references/ios-release.md` §A8) and
-   writes `phone/NN-<screen>.png`: the same six screens as the App Store set
+   writes `build/playstore-screenshots/phone/NN-<screen>.png`: the same six screens as the App Store set
    (briefing, cross-section, Skew-T, flights, the live Observed tab and the
    radar-cells map). The
    fixtures ride in the test APK as assets and are copied into the app's files

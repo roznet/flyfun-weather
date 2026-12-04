@@ -84,8 +84,10 @@ most 500 characters, Play's limit). A translation goes beside it as
 (≤80) and `full_description.txt` (≤4000). `<dir>` is a Play language code
 (`fr-FR`), or `default` for the app's default language, whatever it is. Images
 go in the `default` directory only, and other languages show them:
-`icon.png` (512×512), `feature-graphic.png` (1024×500), `phone/*.png`,
-`tablet/*.png` (10-inch), each set replaced whole on upload.
+`icon.png` (512×512) and `feature-graphic.png` (1024×500). Screenshots are
+generated, not tracked: `build/playstore-screenshots/phone/*.png` (written by
+`scripts/capture/android_store.py`) and `tablet/*.png` (10-inch). Each set is
+replaced whole on upload; a set with no PNGs is left as it is on the store.
 """
 
 from __future__ import annotations
@@ -110,6 +112,8 @@ ANDROID = REPO / "app" / "android"
 GRADLE_FILE = ANDROID / "app" / "build.gradle.kts"
 DEFAULT_AAB = ANDROID / "app" / "build" / "outputs" / "bundle" / "release" / "app-release.aab"
 LISTING_DIR = ANDROID / "play" / "listing"
+# Generated store screenshots (scripts/capture/android_store.py), not in git.
+SCREENSHOTS_DIR = REPO / "build" / "playstore-screenshots"
 NOTES_DIR = REPO / "release-notes"
 
 DEFAULT_PACKAGE = "aero.flyfun.weather"
@@ -424,7 +428,7 @@ def upload_images(play: Play, language: str, directory: Path) -> None:
         ("featureGraphic", [directory / "feature-graphic.png"]),
     ]
     for folder, image_type in IMAGE_SETS.items():
-        sets.append((image_type, sorted((directory / folder).glob("*.png"))))
+        sets.append((image_type, sorted((SCREENSHOTS_DIR / folder).glob("*.png"))))
     for image_type, paths in sets:
         paths = [p for p in paths if p.is_file()]
         if not paths:

@@ -2,7 +2,7 @@
 
 Three scripts, one per platform, take the same named screens of **one real flight** from the
 real apps, against the local devserver. They are for docs, talks and videos; the store sets
-stay on their fixtures (`scripts/ios_screenshots.py`, `app/android/play/listing/`, see
+stay on their fixtures (`scripts/ios_screenshots.py`, `scripts/capture/android_store.py`, see
 [references/ios-release.md](./references/ios-release.md) §A8 and
 [android-play-release.md](./android-play-release.md)).
 
