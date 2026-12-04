@@ -3797,6 +3797,39 @@ def get_compare_agreement(
         raise HTTPException(status_code=500, detail="Model agreement could not be computed")
 
 
+@router.get("/{timestamp}/inspector-rows")
+def get_inspector_rows(
+    flight_id: str,
+    timestamp: str,
+    user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
+) -> dict:
+    """Point-inspector rows for the phones' full-screen cross-section (#963).
+
+    Every band, line and column fact per (model, route point), worded on the
+    server so web, iOS and Android say the same thing; plus the observed rows
+    from the live-overlaid snapshot. See ``storage/inspector_rows.py``.
+    """
+    from weatherbrief.storage.inspector_rows import load_inspector_rows
+    from weatherbrief.tasks.artifacts import load_briefing
+    from weatherbrief.tasks.live_layer import live_for_pack, overlay_live, sharing_for_viewer
+
+    flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
+    pack_dir = _get_pack_dir_released(db, flight_id, timestamp, viewer_id=user_id)
+    snapshot = load_briefing(pack_dir)
+    layer = live_for_pack(pack_dir)
+    if snapshot is not None and layer is not None:
+        sharing = sharing_for_viewer(flight.user_id, user_id, flight.position_sharing)
+        snapshot = overlay_live(snapshot, layer, sharing)
+    try:
+        payload = load_inspector_rows(pack_dir, snapshot)
+    except (json_mod.JSONDecodeError, OSError):
+        raise HTTPException(status_code=404, detail="Route analyses not readable")
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Route analyses not available")
+    return json_mod.loads(json_mod.dumps(payload, default=str))
+
+
 @router.get("/{timestamp}/alternates")
 def get_alternates(
     flight_id: str,
@@ -4928,6 +4961,20 @@ def get_bundle(
             logger.error(
                 "bundle compare-agreement failed for %s/%s", flight_id, timestamp, exc_info=True
             )
+
+    # Point-inspector rows (#963) for the phones' full-screen view, so the
+    # inspector reads offline too. Observed rows come from the snapshot just
+    # overlaid above. A failure leaves the key out: clients fall back to the
+    # chip readout, as for an old bundle.
+    try:
+        from weatherbrief.storage.inspector_rows import load_inspector_rows
+
+        snap = bundle.get("snapshot")
+        rows = load_inspector_rows(pack_dir, snap if isinstance(snap, dict) else None)
+        if rows is not None:
+            bundle["inspector-rows"] = rows
+    except (ValueError, TypeError, AttributeError, KeyError, OSError):
+        logger.error("bundle inspector-rows failed for %s/%s", flight_id, timestamp, exc_info=True)
 
     # Sounding profiles for every (point, model) combination. Prefer the
     # gzipped sidecar written at refresh time (no MetPy recompute → the slow
