@@ -3803,7 +3803,7 @@ def get_inspector_rows(
     timestamp: str,
     user_id: str = Depends(current_user_id),
     db: Session = Depends(get_db, scope="function"),
-) -> dict:
+) -> Response:
     """Point-inspector rows for the phones' full-screen cross-section (#963).
 
     Every band, line and column fact per (model, route point), worded on the
@@ -3830,7 +3830,11 @@ def get_inspector_rows(
         raise HTTPException(status_code=404, detail="Route analyses not readable")
     if payload is None:
         raise HTTPException(status_code=404, detail="Route analyses not available")
-    return json_mod.loads(json_mod.dumps(payload, default=str))
+    # Already JSON-shaped (built from JSON files); serialise once instead of
+    # dumps → loads → FastAPI's encoder. default=str covers a stray datetime
+    # from the live overlay's observed block.
+    return Response(content=json_mod.dumps(payload, default=str, separators=(",", ":")),
+                    media_type="application/json")
 
 
 @router.get("/{timestamp}/alternates")

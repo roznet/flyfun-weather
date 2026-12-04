@@ -49,6 +49,7 @@ SYNC: the line texts follow ``tooltip-formatters.ts`` and
 
 from __future__ import annotations
 
+import bisect
 import gzip
 import json
 import logging
@@ -359,20 +360,34 @@ def _ordered(rows: list[dict]) -> list[dict]:
 
 
 def terrain_at(profile: list[dict], distance_nm: float) -> float:
-    """Linear interpolation over the elevation profile (``interpolateTerrainElevation``)."""
-    pts = [p for p in profile if p.get("elevation_ft") is not None]
-    if not pts:
-        return 0.0
-    if distance_nm <= pts[0]["distance_nm"]:
-        return float(pts[0]["elevation_ft"])
-    if distance_nm >= pts[-1]["distance_nm"]:
-        return float(pts[-1]["elevation_ft"])
-    for a, b in zip(pts, pts[1:]):
-        if a["distance_nm"] <= distance_nm <= b["distance_nm"]:
-            span = b["distance_nm"] - a["distance_nm"]
-            t = (distance_nm - a["distance_nm"]) / span if span > 0 else 0.0
-            return float(a["elevation_ft"] + t * (b["elevation_ft"] - a["elevation_ft"]))
-    return 0.0
+    """Linear interpolation over the elevation profile (``interpolateTerrainElevation``).
+
+    Voids (``elevation_ft`` None) are skipped, as on the web, unlike the
+    advisories' ``terrain_at_distance`` which reports them as unknown.
+    """
+    return _TerrainProfile(profile).at(distance_nm)
+
+
+class _TerrainProfile:
+    """The profile's known samples, filtered once, for many lookups (bisect)."""
+
+    def __init__(self, profile: list[dict]) -> None:
+        pts = [p for p in profile if p.get("elevation_ft") is not None]
+        self._dist = [float(p["distance_nm"]) for p in pts]
+        self._elev = [float(p["elevation_ft"]) for p in pts]
+
+    def at(self, distance_nm: float) -> float:
+        d, e = self._dist, self._elev
+        if not d:
+            return 0.0
+        if distance_nm <= d[0]:
+            return e[0]
+        if distance_nm >= d[-1]:
+            return e[-1]
+        i = bisect.bisect_right(d, distance_nm)  # d[i-1] <= distance_nm < d[i]
+        span = d[i] - d[i - 1]
+        t = (distance_nm - d[i - 1]) / span if span > 0 else 0.0
+        return e[i - 1] + t * (e[i] - e[i - 1])
 
 
 def _iso_z(value: Any) -> str | None:
@@ -385,7 +400,7 @@ def _iso_z(value: Any) -> str | None:
 
 def build_inspector_rows(ra_data: dict, elevation: dict | None) -> dict:
     """The model part of the inspector payload from a route-analyses dict."""
-    profile = (elevation or {}).get("points") or []
+    terrain_profile = _TerrainProfile((elevation or {}).get("points") or [])
     sun_by_dist = {
         round(sp["distance_nm"] * 10): sp for sp in ((ra_data.get("sun") or {}).get("points") or [])
     }
@@ -394,7 +409,7 @@ def build_inspector_rows(ra_data: dict, elevation: dict | None) -> dict:
     per_model: dict[str, list[list[dict]]] = {m: [] for m in models}
     for rpa in ra_data.get("analyses") or []:
         dist = rpa["distance_from_origin_nm"]
-        terrain = terrain_at(profile, dist)
+        terrain = terrain_profile.at(dist)
         points.append({
             "point_index": rpa["point_index"],
             "distance_nm": dist,

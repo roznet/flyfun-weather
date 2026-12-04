@@ -133,6 +133,11 @@ def test_terrain_interpolation():
     assert terrain_at(prof, 5) == 200
     assert terrain_at(prof, 30) == 300
     assert terrain_at([], 5) == 0
+    assert terrain_at(prof, 10) == 300  # exactly on a sample
+    # A void mid-profile is skipped (web interpolateTerrainElevation), not read as 0.
+    gap = [{"distance_nm": 0, "elevation_ft": 100}, {"distance_nm": 10, "elevation_ft": None},
+           {"distance_nm": 20, "elevation_ft": 300}]
+    assert terrain_at(gap, 10) == 200
 
 
 def test_build_payload_shape():
