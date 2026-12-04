@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Pure geometry behind the full-screen Explore view (#963): the live pinch
-/// window, the preview transform shown during a pinch, and point stepping.
+/// window and point stepping.
 /// Kept free of views so the unit tests can pin it.
 enum ExploreMath {
 
@@ -30,28 +30,6 @@ enum ExploreMath {
                   anchorNm: anchorNm, atDistanceFraction: fx,
                   anchorFt: anchorFt, atAltitudeFraction: 1 - fyFromTop)
         return out
-    }
-
-    /// The affine transform that makes a scene rendered for `committed` look
-    /// like one rendered for `live`, inside the same plot area. Applied to the
-    /// cached static scene while the fingers move, so a pinch never re-runs
-    /// the expensive layer stack; the scene re-renders at the live window when
-    /// the gesture ends.
-    static func previewTransform(committed: CoordTransform, live: CoordTransform) -> CGAffineTransform {
-        let plot = committed.plotArea
-        let cD = committed.distanceRange, lD = live.distanceRange
-        let cA = committed.altitudeRange, lA = live.altitudeRange
-        let cSpanD = cD.upperBound - cD.lowerBound, lSpanD = lD.upperBound - lD.lowerBound
-        let cSpanA = cA.upperBound - cA.lowerBound, lSpanA = lA.upperBound - lA.lowerBound
-        guard cSpanD > 0, lSpanD > 0, cSpanA > 0, lSpanA > 0 else { return .identity }
-        let ax = CGFloat(cSpanD / lSpanD)
-        let ay = CGFloat(cSpanA / lSpanA)
-        // x_live = ax·x_committed + bx, from x = L + (d − lo)/span·W on each side.
-        let bx = plot.left * (1 - ax) + CGFloat((cD.lowerBound - lD.lowerBound) / lSpanD) * plot.width
-        // y = T + H − (h − lo)/span·H on each side.
-        let bottom = plot.top + plot.height
-        let by = bottom * (1 - ay) - CGFloat((cA.lowerBound - lA.lowerBound) / lSpanA) * plot.height
-        return CGAffineTransform(a: ax, b: 0, c: 0, d: ay, tx: bx, ty: by)
     }
 
     /// Altitude as the web tooltip and the server rows print it (`fmtFL`):

@@ -106,18 +106,6 @@ private let canvas = CGSize(width: 400, height: 200)
         #expect(abs(vp.distanceRange.lowerBound - 50) < 1e-6)
     }
 
-    @Test func previewTransformMapsCommittedPixelsToLivePixels() {
-        let committed = CoordTransform(size: canvas, maxDistanceNm: 100, maxAltitudeFt: 10000)
-        let live = CoordTransform(size: canvas, maxDistanceNm: 100, maxAltitudeFt: 10000,
-                                  distanceRange: 30...70, altitudeRange: 1000...6000)
-        let m = ExploreMath.previewTransform(committed: committed, live: live)
-        for (d, a) in [(30.0, 1000.0), (55.0, 4200.0), (70.0, 6000.0)] {
-            let p = CGPoint(x: committed.distanceToX(d), y: committed.altitudeToY(a)).applying(m)
-            #expect(abs(p.x - live.distanceToX(d)) < 1e-6)
-            #expect(abs(p.y - live.altitudeToY(a)) < 1e-6)
-        }
-    }
-
     @Test func pointStepping() {
         let d = [0.0, 20, 40, 60]
         #expect(ExploreMath.nearestIndex(d, to: 33) == 2)

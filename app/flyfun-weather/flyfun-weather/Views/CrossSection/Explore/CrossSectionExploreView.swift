@@ -1,18 +1,21 @@
 import SwiftUI
+import UIKit
 
 /// Full-screen Explore view for the cross-section (#963).
 ///
 /// Entered from the expand button on the briefing page (a full-screen cover)
 /// and, on iPhone, by rotating to landscape (embedded in place of the old
-/// landscape focus mode). There is no page to scroll here, so the touch model
-/// is simple: one finger places and drags the crosshair, two fingers pinch and
-/// pan, a double-tap zooms 2× around the touch or back out.
+/// landscape focus mode). Touch model, as in Maps / Photos: a tap places the
+/// crosshair; a drag pans the window (both axes) once zoomed, and moves the
+/// crosshair at full extent where there is nothing to pan; touch-and-hold then
+/// drag scrubs the crosshair at any zoom (a light haptic marks the switch);
+/// two fingers pinch-zoom (and pan with the centroid); a double-tap zooms 2×
+/// around the touch or back out.
 ///
-/// Zoom re-renders the chart for a narrower window (`CoordTransform`'s
-/// `distanceRange` / `altitudeRange`): labels, ICAOs and line widths stay
-/// crisp and the axes re-tick. While the fingers move, the last render is
-/// transformed instead (`ExploreMath.previewTransform`), so a pinch never
-/// re-runs the expensive layer stack; it re-renders when the gesture ends.
+/// Zoom and pan re-render the chart for the window as the fingers move
+/// (`CoordTransform`'s `distanceRange` / `altitudeRange`), so the newly
+/// revealed part is real data, not a slid picture: labels, ICAOs and line
+/// widths stay crisp and the axes re-tick.
 ///
 /// The inspector lists the server's rows for the column under the crosshair
 /// (`InspectorRows`), highlighting those at the crosshair altitude. Layout
@@ -35,9 +38,10 @@ struct CrossSectionExploreView: View {
     var onClose: (() -> Void)? = nil
 
     @State private var viewport: CrossSectionViewport?
-    /// The window while two fingers are down; nil otherwise.
-    @State private var liveViewport: CrossSectionViewport?
+    /// The window when the current two-finger gesture began.
     @State private var gestureStart: CrossSectionViewport?
+    /// The current one-finger gesture (tap / pan / scrub), nil between touches.
+    @State private var oneFinger: OneFingerGesture?
     @State private var tracker = ExploreGestureTracker()
     @State private var canvasSize: CGSize = .zero
     @State private var inspector: InspectorRows?
@@ -357,9 +361,6 @@ struct CrossSectionExploreView: View {
 
     private func chart(_ vizData: VizRouteData) -> some View {
         let committed = currentViewport(vizData)
-        let live = liveViewport ?? committed
-        let committedT = transform(committed)
-        let liveT = transform(live)
         return ZStack {
             StaticCrossSectionScene(data: vizData, enabledLayers: csVM.effectiveEnabledLayers,
                                     dataVersion: csVM.dataVersion, themeId: csVM.themeId,
@@ -368,20 +369,16 @@ struct CrossSectionExploreView: View {
                                     distanceRange: committed.distanceRange,
                                     altitudeRange: committed.altitudeRange)
                 .equatable()
-                .transformEffect(liveViewport == nil
-                                 ? .identity
-                                 : ExploreMath.previewTransform(committed: committedT, live: liveT))
             CrossSectionCursorOverlay(data: vizData, cursorDistanceNm: cursorDistanceNm, aircraft: aircraft,
-                                      distanceRange: live.distanceRange, altitudeRange: live.altitudeRange,
+                                      distanceRange: committed.distanceRange, altitudeRange: committed.altitudeRange,
                                       cursorAltitudeFt: cursorAltitudeFt)
         }
         .clipped()
         .contentShape(Rectangle())
         .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
-        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-            guard !tracker.isActive else { return }
-            placeCursor(at: value.location, viewport: live)
-        })
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { value in oneFingerChanged(value, base: committed) }
+            .onEnded { value in oneFingerEnded(value, base: committed) })
         .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { value in
             doubleTap(at: value.location, viewport: committed)
         })
@@ -394,8 +391,8 @@ struct CrossSectionExploreView: View {
             handleTwoFinger(.pan, phase: phase, scale: 1, centroid: centroid, base: committed)
         })
         .overlay(alignment: .bottom) {
-            if live.distanceZoom > 1.01 || live.altitudeSpan < live.maxAltitudeFt - 1 {
-                overviewStrip(live)
+            if committed.distanceZoom > 1.01 || committed.altitudeSpan < committed.maxAltitudeFt - 1 {
+                overviewStrip(committed)
             }
         }
         .accessibilityElement()
@@ -446,7 +443,7 @@ struct CrossSectionExploreView: View {
 
     private func inspectorRows(_ rows: InspectorRows) -> [InspectorRow] {
         guard let index = viewModel.activePointIndex else { return [] }
-        let window = (liveViewport ?? viewport)?.altitudeRange
+        let window = viewport?.altitudeRange
         return rows.column(pointIndex: index, model: viewModel.selectedModel,
                            enabledLayers: csVM.effectiveEnabledLayers)
             .filter { window.map($0.overlaps(altitudeRange:)) ?? true }
@@ -548,17 +545,62 @@ struct CrossSectionExploreView: View {
         switch phase {
         case .began:
             // A pinch taking over from a pan starts from where the pan left it.
-            gestureStart = liveViewport ?? base
+            // Two fingers take over from a one-finger pan / scrub in progress.
+            oneFinger?.cancel()
+            oneFinger = nil
+            gestureStart = base
             tracker.rebase(centroid: centroid)
         case .changed:
             guard let start = gestureStart else { return }
-            liveViewport = ExploreMath.gestureViewport(start: start, plot: plot,
-                                                       startCentroid: tracker.startCentroid,
-                                                       centroid: centroid, scale: scale)
+            viewport = ExploreMath.gestureViewport(start: start, plot: plot,
+                                                   startCentroid: tracker.startCentroid,
+                                                   centroid: centroid, scale: scale)
         case .ended:
-            if let live = liveViewport { viewport = live }
-            liveViewport = nil
             gestureStart = nil
+        }
+    }
+
+    /// One finger: undecided until it moves (pan, or scrub at full extent),
+    /// holds still for `OneFingerGesture.holdDelay` (scrub), or lifts (tap).
+    private func oneFingerChanged(_ value: DragGesture.Value, base: CrossSectionViewport) {
+        guard canvasSize.width > 0, !tracker.isActive else { return }
+        if oneFinger == nil {
+            let g = OneFingerGesture(start: base, location: value.location)
+            oneFinger = g
+            g.holdTask = Task { @MainActor in
+                try? await Task.sleep(for: OneFingerGesture.holdDelay)
+                guard !Task.isCancelled, let current = oneFinger, current === g, current.mode == .pending else { return }
+                current.mode = .scrub
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                placeCursor(at: current.location, viewport: viewport ?? base)
+            }
+        }
+        guard let g = oneFinger, g.mode != .cancelled else { return }
+        g.location = value.location
+        if g.mode == .pending, hypot(value.translation.width, value.translation.height) > OneFingerGesture.slop {
+            g.holdTask?.cancel()
+            g.mode = g.start.isFullExtent ? .scrub : .pan
+        }
+        switch g.mode {
+        case .pan:
+            viewport = ExploreMath.gestureViewport(start: g.start, plot: transform(g.start).plotArea,
+                                                   startCentroid: value.startLocation,
+                                                   centroid: value.location, scale: 1)
+        case .scrub:
+            placeCursor(at: value.location, viewport: viewport ?? base)
+        case .pending, .cancelled:
+            break
+        }
+    }
+
+    private func oneFingerEnded(_ value: DragGesture.Value, base: CrossSectionViewport) {
+        defer {
+            oneFinger?.cancel()
+            oneFinger = nil
+        }
+        // Lifted before moving or holding: a tap.
+        if let g = oneFinger, g.mode == .pending, !tracker.isActive {
+            placeCursor(at: value.location, viewport: viewport ?? base)
         }
     }
 
@@ -583,5 +625,31 @@ struct CrossSectionExploreView: View {
         viewModel.activePointIndex = points[i].index
         cursorDistanceNm = points[i].distanceNm
         viewport?.reveal(distanceNm: points[i].distanceNm)
+    }
+}
+
+/// State of one single-finger touch in the Explore chart (see the type doc of
+/// `CrossSectionExploreView`). A class so the hold timer sees later moves.
+@MainActor
+final class OneFingerGesture {
+    enum Mode { case pending, pan, scrub, cancelled }
+    /// Movement that commits to a drag (pan / scrub) rather than a tap or hold.
+    static let slop: CGFloat = 10
+    /// Hold still this long to scrub the crosshair instead of panning.
+    static let holdDelay: Duration = .milliseconds(350)
+
+    let start: CrossSectionViewport
+    var location: CGPoint
+    var mode: Mode = .pending
+    var holdTask: Task<Void, Never>?
+
+    init(start: CrossSectionViewport, location: CGPoint) {
+        self.start = start
+        self.location = location
+    }
+
+    func cancel() {
+        holdTask?.cancel()
+        mode = .cancelled
     }
 }

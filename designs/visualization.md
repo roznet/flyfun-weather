@@ -535,9 +535,12 @@ The phones get a full-screen view of the cross-section and the Skew-T for readin
 detail. The web is out of scope (a browser zooms already). Plan: issue #963, Brice's
 comment of 2026-12-04.
 
-- **Gestures.** One finger moves the cursor, two fingers pinch and pan together (the
-  data point under the fingers' centroid stays under it; moving without spreading
-  pans), a double tap zooms 2× or back to the full route. Zoom is clamped to 8× on
+- **Gestures** (as in Maps / Photos; owner's pick after the first device test,
+  2026-12-04). A tap places the cursor. A drag pans the window on both axes once
+  zoomed; at full extent, with nothing to pan, it moves the cursor. Touch and hold
+  (~350 ms, light haptic) then drag scrubs the cursor at any zoom. Two fingers pinch
+  and pan together (the data point under the centroid stays under it), a double tap
+  zooms 2× or back to the full route. Zoom is clamped to 8× on
   distance and a 3,000 ft altitude span (`CrossSectionViewport`, the same struct on
   iOS and Android).
 - **Zoom redraws, never scales a bitmap.** `CoordTransform` takes a window
@@ -545,10 +548,11 @@ comment of 2026-12-04.
   extent keeps the old clamping; a zoomed window maps values outside it outside the
   plot and every layer is clipped to the plot rect, so a band keeps its shape. Axis
   ticks come from the window (500 ft once the span is ≤ 4,000 ft), and waypoint
-  labels, the ribbon and the cursor show only inside it. While the fingers move, the
-  last drawing is shown through an affine preview (`ExploreMath.previewTransform` /
-  `ExploreMath.preview`) and the chart redraws at the live window when they lift, so a
-  pinch never re-runs the layer stack per frame.
+  labels, the ribbon and the cursor show only inside it. The chart redraws at the live
+  window as the fingers move (iOS), so a pan reveals real data; the first version slid
+  an affine preview of the last drawing and redrew on lift, which read as "the whole
+  picture moves" and was dropped on iOS. Android still uses the preview
+  (`ExploreMath.preview`) until it gets the same touch model.
 - **Orientation.** Follows the device, never forced. A phone in landscape opens
   Explore (iPhone: the landscape layout *is* Explore; Android: turning sideways opens
   it, turning back closes it). Portrait shows a one-time "turn sideways" hint.
