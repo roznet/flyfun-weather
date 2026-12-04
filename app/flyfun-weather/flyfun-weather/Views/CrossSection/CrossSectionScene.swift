@@ -42,6 +42,11 @@ struct StaticCrossSectionScene: View, Equatable {
     /// Compare mode (#1044): one layer from the server's agreement instead of
     /// the enabled layers. Its `==` is the cheap identity (layer + version).
     var compare: CompareDrawing? = nil
+    /// Visible window (#963 Explore view); nil = full chart. Part of `==`, so
+    /// the scene re-renders at the new window when a pinch ends (during the
+    /// pinch the caller scales the last render instead).
+    var distanceRange: ClosedRange<Double>? = nil
+    var altitudeRange: ClosedRange<Double>? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.dataVersion == rhs.dataVersion
@@ -50,6 +55,8 @@ struct StaticCrossSectionScene: View, Equatable {
             && lhs.enabledLayers == rhs.enabledLayers
             && lhs.highlights == rhs.highlights
             && lhs.compare == rhs.compare
+            && lhs.distanceRange == rhs.distanceRange
+            && lhs.altitudeRange == rhs.altitudeRange
     }
 
     var body: some View {
@@ -59,7 +66,8 @@ struct StaticCrossSectionScene: View, Equatable {
             // the data like every other layer.
             var data = self.data
             data.advisoryHighlights = highlights
-            CrossSectionRenderer(data: data, enabledLayers: enabledLayers, themeId: themeId, compare: compare)
+            CrossSectionRenderer(data: data, enabledLayers: enabledLayers, themeId: themeId, compare: compare,
+                                 distanceRange: distanceRange, altitudeRange: altitudeRange)
                 .renderStatic(context: &context, size: size)
         }
     }
@@ -73,12 +81,19 @@ struct CrossSectionCursorOverlay: View {
     let data: VizRouteData
     let cursorDistanceNm: Double?
     let aircraft: CrossSectionRenderer.AircraftPosition?
+    /// Explore view (#963): visible window + pinned crosshair altitude.
+    var distanceRange: ClosedRange<Double>? = nil
+    var altitudeRange: ClosedRange<Double>? = nil
+    var cursorAltitudeFt: Double? = nil
 
     var body: some View {
         Canvas { context, size in
             CrossSectionRenderer(data: data, enabledLayers: [:],
                                  selectedDistanceNm: cursorDistanceNm,
-                                 aircraftPosition: aircraft)
+                                 aircraftPosition: aircraft,
+                                 distanceRange: distanceRange,
+                                 altitudeRange: altitudeRange,
+                                 selectedAltitudeFt: cursorAltitudeFt)
                 .renderCursor(context: &context, size: size)
         }
         .allowsHitTesting(false)

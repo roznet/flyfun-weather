@@ -184,6 +184,10 @@ protocol BriefingRepository: Sendable {
     /// `models` (all of the pack's when empty). Throws `notFound` when the pack
     /// has no route analyses.
     func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement
+    /// Point-inspector rows for the full-screen Explore view (#963). Throws
+    /// `notFound` on a server or pack without them; the view then falls back
+    /// to the chip readout.
+    func inspectorRows(flightId: String, timestamp: String) async throws -> InspectorRows
     func skewtImage(flightId: String, timestamp: String, icao: String, model: String) async throws -> Data
     func grametImage(flightId: String, timestamp: String) async throws -> Data
     /// GRAMET for a pack (#799): the PDF (`%PDF` magic), or a PNG for packs
@@ -259,6 +263,11 @@ extension BriefingRepository {
     /// Compare agreement (#1044) is served by the online/caching layers; test
     /// fakes that don't stub it report "not available".
     func compareAgreement(flightId: String, timestamp: String, models: [String]) async throws -> CompareAgreement {
+        throw APIError.notFound
+    }
+
+    /// Inspector rows (#963): served by the online/caching layers only.
+    func inspectorRows(flightId: String, timestamp: String) async throws -> InspectorRows {
         throw APIError.notFound
     }
 
@@ -620,6 +629,12 @@ final class OnlineBriefingRepository: BriefingRepository {
         // Plain decoder: see `CompareAgreement.decode(from:)`.
         try CompareAgreement.decode(from: await client.requestDataURL(
             CompareAgreement.path(flightId: flightId, timestamp: timestamp, models: models)))
+    }
+
+    func inspectorRows(flightId: String, timestamp: String) async throws -> InspectorRows {
+        // Plain decoder: see `InspectorRows.decode(from:)`.
+        try InspectorRows.decode(from: await client.requestDataURL(
+            InspectorRows.path(flightId: flightId, timestamp: timestamp)))
     }
 
     func skewtImage(flightId: String, timestamp: String, icao: String, model: String) async throws -> Data {

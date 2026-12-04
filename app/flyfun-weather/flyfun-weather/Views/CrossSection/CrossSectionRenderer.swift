@@ -19,6 +19,13 @@ struct CrossSectionRenderer {
     /// server's agreement (plus terrain and the cruise line) instead of the
     /// enabled single-model layers, and no advisory highlight.
     var compare: CompareDrawing? = nil
+    /// Visible window for the full-screen Explore view (#963); nil = the whole
+    /// route / the whole chart height, as on the briefing page.
+    var distanceRange: ClosedRange<Double>? = nil
+    var altitudeRange: ClosedRange<Double>? = nil
+    /// Explore view: the pinned crosshair altitude (a horizontal rule + dot at
+    /// the cursor), on top of the vertical cursor rule.
+    var selectedAltitudeFt: Double? = nil
 
     /// Lightweight position data for rendering the aircraft icon on the cross-section.
     struct AircraftPosition {
@@ -45,11 +52,7 @@ struct CrossSectionRenderer {
         // `@MainActor`, so the previously-needed runtime assert is now a
         // compile-time guarantee (#320).
         CrossSectionTheme.setActive(themeId)
-        let transform = CoordTransform(
-            size: size,
-            maxDistanceNm: data.totalDistanceNm,
-            maxAltitudeFt: data.flightCeilingFt
-        )
+        let transform = makeTransform(size: size)
 
         // Sky background
         let skyRect = CGRect(
@@ -89,7 +92,16 @@ struct CrossSectionRenderer {
         // outside the plot-area clip (the ribbon draws in the bottom margin) and
         // manages its own clipping; it no-ops when `data.advisoryHighlights` is
         // nil (no tracked advisory / old pack / model without highlight data).
-        HighlightLayer().render(context: &context, transform: transform, data: data)
+        // When zoomed (#963) the ribbon and depth-unknown stubs must not spill
+        // into the side margins, so clip to the plot's x-extent (full height,
+        // the ribbon sits below the plot).
+        var highlightContext = context
+        if transform.isZoomed {
+            highlightContext.clip(to: Path(CGRect(x: transform.plotArea.left, y: 0,
+                                                  width: transform.plotArea.width,
+                                                  height: size.height)))
+        }
+        HighlightLayer().render(context: &highlightContext, transform: transform, data: data)
     }
 
     /// The dynamic overlay: the scrub cursor rule + the live aircraft marker.
@@ -97,11 +109,7 @@ struct CrossSectionRenderer {
     /// (#303). Both are clipped to the plot area, matching the static pass.
     func renderCursor(context: inout GraphicsContext, size: CGSize) {
         guard selectedDistanceNm != nil || aircraftPosition != nil else { return }
-        let transform = CoordTransform(
-            size: size,
-            maxDistanceNm: data.totalDistanceNm,
-            maxAltitudeFt: data.flightCeilingFt
-        )
+        let transform = makeTransform(size: size)
         let skyRect = CGRect(
             x: transform.plotArea.left,
             y: transform.plotArea.top,
@@ -118,12 +126,36 @@ struct CrossSectionRenderer {
             selPath.move(to: CGPoint(x: x, y: transform.plotArea.top))
             selPath.addLine(to: CGPoint(x: x, y: transform.plotArea.bottom))
             clipped.stroke(selPath, with: .color(.orange), lineWidth: 1.5)
+
+            // Explore view: pinned crosshair (horizontal rule + dot, #963).
+            if let altFt = selectedAltitudeFt {
+                let y = transform.altitudeToY(altFt)
+                var hPath = Path()
+                hPath.move(to: CGPoint(x: transform.plotArea.left, y: y))
+                hPath.addLine(to: CGPoint(x: transform.plotArea.right, y: y))
+                clipped.stroke(hPath, with: .color(.orange.opacity(0.8)),
+                               style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                let dot = CGRect(x: x - 4, y: y - 4, width: 8, height: 8)
+                clipped.fill(Path(ellipseIn: dot), with: .color(.orange))
+                clipped.stroke(Path(ellipseIn: dot), with: .color(.white), lineWidth: 1)
+            }
         }
 
         // Aircraft position icon
         if let aircraft = aircraftPosition {
             drawAircraft(context: &clipped, transform: transform, position: aircraft)
         }
+    }
+
+    /// The transform for this render: the full chart unless a window was set.
+    func makeTransform(size: CGSize) -> CoordTransform {
+        CoordTransform(
+            size: size,
+            maxDistanceNm: data.totalDistanceNm,
+            maxAltitudeFt: data.flightCeilingFt,
+            distanceRange: distanceRange,
+            altitudeRange: altitudeRange
+        )
     }
 
     // MARK: - Axes drawing
@@ -142,9 +174,13 @@ struct CrossSectionRenderer {
                        with: .color(.gray.opacity(0.5)), lineWidth: 0.5)
 
         // Altitude axis (left) + grid lines
-        let altInterval = altitudeTickInterval(transform.maxAltitudeFt)
-        var alt = altInterval
-        while alt < transform.maxAltitudeFt {
+        // Ticks come from the visible window (#963); at full extent this is the
+        // same set as before (first tick one step above 0, none at the top).
+        let altWindow = transform.altitudeRange
+        let altInterval = CoordTransform.altitudeTickInterval(
+            span: altWindow.upperBound - altWindow.lowerBound)
+        for alt in CoordTransform.ticks(in: altWindow, step: altInterval, includeLower: false)
+            where alt < altWindow.upperBound {
             let y = transform.altitudeToY(alt)
             // Grid line
             var gridPath = Path()
@@ -161,14 +197,13 @@ struct CrossSectionRenderer {
             }
             let text = context.resolve(Text(label).font(.system(size: 9)).foregroundColor(textColor))
             context.draw(text, at: CGPoint(x: plot.left - 4, y: y), anchor: .trailing)
-
-            alt += altInterval
         }
 
         // Distance axis (bottom)
-        let distInterval = distanceTickInterval(data.totalDistanceNm)
-        var dist = 0.0
-        while dist <= data.totalDistanceNm {
+        let distWindow = transform.distanceRange
+        let distInterval = CoordTransform.distanceTickInterval(
+            span: distWindow.upperBound - distWindow.lowerBound, zoomed: transform.isZoomed)
+        for dist in CoordTransform.ticks(in: distWindow, step: distInterval) {
             let x = transform.distanceToX(dist)
             // Grid line
             var gridPath = Path()
@@ -182,12 +217,10 @@ struct CrossSectionRenderer {
             // (mirrors the web's DISTANCE_LABEL_DY fix).
             let text = context.resolve(Text("\(Int(dist)) nm").font(.system(size: 9)).foregroundColor(textColor))
             context.draw(text, at: CGPoint(x: x, y: plot.bottom + Self.distanceLabelDY), anchor: .top)
-
-            dist += distInterval
         }
 
-        // Waypoint markers
-        for wp in data.waypointMarkers {
+        // Waypoint markers (only those inside the visible window, #963)
+        for wp in data.waypointMarkers where transform.isVisible(distanceNm: wp.distanceNm) {
             let x = transform.distanceToX(wp.distanceNm)
             var wpPath = Path()
             wpPath.move(to: CGPoint(x: x, y: plot.top))
@@ -233,16 +266,4 @@ struct CrossSectionRenderer {
     /// #374) with a small gap. Fits the 30pt bottom margin (label ends ~+22).
     private static let distanceLabelDY: CGFloat = 11
 
-    private func altitudeTickInterval(_ maxAlt: Double) -> Double {
-        if maxAlt <= 8000 { return 1000 }
-        if maxAlt <= 15000 { return 2000 }
-        return 5000
-    }
-
-    private func distanceTickInterval(_ totalDist: Double) -> Double {
-        if totalDist <= 50 { return 10 }
-        if totalDist <= 200 { return 25 }
-        if totalDist <= 500 { return 50 }
-        return 100
-    }
 }

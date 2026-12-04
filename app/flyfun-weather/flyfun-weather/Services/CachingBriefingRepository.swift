@@ -614,6 +614,27 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         }
     }
 
+    /// Network first (the observed rows follow the live layer), written through
+    /// so an Explore view opened once online still lists offline; the offline
+    /// bundle carries the same entry (`inspector-rows`). Never served from
+    /// another pack.
+    func inspectorRows(flightId: String, timestamp: String) async throws -> InspectorRows {
+        let endpoint = InspectorRows.cacheEndpoint
+        do {
+            let data = try await client.requestDataURL(
+                InspectorRows.path(flightId: flightId, timestamp: timestamp))
+            let decoded = try InspectorRows.decode(from: data)
+            try? await cache.writeData(data, flightId: flightId, timestamp: timestamp, endpoint: endpoint)
+            return decoded
+        } catch {
+            if let data = await cache.readData(flightId: flightId, timestamp: timestamp, endpoint: endpoint),
+               let decoded = try? InspectorRows.decode(from: data) {
+                return decoded
+            }
+            throw error
+        }
+    }
+
     func soundingProfile(flightId: String, timestamp: String, pointIndex: Int, model: String) async throws -> SoundingProfileResponse {
         try await cachedOrFetch(
             flightId: flightId, timestamp: timestamp,

@@ -388,6 +388,11 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
         guard showcase(flightId) == nil, isBriefed(flightId) else { throw APIError.notFound }
         return FixtureBriefingData.compareAgreement
     }
+    /// Built by the server's own builder (`scripts/export_inspector_rows_fixture.py`).
+    func inspectorRows(flightId: String, timestamp: String) async throws -> InspectorRows {
+        guard showcase(flightId) == nil, isBriefed(flightId) else { throw APIError.notFound }
+        return FixtureBriefingData.inspectorRows
+    }
 
     // MARK: Not yet needed by a journey
 
