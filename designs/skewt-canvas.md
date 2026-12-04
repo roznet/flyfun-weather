@@ -170,6 +170,15 @@ same words. Omega belongs on **Convective's** side panel (`w_fpm`, positive = up
 - **Hover tooltip**: horizontal crosshair + tooltip with all values at nearest pressure level (T, Td, DD, RH, **CC**, wind, HW/XW, θe, lapse rate, icing, SFIP, w, altitude/FL)
 - **Linked cursor (Skew-T → cross-section)**: `onHoverAltitude` callback fires → cross-section draws horizontal line at that altitude
 - **Linked cursor (cross-section → Skew-T)**: cross-section `onHoverAltitude` callback → `skewtInteraction.setExternalHoverAlt()` draws blue dashed line
+- **Full-screen zoom on the phones (#963)**: Explore (visualization.md § Full-screen
+  Explore) zooms the Skew-T 1–4× around the cursor level, double tap 2× / full. The
+  window comes from `SkewTWindow.make(zoom:centreHPa:centreTempC:fullShiftDeg:)`
+  (iOS `ExploreMath.swift`, Android `model/viz/ExploreMath.kt`): log-pressure span ÷
+  zoom, clamped inside 1050–250 hPa, skew shift ÷ zoom, centred on the cursor level's
+  skewed temperature; the fitted transform (`SkewTTransform.fit` / `fitSkewT` with that
+  shift) keeps 45° isotherms. No pan in v1. Android's `SkewTCanvas` tap / drag handlers
+  now read the same fitted transform as the drawing (they used a throwaway one with a
+  dummy width and the full config, wrong once the window zooms).
 
 ## Compare Mode
 

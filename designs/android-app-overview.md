@@ -69,6 +69,25 @@ All four core phases are built and verified against both offline fixtures (`FLYF
      - **Observed layers (#907)**, iOS parity, only for a briefing whose snapshot has `observed_conditions.has_any_field` (LAYERS › Observed is hidden otherwise). **Radar cells** (off by default, experimental): the newest cell frame from `/api/observed/cells/frames` that is younger than the server's `stale_after_minutes`, its display file `/api/observed/cells/{key}.json` clipped to the corridor box + 50 NM (`CellsOverlayRules.cellsBox`; corridor = widest sampled radius, 20 NM without one); core35/core41 outlines (rain areas not drawn), one trend-coloured marker per core, and the feed's own 30-min `arrow` point only for `motion.status == available` cores, nothing projected on the phone. A tap on a core shows the feed's measurements in words. **Lightning** (on by default, offered only when the briefing collected lightning): `/api/observed/flashes` for the corridor box, last 60 min, each flash a bolt faded by its own age, polled every 120 s. Both poll from `LaunchedEffect`s in `RouteMapTabScreen`, so they stop when the tab leaves composition; the cells listing is re-fetched at most once a minute and display files are cached by key (6). A footer chip line (`map.observedBadge`) gives each layer's own age, orange when stale or failed, and opens the full badges, legends and the cell caveat; a stale or disabled feed says "Cell analysis unavailable since HH:MMZ" / "not available on this server" instead of drawing an old picture. The `/live` storm dots (#886) were dropped: like iOS the map draws the raw feed and the Observed tab lists the storms. Rules: `model/rules/CellsOverlayRules.kt`, `ObservedLightningRules.kt`, `ObservedMapRules.kt` (ports of iOS `CellsOverlay`, `ObservedLightning`, `ObservedMapImagery.corridorBox`); state: `viewmodel/RouteObservedLayerModels.kt`; painting: `ui/map/ObservedMapLayers.kt`. Demo mode's fixture repository has no observed imagery (cells read "not available").
   5. **Observed (`ui/observed/ObservedTabScreen.kt`)**: appended on the right on flight day (`hasObservedContent`) and auto-selected once when opening a flight inside the live window (`departure − 3h … arrival + 1h`). Renders the live status & GPS tracking bar (requesting runtime location permissions and starting/stopping `FlightTrackingService`, with a manual scrub slider in Demo Mode), the offline banner, then the summary in the order shared with web and iOS (#883, `ObservedLayoutRules`): flight strip → alert-tier lines → `ObservedHighlightCard` (the server's highlight + 👍/👎, or the headline) → departure / arrival `AirportCardsSection` → `ObservedRibbonCard` (4-lane `RouteRibbonCanvas`: Radar VIP, Lightning, SIGMETs, Stations + live GPS aircraft progress marker) → `ObservedDetailsFold` (headline, the server's lines ahead and passed, `LiveChangesSection`), then `LiveStormsSection` (words and trend colours from `model/rules/LiveStormRules.kt`, a port of iOS `LiveStormListRules` / `stormPositionText` / `stormMotionText`; 30-min off-track distance sparkline), `RouteObservationsSection` (with `obs_proxy` badges and Compose `Canvas` `RunwayWindDialView` compass/runway dials), and `RouteSigmetsSection`.
 
+### Full-screen Explore (`ui/crosssection/explore/`, #963)
+
+An **Explore** button above the chart (`crossSectionExpand`) opens
+`CrossSectionExploreScreen`, a full-screen `Dialog(usePlatformDefaultWidth = false)`
+with the system bars hidden (`WindowInsetsControllerCompat`, swipe shows them
+briefly); on a phone, turning it sideways opens it and turning back closes it. Shared
+rules are in visualization.md § Full-screen Explore. Android specifics:
+`CrossSectionCanvas` takes `window` (a `CrossSectionViewport`), `chartHeight = null`
+to fill, and `handleGestures = false` so `exploreGestures` (one handler for the cursor,
+double tap and two-finger pinch / pan, read on the Initial pass) owns the touches;
+`crossSectionTransform(...)` is the one transform for drawing and for the tab's own
+gesture handler. While fingers move the chart is drawn through a `graphicsLayer`
+preview (`ExploreMath.preview`). Layouts are chosen from the dialog's size (tablet =
+≥ 600 × 480 dp). The inspector (`InspectorList`) lists the server's rows
+(`InspectorRows`, `BriefingRepository.inspectorRows`, cached per pack); a 404 shows
+`CrossSectionReadoutBar` instead. `SkewTExplorePane` zooms `SkewTCanvas` through its
+`zoomWindow` parameter. Pure parts are pinned in `CrossSectionExploreTest`. Compare
+mode is not in Explore v1.
+
 ### Pan-European Forecast & Past Maps (`ui/map/PanEuropeanMapScreen.kt`)
 - Accessible from the Flight List top bar (`Explore Maps`) or `/maps.html` deep links.
 - **Chrome (#996, same layout as iOS `MapChrome`)**: a `Forecast | Past` switch in the top bar plus a hide toggle (Fullscreen icon, `rememberSaveable`) that clears every overlay but the top bar; a solid `TimeBar` (‹ day/hour menu ›, Past adds the date button) under it; a solid `BottomPanel` with the legend and captioned pickers (`Showing` metric, `Models` / `Source`, `Runs` for model sources only). Solid surfaces so controls read over any tiles.
