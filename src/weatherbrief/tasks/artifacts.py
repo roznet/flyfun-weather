@@ -203,7 +203,23 @@ def save_route_analyses(
     # "Preparing…" stall (issue #188). The online viewer never loads it.
     if sidecar:
         _write_sounding_sidecar(pack_dir, manifest)
+        _write_inspector_sidecar(pack_dir, manifest)
     return ra_path
+
+
+def _write_inspector_sidecar(pack_dir: Path, manifest: RouteAnalysesManifest) -> None:
+    """Write ``inspector_rows.json.gz`` (#963). Best-effort, like the sounding sidecar.
+
+    Readers rebuild it from ``route_analyses.json`` when it is absent.
+    """
+    try:
+        from weatherbrief.storage.inspector_rows import write_inspector_sidecar
+
+        el_path = pack_dir / "elevation_profile.json"
+        elevation = _loads(el_path.read_bytes()) if el_path.exists() else None
+        write_inspector_sidecar(pack_dir, manifest.model_dump(mode="json"), elevation)
+    except Exception:
+        logger.warning("Failed to write inspector sidecar to %s", pack_dir, exc_info=True)
 
 
 def _write_sounding_sidecar(pack_dir: Path, manifest: RouteAnalysesManifest) -> None:
