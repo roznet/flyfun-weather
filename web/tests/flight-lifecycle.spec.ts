@@ -498,11 +498,9 @@ test('flight lifecycle: create → view → save settings → altitude overlay �
   // Flight card should exist
   await expect(page.locator('.flight-card')).toBeVisible();
 
-  // Accept the confirm dialog before clicking delete
-  page.on('dialog', dialog => dialog.accept());
-
   // Click delete
   await page.click('.flight-card button:has-text("Delete")');
+  await page.locator('.confirm-dialog-ok').click();
 
   // Should return to empty state
   await expect(page.locator('.empty-state')).toContainText('No flights yet');

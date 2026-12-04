@@ -14,6 +14,7 @@ import { t, getDateLocale } from '../i18n/i18n';
 import { renderDebriefPill, renderDebriefSummary } from '../components/debrief-summary';
 import { renderDebriefStats } from '../components/debrief-stats';
 import { showRoutePopup } from '../components/route-interpret';
+import { confirmDialog } from '../components/confirm-dialog';
 
 /** Status badge for a flight's latest briefing: long-range outlook badge when
  *  present, otherwise the GREEN/AMBER/RED assessment chip. */
@@ -949,17 +950,17 @@ export function renderFlightList(
     });
   });
   container.querySelectorAll('.btn-delete').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = (btn as HTMLElement).dataset.id!;
-      if (confirm(t('flights.deleteConfirm', { id }))) {
+      if (await confirmDialog(t('flights.deleteConfirm', { id }), { danger: true, confirmLabel: t('confirm.delete') })) {
         onDelete(id);
       }
     });
   });
   container.querySelectorAll('.btn-unsubscribe').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = (btn as HTMLElement).dataset.id!;
-      if (onUnsubscribe && confirm(t('flights.unsubscribeConfirm'))) {
+      if (onUnsubscribe && await confirmDialog(t('flights.unsubscribeConfirm'))) {
         onUnsubscribe(id);
       }
     });
@@ -1116,10 +1117,10 @@ function renderSelectionBar(
   bar.querySelector('.btn-add-trip')?.addEventListener('click', () => {
     selection.onAddToTrip?.(tripCtx!.singleTrip!.id, tripCtx!.ungroupedIds);
   });
-  bar.querySelector('.btn-remove-trip')?.addEventListener('click', () => {
+  bar.querySelector('.btn-remove-trip')?.addEventListener('click', async () => {
     // An unlink, and the confirm says so — the flights and their (expensive)
     // packs are untouched.
-    if (confirm(t('trips.removeConfirm', { count: tripCtx!.memberships.length }))) {
+    if (await confirmDialog(t('trips.removeConfirm', { count: tripCtx!.memberships.length }))) {
       selection.onRemoveFromTrip?.(tripCtx!.memberships);
     }
   });
@@ -1133,8 +1134,8 @@ function renderSelectionBar(
   bar.querySelector('.btn-clear-selection')?.addEventListener('click', () => {
     selection.onClearSelection();
   });
-  bar.querySelector('.btn-bulk-delete')?.addEventListener('click', () => {
-    if (confirm(t('flights.bulkDeleteConfirm', { count: selectedCount }))) {
+  bar.querySelector('.btn-bulk-delete')?.addEventListener('click', async () => {
+    if (await confirmDialog(t('flights.bulkDeleteConfirm', { count: selectedCount }), { danger: true, confirmLabel: t('confirm.delete') })) {
       selection.onBulkDelete();
     }
   });

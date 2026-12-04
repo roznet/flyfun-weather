@@ -141,6 +141,7 @@ import { sigmetSectionState } from '../helpers/route-sigmets';
 import { readTafAtEta, shortTemporaryLabel, type TafAtEta } from '../helpers/taf-at-eta';
 import { autoRefreshControl, hourPatchValue } from '../helpers/auto-refresh-control';
 import { TEMSI_ZONE_DETAIL, temsiNeedsDay, temsiTabLabel, temsiValidityOffset } from '../utils/temsi';
+import { confirmDialog } from '../components/confirm-dialog';
 
 /** Render the stale-pack banner: the one place the page says what an edit
  *  left out of date and how to fix it (#987). Built from DOM nodes (never
@@ -882,9 +883,9 @@ export function renderBriefingSharing(
       const cls = flight.is_subscribed ? 'btn-subscribe-briefing btn-outline' : 'btn-subscribe-briefing btn-primary';
       subscribeControl.innerHTML = `<button class="btn btn-sm ${cls}" type="button">${label}</button>`;
       const btn = subscribeControl.querySelector('button');
-      btn?.addEventListener('click', () => {
+      btn?.addEventListener('click', async () => {
         if (flight.is_subscribed) {
-          if (confirm(t('flightDetail.unsubscribeConfirm'))) handlers.onUnsubscribe();
+          if (await confirmDialog(t('flightDetail.unsubscribeConfirm'))) handlers.onUnsubscribe();
         } else {
           handlers.onSubscribe();
         }

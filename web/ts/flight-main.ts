@@ -14,6 +14,7 @@ import { combineDuration } from './utils/duration';
 import { interpretAndConfirmRoute, previewRoute } from './components/route-interpret';
 import { createFlight, moveFlight } from './adapters/api-adapter';
 import { initInfoPopup } from './components/info-popup';
+import { confirmDialog } from './components/confirm-dialog';
 
 /** Trimmed value of the edit-panel description input ("" when blank or absent). */
 function editedDescription(): string {
@@ -410,7 +411,7 @@ async function init(): Promise<void> {
       const msg = packCount > 0
         ? t('flightDetail.moveConfirmWithPacks', { count: packCount })
         : t('flightDetail.moveConfirmNoPacks');
-      if (!confirm(msg)) return;
+      if (!await confirmDialog(msg)) return;
       try {
         // raw_route is included only when the pilot actually edited the
         // route input (via ``payload.raw_route``). The server preserves
@@ -480,8 +481,8 @@ async function init(): Promise<void> {
     banner.querySelector('.btn-subscribe-flight')?.addEventListener('click', () => {
       void store.getState().subscribe();
     });
-    banner.querySelector('.btn-unsubscribe-flight')?.addEventListener('click', () => {
-      if (confirm(t('flightDetail.unsubscribeConfirm'))) {
+    banner.querySelector('.btn-unsubscribe-flight')?.addEventListener('click', async () => {
+      if (await confirmDialog(t('flightDetail.unsubscribeConfirm'))) {
         void store.getState().unsubscribe();
       }
     });

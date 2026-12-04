@@ -16,6 +16,7 @@ import { initI18n } from './i18n/i18n';
 import { initUsageAnalyticsTab } from './admin-usage-view';
 import { initCostTab } from './admin-cost-view';
 import { loadLiveLatency } from './admin-latency-view';
+import { confirmDialog } from './components/confirm-dialog';
 
 let currentPeriod: AdminPeriod = '30d';
 
@@ -730,7 +731,7 @@ async function handleRevokeAgent(e: Event): Promise<void> {
   const userId = btn.dataset.userId!;
   const name = btn.dataset.agentName || 'this agent';
 
-  if (!confirm(`Revoke agent "${name}"? This will disable all its tokens immediately.`)) return;
+  if (!await confirmDialog(`Revoke agent "${name}"? This will disable all its tokens immediately.`, { danger: true })) return;
 
   btn.disabled = true;
   try {
@@ -1252,7 +1253,7 @@ function showMessageModal(existing?: { id: number; date: string; title: string; 
 };
 
 (window as any)._deleteMsg = async (id: number) => {
-  if (!confirm('Delete this message?')) return;
+  if (!await confirmDialog('Delete this message?', { danger: true })) return;
   const { adminDeleteMessage } = await import('./adapters/messages-adapter');
   try {
     await adminDeleteMessage(id);

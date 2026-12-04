@@ -116,9 +116,9 @@ test('subscriber sees Unsubscribe and can toggle to subscribed state', async ({ 
 
   await expect(page.locator('.btn-unsubscribe-flight')).toBeVisible();
 
-  // Accept the confirm dialog, then expect the button to swap to Subscribe.
-  page.on('dialog', dialog => dialog.accept());
+  // Accept the in-page confirm, then expect the button to swap to Subscribe.
   await page.locator('.btn-unsubscribe-flight').click();
+  await page.locator('.confirm-dialog-ok').click();
   await expect(page.locator('.btn-subscribe-flight')).toBeVisible();
 
   // Resubscribe

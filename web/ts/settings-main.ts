@@ -70,6 +70,7 @@ import {
   renameExtentParams,
 } from './helpers/profile-sparsify';
 import { clearOffered } from './tour/tour-storage';
+import { confirmDialog } from './components/confirm-dialog';
 
 /** Advisory id of the experimental front advisory (mirrors FRONTS_ADVISORY_ID in the backend). */
 const FRONTS_ADVISORY_ID = 'fronts';
@@ -337,7 +338,7 @@ async function handleResetProfile(): Promise<void> {
   if (!activeProfileId) return;
   const current = profiles.find(p => p.id === activeProfileId);
   if (!current?.system_template_key) return;
-  if (!confirm(t('settings.resetConfirm', { name: current.name }))) return;
+  if (!await confirmDialog(t('settings.resetConfirm', { name: current.name }))) return;
 
   try {
     const updated = await resetProfileToTemplate(activeProfileId);
@@ -357,7 +358,7 @@ async function handleDeleteProfile(): Promise<void> {
     showStatus(t('settings.cannotDeleteDefault'), true);
     return;
   }
-  if (!confirm(t('settings.deleteProfileConfirm', { name: current?.name ?? '' }))) return;
+  if (!await confirmDialog(t('settings.deleteProfileConfirm', { name: current?.name ?? '' }), { danger: true, confirmLabel: t('confirm.delete') })) return;
 
   try {
     await deleteProfile(activeProfileId);
@@ -772,8 +773,8 @@ async function init(): Promise<void> {
   // Delete account
   const deleteAccountBtn = document.getElementById('btn-delete-account');
   deleteAccountBtn?.addEventListener('click', async () => {
-    if (!confirm(t('settings.deleteAccountConfirm'))) return;
-    if (!confirm(t('settings.deleteAccountDoubleConfirm'))) return;
+    if (!await confirmDialog(t('settings.deleteAccountConfirm'), { danger: true, confirmLabel: t('confirm.delete') })) return;
+    if (!await confirmDialog(t('settings.deleteAccountDoubleConfirm'), { danger: true, confirmLabel: t('confirm.delete') })) return;
     try {
       await deleteAccount();
     } catch (err) {
@@ -1415,11 +1416,11 @@ async function openSetupAssistant(): Promise<void> {
   showPopupContent(html);
   const popup = document.getElementById('metric-info-popup');
   popup?.querySelector('#iv-cancel')?.addEventListener('click', () => hideMetricInfo());
-  popup?.querySelector('#iv-apply')?.addEventListener('click', () => applyInterview(iv));
+  popup?.querySelector('#iv-apply')?.addEventListener('click', () => { void applyInterview(iv); });
 }
 
 /** Apply the selected interview options to the live form. */
-function applyInterview(iv: Interview): void {
+async function applyInterview(iv: Interview): Promise<void> {
   const chosen: InterviewOption[] = [];
   const answers: Record<string, string> = {};
   for (const q of iv.questions) {
@@ -1456,7 +1457,7 @@ function applyInterview(iv: Interview): void {
     }
   }
   if (conflicts.length > 0) {
-    if (!confirm(t('settings.adv.interviewOverwrite', { items: conflicts.join(', ') }))) return;
+    if (!await confirmDialog(t('settings.adv.interviewOverwrite', { items: conflicts.join(', ') }))) return;
   }
 
   // Merge patches over collected prefs and re-render so the DOM reflects them.
@@ -2092,7 +2093,7 @@ function renderAircraftList(): void {
       const ac = aircraftList.find(a => a.id === id);
       if (!ac) return;
       const name = ac.tail_number || ac.nickname || ac.type_name;
-      if (!confirm(t('page.settings.aircraft.confirmDelete', { name }))) return;
+      if (!await confirmDialog(t('page.settings.aircraft.confirmDelete', { name }), { danger: true, confirmLabel: t('confirm.delete') })) return;
       try {
         await deleteAircraft(id);
         if (editingAircraftId === id) hideAircraftForm();
@@ -2289,7 +2290,7 @@ async function refreshTokenList(): Promise<void> {
     btn.addEventListener('click', async () => {
       const id = Number(btn.dataset.id);
       const name = btn.dataset.name || 'this token';
-      if (!confirm(`Revoke "${name}"? Any MCP client using it will stop working.`)) return;
+      if (!await confirmDialog(`Revoke "${name}"? Any MCP client using it will stop working.`, { danger: true })) return;
       try {
         await revokeToken(id);
         refreshTokenList();

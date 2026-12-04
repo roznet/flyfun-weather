@@ -133,8 +133,8 @@ test('subscribed non-owner can toggle Unsubscribe -> Subscribe -> Unsubscribe', 
   const btn = page.locator('#briefing-subscribe-control button');
   await expect(btn).toHaveText(/Unsubscribe/i);
 
-  page.on('dialog', dialog => dialog.accept());
   await btn.click();
+  await page.locator('.confirm-dialog-ok').click();
   await expect(btn).toHaveText(/Subscribe/i);
 
   await btn.click();

@@ -22,6 +22,7 @@ import { t, getDateLocale } from '../i18n/i18n';
 import { assessmentClass, outlookClass } from '../helpers/assessment-badges';
 import { legRefreshButton, tripRunMessage } from '../helpers/trip-leg-refresh';
 import { tripHeading } from '../helpers/trip-heading';
+import { confirmDialog } from '../components/confirm-dialog';
 
 /** The badge for one leg — traffic light, soft outlook, or a neutral state. */
 function legBadge(leg: TripLeg): string {
@@ -251,9 +252,9 @@ export function renderLegs(
   });
 
   el.querySelectorAll('.btn-remove-leg').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = (btn as HTMLElement).dataset.id!;
-      if (confirm(t('trips.removeConfirm', { count: 1 }))) handlers.onRemoveLeg(id);
+      if (await confirmDialog(t('trips.removeConfirm', { count: 1 }))) handlers.onRemoveLeg(id);
     });
   });
 }
@@ -294,10 +295,10 @@ export function renderViewerControls(
     </div>
     <div class="trip-viewer-note muted">${escapeHtml(t('trips.viewerNote'))}</div>
   `;
-  el.querySelector('.btn-trip-follow')?.addEventListener('click', () => {
+  el.querySelector('.btn-trip-follow')?.addEventListener('click', async () => {
     if (!followed) {
       handlers.onFollow();
-    } else if (confirm(t('trips.unfollowConfirm'))) {
+    } else if (await confirmDialog(t('trips.unfollowConfirm'))) {
       handlers.onUnfollow();
     }
   });
@@ -358,10 +359,10 @@ export function renderControls(trip: TripResponse, handlers: ControlHandlers): v
     const name = prompt(t('trips.renamePrompt'), trip.name);
     if (name != null && name.trim() !== trip.name) handlers.onRename(name.trim());
   });
-  el.querySelector('.btn-trip-delete')?.addEventListener('click', () => {
+  el.querySelector('.btn-trip-delete')?.addEventListener('click', async () => {
     // The confirm spells out that the flights survive — this deletes a
     // container, not the (expensive) briefings underneath it.
-    if (confirm(t('trips.deleteConfirm'))) handlers.onDelete();
+    if (await confirmDialog(t('trips.deleteConfirm'), { danger: true, confirmLabel: t('confirm.delete') })) handlers.onDelete();
   });
 }
 

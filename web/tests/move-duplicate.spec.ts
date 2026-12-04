@@ -100,14 +100,13 @@ test('Move calls /move endpoint and navigates to new flight', async ({ page }) =
   });
   await page.route(`**/api/flights/${NEW_FLIGHT_ID}/packs`, (route: any) => route.fulfill({ json: [] }));
 
-  page.on('dialog', dialog => dialog.accept());
-
   await page.goto(`http://localhost:8000/flight.html?id=${encodeURIComponent(FLIGHT_ID)}`);
   await page.locator('#btn-edit-flight').click();
   await page.locator('#edit-date').fill(NEW_DATE);
   await page.locator('#edit-date').dispatchEvent('change');
 
   await page.locator('#edit-move').click();
+  await page.locator('.confirm-dialog-ok').click();
 
   await expect.poll(() => moveBody?.departure_time).toContain(NEW_DATE);
   await page.waitForURL(new RegExp(`flight.html\\?id=${NEW_FLIGHT_ID}`));
