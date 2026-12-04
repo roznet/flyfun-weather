@@ -549,10 +549,12 @@ comment of 2026-12-04.
   plot and every layer is clipped to the plot rect, so a band keeps its shape. Axis
   ticks come from the window (500 ft once the span is ≤ 4,000 ft), and waypoint
   labels, the ribbon and the cursor show only inside it. The chart redraws at the live
-  window as the fingers move (iOS), so a pan reveals real data; the first version slid
-  an affine preview of the last drawing and redrew on lift, which read as "the whole
-  picture moves" and was dropped on iOS. Android still uses the preview
-  (`ExploreMath.preview`) until it gets the same touch model.
+  window as the fingers move, on both phones, so a pan reveals real data; the first
+  version slid an affine preview of the last drawing and redrew on lift, which read as
+  "the whole picture moves" and was dropped.
+- **Hide controls (phone landscape).** An eye button hides the floating buttons and
+  the side inspector for a chart-only view; a faded eye stays in the corner to bring
+  them back (the first iOS build had no way back).
 - **Orientation.** Follows the device, never forced. A phone in landscape opens
   Explore (iPhone: the landscape layout *is* Explore; Android: turning sideways opens
   it, turning back closes it). Portrait shows a one-time "turn sideways" hint.

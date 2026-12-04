@@ -9,45 +9,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Pure geometry behind the full-screen Explore view (#963): the graphics-layer preview shown
- * while two fingers move, point stepping and altitude text. Mirrors iOS `ExploreMath`; kept
+ * Pure geometry behind the full-screen Explore view (#963): point stepping and altitude text. Mirrors iOS `ExploreMath`; kept
  * free of Compose so the unit tests pin it.
  */
 object ExploreMath {
-
-    /** Scale + translation (x' = sx·x + tx, y' = sy·y + ty) making a chart drawn for
-     *  [committed] look like one drawn for [live], inside the same plot area. */
-    data class Preview(val scaleX: Float, val scaleY: Float, val translationX: Float, val translationY: Float) {
-        val isIdentity: Boolean
-            get() = abs(scaleX - 1f) < 1e-6f && abs(scaleY - 1f) < 1e-6f &&
-                abs(translationX) < 1e-3f && abs(translationY) < 1e-3f
-
-        companion object {
-            val IDENTITY = Preview(1f, 1f, 0f, 0f)
-        }
-    }
-
-    /**
-     * Applied to the chart as a graphics layer while the fingers move (origin at the top-left),
-     * so a pinch never redraws the layer stack; the chart redraws at the live window when the
-     * gesture ends.
-     */
-    fun preview(committed: CoordTransform, live: CoordTransform): Preview {
-        val cSpanD = committed.distanceSpanNm
-        val lSpanD = live.distanceSpanNm
-        val cSpanA = committed.altitudeSpanFt
-        val lSpanA = live.altitudeSpanFt
-        if (cSpanD <= 0 || lSpanD <= 0 || cSpanA <= 0 || lSpanA <= 0) return Preview.IDENTITY
-        val ax = (cSpanD / lSpanD).toFloat()
-        val ay = (cSpanA / lSpanA).toFloat()
-        // x = L + (d − lo)/span·W on each side.
-        val bx = committed.plotLeft * (1 - ax) +
-            ((committed.distanceStartNm - live.distanceStartNm) / lSpanD).toFloat() * committed.plotWidth
-        // y = B − (h − lo)/span·H on each side.
-        val by = committed.plotBottom * (1 - ay) -
-            ((committed.altitudeStartFt - live.altitudeStartFt) / lSpanA).toFloat() * committed.plotHeight
-        return Preview(ax, ay, bx, by)
-    }
 
     /** Altitude as the web tooltip and the server rows print it (`fmtFL`). */
     fun flightLevelText(ft: Double): String =
