@@ -77,11 +77,11 @@ with the system bars hidden (`WindowInsetsControllerCompat`, swipe shows them
 briefly); on a phone, turning it sideways opens it and turning back closes it. Shared
 rules are in visualization.md § Full-screen Explore. Android specifics:
 `CrossSectionCanvas` takes `window` (a `CrossSectionViewport`), `chartHeight = null`
-to fill, and `handleGestures = false` so `exploreGestures` (one handler for the cursor,
-double tap and two-finger pinch / pan, read on the Initial pass) owns the touches;
+to fill, and `handleGestures = false` so `exploreGestures` (one handler for tap, drag-to-pan,
+hold-then-drag scrub, double tap and two-finger pinch / pan, read on the Initial pass;
+not keyed on the window, its lambdas read it live) owns the touches;
 `crossSectionTransform(...)` is the one transform for drawing and for the tab's own
-gesture handler. While fingers move the chart is drawn through a `graphicsLayer`
-preview (`ExploreMath.preview`). Layouts are chosen from the dialog's size (tablet =
+gesture handler. The chart redraws at the window on every move. Layouts are chosen from the dialog's size (tablet =
 ≥ 600 × 480 dp). The inspector (`InspectorList`) lists the server's rows
 (`InspectorRows`, `BriefingRepository.inspectorRows`, cached per pack); a 404 shows
 `CrossSectionReadoutBar` instead. `SkewTExplorePane` zooms `SkewTCanvas` through its

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -44,8 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -169,10 +172,13 @@ private fun ExploreContent(
     val maxFt = max(5000.0, vizData.maxAltitudeFt)
     val distances = remember(vizData.points) { vizData.points.map { it.distanceNm } }
 
-    // The committed window (drawn) and the live one while two fingers move.
+    // The drawn window, updated live as a pan or pinch moves; the window it started from.
     var viewport by remember(totalNm, maxFt) { mutableStateOf(CrossSectionViewport(totalNm, maxFt)) }
     var gestureStart by remember { mutableStateOf<CrossSectionViewport?>(null) }
-    var liveViewport by remember { mutableStateOf<CrossSectionViewport?>(null) }
+    val haptic = LocalHapticFeedback.current
+    // Landscape "chart only": the floating buttons and side inspector hidden, one faded
+    // button left to bring them back.
+    var controlsHidden by rememberSaveable { mutableStateOf(false) }
     var cursorNm by remember { mutableStateOf<Double?>(null) }
     var cursorFt by rememberSaveable { mutableStateOf(vizData.cruiseAltitudeFt.takeIf { it > 0 }) }
     var chartSize by remember { mutableStateOf(IntSize.Zero) }
@@ -219,10 +225,6 @@ private fun ExploreContent(
     }
 
     val chart: @Composable (Modifier) -> Unit = { mod ->
-        val committedT = transformFor(viewport)
-        val preview = liveViewport?.takeIf { chartSize != IntSize.Zero }?.let {
-            ExploreMath.preview(committedT, transformFor(it))
-        } ?: ExploreMath.Preview.IDENTITY
         Box(
             modifier = mod
                 .clipToBounds()
@@ -233,13 +235,25 @@ private fun ExploreContent(
                     else String.format(Locale.US, "zoomed %.1fx", viewport.zoomFactor)
                 }
                 .exploreGestures(
-                    key = Triple(viewport, chartSize, vizData),
-                    onCursor = { pos ->
+                    // Not keyed on the window: the lambdas read it live (see exploreGestures).
+                    key = Pair(chartSize, vizData),
+                    panEnabled = { !viewport.isFullExtent },
+                    onPan = { phase, start, now ->
+                        when (phase) {
+                            TwoFingerPhase.BEGAN -> gestureStart = viewport
+                            TwoFingerPhase.CHANGED -> gestureStart?.let { s ->
+                                viewport = s.gesture(transformFor(s), start.x, start.y, now.x, now.y, 1.0)
+                            }
+                            TwoFingerPhase.ENDED -> gestureStart = null
+                        }
+                    },
+                    onHold = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onScrub = { pos ->
                         val t = transformFor(viewport)
                         cursorNm = t.xToDistance(pos.x)
                         cursorFt = t.yToAltitude(pos.y)
                     },
-                    onCursorEnd = { pos ->
+                    onScrubEnd = { pos ->
                         val t = transformFor(viewport)
                         ExploreMath.nearestIndex(distances, t.xToDistance(pos.x))?.let(onSelectPointIndex)
                         cursorNm = null
@@ -252,19 +266,12 @@ private fun ExploreContent(
                         when (phase) {
                             TwoFingerPhase.BEGAN -> {
                                 gestureStart = viewport
-                                liveViewport = viewport
-                            }
-                            TwoFingerPhase.CHANGED -> gestureStart?.let { s ->
-                                liveViewport = s.gesture(transformFor(s), start.x, start.y, now.x, now.y, scale)
-                            }
-                            TwoFingerPhase.ENDED -> {
-                                gestureStart?.let { s ->
-                                    viewport = s.gesture(transformFor(s), start.x, start.y, now.x, now.y, scale)
-                                }
-                                gestureStart = null
-                                liveViewport = null
                                 cursorNm = null
                             }
+                            TwoFingerPhase.CHANGED -> gestureStart?.let { s ->
+                                viewport = s.gesture(transformFor(s), start.x, start.y, now.x, now.y, scale)
+                            }
+                            TwoFingerPhase.ENDED -> gestureStart = null
                         }
                     },
                 ),
@@ -284,15 +291,7 @@ private fun ExploreContent(
                 window = viewport,
                 chartHeight = null,
                 handleGestures = false,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(0f, 0f)
-                        scaleX = preview.scaleX
-                        scaleY = preview.scaleY
-                        translationX = preview.translationX
-                        translationY = preview.translationY
-                    },
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -356,9 +355,18 @@ private fun ExploreContent(
                 Row(Modifier.fillMaxSize()) {
                     if (showSkewT) skewT(Modifier.weight(1f).fillMaxHeight())
                     else chart(Modifier.weight(1f).fillMaxHeight())
-                    if (sideInspectorOpen) inspector(Modifier.width(280.dp).fillMaxHeight())
+                    if (sideInspectorOpen && !controlsHidden) inspector(Modifier.width(280.dp).fillMaxHeight())
                 }
-                Column(
+                if (controlsHidden) {
+                    // The one way back: everything else is reached from the buttons it hid.
+                    SmallFloatingActionButton(
+                        onClick = { controlsHidden = false },
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp).alpha(0.6f)
+                            .testTag("exploreShowChrome"),
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = "Show controls")
+                    }
+                } else Column(
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -380,6 +388,12 @@ private fun ExploreContent(
                             else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = if (sideInspectorOpen) "Hide inspector" else "Show inspector",
                         )
+                    }
+                    SmallFloatingActionButton(
+                        onClick = { controlsHidden = true },
+                        modifier = Modifier.testTag("exploreHideChrome"),
+                    ) {
+                        Icon(Icons.Default.VisibilityOff, contentDescription = "Hide controls")
                     }
                 }
             }

@@ -17,7 +17,7 @@ import kotlin.math.ln
 /**
  * #963: the full-screen Explore view's pure parts on Android, the same cases as iOS
  * `CrossSectionExploreTests`: the windowed transform, the zoom / pan window, the pinch
- * preview, point stepping, the Skew-T zoom window and the server inspector rows.
+ * point stepping, the Skew-T zoom window and the server inspector rows.
  */
 class CrossSectionExploreTest {
     // 400×200 canvas, margins L50/R40/T20/B30 → plot left 50, top 20, width 310, height 150.
@@ -102,19 +102,6 @@ class CrossSectionExploreTest {
         // Fingers move 155 px left (half the plot): the window moves 25 nm right.
         val vp = start.gesture(t, 205f, 95f, 50f, 95f, 1.0)
         assertEquals(50.0, vp.distanceStartNm, 1e-6)
-    }
-
-    @Test fun previewMapsCommittedPixelsToLivePixels() {
-        val committed = transform()
-        val live = transform(30.0, 70.0, 1000.0, 6000.0)
-        val m = ExploreMath.preview(committed, live)
-        for ((d, a) in listOf(30.0 to 1000.0, 55.0 to 4200.0, 70.0 to 6000.0)) {
-            val x = m.scaleX * committed.distanceToX(d) + m.translationX
-            val y = m.scaleY * committed.altitudeToY(a) + m.translationY
-            assertEquals(live.distanceToX(d), x, 1e-2f)
-            assertEquals(live.altitudeToY(a), y, 1e-2f)
-        }
-        assertTrue(ExploreMath.preview(committed, committed).isIdentity)
     }
 
     @Test fun pointSteppingAndFlightLevels() {
