@@ -1,0 +1,3 @@
+- Explore: open the cross-section or Skew-T full screen, pinch to zoom, drag to pan, and tap any point to read the weather there level by level.
+- In landscape, hide the buttons and readout for an unobstructed view.
+- Smaller download, plus fixes and stability improvements.
