@@ -143,9 +143,9 @@ rules (gestures, windowed transform, server inspector rows, layouts) are in
 visualization.md § Full-screen Explore. iOS specifics: the pinch and the two-finger
 pan are UIKit recognizers (`ExploreGestures.swift`, since SwiftUI's
 `MagnifyGesture` does not report the centroid), one `ExploreGestureTracker` decides
-which owns the gesture; the cached `StaticCrossSectionScene` is drawn through
-`ExploreMath.previewTransform` while fingers move and re-rendered at the window when
-they lift; `InspectorListView` resolves swatches with `InspectorSwatchResolver`;
+which owns the gesture; one finger is a SwiftUI `DragGesture` resolved by
+`OneFingerGesture` (tap / pan / hold-to-scrub); `StaticCrossSectionScene` re-renders
+at the window on every move; `InspectorListView` resolves swatches with `InspectorSwatchResolver`;
 `SkewTExploreView` zooms the Skew-T. The rows hide layers iOS does not draw (IENG,
 E-shear, SLD, obscuration, sun). Accessibility ids for the UI journey
 (`testCrossSectionExplore`): `exploreCanvas` (value "zoomed Nx" / "full route"),
