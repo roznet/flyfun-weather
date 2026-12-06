@@ -282,8 +282,15 @@ def _profile_settings(row: FlightProfileRow | None) -> dict:
 
 
 def _default_profile_settings(session: Session, user_id: str) -> dict:
-    """Raw settings of the user's default profile ({} when none / unreadable)."""
-    return _profile_settings(_default_profile_row(session, user_id))
+    """Resolved settings of the user's default profile (code defaults → its
+    template → its overrides, #1059): a seeded VFR Only profile stores no
+    ``flight_rules`` of its own, it takes it from the template."""
+    from weatherbrief.analysis.advisories.profile_defaults import resolve_profile_settings
+
+    row = _default_profile_row(session, user_id)
+    return resolve_profile_settings(
+        _profile_settings(row), row.system_template_key if row is not None else None,
+    ).values
 
 
 def default_profile_declares_fiki(session: Session, user_id: str) -> bool:

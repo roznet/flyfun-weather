@@ -1769,6 +1769,20 @@ def _resolve_equipage(db, flight):
     return AircraftEquipage()
 
 
+def _write_pack_resolved_settings(pack_path: Path, profile_ctx) -> None:
+    """Write ``resolved_settings.json`` for a pack (#1059). Never fails a refresh."""
+    from weatherbrief.analysis.advisories.profile_defaults import write_resolved_settings
+
+    try:
+        write_resolved_settings(
+            pack_path, profile_ctx.resolved,
+            profile_id=profile_ctx.profile_id,
+            written_at=datetime.now(tz=timezone.utc).isoformat(),
+        )
+    except Exception:
+        logger.warning("resolved_settings.json write failed for %s", pack_path, exc_info=True)
+
+
 def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privileged=False, as_of_time=None):
     """Shared setup for both sync and streaming refresh endpoints.
 
@@ -1822,9 +1836,13 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
         locale = load_user_locale(db, user_id)
         units_region = load_units_region(db, user_id)
         declared_approach_icaos = load_declared_approaches(db, user_id)
+        # Resolved settings: code defaults -> template -> stored overrides
+        # (#1059). Recorded in the pack so investigations and eval reruns read
+        # what this briefing was graded with, not the profile as it is later.
         profile_ctx = load_profile_context(db, flight.profile_id, user_id)
         profile_settings = profile_ctx.settings
         profile_name_for_digest = profile_ctx.name
+        _write_pack_resolved_settings(pack_path, profile_ctx)
 
         profile_models = profile_settings.get("models")
         if profile_models:
@@ -4469,6 +4487,13 @@ def recalculate_advisories(
 
     if advisory_result.manifest is None:
         raise HTTPException(status_code=500, detail=advisory_result.error or "Advisory evaluation failed")
+
+    if persist:
+        # The stored route_advisories.json was just re-graded with the profile
+        # as it is now: keep the pack's settings record in step (#1059).
+        from weatherbrief.api.profiles import load_profile_context
+
+        _write_pack_resolved_settings(pack_dir, load_profile_context(db, flight.profile_id, user_id))
 
     return RecalculateAdvisoriesResponse(
         manifest=advisory_result.manifest,

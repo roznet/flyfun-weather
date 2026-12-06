@@ -13,10 +13,6 @@
         "cruise_altitude_ft": 5500,
         "flight_ceiling_ft": 10000,
         "flight_rules": "vfr_only",
-        "models": ["gfs", "ecmwf", "icon"],
-        "advisory_models": ["gfs", "ecmwf", "icon"],
-        "gramet_enabled": true,
-        "llm_digest_enabled": true,
         "digest_guidance": "conservative",
         "advisories": {
           "enabled": {
@@ -40,8 +36,7 @@
               "imc_pct_amber": 5,
               "imc_pct_red": 10
             }
-          },
-          "aggregation": "majority"
+          }
         }
       }
     },
@@ -55,14 +50,6 @@
         "es": "Para pilotos IFR que prefieren evaluaciones conservadoras. Usa agregación de peor caso entre modelos. Todos los avisos activados, incluyendo factibilidad IFR con umbrales de techo más estrictos."
       },
       "settings": {
-        "cruise_altitude_ft": 8000,
-        "flight_ceiling_ft": 18000,
-        "flight_rules": "vfr_ifr",
-        "models": ["gfs", "ecmwf", "icon"],
-        "advisory_models": ["gfs", "ecmwf", "icon"],
-        "gramet_enabled": true,
-        "llm_digest_enabled": true,
-        "digest_guidance": "balanced",
         "advisories": {
           "enabled": {
             "aircraft_icing": true,
@@ -98,11 +85,6 @@
       "settings": {
         "cruise_altitude_ft": 10000,
         "flight_ceiling_ft": 25000,
-        "flight_rules": "vfr_ifr",
-        "models": ["gfs", "ecmwf", "icon"],
-        "advisory_models": ["gfs", "ecmwf", "icon"],
-        "gramet_enabled": true,
-        "llm_digest_enabled": true,
         "digest_guidance": "tolerant",
         "advisories": {
           "enabled": {
@@ -117,8 +99,7 @@
             "vfr_feasibility": true,
             "ifr_feasibility": true
           },
-          "params": {},
-          "aggregation": "majority"
+          "params": {}
         }
       }
     }

@@ -60,6 +60,11 @@ Route advisory system: 22 deterministic evaluators across 11 categories (icing: 
 Key exports: `evaluate_all`, `get_catalog`, `RouteContext`, `RouteAdvisoriesManifest`, `AircraftEquipage`, `grade_aircraft_icing_model`
 → Full doc: advisories.md
 
+### profile-settings
+Flight-profile settings as live defaults (#1059): one resolver layering code defaults → the profile's system template (a live link) → stored overrides; server-side pruning on POST/PUT so profiles store overrides only; `advisory_models` presence as the "different models for advisories" toggle; `resolved_settings.json` written per briefing pack; migration 124 (seed-subset conversion, pinning that keeps every other grade identical).
+Key exports: `resolve_profile_settings`, `ResolvedSettings`, `code_defaults`, `template_seed_settings`, `materialize_template`, `write_resolved_settings`, `prune_settings`, `migrate_profile_settings`, `plan_profile_migration`
+→ Full doc: profile-settings.md
+
 ### alternates
 Weather-based alternate airports (D-2 inward, gated by `compute_alternates` pref, default-on): for a marginal destination, surface the nearest divert candidates that fix a deficient axis (category, wind, crosswind), classified before/after with a detour pair. Per-airport assessment shares `analysis/airport_consensus.py` with the forecast map (consistency guarantee). Per-candidate approach gate + cross-border operational flags; rendered in web UI, iOS, text digest and via the MCP/agent alternates endpoint (not yet in the LLM prompt).
 Key exports: `run_alternates`, `RouteAlternates`, `AlternateAirport`, `AlternateAxisPick`, `OperationalFlag`, `cross_border_flag`, `best_ceiling`, `flight_category`, `enrich_wind`, `consensus`, `compute_route_distances`

@@ -580,8 +580,13 @@
             </div>
             <div class="subsection">
               <h4 class="subsection-heading">Models</h4>
-              <p class="muted section-hint">Select which briefing models are evaluated for advisories. Unchecked models are still available for cross-section and Skew-T.</p>
-              <div id="advisory-model-checkboxes" class="form-row model-checkboxes"></div>
+              <p class="muted section-hint">By default advisories are graded on every briefing model. Unticked models are still available for cross-section and Skew-T.</p>
+              <div class="form-row model-checkboxes">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="toggle-advisory-models"> Use a different set of models for advisories
+                </label>
+              </div>
+              <div id="advisory-model-checkboxes" class="form-row model-checkboxes is-hidden"></div>
             </div>
           </details>
         </div>

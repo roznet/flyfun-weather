@@ -1,5 +1,10 @@
 /** Sparse-profile helpers (#403 Part B).
  *
+ *  Since #1059 the server prunes every save against the profile's resolved
+ *  template / code default, and the settings page sends advisory params whole:
+ *  `pruneAdvisoryParams` is kept for its tests only. `pruneEngineMethod` and
+ *  `renameExtentParams` are still used.
+ *
  *  We persist only what differs from the default: on save the settings page drops
  *  any advisory param or engine method equal to its default. Absence resolves to
  *  the same default server-side (advisory params via
