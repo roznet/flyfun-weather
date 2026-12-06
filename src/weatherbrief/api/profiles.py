@@ -50,12 +50,21 @@ class ProfileSettings(BaseModel):
 
 
 class ProfileResponse(BaseModel):
-    """Profile data returned to the client."""
+    """Profile data returned to the client.
+
+    ``settings`` is what the profile grades with: code defaults, then its
+    template, then its stored overrides (#1059), so every client shows the real
+    defaults instead of hard-coding them. ``overrides`` is what the profile
+    itself stores. ``settings`` stays the resolved view because released iOS /
+    Android builds read the flight-form altitudes and the wizard's flight rules
+    from it, and a seeded profile no longer stores them.
+    """
 
     id: int
     name: str
     is_default: bool
     settings: ProfileSettings
+    overrides: ProfileSettings | None = None
     system_template_key: str | None = None
     created_at: str
     updated_at: str
@@ -83,11 +92,15 @@ class DuplicateProfileRequest(BaseModel):
 
 
 def _profile_to_response(profile: FlightProfile) -> ProfileResponse:
+    from weatherbrief.analysis.advisories.profile_defaults import resolve_profile_settings
+
+    resolved = resolve_profile_settings(profile.settings, profile.system_template_key).values
     return ProfileResponse(
         id=profile.id,
         name=profile.name,
         is_default=profile.is_default,
-        settings=ProfileSettings(**profile.settings),
+        settings=ProfileSettings(**resolved),
+        overrides=ProfileSettings(**profile.settings),
         system_template_key=profile.system_template_key,
         created_at=profile.created_at.isoformat(),
         updated_at=profile.updated_at.isoformat(),
@@ -137,6 +150,9 @@ def create_profile(
         raise HTTPException(status_code=409, detail=f"Profile '{name}' already exists")
 
     settings = req.settings.model_dump(exclude_none=True) if req.settings else {}
+    # A new profile has no template: keep only what differs from the code
+    # defaults (#1059), so a later default change reaches it.
+    settings = _prune_to_overrides(settings, None)
     from datetime import datetime, timezone
 
     profile = FlightProfile(
@@ -202,7 +218,12 @@ def update_user_profile(
                 current_settings.pop(key, None)
             else:
                 current_settings[key] = value
-        kwargs["settings"] = current_settings
+        # Then drop whatever now equals the resolved template / code default
+        # (#1059): a save that changes nothing never grows the stored JSON, and
+        # untouched values keep following the defaults. ``advisory_models`` is
+        # the exception: sent means the "different models for advisories"
+        # toggle is on, so it is kept even when it equals ``models``.
+        kwargs["settings"] = _prune_to_overrides(current_settings, profile.system_template_key)
 
     if req.is_default is True:
         # Clear default flag from all other profiles
@@ -256,12 +277,20 @@ def duplicate_profile(
 
     from datetime import datetime, timezone
 
+    # The copy has no template link, so write the source's template layer
+    # into it: the duplicate grades exactly like its source (#1059).
+    from weatherbrief.analysis.advisories.profile_defaults import (
+        materialize_template,
+        template_settings,
+    )
+
+    copied = materialize_template(source.settings, template_settings(source.system_template_key))
     new_profile = FlightProfile(
         id=0,
         user_id=user_id,
         name=name,
         is_default=False,
-        settings=source.settings.copy(),
+        settings=_prune_to_overrides(copied, None),
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),
     )
@@ -286,6 +315,8 @@ def list_system_templates(
     """List available system profile templates with localized descriptions."""
     from weatherbrief.storage.system_profiles import load_system_templates
 
+    from weatherbrief.analysis.advisories.profile_defaults import resolved_template_settings
+
     templates = load_system_templates()
     result = []
     for tpl in templates:
@@ -295,7 +326,9 @@ def list_system_templates(
             key=tpl["key"],
             name=tpl["name"],
             description=desc,
-            settings=ProfileSettings(**tpl["settings"]),
+            # The template lists only what differs from the code defaults
+            # (#1059); clients get the full effective settings.
+            settings=ProfileSettings(**resolved_template_settings(tpl["settings"])),
         ))
     return result
 
@@ -373,8 +406,29 @@ def reset_profile_to_template(
             detail=f"System template '{profile.system_template_key}' no longer exists",
         )
 
-    updated = update_profile(db, profile_id, settings=tpl["settings"], name=tpl["name"])
+    # Reset = drop every override. Only the enable map is stored again (it is
+    # outside the live template link); everything else follows the template.
+    from weatherbrief.analysis.advisories.profile_defaults import template_seed_settings
+
+    updated = update_profile(
+        db, profile_id, settings=template_seed_settings(tpl["settings"]), name=tpl["name"],
+    )
     return _profile_to_response(updated)
+
+
+def _prune_to_overrides(settings: dict, template_key: str | None) -> dict:
+    """Stored settings minus every value equal to its resolved default (#1059)."""
+    from weatherbrief.analysis.advisories.profile_defaults import template_settings
+    from weatherbrief.analysis.advisories.profile_sparsify import (
+        build_param_defaults,
+        prune_settings,
+    )
+    from weatherbrief.analysis.advisories.registry import get_catalog
+
+    pruned, _stats = prune_settings(
+        settings, template_settings(template_key), build_param_defaults(get_catalog()),
+    )
+    return pruned
 
 
 def _load_owned_profile(db: Session, profile_id: int, user_id: str) -> FlightProfile:
@@ -389,36 +443,71 @@ def _load_owned_profile(db: Session, profile_id: int, user_id: str) -> FlightPro
 
 
 class ProfileContext:
-    """Profile settings and name loaded together to avoid duplicate DB queries."""
+    """A profile's *resolved* settings, name and provenance, loaded together.
 
-    __slots__ = ("settings", "name")
+    ``settings`` is the full resolved dict (code defaults → template → stored
+    overrides, #1059), so every pipeline reader sees the same values; ``resolved``
+    keeps the layer provenance for ``resolved_settings.json``.
+    """
 
-    def __init__(self, settings: dict, name: str | None = None):
-        self.settings = settings
+    __slots__ = ("settings", "name", "resolved", "profile_id")
+
+    def __init__(
+        self,
+        resolved=None,
+        name: str | None = None,
+        profile_id: int | None = None,
+        *,
+        settings: dict | None = None,
+    ):
+        from weatherbrief.analysis.advisories.profile_defaults import (
+            ResolvedSettings,
+            resolve_profile_settings,
+        )
+
+        if resolved is None:
+            # ``settings=`` (tests, simple callers): resolved over the code
+            # defaults, as a profile with no template.
+            resolved = resolve_profile_settings(settings or {}, None)
+        elif not isinstance(resolved, ResolvedSettings):
+            raise TypeError("ProfileContext(resolved=...) takes a ResolvedSettings")
+        self.resolved = resolved
+        self.settings = resolved.values
         self.name = name
+        self.profile_id = profile_id
+
+
+def _context_for(profile: FlightProfile | None) -> ProfileContext:
+    from weatherbrief.analysis.advisories.profile_defaults import resolve_profile_settings
+
+    if profile is None:
+        return ProfileContext(resolve_profile_settings({}, None))
+    return ProfileContext(
+        resolve_profile_settings(profile.settings, profile.system_template_key),
+        name=profile.name,
+        profile_id=profile.id,
+    )
 
 
 def load_profile_context(db: Session, profile_id: int | None, user_id: str) -> ProfileContext:
-    """Load profile settings and name for use by the pipeline.
+    """Load a profile's resolved settings and name for use by the pipeline.
 
-    Falls back to empty settings if profile_id is None or not found.
+    Falls back to the code defaults if profile_id is None and the user has no
+    default profile, or the profile is not found / not owned.
     """
     if profile_id is None:
-        profile = _get_default_profile(db, user_id)
-        if profile:
-            return ProfileContext(settings=profile.settings, name=profile.name)
-        return ProfileContext(settings={})
+        return _context_for(_get_default_profile(db, user_id))
     try:
         profile = load_profile(db, profile_id)
         if profile.user_id == user_id:
-            return ProfileContext(settings=profile.settings, name=profile.name)
+            return _context_for(profile)
     except KeyError:
         pass
-    return ProfileContext(settings={})
+    return _context_for(None)
 
 
 def load_profile_settings(db: Session, profile_id: int | None, user_id: str) -> dict:
-    """Load profile settings dict for use by the pipeline.
+    """Load the resolved profile settings dict for use by the pipeline.
 
     Convenience wrapper around load_profile_context for callers that only
     need the settings dict.
@@ -476,12 +565,14 @@ def update_system_template(
     """Update a system profile template's settings. Admin only.
 
     Writes the new settings to the system_profiles.json config file.
-    Existing user profiles are NOT automatically updated (they are copies).
+    The template is a live link (#1059): every profile with this template key
+    that did not override a key picks up the new value.
 
     NOTE: This writes to a local JSON file.  In multi-instance deployments
     the file may not be on shared storage, so changes won't propagate to
     other workers automatically.  Fine for single-instance setups.
     """
+    from weatherbrief.analysis.advisories.profile_defaults import resolved_template_settings
     from weatherbrief.storage.system_profiles import (
         get_system_template,
         invalidate_cache,
@@ -496,6 +587,11 @@ def update_system_template(
     # Work on a deep copy so the cache is not mutated before the file write
     templates = copy.deepcopy(load_system_templates())
     new_settings = req.settings.model_dump(exclude_none=True)
+    # A template lists only what differs from the code defaults, and never the
+    # advisory-models toggle (#1059). Every profile linked to it that did not
+    # override a key follows the change at its next refresh.
+    new_settings.pop("advisory_models", None)
+    new_settings = _prune_to_overrides(new_settings, None)
 
     for t in templates:
         if t["key"] == template_key:
@@ -513,5 +609,5 @@ def update_system_template(
         key=template_key,
         name=tpl["name"],
         description=descriptions.get("en", ""),
-        settings=ProfileSettings(**new_settings),
+        settings=ProfileSettings(**resolved_template_settings(new_settings)),
     )

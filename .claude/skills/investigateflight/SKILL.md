@@ -68,6 +68,14 @@ snapshot = ForecastSnapshot.model_validate(forecasts_data)
 
 # Advisories have no typed model for the manifest envelope — read the JSON.
 advisories_data = json.loads((pack_dir / "route_advisories.json").read_text())
+
+# The profile settings this pack was graded with (#1059; None for older packs).
+# Use these, not the live profile, to reproduce a grade: the profile or its
+# template may have changed since.
+from weatherbrief.analysis.advisories.profile_defaults import read_resolved_settings
+from weatherbrief.eval_workbench.rerun import pack_profile_kwargs
+resolved = read_resolved_settings(pack_dir)   # values, sources, template_key, ...
+profile_kwargs = pack_profile_kwargs(pack_dir)  # ready for run_advisories_from_pack
 ```
 
 Both `load_briefing` and `load_forecasts` fall back to legacy `snapshot.json` automatically.

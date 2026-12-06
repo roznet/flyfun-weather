@@ -966,6 +966,7 @@ def _seed_system_profiles(
 
     Returns the first profile created (the default for new users).
     """
+    from weatherbrief.analysis.advisories.profile_defaults import template_seed_settings
     from weatherbrief.storage.system_profiles import load_system_templates
 
     templates = load_system_templates()
@@ -973,11 +974,13 @@ def _seed_system_profiles(
 
     for i, tpl in enumerate(templates):
         is_default = mark_first_default and (i == 0)
+        # Only the enable map is copied; every other value follows the template
+        # live through system_template_key (#1059).
         row = FlightProfileRow(
             user_id=user_id,
             name=tpl["name"],
             is_default=is_default,
-            settings_json=json.dumps(tpl["settings"]),
+            settings_json=json.dumps(template_seed_settings(tpl["settings"])),
             system_template_key=tpl["key"],
         )
         session.add(row)

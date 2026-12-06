@@ -211,9 +211,10 @@ FlightProfile(
 
 - One default profile per user (auto-created on first access, migrating legacy settings out of `UserPreferencesRow.app_prefs_json`)
 - Settings applied dynamically at briefing refresh time — not stored on Flight
+- `settings` holds **overrides only** (#1059): read it through `profile_defaults.resolve_profile_settings` (code defaults → system template → overrides), never directly. See [profile-settings.md](./profile-settings.md)
 - Flexible JSON allows adding new settings without migrations
 - No cruise speed: speed belongs to the aircraft (#777, see multi-user-deployment.md)
-- `system_template_key` (optional) marks a profile cloned from a built-in system template; `created_at`/`updated_at` are aware-UTC timestamps
+- `system_template_key` (optional) links a profile to a built-in system template, a live layer since #1059; `created_at`/`updated_at` are aware-UTC timestamps
 
 ### Flight
 

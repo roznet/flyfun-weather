@@ -28,7 +28,12 @@ export interface ProfileResponse {
   id: number;
   name: string;
   is_default: boolean;
+  /** What the profile grades with: code defaults, then its template, then its
+   *  stored overrides (#1059). */
   settings: ProfileSettings;
+  /** What the profile itself stores (#1059); a key absent here follows the
+   *  default shown in `settings`. */
+  overrides?: ProfileSettings | null;
   system_template_key: string | null;
   created_at: string;
   updated_at: string;

@@ -10,11 +10,11 @@ for this real briefing?".
 Caveats (dev-only tooling):
 * ``cross_section.json`` is stripped from prod packs at T1 retention (~30 days),
   so a faithful re-run only works on packs captured fresh.
-* The saved manifest records ``aggregation`` + ``models`` but not the full
-  per-evaluator params/methods, so the re-run reuses what it can and otherwise
-  falls back to current defaults — the diff is best read as a change detector,
-  not a perfectly param-pinned regression (that needs a frozen baseline run with
-  a pinned eval profile, a planned follow-up).
+* The saved manifest records ``aggregation`` + ``models``. Packs from #1059 on
+  also carry ``resolved_settings.json`` (the profile's settings as the briefing
+  was graded: enable map, params, grading methods), which the re-run reads, so
+  a later profile edit does not leak into the diff. Older packs fall back to
+  current defaults for params / methods — read their diff as a change detector.
 * Airport-condition advisories depend on a DB-backed recompute callback that we
   do not wire here, so they may differ spuriously and are flagged in the diff.
 """
@@ -50,6 +50,31 @@ def load_saved_manifest(pack_dir: Path) -> RouteAdvisoriesManifest | None:
     if not path.exists():
         return None
     return RouteAdvisoriesManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def pack_profile_kwargs(pack_dir: Path) -> dict:
+    """``run_advisories_from_pack`` kwargs from the pack's ``resolved_settings.json``.
+
+    Empty for packs written before #1059 (no record): the re-run then uses the
+    current defaults, as it always did.
+    """
+    from weatherbrief.analysis.advisories import resolve_enabled_ids
+    from weatherbrief.analysis.advisories.profile_defaults import read_resolved_settings
+
+    record = read_resolved_settings(pack_dir)
+    values = (record or {}).get("values")
+    if not isinstance(values, dict):
+        return {}
+    adv = values.get("advisories") or {}
+    enabled_map = adv.get("enabled")
+    return {
+        "advisory_enabled": enabled_map,
+        "enabled_ids": resolve_enabled_ids(enabled_map),
+        "user_params": adv.get("params") or None,
+        "icing_method": values.get("icing_method"),
+        "cloud_source": values.get("cloud_source"),
+        "convective_method": values.get("convective_method"),
+    }
 
 
 def rerun_manifest(
@@ -95,6 +120,7 @@ def rerun_manifest(
             # for (#827). Pre-#827 baselines carry none: unknown, non-FIKI.
             equipage=baseline.aircraft if baseline else None,
             persist=False,
+            **pack_profile_kwargs(pack_dir),
         )
     except Exception as exc:  # noqa: BLE001 — any failure becomes a clean 422
         raise RuntimeError(f"advisory re-run failed: {exc}") from exc
@@ -203,6 +229,7 @@ def rerun_manifest_deep(
             # for (#827). Pre-#827 baselines carry none: unknown, non-FIKI.
             equipage=baseline.aircraft if baseline else None,
             persist=False,
+            **pack_profile_kwargs(pack_dir),
         )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -64,8 +64,6 @@ import { setUnitsPreference } from './units';
 import { initInfoPopup, showPopupContent, hideMetricInfo } from './components/info-popup';
 import { renderAdvisoryPopup } from './helpers/advisory-popup';
 import {
-  buildParamDefaults,
-  pruneAdvisoryParams,
   pruneEngineMethod,
   renameExtentParams,
 } from './helpers/profile-sparsify';
@@ -105,11 +103,6 @@ let aircraftList: AircraftResponse[] = [];
 let editingAircraftId: number | null = null;
 let autorouterMode: 'oauth' | 'password' = 'oauth';
 
-/** Default advisory models: all default briefing models except best_match. */
-function defaultAdvisoryModelKeys(): string[] {
-  return defaultModelKeys().filter(k => k !== 'best_match');
-}
-
 /** Get currently selected briefing model keys from the checkboxes. */
 function getSelectedBriefingModels(): string[] {
   const result: string[] = [];
@@ -140,6 +133,17 @@ function renderModelCheckboxes(selectedModels?: string[]): void {
   }
 }
 
+/** Whether the "Use a different set of models for advisories" toggle is on (#1059). */
+function advisoryModelsToggleOn(): boolean {
+  return (document.getElementById('toggle-advisory-models') as HTMLInputElement | null)?.checked ?? false;
+}
+
+/** Show the advisory model checkboxes only while the toggle is on (#1059). */
+function syncAdvisoryModelsVisibility(): void {
+  document.getElementById('advisory-model-checkboxes')
+    ?.classList.toggle('is-hidden', !advisoryModelsToggleOn());
+}
+
 /** Render advisory model checkboxes (subset of currently selected briefing models). */
 function renderAdvisoryModelCheckboxes(
   briefingModels: string[],
@@ -156,10 +160,11 @@ function renderAdvisoryModelCheckboxes(
     }
   }
 
-  // If no explicit selections, use defaults (everything except best_match)
+  // No explicit selection: every briefing model, which is what advisories
+  // grade on while the toggle is off (#1059).
   const effectiveSelected = selected.length > 0
     ? selected
-    : defaultAdvisoryModelKeys();
+    : briefingModels;
 
   container.innerHTML = briefingModels.map(m => {
     const label = modelLabel(m);
@@ -203,6 +208,9 @@ function renderProfileSelector(): void {
 }
 
 function populateProfileForm(profile: ProfileResponse): void {
+  // `settings` is what the profile grades with: code defaults, then its
+  // template, then its own overrides (#1059). The server prunes on save, so
+  // values left at their default keep following it.
   const s = profile.settings;
 
   // Flight defaults
@@ -218,8 +226,13 @@ function populateProfileForm(profile: ProfileResponse): void {
   const selectedModels = s.models || defaultModelKeys();
   renderModelCheckboxes(selectedModels);
 
-  // Advisory model checkboxes
-  renderAdvisoryModelCheckboxes(selectedModels, s.advisory_models ?? undefined);
+  // Advisory models: the toggle is on exactly when the profile stores its own
+  // list (#1059). Off, advisories follow the briefing models.
+  const advToggle = document.getElementById('toggle-advisory-models') as HTMLInputElement | null;
+  const ownAdvisoryModels = (profile.overrides ?? profile.settings).advisory_models ?? null;
+  if (advToggle) advToggle.checked = ownAdvisoryModels !== null;
+  renderAdvisoryModelCheckboxes(selectedModels, ownAdvisoryModels ?? selectedModels);
+  syncAdvisoryModelsVisibility();
 
   // Service toggles
   const grametToggle = document.getElementById('toggle-gramet') as HTMLInputElement;
@@ -679,9 +692,12 @@ async function init(): Promise<void> {
   // so they have to re-trigger it too — they live outside #advisory-settings and
   // are not covered by the delegated listeners above.
   for (const id of ['input-icing-method', 'input-cloud-source',
-                    'input-convective-method', 'advisory-model-checkboxes']) {
+                    'input-convective-method', 'advisory-model-checkboxes',
+                    'toggle-advisory-models']) {
     document.getElementById(id)?.addEventListener('change', () => scheduleAdvisoryPreview());
   }
+  document.getElementById('toggle-advisory-models')
+    ?.addEventListener('change', () => syncAdvisoryModelsVisibility());
   void initAdvisoryPreview();
 
   // Save button
@@ -1492,7 +1508,7 @@ function collectEngineDraft(): {
 } {
   const advisoryModels: string[] = [];
   const advContainer = document.getElementById('advisory-model-checkboxes');
-  if (advContainer) {
+  if (advContainer && advisoryModelsToggleOn()) {
     for (const cb of advContainer.querySelectorAll<HTMLInputElement>('input[data-adv-model]')) {
       if (cb.checked) advisoryModels.push(cb.dataset.advModel!);
     }
@@ -1505,8 +1521,10 @@ function collectEngineDraft(): {
   const icing = (document.getElementById('input-icing-method') as HTMLSelectElement)?.value || engineDefaults.icing_method;
   const convective = (document.getElementById('input-convective-method') as HTMLSelectElement)?.value || engineDefaults.convective_method;
   return {
-    // null = "no explicit selection" ⇒ server defaults. Same encoding as the save
-    // payload, so preview and save resolve models identically.
+    // Toggle off (or nothing ticked) ⇒ null: the save deletes the stored list
+    // and advisories follow the briefing models (#1059). Toggle on ⇒ the list
+    // is stored, even when it equals the briefing models. Same encoding as the
+    // save payload, so preview and save resolve models identically.
     advisory_models: advisoryModels.length > 0 ? advisoryModels : null,
     // Prune a method equal to its declared default → null, i.e. "follow the
     // default" (#403 Part B). Sent as an explicit null (never omitted): the
@@ -1669,9 +1687,10 @@ function collectAdvisoryPrefs(): AdvisoryPreferences {
     enabled[id] = cb.checked;
   }
 
-  // Collect parameter values, then prune any equal to the catalog default (#403
-  // Part B) — absence resolves to the same default server-side, so this is
-  // lossless for grading and lets an already-dense profile shrink on save.
+  // Collect parameter values. Sent whole: the server prunes any equal to the
+  // profile's resolved default (its template's value, else the catalog's,
+  // #1059). Pruning here against the catalog alone would drop a value the
+  // pilot set back to the catalog default under a template that differs.
   for (const input of container.querySelectorAll<HTMLInputElement>('input[data-advisory-param]')) {
     const [advId, paramKey] = input.dataset.advisoryParam!.split(':');
     const val = parseFloat(input.value);
@@ -1679,7 +1698,7 @@ function collectAdvisoryPrefs(): AdvisoryPreferences {
     if (!rawParams[advId]) rawParams[advId] = {};
     rawParams[advId][paramKey] = val;
   }
-  const params = pruneAdvisoryParams(rawParams, buildParamDefaults(catalog));
+  const params = rawParams;
 
   const aggSelect = document.getElementById('advisory-aggregation') as HTMLSelectElement;
   const aggregation = (aggSelect?.value === 'majority' ? 'majority' : 'worst') as 'worst' | 'majority';

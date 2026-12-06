@@ -74,6 +74,23 @@ def _put(client, pid: int, settings: dict):
     return r
 
 
+def _insert(app_db, settings: dict, template_key: str | None = None, name: str = "P") -> int:
+    """A profile row written as is (no API pruning), as old profiles are stored."""
+    from weatherbrief.db.models import FlightProfileRow
+
+    session = app_db()
+    try:
+        row = FlightProfileRow(
+            user_id=DEV_USER_ID, name=name, is_default=False,
+            settings_json=json.dumps(settings), system_template_key=template_key,
+        )
+        session.add(row)
+        session.commit()
+        return row.id
+    finally:
+        session.close()
+
+
 def _raw(app_db, pid: int) -> dict:
     """The *actual* stored settings dict (not the None-filled response model), so
     key ABSENCE is observable."""
@@ -123,7 +140,9 @@ def test_resave_dense_profile_shrinks(client, app_db):
             "params": {"airport_wind": {"crosswind_red_kt": 25}, "vmc_cruise": {"extent_pct_red": 50}},
         },
     }
-    pid = _create(client, dense)
+    # Written straight to the table: since #1059 POST itself prunes, so only a
+    # profile that predates it can still be dense.
+    pid = _insert(app_db, dense)
     stored = _raw(app_db, pid)
     assert stored["icing_method"] == "ogimet_nwp"
     assert stored["advisories"]["params"] != {}
@@ -142,7 +161,7 @@ def test_resave_dense_profile_shrinks(client, app_db):
     assert "icing_method" not in stored
     assert "cloud_source" not in stored
     assert "convective_method" not in stored
-    assert stored["advisories"]["params"] == {}
+    assert stored["advisories"].get("params", {}) == {}
 
 
 def test_all_default_save_persists_no_engine_keys_or_params(client, app_db):
@@ -160,7 +179,7 @@ def test_all_default_save_persists_no_engine_keys_or_params(client, app_db):
     assert "icing_method" not in stored
     assert "cloud_source" not in stored
     assert "convective_method" not in stored
-    assert stored["advisories"]["params"] == {}
+    assert stored["advisories"].get("params", {}) == {}
 
 
 def test_response_reads_cloud_source_directly():
@@ -175,3 +194,140 @@ def test_response_reads_cloud_source_directly():
     assert ProfileSettings(**{"cloud_source": "nwp"}).cloud_source == "nwp"
     # No engine key at all → None (client applies the declared default).
     assert ProfileSettings(**{"cruise_altitude_ft": 5000}).cloud_source is None
+
+
+# --- #1059: live defaults, overrides only ------------------------------------
+
+
+def test_response_carries_resolved_settings(client, app_db):
+    pid = _insert(app_db, {"gramet_enabled": False}, template_key="vfr_only")
+    body = client.get(f"/api/user/profiles/{pid}").json()
+    assert body["overrides"]["flight_rules"] is None         # not stored
+    assert body["overrides"]["gramet_enabled"] is False
+    assert body["settings"]["flight_rules"] == "vfr_only"    # from the template
+    assert body["settings"]["gramet_enabled"] is False       # stored override
+    assert body["settings"]["flight_ceiling_ft"] == 10000
+    assert body["settings"]["advisory_models"] is None
+
+
+def test_saving_the_form_unchanged_does_not_grow_the_profile(client, app_db):
+    """Acceptance: the web form sends every resolved value; nothing new is stored."""
+    stored = {"cruise_altitude_ft": 6000, "advisories": {"enabled": {"cloud_top": True}}}
+    pid = _insert(app_db, stored, template_key="vfr_only")
+    resolved = client.get(f"/api/user/profiles/{pid}").json()["settings"]
+    sent = {k: v for k, v in resolved.items() if k != "advisory_models"}
+    sent["advisory_models"] = None  # toggle off
+    _put(client, pid, sent)
+    assert _raw(app_db, pid) == stored
+
+
+def test_advisory_models_toggle(client, app_db):
+    pid = _insert(app_db, {"models": ["gfs", "ecmwf", "icon", "ukmo"]})
+    # On: stored even when equal to the briefing models.
+    _put(client, pid, {"advisory_models": ["gfs", "ecmwf", "icon", "ukmo"]})
+    assert _raw(app_db, pid)["advisory_models"] == ["gfs", "ecmwf", "icon", "ukmo"]
+    # Off: null deletes it; advisories follow the briefing models.
+    _put(client, pid, {"advisory_models": None})
+    assert "advisory_models" not in _raw(app_db, pid)
+
+
+def test_create_prunes_against_code_defaults(client, app_db):
+    pid = _create(client, {"models": ["gfs", "ecmwf", "icon"], "gramet_enabled": True,
+                           "cruise_altitude_ft": 6000})
+    assert _raw(app_db, pid) == {"cruise_altitude_ft": 6000}
+
+
+def test_seeded_profiles_store_only_the_enable_map(client, app_db):
+    profiles = client.get("/api/user/profiles").json()
+    seeded = [p for p in profiles if p["system_template_key"]]
+    assert {p["system_template_key"] for p in seeded} == {"vfr_only", "ifr_conservative", "ifr_fiki"}
+    for p in seeded:
+        stored = _raw(app_db, p["id"])
+        assert set(stored) <= {"advisories"} and set(stored.get("advisories", {})) <= {"enabled"}
+    vfr = next(p for p in seeded if p["system_template_key"] == "vfr_only")
+    assert vfr["settings"]["flight_rules"] == "vfr_only"
+
+
+def test_reset_drops_every_override(client, app_db):
+    pid = _insert(app_db, {"cruise_altitude_ft": 7000, "advisory_models": ["ecmwf"]},
+                  template_key="ifr_fiki")
+    r = client.post(f"/api/user/profiles/{pid}/reset")
+    assert r.status_code == 200, r.text
+    stored = _raw(app_db, pid)
+    assert "cruise_altitude_ft" not in stored and "advisory_models" not in stored
+    assert r.json()["settings"]["cruise_altitude_ft"] == 10000
+
+
+def test_duplicate_grades_like_its_source(client, app_db):
+    pid = _insert(app_db, {"advisories": {"enabled": {"cloud_top": True}}}, template_key="vfr_only")
+    r = client.post(f"/api/user/profiles/{pid}/duplicate", json={"name": "Copy"})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["system_template_key"] is None
+    src = client.get(f"/api/user/profiles/{pid}").json()["settings"]
+    assert body["settings"] == src
+    assert _raw(app_db, body["id"])["flight_rules"] == "vfr_only"  # materialized
+
+
+def test_system_templates_return_full_settings(client):
+    tpls = client.get("/api/user/profiles/system-templates").json()
+    fiki = next(t for t in tpls if t["key"] == "ifr_fiki")
+    assert fiki["settings"]["models"]  # code default filled in
+    assert fiki["settings"]["cruise_altitude_ft"] == 10000
+    assert fiki["settings"]["advisory_models"] is None
+
+
+def test_pipeline_context_is_resolved(app_db):
+    from weatherbrief.api.profiles import load_profile_context
+
+    pid = _insert(app_db, {}, template_key="vfr_only")
+    session = app_db()
+    try:
+        ctx = load_profile_context(session, pid, DEV_USER_ID)
+    finally:
+        session.close()
+    assert ctx.settings["flight_rules"] == "vfr_only"
+    assert ctx.settings["gramet_enabled"] is True
+    assert ctx.profile_id == pid and ctx.resolved.template_key == "vfr_only"
+
+
+def test_migration_124_plan_and_apply(app_db):
+    """The migration's plan on a table: seed subset converted, upcoming flight listed."""
+    from datetime import datetime, timedelta, timezone
+
+    from weatherbrief.db.models import FlightRow
+    from weatherbrief.storage.profile_overrides_migration import (
+        apply_profile_migration,
+        plan_profile_migration,
+    )
+
+    seed = _insert(app_db, {"models": ["gfs", "ecmwf", "icon", "ukmo"],
+                            "advisory_models": ["gfs", "ecmwf", "icon"],
+                            "flight_rules": "vfr_ifr"}, template_key="ifr_conservative", name="A")
+    custom = _insert(app_db, {"models": ["gfs", "ecmwf", "icon", "ukmo"],
+                              "advisory_models": ["ukmo"]}, name="B")
+    session = app_db()
+    session.add(FlightRow(
+        id="ZZ-TEST-1", user_id=DEV_USER_ID, profile_id=seed, route_name="ZZZZ-ZZZY",
+        departure_time=datetime.now(timezone.utc) + timedelta(days=2),
+    ))
+    session.commit()
+    conn = session.connection()
+    report = plan_profile_migration(conn)
+    by_id = {p.profile_id: p for p in report.plans}
+    assert by_id[seed].advisory_models == "seed_subset"
+    assert by_id[custom].advisory_models == "custom_subset"
+    assert report.upcoming_flights == [("ZZ-TEST-1", seed)]
+    assert any("seed_subset=1" in line for line in report.summary_lines())
+    apply_profile_migration(conn, report)
+    session.commit()
+    session.close()
+    # The template's aggregation / params never applied to this profile before
+    # (no template layer), so they are pinned to the values it graded with.
+    assert _raw(app_db, seed) == {
+        "models": ["gfs", "ecmwf", "icon", "ukmo"],
+        "advisories": {"aggregation": "majority",
+                       "params": {"ifr_feasibility": {"min_arr_ceiling_ft": 400.0,
+                                                      "min_dep_ceiling_ft": 200.0}}},
+    }
+    assert _raw(app_db, custom)["advisory_models"] == ["ukmo"]
