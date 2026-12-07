@@ -172,6 +172,12 @@ class ArchiveSpec:
     time_column: str
     #: ``"monthly"`` (period ``YYYY-MM``) or ``"daily"`` (period ``YYYY-MM-DD``)
     granularity: str
+    #: Start the keyset at the period's ``MIN(id)`` instead of 0. Only for a
+    #: table whose time column is indexed, so the MIN is an index range read.
+    #: Without it MySQL serves ``ORDER BY id LIMIT`` by walking the primary key
+    #: from the first row, through every older period still in the table
+    #: (2026-12-07: 916,600 rows examined, 9-11 s, for one snapshot day).
+    seek_first_id: bool = False
 
     @property
     def table(self):
@@ -194,6 +200,7 @@ ARCHIVE_SPECS: dict[str, ArchiveSpec] = {
     ),
     "snapshots": ArchiveSpec(
         "snapshots", AirportForecastSnapshotRow, "fetched_at", "daily",
+        seek_first_id=True,  # ix_afs_fetched
     ),
 }
 
@@ -491,6 +498,14 @@ def _iter_pages(db: Session, spec: ArchiveSpec, period: str):
     # Resolved once, not per page — see :func:`_period_filter`.
     sources = _known_sources(db, spec)
     last_id = 0
+    if spec.seek_first_id:
+        first_id = db.execute(
+            _period_filter(db, select(func.min(spec.model.id)), spec, period, sources=sources)
+        ).scalar()
+        if first_id is None:
+            return
+        # Ids ascend, so no row of the period sits below its current MIN.
+        last_id = first_id - 1
     while True:
         rows = db.execute(
             _period_filter(db, select(*cols), spec, period, sources=sources)

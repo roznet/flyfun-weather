@@ -664,3 +664,66 @@ class TestReadArchivedRowsSchemaEvolution:
         from weatherbrief.tasks.archive import read_archived_rows
 
         assert read_archived_rows("observations", "2026-05", columns=["icao"]) is None
+
+
+class TestSnapshotPagesSeekFirstId:
+    """Snapshot pages start at the day's MIN(id), not 0 (2026-12-07 slow log:
+    the first page walked 916,600 older rows on the primary key to fill one
+    50K page). Same rows, same order; only the keyset's starting point moves."""
+
+    def _add(self, db, fetched: datetime, icao: str) -> int:
+        row = AirportForecastSnapshotRow(
+            icao=icao, model="gfs",
+            model_init_time=fetched,
+            forecast_hour=fetched + timedelta(hours=6),
+            fetched_at=fetched,
+            temperature_2m_c=12.0,
+        )
+        db.add(row)
+        db.flush()
+        return row.id
+
+    def test_pages_hold_exactly_the_days_rows_and_start_at_its_first_id(
+        self, db_session, monkeypatch,
+    ):
+        from sqlalchemy import event
+
+        import weatherbrief.tasks.archive as archive_mod
+
+        for i in range(4):  # the older day, lower ids
+            self._add(db_session, _utc(2026, 5, 14, 3, 0), f"LF{i:02d}")
+        day_ids = [self._add(db_session, _utc(2026, 5, 15, 3, 0), f"EG{i:02d}") for i in range(5)]
+        self._add(db_session, _utc(2026, 5, 16, 3, 0), "EDDF")  # the next day
+
+        monkeypatch.setattr(archive_mod, "_PAGE_ROWS", 2)
+        bounds: list = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            if "airport_forecast_snapshots.id >" in statement:
+                bounds.append(parameters)
+
+        engine = db_session.get_bind()
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            pages = list(archive_mod._iter_pages(
+                db_session, ARCHIVE_SPECS["snapshots"], "2026-05-15",
+            ))
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+
+        assert [len(p) for p in pages] == [2, 2, 1]
+        assert [r.id for p in pages for r in p] == day_ids
+        assert day_ids[0] - 1 in bounds[0]
+
+    def test_a_day_with_no_rows_yields_nothing(self, db_session):
+        import weatherbrief.tasks.archive as archive_mod
+
+        self._add(db_session, _utc(2026, 5, 14, 3, 0), "LFPG")
+        assert list(archive_mod._iter_pages(
+            db_session, ARCHIVE_SPECS["snapshots"], "2026-05-15",
+        )) == []
+
+    def test_only_tables_with_an_indexed_time_column_seek(self):
+        # A MIN over verification_scores' observation_time would be a full
+        # scan of the table, the cost this flag exists to avoid.
+        assert {name for name, s in ARCHIVE_SPECS.items() if s.seek_first_id} == {"snapshots"}
