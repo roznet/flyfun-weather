@@ -1,6 +1,6 @@
 """Plan and apply the #1059 "overrides only" rewrite of ``flight_profiles``.
 
-Shared by migration 124 and ``scripts/profile_overrides_dryrun.py`` so the
+Shared by migration 125 and ``scripts/profile_overrides_dryrun.py`` so the
 dry-run reports exactly what the migration writes. The per-profile rule lives
 in :func:`weatherbrief.analysis.advisories.profile_sparsify.migrate_profile_settings`;
 this module walks the table, groups the outcomes into a report and lists the
