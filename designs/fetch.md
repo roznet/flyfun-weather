@@ -58,7 +58,7 @@ point_forecasts = client.fetch_multi_point(
 The pipeline uses `fetch_multi_point()` to consolidate API calls: **1 call per model** with all route points (comma-separated lat/lon), instead of 1 call per waypoint per model.
 
 - Open-Meteo accepts comma-separated `latitude=lat1,lat2,...&longitude=lon1,lon2,...`
-- **Chunking**: requests are split into batches of `_MAX_POINTS_PER_REQUEST = 150` points. Open-Meteo supports ~400 locations, but the expanded pressure-level parameter list makes URLs long. Normal routes (50-80 points) fit in a single chunk; the limit is a safety net for unusually long routes or standalone verification batches.
+- **Chunking**: `_plan_chunks` splits points so each request URL stays under `_MAX_URL_CHARS = 7,600` (Open-Meteo answers 414 past an ~8 KB request line), summing the exact encoded length: the fixed part from `_prepare_request` (host, path, hourly list, dates, key) plus each point's lat/lon text and `%2C` separators. `_MAX_POINTS_PER_REQUEST = 150` still caps a chunk for short parameter lists. With the full pressure-level list the URL binds first, at ~128 points: a 137-point KSFO→KROG route (US GFS stays on Open-Meteo for the HRRR upgrade) built an 8,418-character URL under the old point-only rule and lost its GFS slot (2026-12-07, #1061). Failed requests raise with the `apikey` value redacted (`_redact_apikey`), since the per-model handler logs the exception text.
 - Multi-point response is a `list[dict]`; single-point is a `dict` (handled automatically via type check)
 - `start_date`/`end_date` window the time range to the target date (24h instead of full horizon)
 - Returns one `WaypointForecast` per point; named waypoints get full airport name from `RoutePoint.waypoint_name`, interpolated points get synthetic IDs like `"RP042"`
@@ -93,7 +93,7 @@ route_points = interpolate_route(route, spacing_nm=10.0)  # default 10nm
 - **Range filtering** — pipeline skips models where `days_out >= max_days`. Skipped models shown as info-level "skipped" (not "fetch failed") in diagnostics
 - **Graceful failure** — individual model failures logged, others continue
 - **UKMO model_param** — uses generic `/v1/forecast` with `?models=ukmo_seamless` query param
-- **Multi-point over per-waypoint** — reduces API calls from N×M to M; trivially within free-tier rate limits (600/min, 5K/hour). The 150-point chunk avoids 414 URI Too Large
+- **Multi-point over per-waypoint** — reduces API calls from N×M to M; trivially within free-tier rate limits (600/min, 5K/hour). URL-length chunking (`_MAX_URL_CHARS`) avoids 414 URI Too Large
 - **24h time window** — only fetch target date data, not the full 16-day horizon (~150KB vs ~1MB per model)
 - Gotchas: the API returns flat arrays keyed by variable name and indexed by time step; ECMWF now serves relative_humidity, dewpoint and vertical_velocity at pressure levels; DWD text URLs use a `_LATEST` suffix
 

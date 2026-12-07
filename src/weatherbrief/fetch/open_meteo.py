@@ -451,7 +451,10 @@ class OpenMeteoClient:
                 if attempt is None:
                     # urllib3's "Max retries exceeded with url: /v1/...?..."
                     # carries the query string, key included.
-                    raise type(exc)(_redact_apikey(str(exc))) from None
+                    raise type(exc)(
+                        _redact_apikey(str(exc)),
+                        request=exc.request, response=exc.response,
+                    ) from None
                 wait = _NETWORK_RETRY_BACKOFF[attempt]
                 logger.warning(
                     "%s, network retry %d/%d in %ds: %s",
@@ -644,6 +647,10 @@ class OpenMeteoClient:
         current: list[RoutePoint] = []
         length = base_len
         for p in points:
+            # str() of a route coordinate is digits, "." and "-", all URL-safe,
+            # so it encodes as itself. An exponent form like 1e+16 would encode
+            # "+" as %2B; route coordinates never reach one, and the budget
+            # sits ~600 characters under the 414 limit regardless.
             add = len(str(p.lat)) + len(str(p.lon))
             if current:
                 add += 2 * sep

@@ -936,7 +936,12 @@ Each write is: keyset-paginated SELECT → Parquet temp file → recount live ro
 upsert the manifest. The recount comes after the write on purpose: a row
 landing mid-write is either picked up by the keyset (ids ascend) or caught by
 the mismatch, whereas a count taken beforehand would match in both cases and
-record a manifest for a file missing a row. A failed verification discards the
+record a manifest for a file missing a row. Snapshot pages (`seek_first_id`, #1061) start
+the keyset at the day's `MIN(id)` over `ix_afs_fetched`. From 0, MySQL served
+`ORDER BY id LIMIT` by walking the primary key through every older day still
+held (916,600 rows examined for one 50K page); seeded, the page reads ~50K.
+Only tables whose time column is indexed opt in: a MIN over
+`verification_scores.observation_time` would itself be a full scan. A failed verification discards the
 temp file and writes no manifest row, so a broken archive can never authorise
 a delete.
 
