@@ -175,7 +175,7 @@ def prune_settings(
 ) -> tuple[dict, PruneStats]:
     """Drop every stored value equal to what the profile resolves to without it.
 
-    The server-side rule behind POST / PUT and migration 124 (#1059). A value is
+    The server-side rule behind POST / PUT and migration 125 (#1059). A value is
     a default when it equals the template's value for that key (template-linked
     profiles) or else the code default (:mod:`profile_defaults`); advisory params
     compare against the template's param, else the catalog default.
@@ -256,7 +256,7 @@ SEED_ADVISORY_MODELS = frozenset({"gfs", "ecmwf", "icon"})
 
 @dataclass
 class MigrationOutcome:
-    """Per-profile result of :func:`migrate_profile_settings` (migration 124)."""
+    """Per-profile result of :func:`migrate_profile_settings` (migration 125)."""
 
     settings: dict
     prune: PruneStats

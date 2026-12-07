@@ -21,7 +21,7 @@ Imports the live templates file and catalog (never a snapshot), so the rule is
 computed against what the deployed code resolves.
 
 **Dry-run.** ``SPARSIFY_DRY_RUN=1`` prints the report and aborts before commit,
-which rolls back the whole ``alembic upgrade`` invocation: run it only when 124
+which rolls back the whole ``alembic upgrade`` invocation: run it only when 125
 is the sole pending revision, or use the read-only
 ``scripts/profile_overrides_dryrun.py --db <url>``. Snapshot ``flight_profiles``
 before the real upgrade: the downgrade cannot restore the deleted values.
@@ -30,8 +30,8 @@ before the real upgrade: the downgrade cannot restore the deleted values.
 ``alembic upgrade head``): the old code does not read the template layer, so a
 profile pruned against it would lose its template values.
 
-Revision ID: 124
-Revises: 123
+Revision ID: 125
+Revises: 124
 Create Date: 2026-12-06
 """
 from __future__ import annotations
@@ -41,8 +41,8 @@ from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "124"
-down_revision: Union[str, None] = "123"
+revision: str = "125"
+down_revision: Union[str, None] = "124"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -57,18 +57,18 @@ def upgrade() -> None:
     conn = op.get_bind()
     report = plan_profile_migration(conn)
     for line in report.summary_lines():
-        print(f"[124] {line}")
+        print(f"[125] {line}")
     if dry_run:
         for line in report.detail_lines():
-            print(f"[124][dry-run] {line}")
+            print(f"[125][dry-run] {line}")
         raise RuntimeError(
-            "[124] SPARSIFY_DRY_RUN=1 — aborting before commit; no rows written. "
+            "[125] SPARSIFY_DRY_RUN=1 — aborting before commit; no rows written. "
             "This rolls back the entire `alembic upgrade` invocation; run only "
-            "when 124 is the sole pending revision (else use "
+            "when 125 is the sole pending revision (else use "
             "scripts/profile_overrides_dryrun.py)."
         )
     written = apply_profile_migration(conn, report)
-    print(f"[124] rewrote {written} profiles")
+    print(f"[125] rewrote {written} profiles")
 
 
 def downgrade() -> None:

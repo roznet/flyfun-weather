@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Read-only dry-run of migration 124 (#1059): profiles store overrides only.
+"""Read-only dry-run of migration 125 (#1059): profiles store overrides only.
 
 Runs the exact plan the migration applies (``storage/profile_overrides_migration``)
 against a database WITHOUT writing anything, and prints the report: how

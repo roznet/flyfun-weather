@@ -72,7 +72,7 @@ advisory recalc rewrites it, since it re-grades `route_advisories.json` with the
 current profile. Old briefings are not re-graded. `eval_workbench/rerun.pack_profile_kwargs`
 feeds the record's enable map, params and engine methods to reruns.
 
-## Migration 124
+## Migration 125
 
 `storage/profile_overrides_migration.py` (shared with
 `scripts/profile_overrides_dryrun.py`), per-profile rule
@@ -88,6 +88,9 @@ feeds the record's enable map, params and engine methods to reruns.
   identical; pinned values are reported. A pinned value is an override like any other.
 - Dry-run: `SPARSIFY_DRY_RUN=1` (rolls back the whole `alembic upgrade`) or the
   read-only script. Snapshot `flight_profiles` first; downgrade is a no-op.
+- Runs after 124 (`cost_ledger.reference_id` → 256, flyfun-common 0.6.14). On a
+  database still at 123, `alembic upgrade 124` first, so 125 is the sole pending
+  revision when `SPARSIFY_DRY_RUN=1` aborts the invocation.
 
 ## Gotchas
 

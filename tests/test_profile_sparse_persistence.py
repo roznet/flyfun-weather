@@ -291,7 +291,7 @@ def test_pipeline_context_is_resolved(app_db):
     assert ctx.profile_id == pid and ctx.resolved.template_key == "vfr_only"
 
 
-def test_migration_124_plan_and_apply(app_db):
+def test_migration_125_plan_and_apply(app_db):
     """The migration's plan on a table: seed subset converted, upcoming flight listed."""
     from datetime import datetime, timedelta, timezone
 
