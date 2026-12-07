@@ -10,7 +10,7 @@ Cache layout:
         2026-05-08T06Z/                # one subdir per ICON run cycle
             ana.png
             ana_w1600.png              # downscaled analysis for phones (#799)
-            036.png 048.png 060.png 084.png 108.png
+            036.png 060.png 084.png 108.png
             meta.json                  # per-chart Last-Modified, ETag, ...
         2026-05-08T12Z/
             ...
@@ -63,11 +63,13 @@ DWD_BASE_URL = "https://www.dwd.de/DWD/wetter/wv_spez/hobbymet/wetterkarten"
 DWD_PAGE_URL = "https://www.dwd.de/DE/leistungen/hobbymet_wk_europa/hobbyeuropakarten.html"
 
 # Ordered for UI tab presentation. Forecast offsets in hours.
-CHART_IDS: tuple[str, ...] = ("ana", "036", "048", "060", "084", "108")
+# No 048: DWD stopped publishing ico_tkboden_na_048.png on 2026-11-21 (404
+# since, and gone from the hobbymet Europe page). Keeping it listed made every
+# cached cycle look incomplete, so each briefing re-asked DWD for it.
+CHART_IDS: tuple[str, ...] = ("ana", "036", "060", "084", "108")
 FORECAST_OFFSETS_H: dict[str, int] = {
     "ana": 0,
     "036": 36,
-    "048": 48,
     "060": 60,
     "084": 84,
     "108": 108,
@@ -76,7 +78,6 @@ FORECAST_OFFSETS_H: dict[str, int] = {
 _FILENAMES: dict[str, str] = {
     "ana": "bwk_bodendruck_na_ana.png",
     "036": "ico_tkboden_na_036.png",
-    "048": "ico_tkboden_na_048.png",
     "060": "ico_tkboden_na_060.png",
     "084": "ico_tkboden_na_084.png",
     "108": "ico_tkboden_na_108.png",
@@ -226,7 +227,7 @@ def lonlat_to_chart_pixel(lon: float, lat: float, chart_type: str) -> tuple[int,
     """Project WGS84 lon/lat to native pixel coordinates on a DWD chart.
 
     ``chart_type`` is "analysis" (4389×3114) or "icon" (800×653 — used by every
-    forecast offset 036/048/060/084/108).
+    forecast offset 036/060/084/108).
     """
     return _cache.project(lon, lat, chart_type)
 

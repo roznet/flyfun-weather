@@ -260,7 +260,13 @@ def _dwd_source(
         source="dwd",
         label="DWD",
         attribution=_DWD_ATTRIBUTION,
-        default_chart_id=meta.dwd_charts_default_id or "ana",
+        # A pack written before DWD dropped a chart (048, 2026-11-21) can
+        # name it as default; never advertise an id the list doesn't carry.
+        default_chart_id=(
+            meta.dwd_charts_default_id
+            if meta.dwd_charts_default_id in dwd_charts.CHART_IDS
+            else "ana"
+        ),
         overlay_url=f"{base_url}/dwd-chart-overlay",
         charts=charts,
     )

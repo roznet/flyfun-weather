@@ -91,7 +91,7 @@ def _seed_flight_and_pack(
     run_cycle: str | None = _RUN_CYCLE,
     in_coverage: bool = True,
     within_horizon: bool = True,
-    default_id: str | None = "048",
+    default_id: str | None = "060",
 ) -> tuple[Flight, BriefingPackMeta]:
     session = app_db()
     flight = Flight(
@@ -153,7 +153,7 @@ def test_dwd_chart_410_when_evicted(client, app_db, tmp_path):
     # No bytes written → cache miss
     ts = meta.fetch_timestamp.isoformat()
     resp = client.get(
-        f"/api/flights/{flight.id}/packs/{ts}/dwd-chart/048",
+        f"/api/flights/{flight.id}/packs/{ts}/dwd-chart/060",
     )
     assert resp.status_code == 410
 
@@ -185,7 +185,7 @@ def test_pack_meta_response_includes_dwd_chart_fields(client, app_db, tmp_path):
     assert len(body) == 1
     pack = body[0]
     assert pack["dwd_charts_run_cycle"] == _RUN_CYCLE
-    assert pack["dwd_charts_default_id"] == "048"
+    assert pack["dwd_charts_default_id"] == "060"
     assert pack["dwd_charts_in_coverage"] is True
     assert pack["dwd_charts_within_horizon"] is True
 
@@ -256,16 +256,16 @@ def test_pack_meta_response_includes_dwd_forecast_times(client, app_db, tmp_path
 
     stamp = {
         "init_time": "2026-05-08T00:00:00Z",
-        "lead_h": 48,
-        "valid_time": "2026-05-10T00:00:00Z",
+        "lead_h": 60,
+        "valid_time": "2026-05-10T12:00:00Z",
         "time_source": "ocr",
     }
     cdir = cycle_dir(tmp_path / "data", _RUN_CYCLE)
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / "meta.json").write_text(json.dumps({
         "ana": {"last_modified": "2026-05-08T06:30:00+00:00"},
-        "048": {"last_modified": "2026-05-08T04:43:00+00:00", **stamp},
+        "060": {"last_modified": "2026-05-08T04:43:00+00:00", **stamp},
     }))
 
     pack = client.get(f"/api/flights/{flight.id}/packs").json()[0]
-    assert pack["dwd_charts_times"] == {"048": stamp}
+    assert pack["dwd_charts_times"] == {"060": stamp}

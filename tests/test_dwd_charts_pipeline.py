@@ -74,8 +74,8 @@ def test_run_dwd_charts_eu_route_populates_fields(tmp_path: Path):
     issued = datetime(2026, 5, 8, 6, 0, tzinfo=timezone.utc)
     _seed_responses("Wed, 08 May 2026 06:30:00 GMT")
 
-    # ETD ~48h after issuance → expect default_chart_id "048"
-    etd = issued + timedelta(hours=48)
+    # ETD ~60h after issuance → expect default_chart_id "060"
+    etd = issued + timedelta(hours=60)
     result = run_dwd_charts(
         route=_eu_route(),
         departure_time=etd,
@@ -85,7 +85,7 @@ def test_run_dwd_charts_eu_route_populates_fields(tmp_path: Path):
     assert result.in_coverage is True
     assert result.within_horizon is True
     assert result.run_cycle == "2026-05-08T06Z"
-    assert result.default_chart_id == "048"
+    assert result.default_chart_id == "060"
 
 
 @responses.activate

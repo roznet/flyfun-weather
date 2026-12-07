@@ -107,14 +107,14 @@ def test_select_default_chart_etd_at_36h_picks_036():
 
 def test_select_default_chart_etd_between_offsets_picks_nearest():
     issued = datetime(2026, 5, 8, 6, 0, tzinfo=timezone.utc)
-    # 42h is equidistant between 36 and 48 — tie-break to earlier
+    # 48h is equidistant between 36 and 60 (DWD publishes no 048) — tie-break to earlier
     assert select_default_chart_id(
-        issued + timedelta(hours=42), "2026-05-08T06Z",
+        issued + timedelta(hours=48), "2026-05-08T06Z",
     ) == "036"
-    # 50h closer to 48 than 60
+    # 50h closer to 60 than 36
     assert select_default_chart_id(
         issued + timedelta(hours=50), "2026-05-08T06Z",
-    ) == "048"
+    ) == "060"
     # 96h closer to 84 than 108
     assert select_default_chart_id(
         issued + timedelta(hours=96), "2026-05-08T06Z",
@@ -131,15 +131,15 @@ def test_select_default_chart_etd_beyond_horizon_returns_108():
 def test_select_default_skips_unavailable_offsets():
     """A forecast chart can fail to fetch — never default to a missing one."""
     issued = datetime(2026, 5, 8, 6, 0, tzinfo=timezone.utc)
-    available = {"ana", "036", "048", "060", "084"}  # 108 failed to fetch
+    available = {"ana", "036", "060", "084"}  # 108 failed to fetch
     # 108h out would normally pick 108; constrained, falls back to nearest available (084)
     assert select_default_chart_id(
         issued + timedelta(hours=108), "2026-05-08T06Z", available_ids=available,
     ) == "084"
     # within the available range it still picks the true nearest
     assert select_default_chart_id(
-        issued + timedelta(hours=48), "2026-05-08T06Z", available_ids=available,
-    ) == "048"
+        issued + timedelta(hours=60), "2026-05-08T06Z", available_ids=available,
+    ) == "060"
     # no forecast charts available at all -> analysis
     assert select_default_chart_id(
         issued + timedelta(hours=48), "2026-05-08T06Z", available_ids={"ana"},
@@ -402,7 +402,7 @@ def test_refresh_stamps_forecast_run_and_valid_time(tmp_path: Path):
 
     assert report.run_cycle == "2026-09-14T18Z"
     assert "valid_time" not in chart_meta(tmp_path, report.run_cycle, "ana")
-    assert sorted(forecast_stamps(tmp_path, report.run_cycle)) == ["036", "048", "060", "084", "108"]
+    assert sorted(forecast_stamps(tmp_path, report.run_cycle)) == ["036", "060", "084", "108"]
     m108 = chart_meta(tmp_path, report.run_cycle, "108")
     assert m108["init_time"] == "2026-09-14T00:00:00Z"
     assert m108["lead_h"] == 108
@@ -444,16 +444,18 @@ def test_refresh_keeps_stamps_on_304_and_backfills_unstamped_entries(tmp_path: P
     refresh_charts(tmp_path)
 
     assert read == ["036"]  # stamped entries aren't re-read on a 304
-    assert sorted(forecast_stamps(tmp_path, report.run_cycle)) == ["036", "048", "060", "084", "108"]
+    assert sorted(forecast_stamps(tmp_path, report.run_cycle)) == ["036", "060", "084", "108"]
 
 
 def test_select_default_uses_recorded_valid_times_over_cycle_offsets():
     # Cycle named by an 18Z analysis; forecasts from the 00Z run. An ETD 48h
-    # after the cycle is 18Z two days on: +60h (valid 12Z) is nearest, not +48h.
+    # after the cycle is 18Z two days on. By cycle offsets +36h and +60h tie
+    # (12h each side) and the earlier wins; by the recorded run +60h (valid
+    # 12Z) is 6h away and wins outright.
     run = datetime(2026, 9, 14, tzinfo=timezone.utc)
     valid = {cid: run + timedelta(hours=h) for cid, h in FORECAST_OFFSETS_H.items() if cid != "ana"}
     etd = datetime(2026, 9, 16, 18, tzinfo=timezone.utc)
-    assert select_default_chart_id(etd, "2026-09-14T18Z") == "048"
+    assert select_default_chart_id(etd, "2026-09-14T18Z") == "036"
     assert select_default_chart_id(etd, "2026-09-14T18Z", valid_times=valid) == "060"
 
 
@@ -518,7 +520,7 @@ def test_check_due_for_todays_forecasts(tmp_path: Path):
 
 
 def test_check_due_when_a_chart_is_missing_or_last_check_failed(tmp_path: Path):
-    _seed_cycle(tmp_path, ids=("ana", "036", "048"))
+    _seed_cycle(tmp_path, ids=("ana", "036", "060"))
     now = datetime(2026, 5, 8, 10, 0, tzinfo=timezone.utc)
     assert _due(tmp_path, now, _state(now - timedelta(minutes=30))) == "charts missing from the cached cycle"
     assert _due(tmp_path, now, _state(now - timedelta(minutes=30), ok=False)) == "previous check failed"

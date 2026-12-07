@@ -207,7 +207,7 @@ class BriefingPackMeta(BaseModel):
     # NULL run_cycle = section is unavailable (out of coverage, beyond
     # horizon, or chart refresh failed at briefing time).
     dwd_charts_run_cycle: Optional[str] = None  # e.g. "2026-05-08T06Z"
-    dwd_charts_default_id: Optional[str] = None  # "ana" | "036" | "048" | "060" | "084" | "108"
+    dwd_charts_default_id: Optional[str] = None  # a dwd_charts.CHART_IDS entry; older packs may hold "048"
     dwd_charts_in_coverage: bool = False
     dwd_charts_within_horizon: bool = False
     # Met Office surface-pressure charts — same shape, second source.

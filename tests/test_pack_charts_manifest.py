@@ -35,7 +35,7 @@ def _meta(**overrides) -> BriefingPackMeta:
         assessment="GREEN",
         assessment_reason="ok",
         dwd_charts_run_cycle=_DWD_CYCLE,
-        dwd_charts_default_id="048",
+        dwd_charts_default_id="060",
         dwd_charts_in_coverage=True,
         dwd_charts_within_horizon=True,
     )
@@ -72,29 +72,29 @@ def _build(meta: BriefingPackMeta, data_dir: Path, *, mf_options=None, mf_defaul
 
 def test_dwd_source_lists_every_chart_with_availability(tmp_path):
     _write(dwd_charts, tmp_path, _DWD_CYCLE, "ana", {"last_modified": "2026-05-08T06:40:00+00:00"})
-    _write(dwd_charts, tmp_path, _DWD_CYCLE, "048", {"last_modified": "2026-05-08T04:43:00+00:00"})
+    _write(dwd_charts, tmp_path, _DWD_CYCLE, "060", {"last_modified": "2026-05-08T04:43:00+00:00"})
 
     manifest = _build(_meta(), tmp_path)
 
     assert manifest.in_coverage is True
     [dwd] = manifest.sources
     assert dwd.source == "dwd"
-    assert dwd.default_chart_id == "048"
+    assert dwd.default_chart_id == "060"
     assert dwd.attribution == "Deutscher Wetterdienst (DWD), CC BY 4.0"
     assert [c.chart_id for c in dwd.charts] == list(dwd_charts.CHART_IDS)
     by_id = {c.chart_id: c for c in dwd.charts}
     # Evicted / never fetched charts stay listed, flagged unavailable.
-    assert by_id["ana"].available and by_id["048"].available
+    assert by_id["ana"].available and by_id["060"].available
     assert not by_id["036"].available
     assert by_id["ana"].label == "Analysis" and by_id["036"].label == "+36h"
-    assert by_id["ana"].overlay_key == "analysis" and by_id["048"].overlay_key == "icon"
+    assert by_id["ana"].overlay_key == "analysis" and by_id["060"].overlay_key == "icon"
     assert dwd.overlay_url.endswith("/dwd-chart-overlay")
 
 
 def test_cycle_memo_reads_a_shared_cycle_once(tmp_path, monkeypatch):
     """A pack-history list shares one memo: packs on the same run cycle reuse
     its directory read, and the manifests match the unmemoised build."""
-    _write(dwd_charts, tmp_path, _DWD_CYCLE, "048", {"last_modified": "2026-05-08T04:43:00+00:00"})
+    _write(dwd_charts, tmp_path, _DWD_CYCLE, "060", {"last_modified": "2026-05-08T04:43:00+00:00"})
     plain = _build(_meta(), tmp_path)
 
     calls: list[str] = []
@@ -175,26 +175,26 @@ def test_metoffice_flag_without_coverage_does_not_count(tmp_path):
 def test_cache_key_changes_when_forecast_bytes_are_replaced_in_the_same_cycle(tmp_path):
     """A DWD cycle is the analysis; its forecasts are swapped in place when the
     next ICON run lands. The key must follow the bytes, not the cycle."""
-    _write(dwd_charts, tmp_path, _DWD_CYCLE, "048", {"last_modified": "2026-05-07T04:40:00+00:00"})
+    _write(dwd_charts, tmp_path, _DWD_CYCLE, "060", {"last_modified": "2026-05-07T04:40:00+00:00"})
     before = _build(_meta(), tmp_path).sources[0].charts[2]
-    _write(dwd_charts, tmp_path, _DWD_CYCLE, "048", {"last_modified": "2026-05-08T04:43:00+00:00"})
+    _write(dwd_charts, tmp_path, _DWD_CYCLE, "060", {"last_modified": "2026-05-08T04:43:00+00:00"})
     after = _build(_meta(), tmp_path).sources[0].charts[2]
 
-    assert before.chart_id == after.chart_id == "048"
+    assert before.chart_id == after.chart_id == "060"
     assert before.cache_key != after.cache_key
-    assert after.cache_key.startswith("dwd/2026-05-08T06Z/048-")
+    assert after.cache_key.startswith("dwd/2026-05-08T06Z/060-")
 
 
 def test_dwd_forecast_caption_uses_the_charts_own_run(tmp_path):
-    _write(dwd_charts, tmp_path, _DWD_CYCLE, "048", {
+    _write(dwd_charts, tmp_path, _DWD_CYCLE, "060", {
         "last_modified": "2026-05-08T04:43:00+00:00",
-        "init_time": "2026-05-08T00:00:00Z", "lead_h": 48,
-        "valid_time": "2026-05-10T00:00:00Z", "time_source": "ocr",
+        "init_time": "2026-05-08T00:00:00Z", "lead_h": 60,
+        "valid_time": "2026-05-10T12:00:00Z", "time_source": "ocr",
     })
     chart = _build(_meta(), tmp_path).sources[0].charts[2]
-    assert chart.valid_time == "2026-05-10T00:00:00Z"
+    assert chart.valid_time == "2026-05-10T12:00:00Z"
     assert chart.init_time == "2026-05-08T00:00:00Z"
-    assert chart.caption == "Valid 2026-05-10 00Z · ICON 2026-05-08 00Z run +48h"
+    assert chart.caption == "Valid 2026-05-10 12Z · ICON 2026-05-08 00Z run +60h"
 
 
 # --- TEMSI ----------------------------------------------------------------------
@@ -268,10 +268,10 @@ def test_temsi_label_and_offset_ports_match_the_web():
 def test_dwd_prefetch_is_analysis_plus_forecasts_bracketing_etd(tmp_path):
     for cid in dwd_charts.CHART_IDS:
         _write(dwd_charts, tmp_path, _DWD_CYCLE, cid, {"last_modified": "2026-05-08T06:40:00+00:00"})
-    # ETD at cycle +50h → brackets 048 (+48h) and 060 (+60h).
+    # ETD at cycle +50h → brackets 036 (+36h) and 060 (+60h); DWD has no 048.
     departure = datetime(2026, 5, 10, 8, tzinfo=timezone.utc)
     dwd = _build(_meta(), tmp_path, departure=departure).sources[0]
-    assert {c.chart_id for c in dwd.charts if c.prefetch} == {"ana", "048", "060"}
+    assert {c.chart_id for c in dwd.charts if c.prefetch} == {"ana", "036", "060"}
 
 
 def test_prefetch_skips_unavailable_charts(tmp_path):
@@ -300,7 +300,16 @@ def test_prefetch_without_etd_falls_back_to_default(tmp_path):
     for cid in dwd_charts.CHART_IDS:
         _write(dwd_charts, tmp_path, _DWD_CYCLE, cid, {"last_modified": "2026-05-08T06:40:00+00:00"})
     dwd = _build(_meta(), tmp_path).sources[0]
-    assert {c.chart_id for c in dwd.charts if c.prefetch} == {"ana", "048"}
+    assert {c.chart_id for c in dwd.charts if c.prefetch} == {"ana", "060"}
+
+
+def test_dwd_default_falls_back_when_pack_names_a_dropped_chart(tmp_path):
+    """Packs written before DWD stopped publishing 048 still carry it as the
+    default; the manifest must not advertise an id its chart list lacks."""
+    _write(dwd_charts, tmp_path, _DWD_CYCLE, "ana", {"last_modified": "2026-05-08T06:40:00+00:00"})
+    [dwd] = _build(_meta(dwd_charts_default_id="048"), tmp_path).sources
+    assert "048" not in {c.chart_id for c in dwd.charts}
+    assert dwd.default_chart_id == "ana"
 
 
 # --- downscaled DWD analysis ------------------------------------------------------

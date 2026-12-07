@@ -91,7 +91,7 @@ def _write(module, data_dir: Path, run_cycle: str, chart_id: str, body: bytes) -
 
 def test_manifest_lists_dwd_only_for_non_admin(client, data_dir):
     _write(dwd_charts, data_dir, _DWD_CYCLE, "ana", _PNG)
-    _write(dwd_charts, data_dir, _DWD_CYCLE, "048", _PNG)
+    _write(dwd_charts, data_dir, _DWD_CYCLE, "060", _PNG)
     _write(metoffice_charts, data_dir, _MO_CYCLE, "ana", _GIF)
 
     resp = client.get("/api/synoptic-charts/manifest")
@@ -102,14 +102,14 @@ def test_manifest_lists_dwd_only_for_non_admin(client, data_dir):
     dwd = resp.json()["sources"][0]
     assert dwd["run_cycle"] == _DWD_CYCLE
     ids = [c["id"] for c in dwd["charts"]]
-    assert ids == ["ana", "048"]
+    assert ids == ["ana", "060"]
     ana = next(c for c in dwd["charts"] if c["id"] == "ana")
     assert ana["chart_type"] == "analysis"
     assert ana["native_size"] == [4389, 3114]
     assert ana["valid_time"] == "2026-05-08T06:00:00Z"
     # Only the analysis has a downscaled copy to show before zooming in.
     assert ana["small_width"] == dwd_charts.ANALYSIS_SMALL_WIDTH
-    assert next(c for c in dwd["charts"] if c["id"] == "048")["small_width"] is None
+    assert next(c for c in dwd["charts"] if c["id"] == "060")["small_width"] is None
 
 
 def test_manifest_includes_metoffice_when_public(client, data_dir, monkeypatch):
@@ -164,10 +164,10 @@ def test_serve_downscaled_dwd_analysis(client, data_dir):
 
 def test_serve_downscaled_400_outside_dwd_analysis(client, data_dir, monkeypatch):
     monkeypatch.setenv("METOFFICE_CHARTS_PUBLIC", "1")
-    _write(dwd_charts, data_dir, _DWD_CYCLE, "048", _PNG)
+    _write(dwd_charts, data_dir, _DWD_CYCLE, "060", _PNG)
     _write(metoffice_charts, data_dir, _MO_CYCLE, "ana", _GIF)
     w = dwd_charts.ANALYSIS_SMALL_WIDTH
-    assert client.get(f"/api/synoptic-charts/dwd/{_DWD_CYCLE}/048?w={w}").status_code == 400
+    assert client.get(f"/api/synoptic-charts/dwd/{_DWD_CYCLE}/060?w={w}").status_code == 400
     assert client.get(f"/api/synoptic-charts/dwd/{_DWD_CYCLE}/ana?w=800").status_code == 400
     assert client.get(f"/api/synoptic-charts/metoffice/{_MO_CYCLE}/ana?w={w}").status_code == 400
 
@@ -178,7 +178,7 @@ def test_serve_downscaled_410_when_analysis_missing(client):
 
 
 def test_serve_410_when_missing(client):
-    resp = client.get(f"/api/synoptic-charts/dwd/{_DWD_CYCLE}/048")
+    resp = client.get(f"/api/synoptic-charts/dwd/{_DWD_CYCLE}/060")
     assert resp.status_code == 410
 
 
