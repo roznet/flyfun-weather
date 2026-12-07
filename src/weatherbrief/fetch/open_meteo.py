@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 import os
+import re
+from urllib.parse import urlencode
 
 import requests
 
@@ -154,6 +156,19 @@ _RETRY_BACKOFF = [10, 30, 60, 90]  # seconds — generous for expanded pressure 
 # The budget is per `_get_with_retry` call, shared with the 429/5xx loop, so a
 # flaky host costs at most two extra timeouts per model, not two per attempt.
 _NETWORK_RETRY_BACKOFF = [5, 15]  # seconds — len() is the number of retries
+
+# Open-Meteo answers 414 Request-URI Too Large past an ~8 KB request line: on
+# 2026-12-07 a 137-point US route with the full pressure-level list built an
+# 8,418-character URL and lost its GFS slot. Budget below that, leaving room
+# for "GET " and " HTTP/1.1" around the URL.
+_MAX_URL_CHARS = 7_600
+
+_APIKEY_RE = re.compile(r"(apikey=)[^&\s'\"]+")
+
+
+def _redact_apikey(text: str) -> str:
+    """Replace the value of every ``apikey=`` query parameter in *text*."""
+    return _APIKEY_RE.sub(r"\1REDACTED", text)
 
 
 _FREE_HOST = "api.open-meteo.com"
@@ -372,6 +387,21 @@ class OpenMeteoClient:
 
     _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
+    @staticmethod
+    def _raise_for_status(resp: requests.Response) -> None:
+        """``raise_for_status`` without the API key in the message.
+
+        The HTTPError text embeds the full request URL, and the per-model
+        handler logs it with its traceback, so an unredacted 4xx/5xx wrote the
+        customer key to the container log.
+        """
+        try:
+            resp.raise_for_status()
+        except requests.HTTPError as exc:
+            raise requests.HTTPError(
+                _redact_apikey(str(exc)), response=exc.response, request=exc.request,
+            ) from None
+
     def _get_with_retry(self, url: str, params: dict) -> requests.Response:
         """GET with retry on 429 rate-limit and 5xx server error responses.
 
@@ -385,7 +415,7 @@ class OpenMeteoClient:
         for attempt in range(_MAX_RETRIES):
             resp = self._send_with_network_retry(url, params, network_attempts)
             if resp.status_code not in self._RETRYABLE_STATUS_CODES:
-                resp.raise_for_status()
+                self._raise_for_status(resp)
                 return resp
             # Use Retry-After header if present, otherwise use backoff schedule
             retry_after = resp.headers.get("Retry-After")
@@ -398,7 +428,7 @@ class OpenMeteoClient:
             time.sleep(wait)
         # Final attempt — let it raise on any error
         resp = self._send_with_network_retry(url, params, network_attempts)
-        resp.raise_for_status()
+        self._raise_for_status(resp)
         return resp
 
     def _send_with_network_retry(
@@ -419,7 +449,9 @@ class OpenMeteoClient:
             except (requests.Timeout, requests.ConnectionError) as exc:
                 attempt = next(network_attempts, None)
                 if attempt is None:
-                    raise
+                    # urllib3's "Max retries exceeded with url: /v1/...?..."
+                    # carries the query string, key included.
+                    raise type(exc)(_redact_apikey(str(exc))) from None
                 wait = _NETWORK_RETRY_BACKOFF[attempt]
                 logger.warning(
                     "%s, network retry %d/%d in %ds: %s",
@@ -509,11 +541,10 @@ class OpenMeteoClient:
                 )
         return results
 
-    # Maximum points per request to avoid 414 Request-URI Too Large.
-    # Open-Meteo supports up to ~400 locations per call, but the hourly
-    # parameter list (pressure levels × variables) makes URLs long, so we
-    # stay conservative.  Normal routes are 50-80 points; this limit is a
-    # safety net for unusually long routes.
+    # Maximum points per request. Open-Meteo supports up to ~400 locations
+    # per call; URL length (``_MAX_URL_CHARS``) is the limit that actually
+    # binds for the full pressure-level parameter list, and this is the cap
+    # for parameter lists short enough that it doesn't.
     _MAX_POINTS_PER_REQUEST = 150
 
     def fetch_multi_point(
@@ -558,14 +589,19 @@ class OpenMeteoClient:
         )
 
         results: list[WaypointForecast] = []
-        chunk_size = chunk_size or self._MAX_POINTS_PER_REQUEST
-        for chunk_start in range(0, len(points), chunk_size):
-            chunk = points[chunk_start : chunk_start + chunk_size]
-            if len(points) > chunk_size:
+        chunks = self._plan_chunks(
+            points, endpoint,
+            start_date=start_date, end_date=end_date,
+            max_points=chunk_size or self._MAX_POINTS_PER_REQUEST,
+        )
+        chunk_start = 0
+        for chunk in chunks:
+            if len(chunks) > 1:
                 logger.info(
                     "  chunk %d–%d of %d points",
                     chunk_start, chunk_start + len(chunk), len(points),
                 )
+            chunk_start += len(chunk)
             chunk_results = self._fetch_multi_point_chunk(
                 chunk, model, endpoint,
                 start_date=start_date, end_date=end_date,
@@ -581,6 +617,70 @@ class OpenMeteoClient:
             )
         return results
 
+    def _plan_chunks(
+        self,
+        points: list[RoutePoint],
+        endpoint,
+        *,
+        start_date: str | None,
+        end_date: str | None,
+        max_points: int,
+    ) -> list[list[RoutePoint]]:
+        """Split *points* so every request URL stays under ``_MAX_URL_CHARS``.
+
+        The URL is the fixed part (host, path, hourly list, dates, key) plus
+        each point's ``lat`` and ``lon`` text and the encoded commas between
+        them, so the length is summed exactly rather than guessed from a
+        point count. Each chunk also holds at most *max_points*.
+        """
+        url, fixed = self._prepare_request(
+            endpoint.base_url,
+            self._multi_point_params([], endpoint, start_date=start_date, end_date=end_date),
+        )
+        base_len = len(url) + 1 + len(urlencode(fixed, doseq=True))
+        sep = len(urlencode({"x": ","})) - len("x=")  # "%2C"
+
+        chunks: list[list[RoutePoint]] = []
+        current: list[RoutePoint] = []
+        length = base_len
+        for p in points:
+            add = len(str(p.lat)) + len(str(p.lon))
+            if current:
+                add += 2 * sep
+            if current and (len(current) >= max_points or length + add > _MAX_URL_CHARS):
+                chunks.append(current)
+                current, length = [], base_len
+                add = len(str(p.lat)) + len(str(p.lon))
+            current.append(p)
+            length += add
+        if current:
+            chunks.append(current)
+        return chunks
+
+    @staticmethod
+    def _multi_point_params(
+        points: list[RoutePoint],
+        endpoint,
+        *,
+        start_date: str | None,
+        end_date: str | None,
+    ) -> dict[str, object]:
+        params: dict[str, object] = {
+            "latitude": ",".join(str(p.lat) for p in points),
+            "longitude": ",".join(str(p.lon) for p in points),
+            "hourly": build_hourly_params(endpoint),
+            "wind_speed_unit": "kn",
+            "timezone": "UTC",
+        }
+        if start_date and end_date:
+            params["start_date"] = start_date
+            params["end_date"] = end_date
+        else:
+            params["forecast_days"] = min(endpoint.max_days, 16)
+        if endpoint.model_param:
+            params["models"] = endpoint.model_param
+        return params
+
     def _fetch_multi_point_chunk(
         self,
         points: list[RoutePoint],
@@ -592,23 +692,9 @@ class OpenMeteoClient:
         hour_filter: set[int] | None = None,
     ) -> list[WaypointForecast]:
         """Fetch forecast for a single chunk of points."""
-        hourly_params = build_hourly_params(endpoint)
-
-        params: dict[str, object] = {
-            "latitude": ",".join(str(p.lat) for p in points),
-            "longitude": ",".join(str(p.lon) for p in points),
-            "hourly": hourly_params,
-            "wind_speed_unit": "kn",
-            "timezone": "UTC",
-        }
-        if start_date and end_date:
-            params["start_date"] = start_date
-            params["end_date"] = end_date
-        else:
-            params["forecast_days"] = min(endpoint.max_days, 16)
-        if endpoint.model_param:
-            params["models"] = endpoint.model_param
-
+        params = self._multi_point_params(
+            points, endpoint, start_date=start_date, end_date=end_date,
+        )
         resp = self._get_with_retry(endpoint.base_url, params)
         response_json = resp.json()
 
