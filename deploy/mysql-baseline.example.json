@@ -69,6 +69,7 @@
     "_comment": "Queries known to appear and already understood. The value of the slow log is what appears that is NOT on this list. Update it when a phase retires one.",
     "known": [
       "INSERT INTO verification_daily_stats ... SELECT  (the daily rollup itself)",
+      "DELETE FROM verification_daily_stats WHERE date = <day>  (rollup re-roll of yesterday and today on every light cycle; idempotent DELETE+INSERT, 3-8 s)",
       "count(distinct flight_verification_map.flight_id)  (activity flight leg)",
       "mysqldump  (nightly backup; identify by SQL_NO_CACHE and exclude)"
     ]
