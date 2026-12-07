@@ -313,9 +313,8 @@ def list_system_templates(
     user_id: str = Depends(current_user_id),
 ):
     """List available system profile templates with localized descriptions."""
-    from weatherbrief.storage.system_profiles import load_system_templates
-
     from weatherbrief.analysis.advisories.profile_defaults import resolved_template_settings
+    from weatherbrief.storage.system_profiles import load_system_templates
 
     templates = load_system_templates()
     result = []

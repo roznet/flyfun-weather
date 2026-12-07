@@ -586,6 +586,7 @@
   "settings.adv.previewSubtitle": "Anhand Ihres letzten Briefings ({route}). Es wird nichts gespeichert.",
   "settings.adv.previewNoChanges": "Keine Bewertung ändert sich gegenüber Ihren gespeicherten Einstellungen.",
   "settings.selectOneModel": "Wählen Sie mindestens ein Vorhersagemodell aus.",
+  "settings.selectOneAdvisoryModel": "Wählen Sie mindestens ein Modell für die Hinweise aus oder deaktivieren Sie die separaten Hinweismodelle.",
   "settings.profileCreated": "Profil „{name}“ erstellt.",
   "settings.profileDuplicated": "Profil dupliziert als „{name}“.",
   "settings.profileRenamed": "Profil umbenannt in „{name}“.",

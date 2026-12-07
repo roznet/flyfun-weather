@@ -586,6 +586,7 @@
   "settings.adv.previewSubtitle": "D'après votre briefing le plus récent ({route}). Rien n'est enregistré.",
   "settings.adv.previewNoChanges": "Aucune évaluation ne change par rapport à vos réglages enregistrés.",
   "settings.selectOneModel": "Sélectionnez au moins un modèle de prévision.",
+  "settings.selectOneAdvisoryModel": "Sélectionnez au moins un modèle pour les alertes, ou désactivez les modèles d’alertes distincts.",
   "settings.profileCreated": "Profil « {name} » créé.",
   "settings.profileDuplicated": "Profil dupliqué sous le nom « {name} ».",
   "settings.profileRenamed": "Profil renommé en « {name} ».",

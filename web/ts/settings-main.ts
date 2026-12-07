@@ -1726,6 +1726,12 @@ async function handleSave(): Promise<void> {
   // Advisory models + grading methods — the same collector the live preview uses,
   // so what was previewed is what gets saved.
   const engine = collectEngineDraft();
+  // Toggle on with nothing ticked encodes as null, which deletes the stored list
+  // and comes back with the toggle off: refuse it instead of surprising the pilot.
+  if (advisoryModelsToggleOn() && engine.advisory_models === null) {
+    showStatus(t('settings.selectOneAdvisoryModel'), true);
+    return;
+  }
 
   const flightRules = (document.getElementById('input-flight-rules') as HTMLSelectElement)?.value || 'vfr_ifr';
   const grametEnabled = (document.getElementById('toggle-gramet') as HTMLInputElement)?.checked ?? true;

@@ -89,6 +89,11 @@ def sparsify_settings(
 ) -> tuple[dict, SparsifyStats]:
     """Return a sparsified copy of ``settings`` plus a :class:`SparsifyStats`.
 
+    Legacy (#405): kept for migration 079 and ``scripts/sparsify_profiles_dryrun.py``,
+    which must keep replaying exactly what they did. It prunes against the catalog
+    and code defaults only; live saves and migration 125 use :func:`prune_settings`,
+    which prunes against the profile's resolved template. Don't call it from new code.
+
     Pure — the input dict is never mutated (the byte-identical test relies on
     comparing the original against the sparsified copy). Order matters: the
     legacy ``cloud_method`` sweep runs *before* the engine-method prune so a

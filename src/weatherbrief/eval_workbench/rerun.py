@@ -22,9 +22,12 @@ Caveats (dev-only tooling):
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from weatherbrief.models import AdvisoryAggregation, RouteAdvisoriesManifest
+
+logger = logging.getLogger(__name__)
 
 # Advisories whose re-run needs a DB-backed recompute we intentionally skip
 # here; flagged so a diff consumer can discount them.
@@ -56,7 +59,8 @@ def pack_profile_kwargs(pack_dir: Path) -> dict:
     """``run_advisories_from_pack`` kwargs from the pack's ``resolved_settings.json``.
 
     Empty for packs written before #1059 (no record): the re-run then uses the
-    current defaults, as it always did.
+    current defaults, as it always did. That fallback is logged, so a pack whose
+    record failed to write is not silently graded with later defaults.
     """
     from weatherbrief.analysis.advisories import resolve_enabled_ids
     from weatherbrief.analysis.advisories.profile_defaults import read_resolved_settings
@@ -64,6 +68,10 @@ def pack_profile_kwargs(pack_dir: Path) -> dict:
     record = read_resolved_settings(pack_dir)
     values = (record or {}).get("values")
     if not isinstance(values, dict):
+        logger.warning(
+            "%s: no resolved_settings.json, re-run grades with current defaults "
+            "(expected only for packs before #1059)", pack_dir,
+        )
         return {}
     adv = values.get("advisories") or {}
     enabled_map = adv.get("enabled")

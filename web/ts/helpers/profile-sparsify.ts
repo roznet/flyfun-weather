@@ -1,49 +1,14 @@
 /** Sparse-profile helpers (#403 Part B).
  *
  *  Since #1059 the server prunes every save against the profile's resolved
- *  template / code default, and the settings page sends advisory params whole:
- *  `pruneAdvisoryParams` is kept for its tests only. `pruneEngineMethod` and
- *  `renameExtentParams` are still used.
+ *  template / code default, and the settings page sends advisory params whole,
+ *  so the client-side advisory-param pruning that lived here is gone (it pruned
+ *  against the catalog alone, which is wrong under a template that differs).
  *
- *  We persist only what differs from the default: on save the settings page drops
- *  any advisory param or engine method equal to its default. Absence resolves to
- *  the same default server-side (advisory params via
- *  `evaluate_all`'s `{**catalog_defaults, **user_params}` merge; engine methods
- *  via `ENGINE_METHOD_DEFAULTS`), so pruning is lossless for grading and lets an
- *  already-dense profile shrink. These are pure so they can be unit-tested away
- *  from the DOM. */
-
-import type { AdvisoryCatalogEntry } from '../types/advisories';
-
-/** Lookup of catalog default keyed `advisoryId:paramKey`. */
-export function buildParamDefaults(catalog: AdvisoryCatalogEntry[]): Map<string, number> {
-  const m = new Map<string, number>();
-  for (const entry of catalog) {
-    for (const p of entry.parameters) m.set(`${entry.id}:${p.key}`, p.default);
-  }
-  return m;
-}
-
-/** Drop any advisory param whose value equals the catalog default. Params with no
- *  catalog default (unknown key) are kept. Enable flags are NOT touched here —
- *  they are deliberately never sparsified (#402: `fronts` false equals the catalog
- *  default yet is a meaningful override). */
-export function pruneAdvisoryParams(
-  rawParams: Record<string, Record<string, number>>,
-  paramDefaults: Map<string, number>,
-): Record<string, Record<string, number>> {
-  const out: Record<string, Record<string, number>> = {};
-  for (const advId of Object.keys(rawParams)) {
-    for (const key of Object.keys(rawParams[advId])) {
-      const val = rawParams[advId][key];
-      const dflt = paramDefaults.get(`${advId}:${key}`);
-      if (dflt !== undefined && val === dflt) continue;  // equals default → prune
-      if (!out[advId]) out[advId] = {};
-      out[advId][key] = val;
-    }
-  }
-  return out;
-}
+ *  What remains: on save the settings page maps an engine method equal to its
+ *  default to null, which resolves to the same default server-side
+ *  (`ENGINE_METHOD_DEFAULTS`), and renames pre-#571 extent keys on load. Both are
+ *  pure so they can be unit-tested away from the DOM. */
 
 /** Map an engine method to `null` ("follow the default") when it equals its
  *  declared default, else return it unchanged. Sent as an explicit null so the
@@ -120,8 +85,8 @@ const SECONDARY: Record<string, Set<string>> = {
  *  Run this on load, before rendering: a profile the server has not migrated yet
  *  (or one restored from a stale client cache) would otherwise show the pilot
  *  their tuning missing while the old key sat in the payload doing nothing.
- *  `pruneAdvisoryParams` cannot help — it deliberately KEEPS any key it cannot
- *  prove is a default, so an unknown key lingers forever.
+ *  Server-side pruning cannot help: it keeps any key it cannot prove is a
+ *  default, so an unknown key lingers forever.
  *
  *  Pure: returns a new object, never mutates. A value already under the new key
  *  wins and the old key is dropped. */

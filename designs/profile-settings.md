@@ -27,7 +27,8 @@ Two keys break "later wins":
 - **`advisory_models`** has no default. Absent = advisories grade on every briefing
   model (`tasks/advise._compute_advisory_model_names`). Present = the settings toggle
   "Use a different set of models for advisories" is on; stored even when equal to
-  `models`, never pruned. No separate flag.
+  `models`, never pruned. No separate flag. The settings page refuses to save the
+  toggle on with no box ticked (that would encode `null` and reload with it off).
 - **`advisories.enabled`** comes from the stored profile only (out of scope for the
   live link: `fronts: false` equals the catalog default yet is an opt-out, #402).
   Seeding / reset copy the template's enable map once (`template_seed_settings`).
@@ -67,10 +68,14 @@ differs. `pruneEngineMethod` stays (harmless: the server would prune the same).
 `_prepare_refresh` writes `resolved_settings.json` into each pack
 (`write_resolved_settings`): `values`, `sources`, `profile_id`, `template_key`,
 `template_hash` (sha256/16 of the templates file), `code_commit` (`WB_GIT_COMMIT`,
-else `git rev-parse`, else null: the Docker image carries no `.git`). A persisting
-advisory recalc rewrites it, since it re-grades `route_advisories.json` with the
-current profile. Old briefings are not re-graded. `eval_workbench/rerun.pack_profile_kwargs`
-feeds the record's enable map, params and engine methods to reruns.
+else `git rev-parse`, else null: the Docker image carries no `.git`), `written_at`,
+and `written_by`: `refresh`, or `recalculate_advisories` when a persisting advisory
+recalc rewrites it (it re-grades `route_advisories.json` with the current profile,
+while the pack's cross-section and digest keep the refresh's settings). Old
+briefings are not re-graded. A failed write never fails a refresh but logs at error
+level. `eval_workbench/rerun.pack_profile_kwargs` feeds the record's enable map,
+params and engine methods to reruns, and logs a warning when a pack has no record
+(expected only for packs before #1059) instead of silently using current defaults.
 
 ## Migration 125
 

@@ -669,6 +669,7 @@
   "settings.adv.previewSubtitle": "Using your most recent briefing ({route}). Nothing is saved.",
   "settings.adv.previewNoChanges": "No advisory ratings change vs your saved settings.",
   "settings.selectOneModel": "Select at least one forecast model.",
+  "settings.selectOneAdvisoryModel": "Select at least one advisory model, or turn off the separate advisory models.",
   "settings.profileCreated": "Profile \"{name}\" created.",
   "settings.profileDuplicated": "Profile duplicated as \"{name}\".",
   "settings.profileRenamed": "Profile renamed to \"{name}\".",

@@ -1769,8 +1769,15 @@ def _resolve_equipage(db, flight):
     return AircraftEquipage()
 
 
-def _write_pack_resolved_settings(pack_path: Path, profile_ctx) -> None:
-    """Write ``resolved_settings.json`` for a pack (#1059). Never fails a refresh."""
+def _write_pack_resolved_settings(pack_path: Path, profile_ctx, *, written_by: str) -> None:
+    """Write ``resolved_settings.json`` for a pack (#1059). Never fails a refresh.
+
+    *written_by* (``"refresh"`` or ``"recalculate_advisories"``) tells the two
+    apart: a recalculation re-grades ``route_advisories.json`` with the profile
+    as it is now, while the pack's other artifacts keep the refresh's settings.
+    A failed write is logged as an error: without the record the eval re-run
+    grades this pack with whatever the defaults are later.
+    """
     from weatherbrief.analysis.advisories.profile_defaults import write_resolved_settings
 
     try:
@@ -1778,9 +1785,14 @@ def _write_pack_resolved_settings(pack_path: Path, profile_ctx) -> None:
             pack_path, profile_ctx.resolved,
             profile_id=profile_ctx.profile_id,
             written_at=datetime.now(tz=timezone.utc).isoformat(),
+            written_by=written_by,
         )
     except Exception:
-        logger.warning("resolved_settings.json write failed for %s", pack_path, exc_info=True)
+        logger.error(
+            "resolved_settings.json write failed for %s (profile %s): eval re-runs of "
+            "this pack will grade with later defaults", pack_path, profile_ctx.profile_id,
+            exc_info=True,
+        )
 
 
 def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privileged=False, as_of_time=None):
@@ -1842,7 +1854,7 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
         profile_ctx = load_profile_context(db, flight.profile_id, user_id)
         profile_settings = profile_ctx.settings
         profile_name_for_digest = profile_ctx.name
-        _write_pack_resolved_settings(pack_path, profile_ctx)
+        _write_pack_resolved_settings(pack_path, profile_ctx, written_by="refresh")
 
         profile_models = profile_settings.get("models")
         if profile_models:
@@ -4493,7 +4505,10 @@ def recalculate_advisories(
         # as it is now: keep the pack's settings record in step (#1059).
         from weatherbrief.api.profiles import load_profile_context
 
-        _write_pack_resolved_settings(pack_dir, load_profile_context(db, flight.profile_id, user_id))
+        _write_pack_resolved_settings(
+            pack_dir, load_profile_context(db, flight.profile_id, user_id),
+            written_by="recalculate_advisories",
+        )
 
     return RecalculateAdvisoriesResponse(
         manifest=advisory_result.manifest,
