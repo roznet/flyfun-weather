@@ -69,7 +69,9 @@ def current_user_id_short(request: Request) -> str:
     try:
         # Every argument is passed explicitly: no ``Depends`` default leaks in.
         user_id = current_user_id(request, db)
-        # Persist what get_db would have committed (an API token's last_used_at).
+        # Commit as get_db would. Since flyfun-common 0.6.14 the token's
+        # last_used_at is no longer in this session (the library stamps it on
+        # its own connection); this just ends the auth read cleanly.
         db.commit()
     except Exception:
         db.rollback()

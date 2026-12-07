@@ -139,7 +139,8 @@ def _add_api_token(engine, raw: str, *, revoked: bool) -> None:
 
 
 def test_api_token_use_is_committed(app, engine):
-    """``get_db`` committed the token's last_used_at; the owned session must too."""
+    """Using an API token stamps its last_used_at (flyfun-common 0.6.14 commits
+    it on its own connection, not in the owned session)."""
     _add_api_token(engine, "ff_zz-live", revoked=False)
     response = _client(app).get(
         "/api/observed/status", headers={"Authorization": "Bearer ff_zz-live"},
