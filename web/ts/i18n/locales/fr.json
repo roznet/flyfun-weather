@@ -599,6 +599,8 @@
   "settings.enterDuplicateName": "Saisissez le nom du duplicata :",
   "settings.enterNewName": "Saisissez le nouveau nom :",
   "settings.saved": "Paramètres enregistrés.",
+  "settings.saving": "Enregistrement…",
+  "settings.savedButton": "Enregistré ✓",
   "settings.failedSave": "Échec de l'enregistrement : {error}",
   "settings.configured": "Configuré",
   "settings.notSet": "Non défini",

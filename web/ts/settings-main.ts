@@ -1779,6 +1779,7 @@ async function handleSave(): Promise<void> {
   const leadVal = parseInt((document.getElementById('input-default-departure-lead') as HTMLSelectElement)?.value ?? '2', 10);
   const selectedDepartureLead = (leadVal === 0 || leadVal === 1 ? leadVal : 2) as 0 | 1 | 2;
 
+  setSaveButtonState('saving');
   try {
     // Save profile settings
     if (activeProfileId) {
@@ -1866,7 +1867,9 @@ async function handleSave(): Promise<void> {
     }
 
     showStatus(t('settings.saved'));
+    setSaveButtonState('saved');
   } catch (err) {
+    setSaveButtonState('idle');
     // An unknown airport code is a fixable typo in one field, not a generic
     // save failure — name it at the field so the user can see which code was
     // rejected. #510 requires it never be silently dropped, and a message that
@@ -1930,13 +1933,38 @@ function updateAutorouterStatus(hasCreds: boolean, mode: 'oauth' | 'password' = 
 
 // --- Status messages ---
 
+let statusTimer: ReturnType<typeof setTimeout> | undefined;
+
 function showStatus(message: string, isError = false): void {
   const el = document.getElementById('status-message');
   if (!el) return;
+  // A repeat save sets the same text: cancel the previous dismiss (it would hide
+  // this message early) and restart the fade-in so the update is visible.
+  clearTimeout(statusTimer);
+  el.className = 'status-message';
+  void el.offsetWidth;
   el.textContent = message;
   el.className = isError ? 'status-error visible' : 'status-success visible';
   if (!isError) {
-    setTimeout(() => { el.classList.remove('visible'); }, STATUS_DISMISS_MS);
+    statusTimer = setTimeout(() => { el.classList.remove('visible'); }, STATUS_DISMISS_MS);
+  }
+}
+
+const SAVED_BUTTON_MS = 2000;
+let saveButtonTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Feedback on the Save button itself: Saving… (disabled), then Saved ✓ briefly. */
+function setSaveButtonState(state: 'saving' | 'saved' | 'idle'): void {
+  const btn = document.querySelector<HTMLButtonElement>('#settings-form button[type="submit"]');
+  if (!btn) return;
+  clearTimeout(saveButtonTimer);
+  btn.disabled = state === 'saving';
+  btn.classList.toggle('btn-saved', state === 'saved');
+  btn.textContent = state === 'saving' ? t('settings.saving')
+    : state === 'saved' ? t('settings.savedButton')
+    : t('page.settings.save');
+  if (state === 'saved') {
+    saveButtonTimer = setTimeout(() => setSaveButtonState('idle'), SAVED_BUTTON_MS);
   }
 }
 

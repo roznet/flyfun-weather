@@ -189,6 +189,7 @@ a:hover { text-decoration: underline; }
 }
 .btn-primary:hover { background: var(--primary-hover); }
 .btn-primary:disabled { background: #93b4f0; cursor: not-allowed; }
+.btn-primary.btn-saved { background: var(--green); transition: background 0.3s; }
 
 .btn-danger {
   background: transparent;

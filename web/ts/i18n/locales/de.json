@@ -599,6 +599,8 @@
   "settings.enterDuplicateName": "Namen für das Duplikat eingeben:",
   "settings.enterNewName": "Neuen Namen eingeben:",
   "settings.saved": "Einstellungen gespeichert.",
+  "settings.saving": "Speichern…",
+  "settings.savedButton": "Gespeichert ✓",
   "settings.failedSave": "Speichern fehlgeschlagen: {error}",
   "settings.configured": "Konfiguriert",
   "settings.notSet": "Nicht gesetzt",

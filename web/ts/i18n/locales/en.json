@@ -682,6 +682,8 @@
   "settings.enterDuplicateName": "Enter name for the duplicate:",
   "settings.enterNewName": "Enter new name:",
   "settings.saved": "Settings saved.",
+  "settings.saving": "Saving…",
+  "settings.savedButton": "Saved ✓",
   "settings.failedSave": "Failed to save: {error}",
   "settings.configured": "Configured",
   "settings.notSet": "Not set",
