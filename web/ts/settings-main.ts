@@ -1939,12 +1939,13 @@ function showStatus(message: string, isError = false): void {
   const el = document.getElementById('status-message');
   if (!el) return;
   // A repeat save sets the same text: cancel the previous dismiss (it would hide
-  // this message early) and restart the fade-in so the update is visible.
+  // this message early) and hide-then-show so the fade-in replays. Keep the
+  // `status-message` class: it is what hides the banner once `visible` goes.
   clearTimeout(statusTimer);
   el.className = 'status-message';
   void el.offsetWidth;
   el.textContent = message;
-  el.className = isError ? 'status-error visible' : 'status-success visible';
+  el.className = `status-message ${isError ? 'status-error' : 'status-success'} visible`;
   if (!isError) {
     statusTimer = setTimeout(() => { el.classList.remove('visible'); }, STATUS_DISMISS_MS);
   }

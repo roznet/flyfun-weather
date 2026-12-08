@@ -2993,7 +2993,8 @@ html {
 .model-checkboxes { gap: 1.5rem; margin-bottom: 0; flex-wrap: wrap; }
 .btn-inline-clear { display: none; margin-left: 0.5rem; font-size: 0.75rem; padding: 0.2rem 0.5rem; }
 .status-message { display: none; }
-.status-message.visible { display: block; }
+.status-message.visible { display: block; animation: status-fade-in 0.4s ease-out; }
+@keyframes status-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* --- Settings tabs --- */
 
