@@ -10163,3 +10163,14 @@ button.ac-near:hover { color: var(--primary); }
 .debrief-details summary { cursor: pointer; color: var(--text-muted); }
 .debrief-details ul { margin: 6px 0 0; padding-left: 18px; }
 .debrief-details li { margin: 4px 0; }
+
+/* Quick debrief on the flights list (#1062) */
+.debrief-quick.busy { opacity: 0.6; pointer-events: none; }
+.debrief-quick-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.debrief-quick-link { font-size: 0.85rem; }

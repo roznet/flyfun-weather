@@ -85,6 +85,52 @@ import Foundation
         #expect(vm.decision == .flown)
     }
 
+    // MARK: - Monitor only and the list's quick debrief (#1062)
+
+    @Test func monitorOnlyStoresMonitoringWithNoReasons() async {
+        let mock = MockBriefingRepository()
+        mock.debriefReportResult = .success(report)
+        let vm = DebriefSectionViewModel(flightId: "ZZ-flt", debrief: nil, taxonomy: .bundledBaseline,
+                                         repository: mock, report: report)
+        #expect(vm.offered == [.flown, .cancelled, .monitoring])
+        await vm.choose(.monitoring)
+        #expect(mock.upsertedDebriefs.map(\.decision) == ["monitoring"])
+        #expect(mock.upsertedDebriefs.first?.reasons.isEmpty == true)
+        #expect(mock.upsertedDebriefs.first?.form == "questions")
+        #expect(vm.decision == .monitoring)
+        #expect(vm.didSave)
+    }
+
+    @Test func quickDebriefOffersFlownOnlyOncePast() {
+        #expect(DebriefSectionViewModel.Decision.offered(isPast: true) == [.flown, .cancelled, .monitoring])
+        #expect(DebriefSectionViewModel.Decision.offered(isPast: false) == [.cancelled, .monitoring])
+    }
+
+    @Test func quickDebriefWithoutAReportSavesAReasonAndAsksForNoReport() async {
+        let mock = MockBriefingRepository()  // debriefReport unstubbed: a call would fail
+        let vm = DebriefSectionViewModel(flightId: "ZZ-flt", debrief: nil, taxonomy: .bundledBaseline,
+                                         repository: mock, offered: DebriefSectionViewModel.Decision.offered(isPast: false))
+        await vm.toggleReason("ICE")
+        #expect(mock.upsertedDebriefs.last?.decision == "cancelled")
+        #expect(mock.upsertedDebriefs.last?.reasons == ["ICE"])
+        #expect(vm.errorMessage == nil)
+        #expect(vm.report == nil)
+    }
+
+    @Test func aNoteOnAnOldFormFlownDebriefKeepsItsOutcomes() async {
+        let mock = MockBriefingRepository()
+        let legacy = DebriefResponse(flightId: "ZZ-flt", decision: "flown", reasons: [], outcomes: ["ICE": "worse"],
+                                     note: nil, form: "legacy", createdAt: "2026-11-20T12:00:00Z",
+                                     updatedAt: "2026-11-20T12:00:00Z")
+        let vm = DebriefSectionViewModel(flightId: "ZZ-flt", debrief: legacy, taxonomy: .bundledBaseline,
+                                         repository: mock)
+        vm.note = "bumpy"
+        await vm.saveNote()
+        #expect(mock.upsertedDebriefs.last?.form == "legacy")
+        #expect(mock.upsertedDebriefs.last?.outcomes == ["ICE": "worse"])
+        #expect(mock.upsertedDebriefs.last?.note == "bumpy")
+    }
+
     @Test func anOptionTapAnswersAndASecondTapClears() async {
         let mock = MockBriefingRepository()
         let r = report

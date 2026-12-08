@@ -274,7 +274,7 @@ final class BriefingViewModel {
         // Once per open, like the flight-day default: questions still open
         // land the pilot on them. A deep link that moved off Advisory wins.
         if selectedTab == .advisory, section.questions.contains(where: { $0.answer == nil }),
-           section.decision != .cancelled {
+           section.decision == nil || section.decision == .flown {
             selectedTab = .observed
         }
     }

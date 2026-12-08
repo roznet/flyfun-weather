@@ -6,9 +6,14 @@ import OSLog
 /// sends the pilot's taps back, and swaps in what the server returns.
 ///
 /// Reading order (web twin: `web/ts/components/debrief-section.ts`): the
-/// headline, the flown / cancelled tap, then either the report's questions
-/// (one-tap options, the "I changed level or route" toggle) or the cancel
-/// reasons, a short note, and the report's detail lines folded.
+/// headline, the flown / cancelled / monitor only tap, then either the
+/// report's questions (one-tap options, the "I changed level or route"
+/// toggle), the cancel reasons, or (monitor only, #1062) nothing but a short
+/// note, and the report's detail lines folded.
+///
+/// The flight list's quick debrief (#1062, `QuickDebriefSheet`) drives the
+/// same model with no report: it offers fewer decisions before departure and
+/// never asks for the report.
 ///
 /// Nothing is decided here: which questions are asked, their wording and the
 /// options all come from the report. The only local state is a toggle ticked
@@ -29,13 +34,21 @@ final class DebriefSectionViewModel {
     /// the answer.
     private(set) var pendingAvoided: [String: Bool] = [:]
     var note: String
+    /// Something was saved since this model was made (the list reloads on
+    /// closing the quick debrief).
+    private(set) var didSave = false
     /// Called after each save with the stored debrief (the briefing card and
     /// the flight list re-sync from it).
     var onSaved: (@MainActor (DebriefResponse?) -> Void)?
 
+    /// The decisions offered, in order (`Decision.offered(isPast:)`).
+    let offered: [Decision]
+
     init(flightId: String, debrief: DebriefResponse?, taxonomy: DebriefTaxonomy,
-         repository: any BriefingRepository, report: DebriefReport? = nil) {
+         repository: any BriefingRepository, report: DebriefReport? = nil,
+         offered: [Decision] = Decision.allCases) {
         self.flightId = flightId
+        self.offered = offered
         self.debrief = debrief
         self.taxonomy = taxonomy
         self.repository = repository
@@ -43,16 +56,21 @@ final class DebriefSectionViewModel {
         self.note = debrief?.note ?? ""
     }
 
-    enum Decision: String { case flown, cancelled }
+    enum Decision: String, CaseIterable {
+        case flown, cancelled, monitoring
+
+        /// The decisions the flight list's quick debrief offers (#1062): all
+        /// three once the flight is past; before departure only cancelled and
+        /// monitor only, which a pilot knows ahead.
+        static func offered(isPast: Bool) -> [Decision] {
+            isPast ? allCases : [.cancelled, .monitoring]
+        }
+    }
 
     /// The stored debrief's decision, else flown once any question has an
-    /// answer (answering stores the flight as flown). Monitoring shows neither.
+    /// answer (answering stores the flight as flown).
     var decision: Decision? {
-        switch debrief?.decision {
-        case "flown": return .flown
-        case "cancelled": return .cancelled
-        default: break
-        }
+        if let stored = debrief?.decision, let d = Decision(rawValue: stored) { return d }
         if report?.questions.contains(where: { $0.answer != nil }) == true { return .flown }
         return nil
     }
@@ -124,16 +142,24 @@ final class DebriefSectionViewModel {
         errorMessage = nil
         defer { isBusy = false }
         do {
-            let request = DebriefRequest(decision: decision.rawValue, reasons: reasons, outcomes: [:],
-                                         note: noteTooLong ? debrief?.note : trimmedNote, form: "questions")
+            // A note on an old-form flown debrief keeps its graded outcomes:
+            // the questions form would re-derive them from (absent) answers.
+            let keepLegacy = decision == .flown && debrief?.decision == "flown" && debrief?.form == "legacy"
+            let request = DebriefRequest(decision: decision.rawValue, reasons: reasons,
+                                         outcomes: keepLegacy ? (debrief?.outcomes ?? [:]) : [:],
+                                         note: noteTooLong ? debrief?.note : trimmedNote,
+                                         form: keepLegacy ? "legacy" : "questions")
             let saved = try await repository.upsertDebrief(flightId: flightId, request: request)
             debrief = saved
+            didSave = true
             onSaved?(saved)
         } catch {
             errorMessage = "Could not save. Check your connection and try again."
             Self.logger.error("Debrief save failed: \(error)")
             return
         }
+        // The list's quick debrief has no report to refresh.
+        guard report != nil else { return }
         // The report reads the decision: a cancelled flight asks nothing. The
         // decision is stored by now, so a failed refetch keeps the old report
         // instead of showing the save as failed.

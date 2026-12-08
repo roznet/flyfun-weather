@@ -92,6 +92,7 @@ import aero.flyfun.weather.model.FlightGroup
 import aero.flyfun.weather.model.FlightResponse
 import aero.flyfun.weather.model.FlightRole
 import aero.flyfun.weather.model.FlightSection
+import aero.flyfun.weather.model.rules.DebriefSectionRules
 import aero.flyfun.weather.ui.help.FeedbackSheet
 import aero.flyfun.weather.ui.theme.color
 import aero.flyfun.weather.viewmodel.FlightListViewModel
@@ -153,6 +154,7 @@ fun FlightListScreen(
     val uriHandler = LocalUriHandler.current
     var showMoveTripDialog by remember { mutableStateOf(false) }
     var showCreateTripDialog by remember { mutableStateOf(false) }
+    var quickDebriefFlight by remember { mutableStateOf<FlightResponse?>(null) }
     var newTripNameInput by remember { mutableStateOf("") }
 
     if (showFeedbackSheet && feedbackApiClient != null) {
@@ -480,6 +482,11 @@ fun FlightListScreen(
                                         }
                                     },
                                     onDeleteClick = { viewModel.deleteFlight(flight.id) },
+                                    onQuickDebriefClick = if (DebriefSectionRules.offersQuickDebrief(flight)) {
+                                        { quickDebriefFlight = flight }
+                                    } else {
+                                        null
+                                    },
                                     onTripBadgeClick = {
                                         flight.tripId?.let(onOpenTripClick)
                                     },
@@ -490,6 +497,21 @@ fun FlightListScreen(
                 }
             }
         }
+    }
+
+    quickDebriefFlight?.let { flight ->
+        QuickDebriefSheet(
+            flight = flight,
+            save = { request, onDone -> viewModel.saveQuickDebrief(flight.id, request, onDone) },
+            onOpenBriefing = {
+                quickDebriefFlight = null
+                onFlightClick(flight)
+            },
+            onClose = { saved ->
+                quickDebriefFlight = null
+                if (saved) viewModel.loadFlights()
+            },
+        )
     }
 
     if (showCreateTripDialog) {
@@ -664,6 +686,8 @@ private fun FlightRowCard(
     onShareClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onTripBadgeClick: () -> Unit,
+    /** Quick debrief (#1062), when the list offers one for this flight. */
+    onQuickDebriefClick: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val assessment = Assessment.fromWire(flight.latestAssessment)
@@ -854,6 +878,16 @@ private fun FlightRowCard(
                                     menuExpanded = false
                                     onDuplicateClick()
                                 },
+                            )
+                        }
+                        if (onQuickDebriefClick != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (flight.isPast()) "Debrief\u2026" else "Not Flying\u2026") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onQuickDebriefClick()
+                                },
+                                modifier = Modifier.testTag("quickDebriefMenuItem"),
                             )
                         }
                         DropdownMenuItem(

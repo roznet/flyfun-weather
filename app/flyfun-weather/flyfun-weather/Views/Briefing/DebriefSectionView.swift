@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The **Debrief** section (#1024), at the top of the Observed tab after the
-/// live window: the server's headline, the flown / cancelled tap, then the
-/// report's questions (or the cancel reasons), a note, and the detail lines
-/// folded. Every word but the chrome is the server's (#1023); the web twin is
+/// live window: the server's headline, the flown / cancelled / monitor only
+/// tap, then the report's questions (or the cancel reasons), a note, and the
+/// detail lines folded. Every word but the chrome is the server's (#1023); the web twin is
 /// `web/ts/components/debrief-section.ts`.
 struct DebriefSectionView: View {
     @Bindable var viewModel: DebriefSectionViewModel
@@ -21,14 +21,17 @@ struct DebriefSectionView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("debriefHeadline")
             }
-            decisionRow
+            DebriefDecisionRow(viewModel: viewModel)
             switch viewModel.decision {
             case .flown:
                 questions
-                noteField
+                DebriefNoteField(viewModel: viewModel)
             case .cancelled:
-                reasons
-                noteField
+                DebriefReasons(viewModel: viewModel)
+                DebriefNoteField(viewModel: viewModel)
+            case .monitoring:
+                DebriefMonitoringNote()
+                DebriefNoteField(viewModel: viewModel)
             case nil:
                 EmptyView()
             }
@@ -68,28 +71,6 @@ struct DebriefSectionView: View {
         .accessibilityIdentifier("debriefSection")
     }
 
-    private var decisionRow: some View {
-        HStack(spacing: Theme.spacingS) {
-            decisionButton(.flown, "I flew it", id: "debriefFlown")
-            decisionButton(.cancelled, "I cancelled", id: "debriefCancelled")
-        }
-    }
-
-    private func decisionButton(_ decision: DebriefSectionViewModel.Decision, _ title: String, id: String) -> some View {
-        let selected = viewModel.decision == decision
-        return Button {
-            Task { await viewModel.choose(decision) }
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .tint(selected ? Theme.primary : .gray)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier(id)
-    }
-
     @ViewBuilder
     private var questions: some View {
         if viewModel.questions.isEmpty {
@@ -125,8 +106,49 @@ struct DebriefSectionView: View {
             .accessibilityIdentifier("debriefQuestion-\(question.id)")
         }
     }
+}
 
-    private var reasons: some View {
+/// The decision chips, for the decisions the model offers. Shared by the
+/// section and the flight list's quick debrief (#1062).
+struct DebriefDecisionRow: View {
+    let viewModel: DebriefSectionViewModel
+
+    var body: some View {
+        HStack(spacing: Theme.spacingS) {
+            ForEach(viewModel.offered, id: \.self) { decision in
+                button(decision)
+            }
+        }
+    }
+
+    private func button(_ decision: DebriefSectionViewModel.Decision) -> some View {
+        let (title, id): (String, String) = switch decision {
+        case .flown: ("I flew it", "debriefFlown")
+        case .cancelled: ("I cancelled", "debriefCancelled")
+        case .monitoring: ("Monitor only", "debriefMonitoring")
+        }
+        let selected = viewModel.decision == decision
+        return Button {
+            Task { await viewModel.choose(decision) }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(selected ? Theme.primary : .gray)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// The cancel reasons as one-tap chips, in taxonomy order.
+struct DebriefReasons: View {
+    let viewModel: DebriefSectionViewModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacingS) {
             Text("What made you cancel?")
                 .font(.subheadline)
@@ -138,8 +160,24 @@ struct DebriefSectionView: View {
             }
         }
     }
+}
 
-    private var noteField: some View {
+/// What a monitor-only flight shows in place of questions or reasons (#1062).
+struct DebriefMonitoringNote: View {
+    var body: some View {
+        Text("Set up to watch the weather, not to fly. It stays out of the flown and cancelled stats.")
+            .font(.subheadline)
+            .foregroundStyle(Theme.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("debriefMonitoringNote")
+    }
+}
+
+/// The one note per debrief, saved with the decision.
+struct DebriefNoteField: View {
+    @Bindable var viewModel: DebriefSectionViewModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacingXS) {
             TextField("Anything else? (optional)", text: $viewModel.note, axis: .vertical)
                 .lineLimit(2...4)

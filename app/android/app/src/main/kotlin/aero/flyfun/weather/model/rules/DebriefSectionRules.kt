@@ -4,8 +4,10 @@ import aero.flyfun.weather.model.AppClock
 import aero.flyfun.weather.model.DebriefAnswerItem
 import aero.flyfun.weather.model.DebriefQuestion
 import aero.flyfun.weather.model.DebriefReport
+import aero.flyfun.weather.model.DebriefRequest
 import aero.flyfun.weather.model.DebriefResponse
 import aero.flyfun.weather.model.FlightResponse
+import aero.flyfun.weather.model.FlightSection
 
 /**
  * The Debrief section (#1024): layout decisions only. Which questions are asked, their wording
@@ -13,7 +15,46 @@ import aero.flyfun.weather.model.FlightResponse
  * Twins: web `components/debrief-section.ts`, iOS `DebriefSectionViewModel`.
  */
 object DebriefSectionRules {
-    enum class Decision(val wire: String) { FLOWN("flown"), CANCELLED("cancelled") }
+    enum class Decision(val wire: String, val label: String, val tag: String) {
+        FLOWN("flown", "I flew it", "debriefFlown"),
+        CANCELLED("cancelled", "I cancelled", "debriefCancelled"),
+        MONITORING("monitoring", "Monitor only", "debriefMonitoring"),
+    }
+
+    /**
+     * The decisions offered, in order (#1062): all three in the section and on a past flight;
+     * before departure the list's quick debrief offers only cancelled and monitor only, which a
+     * pilot knows ahead.
+     */
+    fun offered(isPast: Boolean): List<Decision> =
+        if (isPast) Decision.entries else listOf(Decision.CANCELLED, Decision.MONITORING)
+
+    /**
+     * The list offers a quick debrief (#1062): owner only; before departure, or a recent past
+     * flight, or one whose report still has open questions. Twins: web `flights-ui.ts`, iOS
+     * `FlightResponse.offersQuickDebrief`.
+     */
+    fun offersQuickDebrief(flight: FlightResponse, nowEpochMs: Long = AppClock.nowMs()): Boolean {
+        if (!flight.isEditable) return false
+        return !flight.isPast(nowEpochMs) || flight.flightSection == FlightSection.RECENT || flight.questionsOpen > 0
+    }
+
+    const val MONITORING_NOTE =
+        "Set up to watch the weather, not to fly. It stays out of the flown and cancelled stats."
+
+    /**
+     * The body of a decision save. A note on an old-form flown debrief keeps its graded outcomes:
+     * the questions form would re-derive them from (absent) answers.
+     */
+    fun request(decision: Decision, reasons: List<String>, note: String?, stored: DebriefResponse?): DebriefRequest {
+        val trimmed = note?.trim()?.takeIf { it.isNotEmpty() }
+        val keepLegacy = decision == Decision.FLOWN && stored?.decision == "flown" && stored.form == "legacy"
+        return if (keepLegacy) {
+            DebriefRequest(decision = decision.wire, reasons = reasons, outcomes = stored!!.outcomes, note = trimmed, form = "legacy")
+        } else {
+            DebriefRequest(decision = decision.wire, reasons = reasons, note = trimmed)
+        }
+    }
 
     /**
      * Cancel reasons, in the server's taxonomy order with its labels (`debriefs/taxonomy.py`
@@ -33,10 +74,11 @@ object DebriefSectionRules {
 
     const val NOTE_MAX_LENGTH = 300
 
-    /** The stored decision, else flown once any question has an answer; monitoring shows neither. */
+    /** The stored decision, else flown once any question has an answer. */
     fun decision(debrief: DebriefResponse?, report: DebriefReport?): Decision? = when (debrief?.decision) {
         "flown" -> Decision.FLOWN
         "cancelled" -> Decision.CANCELLED
+        "monitoring" -> Decision.MONITORING
         else -> if (report?.questions?.any { it.answer != null } == true) Decision.FLOWN else null
     }
 

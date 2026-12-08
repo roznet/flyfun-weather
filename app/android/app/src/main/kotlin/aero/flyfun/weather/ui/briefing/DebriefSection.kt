@@ -37,8 +37,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The **Debrief** section (#1024), at the top of the Observed tab after the live window: the
- * server's headline, the flown / cancelled tap, then the report's questions (or the cancel
- * reasons), a note, and the detail lines folded. Every word but the chrome is the server's
+ * server's headline, the flown / cancelled / monitor only tap, then the report's questions (or
+ * the cancel reasons), a note, and the detail lines folded. Every word but the chrome is the server's
  * (#1023). Twins: web `components/debrief-section.ts`, iOS `DebriefSectionView`.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -73,20 +73,15 @@ fun DebriefSection(viewModel: BriefingViewModel, modifier: Modifier = Modifier) 
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = decision == DebriefSectionRules.Decision.FLOWN,
-                    onClick = { viewModel.chooseDebriefDecision(DebriefSectionRules.Decision.FLOWN, note) },
-                    enabled = !busy,
-                    label = { Text("I flew it") },
-                    modifier = Modifier.testTag("debriefFlown"),
-                )
-                FilterChip(
-                    selected = decision == DebriefSectionRules.Decision.CANCELLED,
-                    onClick = { viewModel.chooseDebriefDecision(DebriefSectionRules.Decision.CANCELLED, note) },
-                    enabled = !busy,
-                    label = { Text("I cancelled") },
-                    modifier = Modifier.testTag("debriefCancelled"),
-                )
+                DebriefSectionRules.offered(isPast = true).forEach { d ->
+                    FilterChip(
+                        selected = decision == d,
+                        onClick = { viewModel.chooseDebriefDecision(d, note) },
+                        enabled = !busy,
+                        label = { Text(d.label) },
+                        modifier = Modifier.testTag(d.tag),
+                    )
+                }
             }
             when (decision) {
                 DebriefSectionRules.Decision.FLOWN -> {
@@ -100,26 +95,15 @@ fun DebriefSection(viewModel: BriefingViewModel, modifier: Modifier = Modifier) 
                     current.questions.forEach { q ->
                         DebriefQuestionBlock(q, pending, busy, viewModel)
                     }
-                    DebriefNote(note, { note = it }, busy, viewModel)
+                    DebriefNote(note, { note = it }, busy) { viewModel.saveDebriefNote(it) }
                 }
                 DebriefSectionRules.Decision.CANCELLED -> {
-                    Text("What made you cancel?", style = MaterialTheme.typography.bodyMedium)
-                    val chosen = debrief?.takeIf { it.decision == "cancelled" }?.reasons.orEmpty()
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        DebriefSectionRules.CANCEL_REASONS.forEach { (id, label) ->
-                            FilterChip(
-                                selected = id in chosen,
-                                onClick = { viewModel.toggleDebriefCancelReason(id, note) },
-                                enabled = !busy,
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("debriefReason-$id"),
-                            )
-                        }
-                    }
-                    DebriefNote(note, { note = it }, busy, viewModel)
+                    DebriefReasonChips(debrief, busy) { viewModel.toggleDebriefCancelReason(it, note) }
+                    DebriefNote(note, { note = it }, busy) { viewModel.saveDebriefNote(it) }
+                }
+                DebriefSectionRules.Decision.MONITORING -> {
+                    DebriefMonitoringNote()
+                    DebriefNote(note, { note = it }, busy) { viewModel.saveDebriefNote(it) }
                 }
                 null -> Unit
             }
@@ -176,8 +160,41 @@ private fun DebriefQuestionBlock(
     }
 }
 
+/** The cancel reasons as one-tap chips, in taxonomy order. Shared with the list's quick debrief. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DebriefNote(note: String, onNoteChange: (String) -> Unit, busy: Boolean, viewModel: BriefingViewModel) {
+internal fun DebriefReasonChips(debrief: DebriefResponse?, busy: Boolean, onToggle: (String) -> Unit) {
+    Text("What made you cancel?", style = MaterialTheme.typography.bodyMedium)
+    val chosen = debrief?.takeIf { it.decision == "cancelled" }?.reasons.orEmpty()
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        DebriefSectionRules.CANCEL_REASONS.forEach { (id, label) ->
+            FilterChip(
+                selected = id in chosen,
+                onClick = { onToggle(id) },
+                enabled = !busy,
+                label = { Text(label) },
+                modifier = Modifier.testTag("debriefReason-$id"),
+            )
+        }
+    }
+}
+
+/** What a monitor-only flight shows in place of questions or reasons (#1062). */
+@Composable
+internal fun DebriefMonitoringNote() {
+    Text(
+        DebriefSectionRules.MONITORING_NOTE,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("debriefMonitoringNote"),
+    )
+}
+
+@Composable
+internal fun DebriefNote(note: String, onNoteChange: (String) -> Unit, busy: Boolean, onSave: (String) -> Unit) {
     val tooLong = note.length > DebriefSectionRules.NOTE_MAX_LENGTH
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
@@ -196,7 +213,7 @@ private fun DebriefNote(note: String, onNoteChange: (String) -> Unit, busy: Bool
                 modifier = Modifier.weight(1f),
             )
             TextButton(
-                onClick = { viewModel.saveDebriefNote(note) },
+                onClick = { onSave(note) },
                 enabled = !busy && !tooLong,
                 modifier = Modifier.testTag("debriefNoteSave"),
             ) { Text("Save note") }

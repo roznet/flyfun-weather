@@ -1,10 +1,11 @@
 /** The Debrief section (#1024) at the top of the briefing page's Observed
  *  group, after the live window.
  *
- *  Reading order: the server's headline, the flown / cancelled tap, then
- *  either the report's questions (one-tap chips, the "I changed level or
- *  route" toggle, a short note) or the cancel reasons, and the report's
- *  detail lines folded. The recap and tick replay follow it on the page.
+ *  Reading order: the server's headline, the flown / cancelled / monitor
+ *  only tap, then either the report's questions (one-tap chips, the "I
+ *  changed level or route" toggle, a short note), the cancel reasons, or
+ *  (monitor only, #1062) just the note, and the report's detail lines
+ *  folded. The recap and tick replay follow it on the page.
  *
  *  Server-drawn (#1023): every word of the headline, lines, questions and
  *  option labels is the server's. The client only lays it out and sends the
@@ -14,7 +15,7 @@
  *  the taps to the API and re-renders from what the server returns.
  */
 
-import type { ConditionTagId, DebriefReport, DebriefResponse } from '../store/types';
+import type { ConditionTagId, DebriefDecision, DebriefReport, DebriefResponse } from '../store/types';
 import { ALL_TAGS, TAG_LABELS } from './debrief-taxonomy';
 import {
   fetchDebrief,
@@ -22,13 +23,14 @@ import {
   saveDebrief,
   saveDebriefAnswers,
   type DebriefAnswerRequest,
+  type DebriefRequest,
 } from '../adapters/debrief-adapter';
 import { escapeHtml } from '../utils';
 import { t } from '../i18n/i18n';
 
 export const NOTE_MAX_LEN = 300;
 
-export type SectionDecision = 'flown' | 'cancelled' | null;
+export type SectionDecision = DebriefDecision | null;
 
 export interface DebriefSectionState {
   report: DebriefReport | null;
@@ -43,11 +45,10 @@ export interface DebriefSectionState {
 }
 
 /** The decision the section shows: the stored debrief's, else flown when
- *  any question has an answer (answering stores the flight as flown). A
- *  monitoring flight shows neither tapped. */
+ *  any question has an answer (answering stores the flight as flown). */
 export function sectionDecision(state: Pick<DebriefSectionState, 'report' | 'debrief'>): SectionDecision {
   const d = state.debrief?.decision;
-  if (d === 'flown' || d === 'cancelled') return d;
+  if (d === 'flown' || d === 'cancelled' || d === 'monitoring') return d;
   if (state.report?.questions?.some((q) => q.answer)) return 'flown';
   return null;
 }
@@ -82,8 +83,24 @@ function questionsHtml(state: DebriefSectionState): string {
   }).join('');
 }
 
-function reasonsHtml(state: DebriefSectionState): string {
-  const chosen = new Set<ConditionTagId>(state.debrief?.decision === 'cancelled' ? state.debrief.reasons : []);
+/** The decision chips, in this order, for the decisions offered. Shared
+ *  with the flight list's quick debrief (`quick-debrief.ts`). */
+export const DECISION_LABEL_KEYS: Record<DebriefDecision, string> = {
+  flown: 'debriefSection.flown',
+  cancelled: 'debriefSection.cancelled',
+  monitoring: 'debriefSection.monitoring',
+};
+
+export function decisionButtonsHtml(current: SectionDecision, offered: readonly DebriefDecision[]): string {
+  const btn = (d: DebriefDecision) =>
+    `<button type="button" class="debrief-decision-btn${current === d ? ' active' : ''}" data-decision="${d}"`
+    + ` aria-pressed="${current === d}" data-testid="debrief-${d}">${escapeHtml(t(DECISION_LABEL_KEYS[d]))}</button>`;
+  return `<div class="debrief-decision">${offered.map(btn).join('')}</div>`;
+}
+
+/** The cancel reasons as one-tap chips, in taxonomy order. */
+export function reasonChipsHtml(debrief: DebriefResponse | null): string {
+  const chosen = new Set<ConditionTagId>(debrief?.decision === 'cancelled' ? debrief.reasons : []);
   const chips = ALL_TAGS.map((tag) => {
     const active = chosen.has(tag);
     return `<button type="button" class="debrief-chip${active ? ' active' : ''}" data-reason="${tag}"`
@@ -93,7 +110,34 @@ function reasonsHtml(state: DebriefSectionState): string {
     + `<div class="debrief-chips">${chips}</div>`;
 }
 
-function noteHtml(state: DebriefSectionState): string {
+/** The body of a decision save. A note on an old-form flown debrief keeps
+ *  its graded outcomes: the questions form would re-derive them from
+ *  (absent) answers. Shared with the list's quick debrief. */
+export function decisionRequest(
+  decision: DebriefDecision, reasons: ConditionTagId[], note: string | null, stored: DebriefResponse | null,
+): DebriefRequest {
+  const keepLegacy = decision === 'flown' && stored?.decision === 'flown' && stored.form === 'legacy';
+  return keepLegacy
+    ? { decision, reasons, outcomes: stored.outcomes, note, form: 'legacy' }
+    : { decision, reasons, note, form: 'questions' };
+}
+
+/** Every decision, as the section offers them. */
+export const ALL_DECISIONS: readonly DebriefDecision[] = ['flown', 'cancelled', 'monitoring'];
+
+/** The reasons after toggling ``tag`` on what ``debrief`` stores, in taxonomy order. */
+export function toggledReasons(debrief: DebriefResponse | null, tag: ConditionTagId): ConditionTagId[] {
+  const current = new Set(debrief?.decision === 'cancelled' ? debrief.reasons : []);
+  if (current.has(tag)) current.delete(tag); else current.add(tag);
+  return ALL_TAGS.filter((x) => current.has(x));
+}
+
+/** The line a monitor-only flight shows in place of questions or reasons. */
+export function monitoringHtml(): string {
+  return `<p class="debrief-empty" data-testid="debrief-monitoring-note">${escapeHtml(t('debriefSection.monitoringNote'))}</p>`;
+}
+
+export function noteHtml(state: Pick<DebriefSectionState, 'draftNote' | 'debrief'>): string {
   const note = state.draftNote ?? state.debrief?.note ?? '';
   return `<label class="debrief-note-label"><span>${escapeHtml(t('debriefSection.note'))}</span>`
     + `<textarea class="debrief-note" maxlength="${NOTE_MAX_LEN}" rows="2" data-testid="debrief-note">${escapeHtml(note)}</textarea></label>`
@@ -114,17 +158,15 @@ export function debriefSectionHtml(state: DebriefSectionState): string {
   if (!report) return '';
   const decision = sectionDecision(state);
   const headline = report.summary?.headline || report.message || '';
-  const btn = (d: 'flown' | 'cancelled', key: string) =>
-    `<button type="button" class="debrief-decision-btn${decision === d ? ' active' : ''}" data-decision="${d}"`
-    + ` aria-pressed="${decision === d}" data-testid="debrief-${d}">${escapeHtml(t(key))}</button>`;
   let body = '';
   if (decision === 'flown') body = questionsHtml(state) + noteHtml(state);
-  else if (decision === 'cancelled') body = reasonsHtml(state) + noteHtml(state);
+  else if (decision === 'cancelled') body = reasonChipsHtml(state.debrief) + noteHtml(state);
+  else if (decision === 'monitoring') body = monitoringHtml() + noteHtml(state);
   const error = state.error
     ? `<p class="debrief-error" role="alert" data-testid="debrief-error">${escapeHtml(state.error)}</p>` : '';
   return `<div class="debrief-section${state.busy ? ' busy' : ''}" data-testid="debrief-section">`
     + (headline ? `<p class="debrief-headline" data-testid="debrief-headline">${escapeHtml(headline)}</p>` : '')
-    + `<div class="debrief-decision">${btn('flown', 'debriefSection.flown')}${btn('cancelled', 'debriefSection.cancelled')}</div>`
+    + decisionButtonsHtml(decision, ALL_DECISIONS)
     + body + error + detailsHtml(report) + `</div>`;
 }
 
@@ -166,9 +208,9 @@ export function mountDebriefSection(
     return v ? v.slice(0, NOTE_MAX_LEN) : null;
   };
 
-  const saveDecision = (decision: 'flown' | 'cancelled', reasons: ConditionTagId[], note: string | null) =>
+  const saveDecision = (decision: DebriefDecision, reasons: ConditionTagId[], note: string | null) =>
     run(async () => {
-      state.debrief = await saveDebrief(flightId, { decision, reasons, note, form: 'questions' });
+      state.debrief = await saveDebrief(flightId, decisionRequest(decision, reasons, note, state.debrief));
       state.draftNote = null;
       onChanged?.(state.debrief);
       // The report reads the decision (a cancelled flight asks nothing). The
@@ -200,7 +242,7 @@ export function mountDebriefSection(
     const el = (ev.target as Element | null)?.closest<HTMLElement>('button');
     if (!el || state.busy) return;
     if (el.dataset.decision) {
-      const d = el.dataset.decision as 'flown' | 'cancelled';
+      const d = el.dataset.decision as DebriefDecision;
       if (d === sectionDecision(state)) return;
       // A note typed but not yet saved goes with the new decision.
       void saveDecision(d, [], noteValue() ?? state.debrief?.note ?? null);
@@ -210,10 +252,7 @@ export function mountDebriefSection(
       const same = q?.answer?.answer === el.dataset.answer;
       void answer({ question_id: qid, answer: same ? null : el.dataset.answer, avoided: avoidedFor(state, qid) });
     } else if (el.dataset.reason) {
-      const tag = el.dataset.reason as ConditionTagId;
-      const current = new Set(state.debrief?.decision === 'cancelled' ? state.debrief.reasons : []);
-      if (current.has(tag)) current.delete(tag); else current.add(tag);
-      void saveDecision('cancelled', ALL_TAGS.filter((x) => current.has(x)), noteValue());
+      void saveDecision('cancelled', toggledReasons(state.debrief, el.dataset.reason as ConditionTagId), noteValue());
     } else if (el.classList.contains('debrief-note-save')) {
       const decision = sectionDecision(state);
       if (!decision) return;

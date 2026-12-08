@@ -150,6 +150,14 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
         return openDebriefQuestions > 0 || (flightSection == .recent && !hasDebrief)
     }
 
+    /// The list offers a quick debrief (#1062): owner only; before departure
+    /// (cancelled / monitor only), or a recent past flight, or one whose
+    /// report still has open questions. Web twin: `flights-ui.ts`.
+    var offersQuickDebrief: Bool {
+        guard isEditable else { return false }
+        return !isPast || flightSection == .recent || openDebriefQuestions > 0
+    }
+
     /// Parsed departure date for display.
     var departureDate: Date? {
         ISO8601DateFormatter().date(from: departureTime)

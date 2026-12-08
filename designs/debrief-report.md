@@ -121,7 +121,8 @@ show in the app, they just never push.
 | `GET` | `/api/flights/{id}/debrief/summary` | `{debrief: {headline, questions_open, questions_answered, built_at} | null}` for agents |
 
 `/api/flights` carries flags only: `debrief_ready` (report row exists) and `questions_open`
-(asked minus answered), two queries for the whole list. `get_briefing` (ChatGPT action and MCP)
+(asked minus answered, and 0 once the stored decision is cancelled or monitoring, #1062), three
+queries for the whole list. `get_briefing` (ChatGPT action and MCP)
 carries `debrief` from the summary, owner only.
 
 ## Clients (#1024)
@@ -131,16 +132,17 @@ ended: web `components/debrief-section.ts` (briefing page, Observations group, a
 `#debrief`), iOS `DebriefSectionView` + `DebriefSectionViewModel`, Android `DebriefSection.kt`
 (top of the Observed tab, which the briefing opens on while questions are open).
 
-Reading order: headline; "I flew it" / "I cancelled"; flown shows the report's questions as
-one-tap chips (re-tap clears) with "I changed level or route to stay out of it" on avoidable
-ones, cancelled shows the reason chips; one note per debrief (300 chars, saved with the
+Reading order: headline; "I flew it" / "I cancelled" / "Monitor only" (#1062); flown shows the
+report's questions as one-tap chips (re-tap clears) with "I changed level or route to stay out
+of it" on avoidable ones, cancelled shows the reason chips, monitor only shows one line and the
+note; one note per debrief (300 chars, saved with the
 decision, not per answer); the summary lines folded under Details; then the existing recap.
 
 The clients decide nothing: questions, wording and options come from the report. A decision
 tap `PUT /debrief` with `form: "questions"` then refetches the report (cancelled asks nothing).
 An answer `PUT /debrief/answers` with one item and swaps in the returned report. The only local
 state is an "avoided" tick before its question has an answer (sent with the answer) and the
-note being typed. Monitoring flights get no decision chips. A `type: "debrief"` push opens the
+note being typed. A `type: "debrief"` push opens the
 section (iOS and Android treat it as an Observed push).
 
 ## Gotchas

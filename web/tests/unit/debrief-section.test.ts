@@ -84,8 +84,19 @@ describe('debrief section', () => {
     expect(html).toContain('class="debrief-chip active" data-reason="ICE"');
   });
 
-  it('a monitoring flight shows neither tapped; no report draws nothing', () => {
-    expect(sectionDecision({ report: report(), debrief: debrief({ decision: 'monitoring' }) })).toBeNull();
+  it('offers monitor only; a monitoring flight shows the note, no questions or reasons (#1062)', () => {
+    expect(debriefSectionHtml(state())).toContain('data-testid="debrief-monitoring"');
+    const d = debrief({ decision: 'monitoring' });
+    expect(sectionDecision({ report: report(), debrief: d })).toBe('monitoring');
+    const html = debriefSectionHtml(state({ debrief: d }));
+    expect(html).toContain('class="debrief-decision-btn active" data-decision="monitoring"');
+    expect(html).toContain('data-testid="debrief-monitoring-note"');
+    expect(html).toContain('data-testid="debrief-note"');
+    expect(html).not.toContain('data-testid="debrief-question"');
+    expect(html).not.toContain('data-testid="debrief-reason"');
+  });
+
+  it('no report draws nothing', () => {
     expect(debriefSectionHtml(state({ report: null }))).toBe('');
   });
 
@@ -124,6 +135,17 @@ describe('debrief section saves', () => {
     click({ decision: 'cancelled' });
     await flush();
     expect(vi.mocked(saveDebrief).mock.calls.at(-1)?.[1]).toMatchObject({ decision: 'cancelled', note: 'typed' });
+  });
+
+  it('monitor only saves a monitoring decision with no reasons', async () => {
+    vi.mocked(saveDebrief).mockResolvedValue(debrief({ decision: 'monitoring' }));
+    vi.mocked(fetchDebriefReport).mockResolvedValue(report());
+    const { host, click } = stubHost('');
+    mountDebriefSection(host, 'f', { report: report(), debrief: null });
+    click({ decision: 'monitoring' });
+    await flush();
+    expect(vi.mocked(saveDebrief).mock.calls.at(-1)?.[1]).toEqual(
+      { decision: 'monitoring', reasons: [], note: null, form: 'questions' });
   });
 
   it('a failed report refetch after a stored decision is not shown as a failed save', async () => {
