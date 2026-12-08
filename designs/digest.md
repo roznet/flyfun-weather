@@ -164,7 +164,7 @@ Structured output with 6 fields (the per-hazard fields were consolidated into
 
 ### Long-Range Outlook (dual horizons)
 
-Beyond the **ECMWF GRIB horizon** (`ecmwf_grib_horizon_days()` — 168h → 7 days, read live from `fetch/freshness/registry.py:max_horizon`, *not* hard-coded) the high-resolution GRIB and ICON soundings no longer reach the flight date; only global models (ECMWF/GFS via Open-Meteo, GEM) remain. `is_long_range(snapshot)` (`snapshot.days_out > horizon`) flips the digest into a **trimmed, cheaper long-range regime**:
+Beyond the **ECMWF GRIB horizon** (`ecmwf_grib_horizon_days()` — 192h → 8 days since ECMWF order 28831 (2026-12-07; 168h → 7 before), read live from `fetch/freshness/registry.py:max_horizon`, *not* hard-coded) the high-resolution GRIB and ICON soundings no longer reach the flight date; only global models (ECMWF/GFS via Open-Meteo, GEM) remain. `is_long_range(snapshot)` (`snapshot.days_out > horizon`) flips the digest into a **trimmed, cheaper long-range regime**:
 
 - A distinct structured model, `LongRangeDigest`, replaces the GREEN/AMBER/RED verdict with a **soft tendency** — never a go/no-go. Fields: `outlook` (`TRENDING_SETTLED` / `MIXED_SIGNALS` / `TRENDING_UNSETTLED`), `outlook_reason`, `synoptic`, `model_agreement`, `trend`, `watch_items`. At this range confidence is driven by how well the remaining global models *agree*, not any single value — hence the explicit `model_agreement` field instead of an assessment.
 - A cheaper model + a different prompt: `briefer_node` picks `create_llm(config, longrange=…)` and the `briefer_longrange` prompt (`configs/weather_digest/prompts/briefer_longrange_v1.md`).
@@ -186,8 +186,8 @@ Beyond the **ECMWF GRIB horizon** (`ecmwf_grib_horizon_days()` — 168h → 7 da
 >    lead day both global models reach. A flight saved beyond this is allowed but
 >    **pending coverage** (`is_beyond_forecast_horizon` / `coverage_start_date`
 >    in `fetch/variables.py`); it briefs automatically once it crosses in.
-> 3. **Full-GRIB-briefing horizon = `ecmwf_grib_horizon_days()` (~7 days)** — the
->    outlook-regime boundary described in this section (168h ECMWF GRIB).
+> 3. **Full-GRIB-briefing horizon = `ecmwf_grib_horizon_days()` (~8 days)** — the
+>    outlook-regime boundary described in this section (192h ECMWF GRIB).
 >
 > This section's outlook boundary is #3. See the project memory note
 > "Long-range outlook + dual horizons" and "Pending-coverage future flights".

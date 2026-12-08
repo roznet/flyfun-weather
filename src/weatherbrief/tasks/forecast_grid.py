@@ -10,7 +10,9 @@ cross-check — the point of the map is the spread between models, so the limit
 is the last day on which at least two of them can still speak.
 
 Delivered ECMWF steps (00Z/12Z runs) are hourly to 90 h, 3-hourly to 144 h,
-then 6-hourly at 150/156/162/168, and stop dead at 168 h. With
+then 6-hourly at 150/156/.../192. The map stops at 168 h by choice: day 8 is
+delivered since ECMWF order 28831 (2026-12-07) and briefings use it, but the
+map's D+7 was left out (meteorology decision 95). With
 ``step = 24 * day + hour``, that puts the walls almost exactly on day
 boundaries:
 
@@ -21,7 +23,7 @@ Day   Steps (00Z run) GFS   ICON   ECMWF
 4     102 - 114       yes   yes    yes (3-hourly)
 5     126 - 138       yes   no     yes (3-hourly)
 6     150 - 162       yes   no     only 06/12/18Z land
-7     174+            yes   no     past the 168 h wall
+7     174+            yes   no     delivered, not on the map
 ===== =============== ===== ====== =========================
 
 ICON-EU's cloud-diag GRIB stops at 120 h. D+4's last sample is 114 h and D+5's
@@ -40,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 # ECMWF operational delivery (00Z/12Z runs). These two numbers are the facts;
 # everything below is derived from them, so that a change to the contract moves
 # the grid rather than silently leaving it sampling steps nobody delivers.
-ECMWF_MAX_STEP_H = 168        # hard wall — nothing beyond this exists
+ECMWF_MAX_STEP_H = 168        # the map's wall (ECMWF delivers to 192 h; decision 95)
 ECMWF_3H_MAX_STEP_H = 144     # hourly/3-hourly up to here, 6-hourly past it
 
 # Sample hours for a normal day, and for days past ECMWF's 3-hourly region.

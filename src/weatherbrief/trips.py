@@ -178,7 +178,7 @@ def _grib_horizon_days() -> int:
 
     Read from the freshness registry (the same source
     ``digest.llm_digest.ecmwf_grib_horizon_days`` uses) rather than hard-coded,
-    but degrading to 7 rather than raising: a trip summary must render even if
+    but degrading to 8 rather than raising: a trip summary must render even if
     the registry is unavailable, and this only shifts an advisory date by a day.
     """
     try:
@@ -186,7 +186,7 @@ def _grib_horizon_days() -> int:
 
         return int(max_horizon(ECMWF_GRIB_SOURCE).total_seconds() // 86400)
     except Exception:  # pragma: no cover - registry always present in practice
-        return 7
+        return 8
 
 
 def airport_ends(waypoints: list[str], route_name: str) -> tuple[str | None, str | None]:

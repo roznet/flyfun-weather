@@ -8855,3 +8855,26 @@ the aircraft's speed improves the match; it keeps the 3-inch edge and no
 kinetic heating, so its jet reports over-call (#1054). The gate
 to go further (display, then the card in shadow) is that IAR separates moderate
 from light reports better than SFIP without losing detection.
+
+## 95. ECMWF day 8: in briefings, not on the forecast map
+
+**Date:** 2026-12-08 · **Order:** ECMWF 28831, live from the 2026-12-07 18Z run
+
+ECMWF now delivers the 00/12Z runs to 192 h (they stopped at 168 h from the
+2026-04-22 amendment). The registry horizon (`_ECMWF_HORIZON` in
+`fetch/freshness/registry.py`) is 192 h for 00/12Z, so:
+
+- a D-8 flight gets the full briefing and digest; the trimmed long-range regime
+  starts at D-9 (`ecmwf_grib_horizon_days()` = 8);
+- the "high-resolution guidance first covers this flight from" date and the
+  trip "decidable" boundary move a day earlier;
+- a far-out from-scratch pack becomes ECMWF-eligible at about D-8.
+
+Briefing decode already read the horizon from the files on disk, so it used
+day 8 as soon as it arrived.
+
+**Not changed: the forecast map stays D+0..D+6** (`ECMWF_MAX_STEP_H = 168` in
+`tasks/forecast_grid.py`). D+7 would be a two-model (GFS + ECMWF) day at 06/12/18Z
+only, about 1/7 more snapshot rows per cycle, for a lead time where HRES skill is
+low. Revisit as its own change if pilots ask for it.
+

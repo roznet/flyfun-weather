@@ -456,7 +456,7 @@ class TestBuildDataStatusFromScratch:
         from weatherbrief.api.packs import _build_data_status
 
         # A 00z run: ECMWF direct and ICON-EU main runs reach their full
-        # horizon (168 h / 120 h) from it, whatever the hour the test runs.
+        # horizon (192 h / 120 h) from it, whatever the hour the test runs.
         init = datetime.now(timezone.utc).replace(
             hour=0, minute=0, second=0, microsecond=0,
         )
@@ -477,7 +477,7 @@ class TestBuildDataStatusFromScratch:
         assert not any(s.endswith(":openmeteo") for s in _SCRATCH_CANDIDATES.values())
 
     def test_in_horizon_empty_pack_is_actionable_full(self):
-        """D-5: GFS (16 d) + ECMWF direct (168 h) cover -> covering models
+        """D-5: GFS (16 d) + ECMWF direct (192 h) cover -> covering models
         marked stale -> the gate runs a full from-scratch refresh."""
         from weatherbrief.api.packs import decide_refresh
 
@@ -490,10 +490,10 @@ class TestBuildDataStatusFromScratch:
         assert decide_refresh(status, 5).mode == "full"
 
     def test_far_out_empty_pack_is_eligible_from_gfs_first(self):
-        """D-8: only GFS reaches it. ECMWF direct stops at 168 h, short of
+        """D-9: only GFS reaches it. ECMWF direct stops at 192 h, short of
         Open-Meteo's 10 d that this used to watch (#957), so ECMWF joins at
-        ~D-7."""
-        status = self._status(days_out=8)
+        ~D-8."""
+        status = self._status(days_out=9)
         eligible = {m for m, ms in status.models.items() if ms.covers_horizon}
         assert eligible == {"gfs"}
         assert status.stale_models == ["gfs"]

@@ -36,7 +36,7 @@ from weatherbrief.models import Diagnostic, ForecastSnapshot
 logger = logging.getLogger(__name__)
 
 # `_ECMWF_GRIB_SOURCE` is imported from the registry (see above): its horizon
-# (168h on the 00/12Z full-horizon cycles) is the boundary between the full
+# (192h on the 00/12Z full-horizon cycles) is the boundary between the full
 # short-range briefing and the trimmed long-range outlook.
 
 
@@ -93,7 +93,7 @@ class DigestState(TypedDict, total=False):
 
 
 def ecmwf_grib_horizon_days() -> int:
-    """Whole days the ECMWF GRIB feed reaches (168h → 7) — the regime boundary."""
+    """Whole days the ECMWF GRIB feed reaches (192h → 8) — the regime boundary."""
     return int(max_horizon(_ECMWF_GRIB_SOURCE).total_seconds() // 86400)
 
 

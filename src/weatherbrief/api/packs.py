@@ -923,9 +923,9 @@ _DIRECT_SOURCE_KEYS: dict[str, str] = {
 # permanently stuck at "no model covers" even after a model comes into range.
 # Each model's candidate is the GRIB source its slot is built from (#957), not
 # Open-Meteo's, which only a fallback reads now: gfs:noaa (16 d), ecmwf:direct
-# (168 h at 00/12z), icon_eu:dwd (120 h at 00/12z).  ECMWF's direct horizon is
+# (192 h at 00/12z), icon_eu:dwd (120 h at 00/12z).  ECMWF's direct horizon is
 # shorter than Open-Meteo's 10 d, so a far-out flight becomes eligible from
-# GFS first and from ECMWF only at ~7 d.  See ``_build_data_status``'
+# GFS first and from ECMWF only at ~8 d.  See ``_build_data_status``'
 # from-scratch branch.
 _SCRATCH_CANDIDATES: dict[str, str] = {
     "gfs": "gfs:noaa",

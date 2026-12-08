@@ -173,7 +173,7 @@ class TestDynamicFields:
             assert e.horizon_end > e.latest_init
 
     def test_horizon_end_uses_per_cycle_horizon(self, bootstrapped_store):
-        """ECMWF 00/12Z cycles reach 168h; 06/18Z reach 144h.  The catalog
+        """ECMWF 00/12Z cycles reach 192h; 06/18Z reach 144h.  The catalog
         must apply the correct per-cycle horizon to the observed init."""
         entries = {e.key: e for e in catalog.build(store=bootstrapped_store)}
         ecmwf = entries["ecmwf:direct"]
@@ -181,7 +181,7 @@ class TestDynamicFields:
         # Bootstrap picks the most-recent at-or-before-now cycle whose
         # delivery is due; for fixed_now=12:00, ECMWF latest delivered is
         # 06Z (next due at 18:40Z) — a short cut-off, 144h cycle.
-        assert delta.total_seconds() / 3600 in (144, 168)
+        assert delta.total_seconds() / 3600 in (144, 192)
 
     def test_marker_data_end_overrides_config_horizon(self):
         """When the provider reports an actual data_end_time shorter than
@@ -216,9 +216,9 @@ class TestDynamicFields:
         ))
         entries = {e.key: e for e in catalog.build(store=store, loop_interval_s=86400)}
         ecmwf = entries["ecmwf:direct"]
-        # 12Z is a 168h cycle for ECMWF; falls back to config.
+        # 12Z is a 192h cycle for ECMWF; falls back to config.
         delta = ecmwf.horizon_end - ecmwf.latest_init
-        assert delta.total_seconds() / 3600 == 168
+        assert delta.total_seconds() / 3600 == 192
 
 
 # ---------------------------------------------------------------------------

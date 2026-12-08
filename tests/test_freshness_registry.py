@@ -75,11 +75,13 @@ class TestNextCycleInitAfter:
 
 
 class TestRunHorizon:
-    def test_ecmwf_direct_00z_is_168h(self):
-        assert run_horizon("ecmwf:direct", _utc(2026, 5, 3, 0)) == timedelta(hours=168)
+    def test_ecmwf_direct_00z_is_192h(self):
+        # Day 8 since ECMWF order 28831 (live from the 2026-12-07 18Z run).
+        assert run_horizon("ecmwf:direct", _utc(2026, 5, 3, 0)) == timedelta(hours=192)
+        assert run_horizon("ecmwf:direct", _utc(2026, 5, 3, 12)) == timedelta(hours=192)
 
     def test_ecmwf_direct_06z_is_medium_only_144h(self):
-        # 06/18z are the short cut-off cycles and stop short of the 168h that
+        # 06/18z are the short cut-off cycles and stop short of the 192h that
         # 00/12z reach — but they do run to 144h, per the delivery manifest and
         # the files on disk.  Not 90h: that is where the hourly step cadence
         # ends, which is a different fact.
@@ -311,9 +313,9 @@ def test_each_source_has_sane_offsets(key):
 
 
 class TestMaxHorizon:
-    def test_ecmwf_direct_is_full_168h(self):
-        # 00/12Z reach 168h; the short cut-off 06/18Z reach 144h — max is 168h.
-        assert max_horizon("ecmwf:direct") == timedelta(hours=168)
+    def test_ecmwf_direct_is_full_192h(self):
+        # 00/12Z reach 192h; the short cut-off 06/18Z reach 144h — max is 192h.
+        assert max_horizon("ecmwf:direct") == timedelta(hours=192)
 
     def test_uniform_horizon_source(self):
         assert max_horizon("gfs:noaa") == timedelta(hours=384)

@@ -9,7 +9,7 @@ Each ``SourceConfig`` is keyed by ``"{model}:{source}"`` (e.g. ``"ecmwf:direct"`
 ``"gfs:openmeteo"``).  Cycles are UTC hours of day; ``delivery_offset`` is the
 expected wallclock lag from cycle init to data readiness.
 
-``run_horizon`` may differ per cycle (e.g. ECMWF 00/12 reach 168h; the short
+``run_horizon`` may differ per cycle (e.g. ECMWF 00/12 reach 192h; the short
 cut-off 06/18 cycles reach 144h; ICON-EU main cycles 120h vs intermediate 78h).
 Note that a cycle's *horizon* is not where its hourly step cadence ends — for
 ECMWF that is init+90h, after which the manifest thins to 3-hourly and then
@@ -228,12 +228,14 @@ class SourceConfig:
 # ---------------------------------------------------------------------------
 
 # ECMWF: empirically +6h27m–6h37m across 14 days; +6h40m gives 3min margin
-# and works for both long (00/12 = 168h) and medium-only (06/18) cycles.
+# and works for both long (00/12 = 192h) and medium-only (06/18) cycles.
 _ECMWF_OFFSET = timedelta(hours=6, minutes=40)
 # Horizon per cycle, read off the delivery manifest (``delivery_config.json``
-# keyed by cycle hour): 00/12z carry the long tail to 168h, 06/18z stop at
-# 144h.  Verified against the files actually on disk — the 2026-07-28 06z run
-# delivers a 144h step.
+# keyed by cycle hour): 00/12z carry the long tail to 192h (day 8, ECMWF order
+# 28831, live from the 2026-12-07 18z run; it was 168h from the 2026-04-22
+# amendment until then), 06/18z stop at 144h.  Verified against the files
+# actually on disk — the 2026-12-08 00z/12z runs deliver a 192h step, the
+# 2026-07-28 06z run a 144h step.
 #
 # This used to say 90h for 06/18z, reasoning from where the *hourly* step
 # cadence ends (init+90h, after which the manifest goes 3-hourly).  That is a
@@ -242,9 +244,9 @@ _ECMWF_OFFSET = timedelta(hours=6, minutes=40)
 # early.  Cadence and horizon are separate facts; don't re-derive one from the
 # other.
 _ECMWF_HORIZON: dict[int, timedelta] = {
-    0: timedelta(hours=168),
+    0: timedelta(hours=192),
     6: timedelta(hours=144),
-    12: timedelta(hours=168),
+    12: timedelta(hours=192),
     18: timedelta(hours=144),
 }
 
@@ -318,7 +320,7 @@ _OPERA_DELIVERY_OFFSET = timedelta(minutes=4)
 _EUMETSAT_DELIVERY_OFFSET = timedelta(minutes=5)
 
 
-# The full-resolution ECMWF GRIB feed. Its 168h horizon marks the boundary
+# The full-resolution ECMWF GRIB feed. Its 192h horizon marks the boundary
 # beyond which only global (Open-Meteo) models remain — used for the long-range
 # digest regime and the "full briefing from <date>" coverage milestone. Shared
 # so callers don't duplicate the registry key string.
@@ -343,7 +345,7 @@ SOURCE_REGISTRY: dict[str, SourceConfig] = {
             "Direct GRIB delivery from ECMWF via ECPDS. Provides the full "
             "25-level upper-air sounding (t, r, u, v, w, gh, cc, clwc, ciwc) "
             "plus cloud diagnostics over Europe + US. 00/12Z cycles reach "
-            "168h; the short cut-off 06/18Z cycles reach 144h. Beyond this "
+            "192h; the short cut-off 06/18Z cycles reach 144h. Beyond this "
             "horizon we fall back to ecmwf:openmeteo."
         ),
     ),
@@ -748,7 +750,7 @@ def run_horizon(source: str, init: datetime) -> timedelta:
 def max_horizon(source: str) -> timedelta:
     """Largest forecast horizon any cycle of ``source`` ever reaches.
 
-    For sources with a per-cycle horizon dict (e.g. ECMWF 00/12 = 168h vs
+    For sources with a per-cycle horizon dict (e.g. ECMWF 00/12 = 192h vs
     06/18 = 144h) this is the maximum; for uniform-horizon sources it is that
     single value.
     """
@@ -761,7 +763,7 @@ def next_full_horizon_run(source: str, after: datetime) -> tuple[datetime, datet
 
     A "full-horizon" run is one whose forecast horizon equals
     :func:`max_horizon` for the source — i.e. it extends the forecast as far
-    as the source ever does.  For ECMWF the 00/12Z cycles reach 168h while the
+    as the source ever does.  For ECMWF the 00/12Z cycles reach 192h while the
     06/18Z cycles reach only 144h, so only 00/12Z qualify; for uniform-horizon
     sources every cycle qualifies.
 
@@ -798,10 +800,10 @@ def first_full_coverage(source: str, target: datetime) -> tuple[datetime, dateti
     of ``source`` whose forecast reaches ``target``.
 
     This answers "when does high-resolution guidance first cover a far-out
-    flight?".  For a flight 10 days out, ECMWF direct GRIB (168h = 7 days on
+    flight?".  For a flight 10 days out, ECMWF direct GRIB (192h = 8 days on
     its 00/12Z full-horizon cycles) cannot see it yet; this returns the first
     00/12Z run — and the wallclock it is expected to be delivered — whose
-    ``init + 168h`` first includes ``target``.  The caller turns that delivery
+    ``init + 192h`` first includes ``target``.  The caller turns that delivery
     time into a "more detail expected from <date>" message for the long-range
     digest.
 

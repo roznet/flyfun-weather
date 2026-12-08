@@ -47,7 +47,7 @@ Horizon-awareness matters for ICON-EU: a new 15Z intermediate run (78h) won't re
 
 **A pack-model slot can be served by a substitute source.** `hrrr:noaa` serves the `gfs` slot when the whole route fits CONUS and the window is inside the run's horizon; `icon_d2:dwd` serves the `icon` slot on short central-European routes (#456/#457). So `pack.model_sources["gfs"]` may read `"hrrr:noaa"` — the marker is then keyed `("hrrr:noaa", "hrrr")` via `model_for_source`, and the pack init comes from `grib_init_times["gfs"]`. Freshness therefore compares the *substitute's* schedule/horizon against the slot's recorded run, which is what you want: a new HRRR extended cycle should invalidate an HRRR-enriched pack, not a GFS one.
 
-**From-scratch packs.** A pack built when every model was out of horizon (pending-coverage future flights) records no model data at all, so `_backfill_sources` returns `{}` and there is nothing to gate against. `_build_data_status` then falls back to `_SCRATCH_CANDIDATES` — the GRIB source each slot is built from (`gfs:noaa` 16d, `ecmwf:direct` 168 h, `icon_eu:dwd` 120 h; #957, previously the Open-Meteo markers `ecmwf:openmeteo` 10d / `icon:openmeteo` 7d). ECMWF direct stops at 168 h, so a far-out flight becomes eligible from GFS first and from ECMWF at ~D-7 — and marks a model `stale` as soon as a *covering* run exists, so the gate runs a full from-scratch refresh once the flight comes into range while still returning `none` (nothing eligible) before that.
+**From-scratch packs.** A pack built when every model was out of horizon (pending-coverage future flights) records no model data at all, so `_backfill_sources` returns `{}` and there is nothing to gate against. `_build_data_status` then falls back to `_SCRATCH_CANDIDATES` — the GRIB source each slot is built from (`gfs:noaa` 16d, `ecmwf:direct` 192 h, `icon_eu:dwd` 120 h; #957, previously the Open-Meteo markers `ecmwf:openmeteo` 10d / `icon:openmeteo` 7d). ECMWF direct stops at 192 h, so a far-out flight becomes eligible from GFS first and from ECMWF at ~D-8 — and marks a model `stale` as soon as a *covering* run exists, so the gate runs a full from-scratch refresh once the flight comes into range while still returning `none` (nothing eligible) before that.
 
 ## Open-Meteo markers only for Open-Meteo slots (#957)
 
@@ -214,7 +214,7 @@ The help-page table and the freshness popover both render from the same registry
       "pressure_levels": 25,
       "description": "...",
       "cycles": [0, 6, 12, 18],
-      "horizon_hours": {"0": 168.0, "6": 144.0, "12": 168.0, "18": 144.0},
+      "horizon_hours": {"0": 192.0, "6": 144.0, "12": 192.0, "18": 144.0},
       "delivery_offset_hours": {"0": 6.67, ...},
       "latest_init": "2026-05-11T06:00:00+00:00",     // null if marker unset
       "published_at": "2026-05-11T12:38:00+00:00",     // null until first observed
