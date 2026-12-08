@@ -43,6 +43,8 @@ struct FlightListView: View {
     /// list — see `FlightSelectionView` for why.
     @State private var showBulkSelect = false
     @State private var editingFlight: FlightResponse?
+    /// The flight whose quick debrief sheet is open (#1062).
+    @State private var quickDebriefFlight: FlightResponse?
     /// Standalone Duplicate (#885): a create sheet pre-filled from this flight.
     @State private var duplicatingFlight: FlightResponse?
     /// Bumped after a save from the briefing's own Edit, so a same-id edit rebuilds
@@ -381,6 +383,19 @@ struct FlightListView: View {
                             selection = .flight(updated)
                         }
                     }
+                }
+            }
+            .sheet(item: $quickDebriefFlight) { flight in
+                if let repo = appState.repository {
+                    QuickDebriefSheet(
+                        flight: flight, taxonomy: appState.helpCatalog.debriefTaxonomy, repository: repo,
+                        onOpenBriefing: {
+                            appState.requestObservedTab(flightId: flight.id)
+                            selection = .flight(flight)
+                        },
+                        onClose: { saved in
+                            if saved { Task { await viewModel?.loadFlights() } }
+                        })
                 }
             }
             .sheet(item: $duplicatingFlight) { flight in
@@ -1008,6 +1023,19 @@ struct FlightListView: View {
                 .equatable()
         }
         .disabled(viewModel.isOffline && !hasCached)
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            // Quick debrief (#1062): flown / cancelled / monitor only without
+            // opening the briefing; before departure, "Not flying?".
+            if !viewModel.isOffline && flight.offersQuickDebrief {
+                Button {
+                    quickDebriefFlight = flight
+                } label: {
+                    Label(flight.isPast ? "Debrief" : "Not flying?", systemImage: "square.and.pencil")
+                }
+                .tint(.indigo)
+                .accessibilityIdentifier("quickDebriefSwipeButton")
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // Subscribers can't edit shared flights, and editing is online-only
             // (it regenerates the briefing).
@@ -1065,6 +1093,14 @@ struct FlightListView: View {
                 } label: {
                     Label("Duplicate\u{2026}", systemImage: "plus.square.on.square")
                 }
+            }
+            if !viewModel.isOffline && flight.offersQuickDebrief {
+                Button {
+                    quickDebriefFlight = flight
+                } label: {
+                    Label(flight.isPast ? "Debrief\u{2026}" : "Not Flying\u{2026}", systemImage: "square.and.pencil")
+                }
+                .accessibilityIdentifier("quickDebriefMenuItem")
             }
             // Owner sharing (#446): share the short /s/{code} link. Hidden for
             // private flights and subscribers (isShareable) — recipients of a

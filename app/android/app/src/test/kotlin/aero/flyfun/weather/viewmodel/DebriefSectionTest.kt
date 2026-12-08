@@ -58,11 +58,49 @@ class DebriefSectionTest {
     fun `decision comes from the stored debrief, else from an answer`() {
         val r = report
         assertNull(DebriefSectionRules.decision(null, r))
-        assertNull(DebriefSectionRules.decision(DebriefResponse(decision = "monitoring"), r))
+        assertEquals(DebriefSectionRules.Decision.MONITORING, DebriefSectionRules.decision(DebriefResponse(decision = "monitoring"), r))
         assertEquals(DebriefSectionRules.Decision.CANCELLED, DebriefSectionRules.decision(DebriefResponse(decision = "cancelled"), r))
         val q = r.questions.first()
         val answered = r.copy(questions = listOf(q.copy(answer = aero.flyfun.weather.model.DebriefAnswer("light"))))
         assertEquals(DebriefSectionRules.Decision.FLOWN, DebriefSectionRules.decision(null, answered))
+    }
+
+    @Test
+    fun `monitor only is offered everywhere, flown only once past (#1062)`() {
+        val all = DebriefSectionRules.Decision.entries
+        assertEquals(all, DebriefSectionRules.offered(isPast = true))
+        assertEquals(listOf(DebriefSectionRules.Decision.CANCELLED, DebriefSectionRules.Decision.MONITORING),
+            DebriefSectionRules.offered(isPast = false))
+        assertEquals(listOf("flown", "cancelled", "monitoring"), all.map { it.wire })
+        assertTrue(all.none { "no-go" in it.label.lowercase() || "verdict" in it.label.lowercase() })
+    }
+
+    @Test
+    fun `a decision body uses the questions form, an old-form flown note keeps its outcomes`() {
+        val monitoring = DebriefSectionRules.request(DebriefSectionRules.Decision.MONITORING, emptyList(), "  ", null)
+        assertEquals("monitoring", monitoring.decision)
+        assertEquals("questions", monitoring.form)
+        assertNull(monitoring.note)
+        val legacy = DebriefResponse(decision = "flown", outcomes = mapOf("ICE" to "worse"), form = "legacy")
+        val note = DebriefSectionRules.request(DebriefSectionRules.Decision.FLOWN, emptyList(), "bumpy", legacy)
+        assertEquals("legacy", note.form)
+        assertEquals(mapOf("ICE" to "worse"), note.outcomes)
+        assertEquals("bumpy", note.note)
+        val flip = DebriefSectionRules.request(DebriefSectionRules.Decision.CANCELLED, listOf("ICE"), null, legacy)
+        assertEquals("questions", flip.form)
+        assertTrue(flip.outcomes.isEmpty())
+    }
+
+    @Test
+    fun `the list offers a quick debrief to the owner, before departure or on a recent or open flight`() {
+        val base = FixtureBriefingRepository().flights.first()
+        val farFuture = Long.MIN_VALUE / 2  // any departure is after this instant
+        assertTrue(DebriefSectionRules.offersQuickDebrief(base, nowEpochMs = farFuture))
+        assertFalse(DebriefSectionRules.offersQuickDebrief(base.copy(role = FlightRole.SUBSCRIBER), nowEpochMs = farFuture))
+        val later = Long.MAX_VALUE / 2  // every flight has ended by then
+        assertFalse(DebriefSectionRules.offersQuickDebrief(base.copy(questionsOpen = 0, section = "past"), nowEpochMs = later))
+        assertTrue(DebriefSectionRules.offersQuickDebrief(base.copy(questionsOpen = 1, section = "past"), nowEpochMs = later))
+        assertTrue(DebriefSectionRules.offersQuickDebrief(base.copy(questionsOpen = 0, section = "recent"), nowEpochMs = later))
     }
 
     @Test

@@ -183,8 +183,19 @@ Since #1024 the pilot answers on the **Debrief section** of the briefing, built 
 server report (`debrief-report.md`, "Clients"). The old 8-category outcome form is gone from
 every client; new saves send `form: "questions"`. Old `legacy` rows still read back.
 
-Flights list page (`web/index.html`, entry `flights-main.ts`): recent rows and rows with
-`questions_open > 0` get a `Debrief` link to `/briefing.html?flight=ID#debrief`. No inline form.
+**Quick debrief from the flights list (#1062)**, on every client: flown / cancelled / monitor
+only, the cancel reasons and the note, each tap saved like the section (`form: "questions"`).
+Offered to the owner before departure ("Not flying?": cancelled and monitor only, which a pilot
+knows ahead; marking one also skips the window-close push), on a recent past flight, and while
+the report has open questions. Flown there stores the decision only; the questions stay in the
+briefing, which the panel links to. A note on an old-form flown debrief re-sends `form: "legacy"`
+with its outcomes, so they are not re-derived from absent answers. Web: inline panel under the
+row (`components/quick-debrief.ts`, reusing the section's chips; closing after a save reloads
+the list). iOS: leading swipe or context menu, `QuickDebriefSheet` driving
+`DebriefSectionViewModel` with no report (`offered`, `FlightResponse.offersQuickDebrief`).
+Android: the row's ⋮ menu (long press is multi-select), `ui/flights/QuickDebriefSheet.kt` with
+`DebriefSectionRules.offered` / `offersQuickDebrief` / `request`. Before #1062 the section had no
+Monitor only and the web list only linked to the briefing (#1024 had dropped both).
 
 Flight detail page (`web/flight.html`): the Debrief card shows the stored summary and links to
 the same section, with the open question count.
@@ -195,7 +206,7 @@ shows the "Needs debrief" glyph from `FlightResponse.needsDebrief`: owner only, 
 `questions_open > 0` or a recent flight with no debrief. Tapping such a row opens the briefing on
 the Observed tab's Debrief section, through the same request the debrief push uses (iOS
 `AppState.requestObservedTab`, Android `openBriefing(openObserved = true)`); the web list's
-Debrief button links to `briefing.html?flight=…#debrief`. `/api/flights` still inlines `debrief`.
+quick-debrief panel links to `briefing.html?flight=…#debrief`. `/api/flights` still inlines `debrief`.
 No stats panel on the apps: `/api/debriefs/stats` is web-only.
 
 ### Cancel reasons
@@ -216,11 +227,11 @@ and the short note. The section no longer auto-ticks chips from the note (`match
 - `src/weatherbrief/api/flights.py` — section + debrief on list response
 - `src/weatherbrief/tasks/retention.py` — T2 exemption
 - `alembic/versions/045_flight_debriefs.py` — table create
-- `web/ts/components/debrief-section.ts`, `debrief-{summary,stats,taxonomy}.ts`
+- `web/ts/components/debrief-section.ts`, `quick-debrief.ts` (list, #1062), `debrief-{summary,stats,taxonomy}.ts`
 - `web/ts/adapters/debrief-adapter.ts`
 - `app/.../Models/API/DebriefTaxonomy.swift`, `DebriefResponse.swift` — iOS wire types + baseline
-- `app/.../ViewModels/DebriefSectionViewModel.swift`, `Views/Briefing/DebriefSectionView.swift` — iOS section + card
-- `app/android/.../ui/briefing/DebriefSection.kt`, `model/rules/DebriefSectionRules.kt` — Android section + card
+- `app/.../ViewModels/DebriefSectionViewModel.swift`, `Views/Briefing/DebriefSectionView.swift` — iOS section + card; `Views/Flights/QuickDebriefSheet.swift` — list quick debrief
+- `app/android/.../ui/briefing/DebriefSection.kt`, `model/rules/DebriefSectionRules.kt` — Android section + card; `ui/flights/QuickDebriefSheet.kt` — list quick debrief
 
 Debrief report, answers and the window-close push: `debrief-report.md`.
 

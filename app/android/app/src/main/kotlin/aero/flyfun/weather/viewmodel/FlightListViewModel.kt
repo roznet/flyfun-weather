@@ -7,6 +7,8 @@ import aero.flyfun.weather.data.BriefingRepository
 import aero.flyfun.weather.data.TripRepository
 import aero.flyfun.weather.model.AddTripLegsRequest
 import aero.flyfun.weather.model.CreateTripRequest
+import aero.flyfun.weather.model.DebriefRequest
+import aero.flyfun.weather.model.DebriefResponse
 import aero.flyfun.weather.model.FlightGroup
 import aero.flyfun.weather.model.FlightOrder
 import aero.flyfun.weather.model.FlightResponse
@@ -146,6 +148,16 @@ class FlightListViewModel(
 
     fun selectAllFlights() {
         _selectedFlightIds.value = _flights.value.map { it.id }.toSet()
+    }
+
+    /**
+     * Quick debrief from the list (#1062): store a decision. [onDone] gets the stored debrief,
+     * or null when the save failed. The sheet reloads the list when it closes after a save.
+     */
+    fun saveQuickDebrief(flightId: String, request: DebriefRequest, onDone: (DebriefResponse?) -> Unit) {
+        scope.launch {
+            onDone(runCatching { repository.saveDebrief(flightId, request) }.getOrNull())
+        }
     }
 
     fun deleteFlight(flightId: String, nowEpochMs: Long = AppClock.nowMs()) {

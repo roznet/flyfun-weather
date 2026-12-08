@@ -776,7 +776,7 @@ class BriefingViewModel(
         // Open questions land the pilot on them, once per open (a deep link off Advisory wins).
         val decision = DebriefSectionRules.decision(_debrief.value, report)
         if (_selectedTab.value == BriefingTab.ADVISORY && DebriefSectionRules.openQuestions(report) > 0 &&
-            decision != DebriefSectionRules.Decision.CANCELLED
+            (decision == null || decision == DebriefSectionRules.Decision.FLOWN)
         ) {
             _selectedTab.value = BriefingTab.OBSERVED
         }
@@ -804,7 +804,7 @@ class BriefingViewModel(
         debriefSave { flightId ->
             val saved = repository.saveDebrief(
                 flightId,
-                DebriefRequest(decision = decision.wire, reasons = reasons, note = note?.trim()?.takeIf { it.isNotEmpty() }),
+                DebriefSectionRules.request(decision, reasons, note, _debrief.value),
             )
             _debrief.value = saved
             // The report reads the decision: a cancelled flight asks nothing. The decision is

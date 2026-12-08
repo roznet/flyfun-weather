@@ -658,3 +658,23 @@ def test_flown_tap_without_answers_counts_flown_but_no_category(client, past_fli
     assert d["outcomes"] == {} and d["form"] == "questions"
     stats = client.get("/api/debriefs/stats").json()
     assert stats["flown_count"] == 1 and stats["category_accuracy"] == {}
+
+
+def test_flights_list_no_questions_open_once_cancelled_or_monitoring(client, past_flight, one_question, app_db):
+    """#1062: marking the flight cancelled or monitor only (e.g. from the
+    list's quick debrief) clears the open questions, and the nudge with them."""
+    from weatherbrief.tasks import debrief_close
+
+    s, flight = _flight_row(app_db, past_flight.id)
+    debrief_close.close_flight(s, flight, _CloseProgress(started=False), datetime(2026, 11, 20, 12, tzinfo=UTC))
+    s.close()
+    for decision in ("monitoring", "cancelled"):
+        r = client.put(f"/api/flights/{past_flight.id}/debrief",
+                       json={"decision": decision, "reasons": [], "form": "questions"})
+        assert r.status_code == 200
+        f = {f["id"]: f for f in client.get("/api/flights").json()}[past_flight.id]
+        assert f["debrief_ready"] is True and f["questions_open"] == 0
+    client.put(f"/api/flights/{past_flight.id}/debrief",
+               json={"decision": "flown", "reasons": [], "form": "questions"})
+    f = {f["id"]: f for f in client.get("/api/flights").json()}[past_flight.id]
+    assert f["questions_open"] == 1

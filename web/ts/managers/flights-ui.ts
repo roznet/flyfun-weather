@@ -12,6 +12,7 @@ import { actionGroupStart, selectionBarButtons } from '../helpers/selection-bar-
 import { assessmentClass, outlookClass } from '../helpers/assessment-badges';
 import { t, getDateLocale } from '../i18n/i18n';
 import { renderDebriefPill, renderDebriefSummary } from '../components/debrief-summary';
+import { mountQuickDebrief, type QuickDebriefHandle } from '../components/quick-debrief';
 import { renderDebriefStats } from '../components/debrief-stats';
 import { showRoutePopup } from '../components/route-interpret';
 import { confirmDialog } from '../components/confirm-dialog';
@@ -266,6 +267,9 @@ function restoreFilterState(state: FilterState | null): void {
   }
 }
 
+/** The open quick-debrief panels (#1062), by their host. */
+const quickDebriefs = new WeakMap<HTMLElement, QuickDebriefHandle>();
+
 /** Track whether the past-flights section is expanded. */
 let pastExpanded = false;
 
@@ -486,25 +490,29 @@ function renderFlightCard(
          <input type="checkbox" class="flight-select-checkbox" data-id="${escapeHtml(f.id)}"${checkedAttr}>
        </label>`;
 
-  // Owner-only debrief pill (read-only summary). Only shown for past flights
-  // — future ones can't have been flown yet.
+  // Owner-only debrief pill (read-only summary). A future flight carries one
+  // once marked cancelled or monitor only ahead (#1062).
   let debriefPill = '';
-  if (!isShared && past && f.debrief) {
+  if (!isShared && f.debrief) {
     debriefPill = ` ${renderDebriefPill(f.debrief)}`;
   }
 
-  // #1024: the debrief lives on the briefing page's Debrief section. The CTA
-  // shows while the report has unanswered questions, or on a recent flight
-  // with no debrief yet (the server's "please debrief" nudge).
+  // #1062: a quick debrief opens inline under the row (flown / cancelled /
+  // monitor only, the cancel reasons, the note); the full report and its
+  // questions stay on the briefing page's Debrief section (#1024). Past:
+  // a recent flight, or while the report has unanswered questions. Before
+  // departure: "Not flying?" (cancelled / monitor only).
   const questionsOpen = f.questions_open ?? 0;
-  const needsDebrief = !isShared && past && (questionsOpen > 0 || (f.section === 'recent' && !f.debrief));
-  const debriefAction = needsDebrief
-    ? `<a class="btn btn-secondary btn-debrief" data-testid="flight-debrief-link"`
-      + ` href="/briefing.html?flight=${encodeURIComponent(f.id)}#debrief">${t('debrief.openCta')}`
-      + `${questionsOpen > 0 ? ` · ${escapeHtml(questionsOpen === 1
+  const pastCta = past && (questionsOpen > 0 || f.section === 'recent');
+  let debriefAction = '';
+  if (!isShared && (pastCta || !past)) {
+    const label = !past ? t('quickDebrief.notFlying')
+      : `${t(f.debrief ? 'debrief.editCta' : 'debrief.openCta')}${questionsOpen > 0 ? ` · ${questionsOpen === 1
         ? t('debriefSection.questionsOpenOne')
-        : t('debriefSection.questionsOpenMany', { n: questionsOpen }))}` : ''}</a>`
-    : '';
+        : t('debriefSection.questionsOpenMany', { n: questionsOpen })}` : ''}`;
+    debriefAction = `<button type="button" class="btn ${past ? 'btn-secondary' : 'btn-outline'} btn-debrief"`
+      + ` data-id="${escapeHtml(f.id)}" data-past="${past ? '1' : ''}" data-testid="flight-debrief-btn">${escapeHtml(label)}</button>`;
+  }
 
   return `
     <div class="flight-card${selectedClass}${isShared ? ' flight-card-shared' : ''}" data-id="${escapeHtml(f.id)}">
@@ -527,6 +535,7 @@ function renderFlightCard(
             ${debriefAction}
             ${ownerOnlyActions}
           </div>
+          <div class="debrief-host" data-flight-id="${escapeHtml(f.id)}"></div>
         </div>
         ${lb ? advisorySummaryHtml(lb) : ''}
       </div>
@@ -947,6 +956,30 @@ export function renderFlightList(
   container.querySelectorAll('.btn-edit').forEach((btn) => {
     btn.addEventListener('click', () => {
       onEdit((btn as HTMLElement).dataset.id!);
+    });
+  });
+  // Quick debrief (#1062): the button toggles the inline panel; closing it
+  // after a save reloads the list (pill, nudge, recent section).
+  container.querySelectorAll<HTMLElement>('.btn-debrief').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id!;
+      const flight = flights.find((f) => f.id === id);
+      const host = btn.closest('.flight-card')?.querySelector<HTMLElement>('.debrief-host');
+      if (!flight || !host) return;
+      const open = quickDebriefs.get(host);
+      if (open) {
+        open.close();
+        return;
+      }
+      quickDebriefs.set(host, mountQuickDebrief(host, {
+        flightId: id,
+        isPast: btn.dataset.past === '1',
+        debrief: flight.debrief ?? null,
+        questionsOpen: flight.questions_open ?? 0,
+      }, (saved) => {
+        quickDebriefs.delete(host);
+        if (saved) onDebriefChanged?.();
+      }));
     });
   });
   container.querySelectorAll('.btn-delete').forEach((btn) => {

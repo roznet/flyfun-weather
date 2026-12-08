@@ -308,9 +308,17 @@ def bulk_report_flags(db: Session, flight_ids: list[str]) -> dict[str, dict]:
         .where(FlightDebriefAnswerRow.flight_id.in_([r[0] for r in reports]))
     ).all():
         answered.setdefault(fid, set()).add(qid)
+    # #1062: a flight marked cancelled or monitor only has nothing left to
+    # answer, even when the report built at window close asked something
+    # (it was marked after the window, or flown was flipped).
+    not_flown = set(db.execute(
+        select(FlightDebriefRow.flight_id)
+        .where(FlightDebriefRow.flight_id.in_([r[0] for r in reports]))
+        .where(FlightDebriefRow.decision != Decision.FLOWN.value)
+    ).scalars())
     out = {}
     for fid, questions_json in reports:
-        asked = [q["id"] for q in json.loads(questions_json or "[]")]
+        asked = [] if fid in not_flown else [q["id"] for q in json.loads(questions_json or "[]")]
         out[fid] = {"debrief_ready": True,
                     "questions_open": sum(1 for q in asked if q not in answered.get(fid, set()))}
     return out
