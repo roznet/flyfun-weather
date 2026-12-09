@@ -162,7 +162,7 @@ async function loadFeedback(): Promise<void> {
     container.innerHTML = html;
     attachFeedbackHandlers(container);
   } catch (err) {
-    container.innerHTML = `<p style="color:#dc3545;text-align:center;padding:1rem;">Failed to load feedback: ${err}</p>`;
+    container.innerHTML = `<p style="color:#dc3545;text-align:center;padding:1rem;">Failed to load feedback: ${escapeHtml(String(err))}</p>`;
   }
 }
 
@@ -420,7 +420,7 @@ async function loadRatings(): Promise<void> {
     ratingsData = await fetchAdminFeedback(undefined, 'ratings');
     renderRatings();
   } catch (err) {
-    container.innerHTML = `<p style="color:#dc3545;text-align:center;padding:1rem;">Failed to load ratings: ${err}</p>`;
+    container.innerHTML = `<p style="color:#dc3545;text-align:center;padding:1rem;">Failed to load ratings: ${escapeHtml(String(err))}</p>`;
   }
 }
 
@@ -954,7 +954,7 @@ async function loadPerformance(): Promise<void> {
     const m = await fetchAdminMetrics();
     container.innerHTML = renderPerformance(m);
   } catch (err) {
-    container.innerHTML = `<p style="color:#dc3545;text-align:center;padding:1rem;">Failed to load metrics: ${err}</p>`;
+    container.innerHTML = `<p style="color:#dc3545;text-align:center;padding:1rem;">Failed to load metrics: ${escapeHtml(String(err))}</p>`;
   }
 }
 
@@ -1035,7 +1035,7 @@ async function loadSystems(): Promise<void> {
     systemsData = await fetchHubUsers(systemsPeriod);
     renderSystems();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Failed to load: ${err}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Failed to load: ${escapeHtml(String(err))}</td></tr>`;
   }
 }
 

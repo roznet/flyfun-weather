@@ -7,10 +7,11 @@ Tokens are used for MCP server authentication and other programmatic access.
 from __future__ import annotations
 
 import logging
+import unicodedata
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from flyfun_common.admin import generate_api_token, hash_token
@@ -24,8 +25,25 @@ router = APIRouter(prefix="/tokens", tags=["tokens"])
 MAX_TOKENS_PER_USER = 5
 
 
+MAX_TOKEN_NAME_LENGTH = 100
+
+
 class CreateTokenRequest(BaseModel):
-    name: str = Field(max_length=256, description="A label for this token (e.g. 'Claude Desktop MCP')")
+    name: str = Field(description="A label for this token (e.g. 'Claude Desktop MCP')")
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v: str) -> str:
+        # A short plain label (#1064): it's escaped at render, but markup or
+        # control characters have no business in it.
+        v = v.strip()
+        if not v:
+            raise ValueError("Token name must not be empty")
+        if len(v) > MAX_TOKEN_NAME_LENGTH:
+            raise ValueError(f"Token name must be at most {MAX_TOKEN_NAME_LENGTH} characters")
+        if any(c in "<>" or unicodedata.category(c) == "Cc" for c in v):
+            raise ValueError("Token name must not contain '<', '>' or control characters")
+        return v
 
 
 class TokenResponse(BaseModel):

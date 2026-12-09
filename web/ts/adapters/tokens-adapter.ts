@@ -28,7 +28,11 @@ export async function createToken(name: string): Promise<TokenCreateResponse> {
   });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({ detail: 'Failed to create token' }));
-    throw new Error(body.detail || 'Failed to create token');
+    // A 422 from validation carries a list of {msg} rather than a string.
+    const detail = Array.isArray(body.detail)
+      ? body.detail.map((d: { msg?: string }) => d.msg ?? '').join('; ')
+      : body.detail;
+    throw new Error(detail || 'Failed to create token');
   }
   return resp.json();
 }

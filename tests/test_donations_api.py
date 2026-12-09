@@ -731,6 +731,25 @@ class TestPreview:
         ).json()
         assert body["translation"]["empty"] is True
 
+    @pytest.mark.parametrize(
+        "amount", ["NaN", "nan", "Infinity", "-Infinity", "-5", "0", "0.5", "1e308", "999999999999"]
+    )
+    def test_out_of_range_amount_is_422(self, make_client, session_factory, amount):
+        # #1064: NaN/inf gave a 500; negatives, 0 and huge values a nonsense 200.
+        _seed_economics(session_factory)
+        resp = make_client(viewer=None, optional=None).get(
+            f"/api/donations/preview?amount={amount}&currency=USD"
+        )
+        assert resp.status_code == 422
+
+    @pytest.mark.parametrize("amount", ["1", "100000"])
+    def test_bounds_match_checkout(self, make_client, session_factory, amount):
+        _seed_economics(session_factory)
+        resp = make_client(viewer=None, optional=None).get(
+            f"/api/donations/preview?amount={amount}&currency=USD"
+        )
+        assert resp.status_code == 200
+
 
 # ---------------------------------------------------------------------------
 # Donate nudge (web-only)

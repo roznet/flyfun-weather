@@ -936,7 +936,16 @@ def preview_donation(
     For a logged-in pilot with usage history, small amounts translate against
     *their own* burn rate; otherwise the program average. ``amount`` is in the
     display currency — convert to USD-canonical before running the math.
+
+    ``amount`` gets the same bounds as checkout (``_MIN_AMOUNT``..``_MAX_AMOUNT``,
+    which also rejects NaN/inf): out of range is a 422, not a 500 or a nonsense
+    translation (#1064). The donate page only asks for amounts >= 1.
     """
+    if not (_MIN_AMOUNT <= amount <= _MAX_AMOUNT):
+        raise HTTPException(
+            status_code=422,
+            detail=f"amount must be between {_MIN_AMOUNT:.0f} and {_MAX_AMOUNT:.0f}",
+        )
     fx_block = fx_block_for_currency(currency) if currency else (
         fx_block_for_user(db, viewer_id) if viewer_id else usd_fx_block()
     )
