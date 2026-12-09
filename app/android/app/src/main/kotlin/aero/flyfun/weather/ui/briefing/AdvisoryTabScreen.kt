@@ -72,7 +72,8 @@ import aero.flyfun.weather.model.AdvisoriesResponse
 import aero.flyfun.weather.model.AdvisoryCatalogEntry
 import aero.flyfun.weather.model.AirportConditions
 import aero.flyfun.weather.model.AirportConditionsSummary
-import aero.flyfun.weather.model.AirportModelCondition
+import aero.flyfun.weather.model.rules.AirportConditionLine
+import aero.flyfun.weather.model.rules.AirportConditionRules
 import aero.flyfun.weather.model.AlternateAirport
 import aero.flyfun.weather.model.AlternateRequirement
 import aero.flyfun.weather.model.AlternatesResponse
@@ -246,7 +247,10 @@ fun AdvisoryTabScreen(
             if (hasAirports) {
                 item(key = "airports") {
                     advisories?.airportConditions?.let { conditions ->
-                        AirportConditionsSection(conditions = conditions)
+                        AirportConditionsSection(
+                            conditions = conditions,
+                            aggregation = advisories?.aggregation ?: "majority",
+                        )
                     }
                 }
             }
@@ -1077,6 +1081,7 @@ private fun matchHazardNarrative(
 @Composable
 internal fun AirportConditionsSection(
     conditions: AirportConditions,
+    aggregation: String = "majority",
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1098,11 +1103,13 @@ internal fun AirportConditionsSection(
                     AirportConditionCard(
                         role = "Departure",
                         summary = conditions.departure,
+                        aggregation = aggregation,
                         modifier = Modifier.weight(1f),
                     )
                     AirportConditionCard(
                         role = "Destination",
                         summary = conditions.arrival,
+                        aggregation = aggregation,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1111,10 +1118,12 @@ internal fun AirportConditionsSection(
                     AirportConditionCard(
                         role = "Departure",
                         summary = conditions.departure,
+                        aggregation = aggregation,
                     )
                     AirportConditionCard(
                         role = "Destination",
                         summary = conditions.arrival,
+                        aggregation = aggregation,
                     )
                 }
             }
@@ -1126,13 +1135,20 @@ internal fun AirportConditionsSection(
 private fun AirportConditionCard(
     role: String,
     summary: AirportConditionsSummary,
+    aggregation: String,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable(summary.icao, role) { mutableStateOf(true) }
 
+    // The per-airport summary under the user's worst/majority setting — drives
+    // the header pill and the collapsed line, exactly as the web's summary row (#1068).
+    val summaryLine = remember(summary.conditions, aggregation) {
+        AirportConditionRules.summarize(summary.conditions, aggregation)
+    }
+    // The runway table below stays on the worst model: it is the conservative
+    // "what could the crosswind be" view, not the summary.
     val worstCondition = remember(summary.conditions) {
-        val rank = mapOf("lifr" to 3, "ifr" to 2, "mvfr" to 1, "vfr" to 0)
-        summary.conditions.maxByOrNull { rank[it.flightCategory.lowercase(Locale.US)] ?: -1 }
+        summary.conditions.maxByOrNull { AirportConditionRules.severity(it.flightCategory) }
     }
 
     Card(
@@ -1179,8 +1195,8 @@ private fun AirportConditionCard(
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
-                if (worstCondition != null && worstCondition.flightCategory.isNotBlank()) {
-                    FlightCategoryPillBadge(category = worstCondition.flightCategory)
+                if (summaryLine != null && summaryLine.flightCategory.isNotBlank()) {
+                    FlightCategoryPillBadge(category = summaryLine.flightCategory)
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -1191,7 +1207,7 @@ private fun AirportConditionCard(
 
             if (expanded) {
                 summary.conditions.forEach { cond ->
-                    AirportModelConditionRow(condition = cond, showModel = true)
+                    AirportModelConditionRow(condition = AirportConditionLine.of(cond))
                 }
                 // Runway wind components table across available runways from worst/primary model
                 val runways = worstCondition?.allRunways.orEmpty()
@@ -1225,8 +1241,8 @@ private fun AirportConditionCard(
                         }
                     }
                 }
-            } else if (worstCondition != null) {
-                AirportModelConditionRow(condition = worstCondition, showModel = false)
+            } else if (summaryLine != null) {
+                AirportModelConditionRow(condition = summaryLine)
             }
         }
     }
@@ -1234,15 +1250,32 @@ private fun AirportConditionCard(
 
 @Composable
 private fun AirportModelConditionRow(
-    condition: AirportModelCondition,
-    showModel: Boolean,
+    condition: AirportConditionLine,
 ) {
+    // Line 1: model · category · wind · runway components; line 2: ceiling and
+    // visibility, aligned under the badge (#1068 — the web's summary content).
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        AirportConditionFirstLine(condition)
+        Text(
+            text = AirportConditionRules.ceilingVisibilityText(condition),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // Model column (54dp) + row spacing (10dp); summary lines have no model.
+            modifier = Modifier.padding(start = if (condition.model != null) 64.dp else 0.dp),
+        )
+    }
+}
+
+@Composable
+private fun AirportConditionFirstLine(condition: AirportConditionLine) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (showModel) {
+        if (condition.model != null) {
             Text(
                 text = condition.model.shortModelName(),
                 style = MaterialTheme.typography.labelMedium,
@@ -1265,8 +1298,12 @@ private fun AirportModelConditionRow(
         }
 
         condition.bestRunway?.let { rwy ->
+            // "RW25 ↓3 ←6" like the web; without a wind direction the crosswind
+            // side is unknown, so keep the magnitude-only label.
             Text(
-                text = "Rwy ${rwy.runwayId} (${abs(rwy.crosswindKt).roundToInt()}kt XW)",
+                text = condition.windDirectionDeg
+                    ?.let { AirportConditionRules.runwayComponents(rwy, it) }
+                    ?: "Rwy ${rwy.runwayId} (${abs(rwy.crosswindKt).roundToInt()}kt XW)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

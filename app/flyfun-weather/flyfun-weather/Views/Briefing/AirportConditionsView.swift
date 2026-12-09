@@ -23,8 +23,10 @@ struct AirportConditionsView: View {
                 // also the idiom the advisory grid above already uses.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.minCardWidth), spacing: 12)],
                           alignment: .leading, spacing: 12) {
-                    AirportConditionCard(title: "Departure", summary: conditions.departure)
-                    AirportConditionCard(title: "Arrival", summary: conditions.arrival)
+                    AirportConditionCard(title: "Departure", summary: conditions.departure,
+                                         aggregation: response.aggregation)
+                    AirportConditionCard(title: "Arrival", summary: conditions.arrival,
+                                         aggregation: response.aggregation)
                 }
                 .padding(.horizontal)
             }
@@ -37,18 +39,17 @@ struct AirportConditionsView: View {
 private struct AirportConditionCard: View {
     let title: String
     let summary: AirportConditionsSummary
+    /// The briefing's "Summary rating" mode (`worst` / `majority`), as the web.
+    let aggregation: String
     /// Collapsible (#4, iOS feedback): expanded shows one line per model;
-    /// collapsed shows just the worst-category summary badge — like the web's
-    /// top-line rating. Defaults expanded.
+    /// collapsed shows just the summary line — like the web's top-line rating.
+    /// Defaults expanded.
     @State private var isExpanded = true
 
-    /// The worst (most restrictive) per-model condition — drives the collapsed
-    /// summary line. Severity: LIFR > IFR > MVFR > VFR.
-    private var worstCondition: AirportModelCondition? {
-        let order = ["lifr": 3, "ifr": 2, "mvfr": 1, "vfr": 0]
-        return summary.conditions.max {
-            (order[$0.flightCategory.lowercased()] ?? -1) < (order[$1.flightCategory.lowercased()] ?? -1)
-        }
+    /// The per-airport summary under the user's aggregation mode — drives the
+    /// collapsed line, exactly as the web's summary row (#1068).
+    private var summaryLine: AirportConditionLine? {
+        AirportConditionSummary.summarize(summary.conditions, aggregation: aggregation)
     }
 
     var body: some View {
@@ -86,20 +87,24 @@ private struct AirportConditionCard: View {
 
             if isExpanded {
                 ForEach(summary.conditions) { condition in
-                    conditionRow(condition)
+                    conditionRow(AirportConditionLine(condition))
                 }
-            } else if let worst = worstCondition {
-                // Collapsed: keep the card glanceable — worst rating + its wind
-                // and runway, like the web's top-line summary (#4, iOS feedback).
-                conditionRow(worst, showModel: false)
+            } else if let line = summaryLine {
+                // Collapsed: keep the card glanceable — the summary rating with
+                // its ceiling, visibility, wind and runway components, like the
+                // web's top-line summary (#4, iOS feedback; #1068).
+                conditionRow(line)
             }
         }
         .padding()
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    /// One condition line: model (optional) · category · wind · best runway.
-    /// Shared by the expanded per-model list and the collapsed summary line.
+    /// One condition: model (summary lines have none) · category · wind · best
+    /// runway with its head/crosswind components, then a caption line with
+    /// ceiling and visibility (#1068). Shared by the expanded per-model list and
+    /// the collapsed summary line. Ceiling/vis sit on their own line rather than
+    /// widening the first, so a narrow card still fits without squeezing (#494).
     ///
     /// Every cell is pinned to a single line (#494). Left to its own devices
     /// SwiftUI resolves an over-full `HStack` by compressing its `Text` children
@@ -107,13 +112,27 @@ private struct AirportConditionCard: View {
     /// that still doesn't fit degrades by truncating the runway — the least
     /// load-bearing cell — instead of exploding vertically.
     @ViewBuilder
-    private func conditionRow(_ condition: AirportModelCondition, showModel: Bool = true) -> some View {
+    private func conditionRow(_ condition: AirportConditionLine) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            firstLine(condition)
+            Text(AirportConditionSummary.ceilingVisibilityText(condition))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                // Under the badge, past the model column (52pt + 12pt spacing).
+                .padding(.leading, condition.model == nil ? 0 : 64)
+        }
+    }
+
+    @ViewBuilder
+    private func firstLine(_ condition: AirportConditionLine) -> some View {
         HStack(spacing: 12) {
-            if showModel {
+            if let model = condition.model {
                 // `minWidth`, not a hard `width`: short names still line up in a
                 // column across rows, but a long one grows rather than overflowing
                 // a 60pt box.
-                Text(condition.model.shortModelName)
+                Text(model.shortModelName)
                     .font(.caption.bold())
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -132,7 +151,11 @@ private struct AirportConditionCard: View {
             }
 
             if let rw = condition.bestRunway {
-                Text("Rwy \(rw.runwayId)")
+                // "RW25 ↓3 ←6" like the web; without a wind direction the
+                // crosswind side is unknown, so fall back to the runway alone.
+                Text(condition.windDirectionDeg.map {
+                    AirportConditionSummary.runwayComponents(rw, windDirectionDeg: $0)
+                } ?? "Rwy \(rw.runwayId)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
