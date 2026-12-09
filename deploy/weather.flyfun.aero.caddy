@@ -1,4 +1,6 @@
 weather.flyfun.aero {
+    import blocklist
+
     encode zstd gzip
 
     header {
