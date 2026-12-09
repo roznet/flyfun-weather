@@ -641,7 +641,7 @@ there are no donations or `active_users == 0`.
 | `/api/donations/summary` | GET | None | Public: this-year community coverage + `stats` trio (active pilots 30d, briefings all-time, AI words) + trailing-365d pilots/briefings pair + `run_cost` block |
 | `/api/donations/nudge` | GET | User | **Web-only.** Should the briefing page offer a donate chip right now: `{show, kind, rung, reason, summary}` |
 | `/api/donations/nudge/ack` | POST | User | **Web-only.** `{action: shown\|clicked\|dismissed}` against the open ask |
-| `/api/donations/preview` | GET | User or anon | Adaptive-ladder translation of a prospective `?amount=&currency=` (personal path when logged-in w/ history, else program average) |
+| `/api/donations/preview` | GET | User or anon | Adaptive-ladder translation of a prospective `?amount=&currency=` (personal path when logged-in w/ history, else program average). `amount` outside checkout's `_MIN_AMOUNT`..`_MAX_AMOUNT` (1..100000, NaN/inf included) is a 422 (#1064) |
 
 ### Stripe flow
 

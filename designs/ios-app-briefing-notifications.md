@@ -19,6 +19,9 @@ server side is built and tested (`tests/test_briefing_notifications.py`):
   (`flight_briefing_seen` table), `GET /api/flights/badge`,
   `POST /api/flights/{id}/seen` (+ silent badge-sync push on web read).
 - `api/devices.py` — `POST /api/devices` (upsert with `platform="ios"|"android"`), `DELETE /api/devices/{token}`.
+  Registration checks the token shape per platform (#1064): `ios` = 64-200 hex chars, `android` =
+  `[A-Za-z0-9_:-]{100,512}` (512 = the column width); anything else is a 422. A real token outside
+  these shapes would silently stop push for that device: widen the regex rather than drop the check.
 - Preferences (`app_prefs_json`): `notify_email` / `notify_push` / `notify_scope`
   / `notify_change_only`; per-flight `FlightRow.notify_override`. Migrations `075` and `110`.
 

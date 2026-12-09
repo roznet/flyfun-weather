@@ -651,26 +651,32 @@ def client(app_db, tmp_path, monkeypatch):
     return TestClient(app, raise_server_exceptions=False)
 
 
+# APNs-shaped (64 hex) fake tokens: registration validates the token shape (#1064).
+_TOK_A = "ab" * 32
+_TOK_D1 = "d1" * 32
+_TOK_D2 = "d2" * 32
+
+
 def test_register_and_unregister_device(client, app_db):
-    r = client.post("/api/devices", json={"token": "abc123", "environment": "sandbox"})
+    r = client.post("/api/devices", json={"token": _TOK_A, "environment": "sandbox"})
     assert r.status_code == 204
     s = app_db()
-    row = s.query(DeviceTokenRow).filter(DeviceTokenRow.token == "abc123").first()
+    row = s.query(DeviceTokenRow).filter(DeviceTokenRow.token == _TOK_A).first()
     assert row is not None and row.environment == "sandbox" and row.user_id == DEV_USER_ID
     s.close()
 
     # Re-register updates environment (upsert), no duplicate row.
-    r = client.post("/api/devices", json={"token": "abc123", "environment": "production"})
+    r = client.post("/api/devices", json={"token": _TOK_A, "environment": "production"})
     assert r.status_code == 204
     s = app_db()
-    rows = s.query(DeviceTokenRow).filter(DeviceTokenRow.token == "abc123").all()
+    rows = s.query(DeviceTokenRow).filter(DeviceTokenRow.token == _TOK_A).all()
     assert len(rows) == 1 and rows[0].environment == "production"
     s.close()
 
-    r = client.delete("/api/devices/abc123")
+    r = client.delete(f"/api/devices/{_TOK_A}")
     assert r.status_code == 204
     s = app_db()
-    assert s.query(DeviceTokenRow).filter(DeviceTokenRow.token == "abc123").first() is None
+    assert s.query(DeviceTokenRow).filter(DeviceTokenRow.token == _TOK_A).first() is None
     s.close()
 
 
@@ -679,7 +685,43 @@ def test_register_device_rejects_empty_token(client):
     assert r.status_code == 422
 
 
-def _make_push_only(client, token="d1"):
+@pytest.mark.parametrize(
+    "token,platform",
+    [
+        ("a", "ios"),
+        ("<script>", "ios"),
+        ("%22%3E%3Cscript%3E", "ios"),
+        ("z" * 200, "ios"),          # right length, not hex
+        ("ab" * 31, "ios"),          # 62 hex: too short
+        ("ab" * 101, "ios"),         # 202 hex: too long
+        ("a" * 99, "android"),       # too short for FCM
+        ("a" * 513, "android"),      # wider than the token column
+        ("x" * 120 + "<b>", "android"),
+        ("x" * 120 + " y", "android"),
+    ],
+)
+def test_register_device_rejects_malformed_token(client, app_db, token, platform):
+    # #1064: the security scan stored 'a', '<script>' and 200 x 'z' as tokens.
+    r = client.post(
+        "/api/devices", json={"token": token, "environment": "sandbox", "platform": platform}
+    )
+    assert r.status_code == 422
+    s = app_db()
+    assert s.query(DeviceTokenRow).count() == 0
+    s.close()
+
+
+def test_register_device_accepts_real_token_shapes(client):
+    apns = "0123456789ABCDEFabcdef" * 3 + "0123456789"  # 76 hex, mixed case
+    fcm = "cXyZ12-_" * 2 + ":APA91b" + "Q" * 140  # FCM-like: id ':' payload
+    for token, platform in ((apns, "ios"), ("  " + "ab" * 32 + "\n", "ios"), (fcm, "android")):
+        r = client.post(
+            "/api/devices", json={"token": token, "environment": "production", "platform": platform}
+        )
+        assert r.status_code == 204, (platform, r.text)
+
+
+def _make_push_only(client, token=_TOK_D1):
     """Put the account in a valid push-only state: a device registered, push on,
     email off, notifications on. (Push on keeps the channel-invariant backstop
     from clamping scope to off, so this is a real scope≠off / email-off state.)"""
@@ -693,9 +735,9 @@ def _make_push_only(client, token="d1"):
 def test_last_device_unregister_reenables_email(client):
     # A push-only user (email off, notifications on) who loses their last device
     # gets email re-enabled + a one-time notice (channel-invariant decay branch).
-    _make_push_only(client, "d1")
+    _make_push_only(client, _TOK_D1)
 
-    assert client.delete("/api/devices/d1").status_code == 204
+    assert client.delete(f"/api/devices/{_TOK_D1}").status_code == 204
 
     prefs = client.get("/api/user/preferences").json()
     assert prefs["notify_email"] is True
@@ -710,24 +752,24 @@ def test_last_device_unregister_respects_explicit_off(client):
     # If the user has explicitly silenced everything (scope off), losing the last
     # device must NOT resurrect email — the invariant only promises a channel
     # while notifications are on.
-    assert client.post("/api/devices", json={"token": "d1", "environment": "sandbox"}).status_code == 204
+    assert client.post("/api/devices", json={"token": _TOK_D1, "environment": "sandbox"}).status_code == 204
     r = client.put("/api/user/preferences", json={
         "notify_scope": "off", "notify_email": False, "notify_push": False,
     }).json()
     assert r["notify_scope"] == "off" and r["notify_email"] is False
 
-    assert client.delete("/api/devices/d1").status_code == 204
+    assert client.delete(f"/api/devices/{_TOK_D1}").status_code == 204
     prefs = client.get("/api/user/preferences").json()
     assert prefs["notify_email"] is False          # not resurrected
     assert prefs["notify_decay_notice"] is False
 
 
 def test_non_last_device_unregister_keeps_email_off(client):
-    _make_push_only(client, "d1")
-    client.post("/api/devices", json={"token": "d2", "environment": "sandbox"})
+    _make_push_only(client, _TOK_D1)
+    client.post("/api/devices", json={"token": _TOK_D2, "environment": "sandbox"})
 
     # One of two devices removed — a device remains, so no fail-safe fires.
-    assert client.delete("/api/devices/d1").status_code == 204
+    assert client.delete(f"/api/devices/{_TOK_D1}").status_code == 204
     prefs = client.get("/api/user/preferences").json()
     assert prefs["notify_email"] is False
     assert prefs["notify_decay_notice"] is False
@@ -833,7 +875,7 @@ def test_channel_invariant_push_only_without_device_clamps(client):
 
 def test_channel_invariant_push_only_with_device_ok(client):
     # With a registered device, push IS deliverable — valid push-only state, no clamp.
-    assert client.post("/api/devices", json={"token": "d1", "environment": "sandbox"}).status_code == 204
+    assert client.post("/api/devices", json={"token": _TOK_D1, "environment": "sandbox"}).status_code == 204
     r = client.put("/api/user/preferences", json={
         "notify_email": False, "notify_push": True, "notify_scope": "all",
     })
@@ -856,7 +898,7 @@ def test_flight_notify_override_update(client):
 
 
 def test_register_android_device_long_fcm_token(client, app_db):
-    fcm_tok = "fcm_" + ("a" * 240)
+    fcm_tok = "fcm_" + ("a" * 240)  # within the FCM shape: [A-Za-z0-9_:-]{100,512}
     r = client.post(
         "/api/devices",
         json={"token": fcm_tok, "environment": "production", "platform": "android"},

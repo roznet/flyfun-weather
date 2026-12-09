@@ -13,10 +13,11 @@ it here; the server routes on it at send time (see ``notify/push.py``).
 from __future__ import annotations
 
 import logging
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from flyfun_common.db import current_user_id, get_db
@@ -26,6 +27,12 @@ from weatherbrief.db.models import DeviceTokenRow
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/devices", tags=["devices"])
+
+# APNs: 64-200 hex chars (iOS sends lowercase hex, accept either case).
+_APNS_TOKEN_RE = re.compile(r"[0-9A-Fa-f]{64,200}")
+# FCM: base64url alphabet plus ':', 100 chars up to the device_tokens.token
+# column width (String(512)).
+_FCM_TOKEN_RE = re.compile(r"[A-Za-z0-9_:\-]{100,512}")
 
 
 class DeviceRegistration(BaseModel):
@@ -37,12 +44,19 @@ class DeviceRegistration(BaseModel):
 
     @field_validator("token")
     @classmethod
-    def _validate_token(cls, v: str) -> str:
-        v = v.strip()
-        # APNs tokens are 64-160 hex chars; FCM tokens are ~160-250 base64url chars.
-        if not v or len(v) > 512:
-            raise ValueError("Invalid device token")
-        return v
+    def _strip_token(cls, v: str) -> str:
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _validate_token_shape(self) -> "DeviceRegistration":
+        # Shape check per platform (#1064): anything else is a 422 rather than
+        # junk in device_tokens. APNs tokens are hex (32 bytes today; Apple
+        # says plan for up to 100). FCM registration tokens are base64url plus
+        # ':' (~150-170 chars today); capped at the column's 512.
+        pattern = _APNS_TOKEN_RE if self.platform == "ios" else _FCM_TOKEN_RE
+        if not pattern.fullmatch(self.token):
+            raise ValueError(f"Invalid {self.platform} device token")
+        return self
 
 
 @router.post("", status_code=204)

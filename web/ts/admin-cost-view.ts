@@ -408,6 +408,6 @@ async function loadHistory(): Promise<void> {
           </tr>`).join('')}</tbody>
       </table>`;
   } catch (err) {
-    el.innerHTML = `<p class="ua-error" style="display:block;">Failed to load history: ${err}</p>`;
+    el.innerHTML = `<p class="ua-error" style="display:block;">Failed to load history: ${escapeHtml(String(err))}</p>`;
   }
 }

@@ -450,3 +450,27 @@ class TestCreateAdditionalToken:
             cookies=_admin_cookie(),
         )
         assert resp.status_code == 404
+
+
+class TestUserTokenName:
+    """#1064: POST /api/tokens takes a short plain label only."""
+
+    @pytest.mark.parametrize(
+        "name",
+        ["", "   ", "<script>alert(1)</script>", "a>b", "tab\there", "nul\x00", "x" * 101],
+    )
+    def test_rejects_bad_names(self, client, db_session, name):
+        resp = client.post("/api/tokens", json={"name": name}, cookies=_user_cookie())
+        assert resp.status_code == 422
+        s = db_session()
+        assert s.query(ApiTokenRow).filter_by(user_id=REGULAR_ID).count() == 0
+        s.close()
+
+    def test_strips_and_accepts_plain_label(self, client):
+        resp = client.post(
+            "/api/tokens", json={"name": "  Claude Desktop MCP (Mac) été  "}, cookies=_user_cookie()
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["name"] == "Claude Desktop MCP (Mac) été"
+        resp = client.post("/api/tokens", json={"name": "x" * 100}, cookies=_user_cookie())
+        assert resp.status_code == 201
