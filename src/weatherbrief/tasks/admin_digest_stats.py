@@ -35,6 +35,8 @@ from weatherbrief.models.verification import (
     NewUserInfo,
     PerformanceSectionData,
     RatingCount,
+    SignupGroupInfo,
+    SignupsSectionData,
     UsersSectionData,
 )
 from weatherbrief import paths
@@ -90,6 +92,29 @@ def _get_users_section(db: Session, since: datetime, until: datetime) -> UsersSe
         new_user_count=len(new_rows),
         active_user_count=active_count,
         total_user_count=total_count,
+    )
+
+
+def _get_signups_section(db: Session, since: datetime, until: datetime) -> SignupsSectionData:
+    """Signup watch (#1065), from flyfun-common's signup log."""
+    from flyfun_common.auth import signup_activity
+
+    try:
+        act = signup_activity(db, since, until)
+    except Exception:
+        # signup_events missing (migration not run) must not kill the digest.
+        logger.warning("Signup activity unavailable for the digest", exc_info=True)
+        db.rollback()
+        return SignupsSectionData()
+
+    def groups(gs):
+        return [SignupGroupInfo(key=g.key, created=g.created, refused=g.refused) for g in gs]
+
+    return SignupsSectionData(
+        by_ip=groups(act.by_ip),
+        by_domain=groups(act.by_domain),
+        scripted=act.scripted,
+        refused_count=act.refused_count,
     )
 
 
@@ -385,6 +410,7 @@ def get_admin_digest_data(
         period_label=period_label,
         users=_get_users_section(db, day, until),
         users_7d=_get_users_section(db, week, until),
+        signups=_get_signups_section(db, day, until),
         flights_briefings=_get_flights_briefings_section(db, day, until),
         flights_briefings_7d=_get_flights_briefings_section(db, week, until),
         performance=_get_performance_section(db, since, until),

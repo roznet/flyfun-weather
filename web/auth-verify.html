@@ -88,11 +88,21 @@
           window.location.href = resp.url || (next || '/');
           return;
         }
+        // 429/400 from the signup limits carry a message meant for the pilot.
+        let detail = null;
+        try { detail = (await resp.json()).detail; } catch (_) { /* not JSON */ }
+        if (typeof detail === 'string' && (resp.status === 429 || resp.status === 400)) {
+          const e = new Error(detail);
+          e.pilotMessage = true;
+          throw e;
+        }
         throw new Error(`Server responded ${resp.status}`);
       } catch (err) {
         document.getElementById('loading-state').style.display = 'none';
         document.getElementById('error-state').style.display = '';
-        if (err && err.message) {
+        if (err && err.pilotMessage) {
+          document.getElementById('error-message').textContent = err.message;
+        } else if (err && err.message) {
           document.getElementById('error-message').textContent =
             'Sign-in failed: ' + err.message + '. The link may have expired or already been used.';
         }

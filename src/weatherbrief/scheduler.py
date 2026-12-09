@@ -1129,6 +1129,25 @@ def _run_retention_once() -> None:
     except Exception:
         logger.error("Magic-link token purge failed", exc_info=True)
 
+    # Signup log (#1065): the limits look back 7 days; 90 days of history
+    # for the admin digest and investigations.
+    try:
+        from flyfun_common.auth import purge_old_signup_events
+
+        db = SessionLocal()
+        try:
+            deleted = purge_old_signup_events(db)
+            db.commit()
+            if deleted:
+                logger.info("Purged %d old signup events", deleted)
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+    except Exception:
+        logger.error("Signup event purge failed", exc_info=True)
+
     # Purge old ECMWF deliveries. Readers always pick max(base_time) of
     # ready runs, so older inits are never consulted; 36 h keeps the latest
     # run plus ~24 h of prior runs as headroom for in-flight deliveries.

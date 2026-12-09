@@ -133,6 +133,17 @@ A third sign-in path alongside Google/Apple, for users who don't want to link th
 3. `POST /auth/magic-link/consume` `{token}` — looks up by `lower(email)`, finds-or-creates user (case-insensitive). Existing Google/Apple users with the same email are **re-used as-is** — their `provider` field is preserved. Mints JWT + `flyfun_auth` cookie, 302s.
 4. `POST /auth/magic-link/consume-code` `{email, code}` — iOS OTP variant. Same logic, returns `{token, user_id}` JSON (no cookie). Lets the iOS app accept a 6-digit code typed in by a user reading the email on their laptop.
 
+### Signup limits (#1065)
+
+New accounts (never sign-ins to an existing one) go through `flyfun_common.auth.signup_guard`: 2 email signups per IP per 24 h, 5 Google/Apple per IP per 24 h, 2 per 24 h and 5 per 7 days on an email domain that is neither mainstream nor allowlisted, and disposable domains refused. Rules, numbers and rationale live in flyfun-common's `designs/auth.md`; weather owns only:
+
+- **Table** `signup_events` (migration 126), purged after 90 days by the scheduler's retention loop next to the magic-link purge.
+- **Admin alert**: `_on_signup_refused` in `api/app.py` → `notify/admin_email.send_signup_refused_alert` (flyfun-common de-dups to one per IP / domain per 24 h).
+- **Digest**: "Signup watch (last 24h)" in the admin digest (`_get_signups_section`), shown only when something happened: IPs with 2+ attempts, non-standard domains, refused count, scripted-looking new users.
+- **Allowlist** for a club or company domain: `FLYFUN_SIGNUP_ALLOWED_DOMAINS` (comma list) or `FLYFUN_SIGNUP_ALLOWED_DOMAINS_FILE`, read per signup, no restart.
+- `web/auth-verify.html` shows the server's 429/400 message to the pilot instead of "link expired". The apps still show their generic sign-in error.
+- The scanner that prompted this came from one IP: the edge (Caddy) IP blocking in the digitalocean repo is the first line; these limits are the app-level second line.
+
 **Token lifecycle.** 15-min expiry, single-use, deleted 24h after expiry by `purge_expired_magic_link_tokens` called from the daily retention loop (`scheduler.py`).
 
 **Rate limits.** DB-backed sliding windows (in `flyfun_common.auth.rate_limit`): 3 requests/hour per email, 10/hour per IP, 5 consume attempts/minute per IP. Bypassed when `is_dev_mode()`.
@@ -295,6 +306,7 @@ Config and secrets are split: plain settings in `.env`, secrets (anything that w
 | `AUTOROUTER_PASSWORD` | For GRAMET | — | Fallback; per-user creds preferred |
 | `CREDENTIAL_ENCRYPTION_KEY` | Prod only | derived from JWT_SECRET in dev | Fernet key |
 | `ADMIN_EMAILS` | Prod only | — | Comma-separated admin emails |
+| `FLYFUN_SIGNUP_ALLOWED_DOMAINS` | No | — | Comma-separated email domains exempt from the per-domain signup limits (clubs, companies; subdomains included). `FLYFUN_SIGNUP_ALLOWED_DOMAINS_FILE` = same, one per line in a file |
 | `RESEND_API_KEY` | No | — | Resend email API key (falls back to SMTP if absent) |
 | `RESEND_FROM` | No | — | Resend sender address |
 | `RESEND_REPLY_TO` | No | — | Resend reply-to address |

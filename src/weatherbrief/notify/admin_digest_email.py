@@ -16,6 +16,8 @@ from weatherbrief.models.verification import (
     AdminDigestData,
     FlightsBriefingsSectionData,
     RatingCount,
+    SignupGroupInfo,
+    SignupsSectionData,
     UsersSectionData,
 )
 from weatherbrief.notify.email import SmtpConfig, send_message
@@ -133,6 +135,26 @@ def _html_table(headers: list[str], rows: list[list[str]]) -> str:
     return "".join(p)
 
 
+def _signup_group_text(g: SignupGroupInfo) -> str:
+    parts = [f"{len(g.created)} created"]
+    if g.refused:
+        parts.append(f"{len(g.refused)} refused")
+    emails = g.created + [f"{e} (refused)" for e in g.refused]
+    return f"{g.key}: {', '.join(parts)} -- {', '.join(emails)}"
+
+
+def _signup_lines(sg: SignupsSectionData) -> list[str]:
+    """Signup watch lines, shared by the HTML and plain builders."""
+    lines = []
+    if sg.refused_count:
+        lines.append(f"Refused signups: {sg.refused_count}")
+    lines += [f"Same IP -- {_signup_group_text(g)}" for g in sg.by_ip]
+    lines += [f"Non-standard domain -- {_signup_group_text(g)}" for g in sg.by_domain]
+    if sg.scripted:
+        lines.append("Scripted-looking: " + ", ".join(sg.scripted))
+    return lines
+
+
 def _build_html(data: AdminDigestData) -> str:
     p: list[str] = []
     label = data.period_label or "Daily"
@@ -159,6 +181,12 @@ def _build_html(data: AdminDigestData) -> str:
         ]
         p.append("New in last 24h: " + ", ".join(names))
         p.append("</div>")
+    if not data.signups.is_empty:
+        p.append(f'<h3 style="{_STYLE_SECTION}">Signup watch (last 24h)</h3>')
+        p.append('<ul style="margin:4px 0; padding-left:18px; font-size:12px; color:#555;">')
+        for line in _signup_lines(data.signups):
+            p.append(f"<li>{html.escape(line)}</li>")
+        p.append("</ul>")
 
     # --- Flights & Briefings ---
     p.append(f'<h3 style="{_STYLE_SECTION}">Flights &amp; Briefings</h3>')
@@ -339,6 +367,10 @@ def _build_plain(data: AdminDigestData) -> str:
         names = ", ".join(nu.display_name or nu.email for nu in u.new_users)
         lines.append(f"  New in last 24h: {names}")
     lines.append("")
+    if not data.signups.is_empty:
+        lines.append("SIGNUP WATCH (last 24h)")
+        lines.extend(f"  {line}" for line in _signup_lines(data.signups))
+        lines.append("")
 
     # Flights & Briefings
     lines.append("FLIGHTS & BRIEFINGS")
