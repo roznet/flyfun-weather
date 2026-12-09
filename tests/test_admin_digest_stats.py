@@ -317,3 +317,46 @@ def test_edge_bans_none_and_unavailable(db_session, tmp_path, monkeypatch):
     data = _window(db_session)
     assert not data.edge_bans.available
     assert "Ban log not available." in _build_plain(data)
+
+# --- Signup watch (#1065) ----------------------------------------------------
+
+
+def _mk_signup(db, email, ip, outcome="created", reason=None):
+    from flyfun_common.db.models import SignupEventRow
+
+    db.add(SignupEventRow(
+        created_at=datetime.now(timezone.utc), ip=ip, email=email,
+        email_domain=email.rsplit("@", 1)[-1], provider="email",
+        outcome=outcome, reason=reason,
+    ))
+    db.flush()
+
+
+def test_signup_watch_groups_by_ip_and_domain(db_session):
+    _mk_user(db_session, "u1", "scan1765200000@catchall.example")
+    _mk_signup(db_session, "scan1765200000@catchall.example", "203.0.113.9")
+    _mk_signup(db_session, "probe2@catchall.example", "203.0.113.9")
+    _mk_signup(db_session, "probe3@catchall.example", "203.0.113.9", "refused", "ip_limit")
+    _mk_signup(db_session, "solo@gmail.com", "198.51.100.1")
+
+    data = _window(db_session)
+    sg = data.signups
+    assert [g.key for g in sg.by_ip] == ["203.0.113.9"]
+    assert sg.by_ip[0].refused == ["probe3@catchall.example"]
+    assert [g.key for g in sg.by_domain] == ["catchall.example"]
+    assert sg.scripted == ["scan1765200000@catchall.example"]
+    assert sg.refused_count == 1
+
+    h, pl = _build_html(data), _build_plain(data)
+    assert "Signup watch" in h and "SIGNUP WATCH" in pl
+    assert "203.0.113.9: 2 created, 1 refused" in pl
+    assert "probe3@catchall.example (refused)" in h
+
+
+def test_signup_watch_hidden_when_quiet(db_session):
+    _mk_user(db_session)
+    _mk_signup(db_session, "pilot@gmail.com", "198.51.100.1")
+    data = _window(db_session)
+    assert data.signups.is_empty
+    assert "Signup watch" not in _build_html(data)
+    assert "SIGNUP WATCH" not in _build_plain(data)

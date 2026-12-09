@@ -167,6 +167,13 @@ def _on_new_user(user, request, db):
         logger.warning("Failed to send welcome email for new user %s", mask_email(user.email), exc_info=True)
 
 
+def _on_signup_refused(refusal, db):
+    """Callback when flyfun-common's signup limits refuse a new account (#1065)."""
+    from weatherbrief.notify.admin_email import send_signup_refused_alert
+
+    send_signup_refused_alert(refusal)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup/shutdown lifecycle."""
@@ -605,6 +612,7 @@ def create_app() -> FastAPI:
         on_new_user=_on_new_user,
         on_delete_user=_on_delete_user,
         send_magic_link_email=send_magic_link_email,
+        on_signup_refused=_on_signup_refused,
     )
     app.include_router(create_autorouter_router())
     # The consent screen shows exactly the permissions of the requested scope

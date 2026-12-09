@@ -295,6 +295,7 @@ The `notify/` package handles email delivery of digest outputs:
 
 - **`notify/email.py`** — `send_briefing_email(recipients, flight, pack, pack_dir, base_url="", smtp_config=None)`: sends a lightweight plain+HTML alternative email (assessment summary from `digest.json` + `route_advisories.json`) with a link to the full web briefing — no PDF attachment. SMTP settings from `SmtpConfig.from_env()` (reads `SMTP_*` env vars).
 - **`notify/admin_email.py`** — `send_new_user_notification(user, db)`: sends admin notification on new user signup with HMAC-signed one-click approval URL (7-day expiry). Targets `ADMIN_EMAILS` env var; logs URL in dev mode.
+- **`notify/admin_email.py`** — `send_signup_refused_alert(refusal)`: admin alert when the signup limits refuse a new account (#1065; see multi-user-deployment.md "Signup limits").
 
 **Email recipients**: the `/api/.../email` endpoint sends to the logged-in user's email (from the `users` table), not a global env var. This changed from the original `WEATHERBRIEF_EMAIL_RECIPIENTS` approach when multi-user support was added.
 

@@ -263,6 +263,28 @@ class UsersSectionData(BaseModel):
     total_user_count: int = 0
 
 
+class SignupGroupInfo(BaseModel):
+    """New-account attempts sharing an IP or a non-standard email domain."""
+
+    key: str  # IP or domain
+    created: list[str] = Field(default_factory=list)  # emails
+    refused: list[str] = Field(default_factory=list)  # emails
+
+
+class SignupsSectionData(BaseModel):
+    """Signup watch (#1065): last 24h of new accounts grouped by IP and by
+    non-standard domain, plus new users whose name looks scripted."""
+
+    by_ip: list[SignupGroupInfo] = Field(default_factory=list)
+    by_domain: list[SignupGroupInfo] = Field(default_factory=list)
+    scripted: list[str] = Field(default_factory=list)
+    refused_count: int = 0
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.by_ip or self.by_domain or self.scripted or self.refused_count)
+
+
 class FlightsBriefingsSectionData(BaseModel):
     """Flight and briefing stats for the admin digest."""
 
@@ -368,6 +390,7 @@ class AdminDigestData(BaseModel):
     period_label: str = ""
     users: UsersSectionData = Field(default_factory=UsersSectionData)
     users_7d: UsersSectionData = Field(default_factory=UsersSectionData)
+    signups: SignupsSectionData = Field(default_factory=SignupsSectionData)
     flights_briefings: FlightsBriefingsSectionData = Field(
         default_factory=FlightsBriefingsSectionData
     )

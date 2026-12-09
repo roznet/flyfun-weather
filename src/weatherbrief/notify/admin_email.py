@@ -412,3 +412,90 @@ def send_feedback_reply(
     logger.info("Feedback reply sent to %s", mask_email(to_email))
 
 
+
+
+_SIGNUP_REASON_TEXT = {
+    "ip_limit": "too many new accounts from one IP",
+    "domain_day": "too many new accounts on a non-standard email domain (24 h)",
+    "domain_week": "too many new accounts on a non-standard email domain (7 days)",
+    "disposable": "disposable email domain",
+}
+
+
+def send_signup_refused_alert(refusal) -> None:
+    """Tell the admins that the signup limits refused a new account.
+
+    ``refusal`` is a ``flyfun_common.auth.SignupRefusal``. flyfun-common calls
+    this at most once per IP / domain per 24 h; later refusals show up in the
+    admin digest. A club or company domain tripping the domain limit can be
+    allowlisted with FLYFUN_SIGNUP_ALLOWED_DOMAINS on the droplet.
+    """
+    from flyfun_common.auth import is_dev_mode
+
+    reason = _SIGNUP_REASON_TEXT.get(refusal.reason, refusal.reason)
+    admin_emails = get_admin_emails()
+    if is_dev_mode() or not admin_emails:
+        logger.info(
+            "Signup refused (%s): domain=%s ip=%s", refusal.reason,
+            refusal.email_domain, refusal.ip,
+        )
+        return
+    try:
+        smtp_config = SmtpConfig.from_env()
+    except ValueError:
+        logger.warning("SMTP not configured — cannot send signup-refused alert")
+        return
+
+    rows = [
+        ("Reason", reason),
+        ("Refused email", refusal.email or "(none)"),
+        ("Provider", refusal.provider),
+        ("IP", refusal.ip or "(unknown)"),
+        ("Domain", refusal.email_domain or "(none)"),
+    ]
+    if refusal.limit:
+        rows.append((
+            "Count",
+            f"{refusal.created_count} created in {refusal.window_hours} h "
+            f"(limit {refusal.limit})",
+        ))
+    if refusal.created_emails:
+        rows.append(("Already created", ", ".join(refusal.created_emails)))
+    domain_hint = refusal.reason in ("domain_day", "domain_week")
+    hint = (
+        "If this is a legitimate club or company domain, add it to "
+        "FLYFUN_SIGNUP_ALLOWED_DOMAINS on the server."
+        if domain_hint else
+        "Further refusals for the same IP or domain today are not emailed; "
+        "they appear in the admin digest."
+    )
+
+    subject = f"[FlyFun Weather] Signup refused: {reason}"
+    cells = "".join(
+        f'<tr><td style="padding:4px 12px 4px 0;color:#6c757d;">{html.escape(k)}</td>'
+        f"<td>{html.escape(v)}</td></tr>"
+        for k, v in rows
+    )
+    html_body = f"""\
+<html>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;color:#1a1a2e;">
+  <h2 style="margin:0 0 12px;">Signup refused</h2>
+  <p>The signup limits refused a new account.</p>
+  <table style="border-collapse:collapse;margin-bottom:16px;">{cells}</table>
+  <p style="color:#6c757d;font-size:12px;">{html.escape(hint)}</p>
+</body>
+</html>"""
+    plain_body = (
+        "Signup refused\n\nThe signup limits refused a new account.\n\n"
+        + "".join(f"{k}: {v}\n" for k, v in rows)
+        + f"\n{hint}\n"
+    )
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = smtp_config.from_address
+    msg["To"] = ", ".join(admin_emails)
+    msg.attach(MIMEText(plain_body, "plain"))
+    msg.attach(MIMEText(html_body, "html"))
+    send_message(msg, smtp_config)
+    logger.info("Signup-refused alert sent (%s)", refusal.reason)
