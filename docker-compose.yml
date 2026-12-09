@@ -44,6 +44,11 @@ services:
       # its hewson/<model>/*.npz). Read-only like snapshot_inbox: the app copies
       # valid files into DATA_DIR/hewson and the node's mirror prunes the inbox.
       - ${HOST_HEWSON_INBOX:-./data/hewson_inbox}:/app/hewson_inbox:ro
+      # Caddy autoban state (shared-infra/caddy/autoban.py, brice's crontab on
+      # the host): the admin digest reads bans.jsonl to flag IPs banned at the
+      # edge in the last 24h. Read-only; autoban owns the files. Without
+      # HOST_AUTOBAN_DIR the digest reports "Ban log not available".
+      - ${HOST_AUTOBAN_DIR:-./data/autoban}:/app/autoban:ro
     group_add:
       - "2002"  # weatherdata — lets app user write sentinels to ECMWF delivery dir
     healthcheck:

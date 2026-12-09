@@ -306,6 +306,30 @@ class DonationsSectionData(BaseModel):
     donations: list[DonationInfo] = Field(default_factory=list)
 
 
+class EdgeBanInfo(BaseModel):
+    """One IP the Caddy autoban blocked at the edge (shared-infra autoban.py)."""
+
+    ip: str
+    first_banned_at: datetime
+    hours: int = 0  # longest ban length in the window
+    requests: int = 0  # requests in the 10-min window that tripped the ban
+    errors: int = 0  # of which 4xx
+    repeat: bool = False  # banned again within 7 days
+    sites: dict[str, int] = Field(default_factory=dict)  # requests per site
+
+
+class EdgeBansSectionData(BaseModel):
+    """IPs banned at the edge in the last 24h before the send.
+
+    ``available`` is False when autoban's ``bans.jsonl`` is missing (dev, a
+    broken prod mount, or autoban not running): the digest says so instead
+    of "no bans".
+    """
+
+    available: bool = False
+    bans: list[EdgeBanInfo] = Field(default_factory=list)
+
+
 class DebriefInfo(BaseModel):
     """A single flight debrief filed during the digest period."""
 
@@ -352,4 +376,5 @@ class AdminDigestData(BaseModel):
     )
     performance: PerformanceSectionData = Field(default_factory=PerformanceSectionData)
     donations: DonationsSectionData = Field(default_factory=DonationsSectionData)
+    edge_bans: EdgeBansSectionData = Field(default_factory=EdgeBansSectionData)
     debriefs: DebriefsSectionData = Field(default_factory=DebriefsSectionData)

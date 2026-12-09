@@ -1,8 +1,8 @@
 """Unified admin daily digest email — HTML + plain text.
 
 A broad daily status email: users and flights & briefings over the last
-24h and 7 days, then donations, flight debriefs (with thumb ratings) and
-performance/resources over the period.
+24h and 7 days, then donations, edge IP bans (last 24h), flight debriefs
+(with thumb ratings) and performance/resources over the period.
 """
 
 from __future__ import annotations
@@ -111,6 +111,12 @@ def _ratings_text(ratings: list[RatingCount], up: str, down: str, sep: str) -> s
     )
 
 
+def _sites_text(sites: dict[str, int]) -> str:
+    """`{"weather.flyfun.aero": 70, "mcp.flyfun.aero": 5}` -> `weather 70, mcp 5`."""
+    ranked = sorted(sites.items(), key=lambda kv: -kv[1])
+    return ", ".join(f"{name.split('.', 1)[0]} {n}" for name, n in ranked) or "—"
+
+
 def _html_table(headers: list[str], rows: list[list[str]]) -> str:
     p = [f'<table style="{_STYLE_TABLE}"><tr>']
     for i, h_ in enumerate(headers):
@@ -196,6 +202,30 @@ def _build_html(data: AdminDigestData) -> str:
         p.append("</table>")
     else:
         p.append('<p style="color:#666; font-style:italic;">No donations in this period.</p>')
+
+    # --- Edge bans ---
+    eb = data.edge_bans
+    p.append(f'<h3 style="{_STYLE_SECTION}">Edge Bans (last 24h)</h3>')
+    if eb.bans:
+        p.append(
+            '<p style="margin:0 0 8px; color:#b45309; font-weight:600;">'
+            f"&#9888;&#65039; {len(eb.bans)} IP{'s' if len(eb.bans) != 1 else ''} "
+            "banned at the edge for repeated failed requests.</p>"
+        )
+        p.append(_html_table(
+            ["IP", "First ban (UTC)", "Ban", "Errors", "Sites"],
+            [[
+                html.escape(b.ip) + (" (repeat)" if b.repeat else ""),
+                b.first_banned_at.strftime("%m-%d %H:%M"),
+                f"{b.hours} h",
+                f"{b.errors}/{b.requests}",
+                html.escape(_sites_text(b.sites)),
+            ] for b in eb.bans],
+        ))
+    elif eb.available:
+        p.append('<p style="color:#666; font-style:italic;">No IPs banned.</p>')
+    else:
+        p.append('<p style="color:#666; font-style:italic;">Ban log not available.</p>')
 
     # --- Debriefs ---
     db_ = data.debriefs
@@ -340,6 +370,23 @@ def _build_plain(data: AdminDigestData) -> str:
         lines.append("  No donations in this period.")
     lines.append("")
 
+    # Edge bans
+    eb = data.edge_bans
+    lines.append("EDGE BANS (LAST 24H)")
+    if eb.bans:
+        lines.append(f"  {len(eb.bans)} IP(s) banned at the edge for repeated failed requests:")
+        for b in eb.bans:
+            lines.append(
+                f"  - {b.ip}{' (repeat)' if b.repeat else ''}: "
+                f"{b.hours} h from {b.first_banned_at.strftime('%m-%d %H:%M')} UTC, "
+                f"{b.errors}/{b.requests} errors — {_sites_text(b.sites)}"
+            )
+    elif eb.available:
+        lines.append("  No IPs banned.")
+    else:
+        lines.append("  Ban log not available.")
+    lines.append("")
+
     # Debriefs
     db_ = data.debriefs
     lines.append("FLIGHT DEBRIEFS")
@@ -386,10 +433,12 @@ def _build_plain(data: AdminDigestData) -> str:
 
 
 def _subject(data: AdminDigestData) -> str:
-    """Subject line; the app's donation heart flags a period with a donation."""
+    """Subject line; the app's donation heart flags a period with a donation,
+    a warning sign a day with an IP banned at the edge."""
     label = data.period_label or "Daily"
     heart = " 💙" if data.donations.count > 0 else ""
-    return f"[FlyFun] Admin Digest{heart} — {label}"
+    warn = " ⚠️" if data.edge_bans.bans else ""
+    return f"[FlyFun] Admin Digest{warn}{heart} — {label}"
 
 
 def send_admin_digest(

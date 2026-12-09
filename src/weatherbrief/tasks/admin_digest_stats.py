@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -28,6 +29,8 @@ from weatherbrief.models.verification import (
     DebriefsSectionData,
     DonationInfo,
     DonationsSectionData,
+    EdgeBanInfo,
+    EdgeBansSectionData,
     FlightsBriefingsSectionData,
     NewUserInfo,
     PerformanceSectionData,
@@ -45,6 +48,11 @@ _SERVICE = "flyfun-weather"
 # Fixed activity windows for the users / flights tables, ending at the send.
 _DAY = timedelta(hours=24)
 _WEEK = timedelta(days=7)
+
+# Caddy autoban state dir (shared-infra/caddy/autoban.py), mounted read-only
+# into the container; autoban appends one JSON line per ban to bans.jsonl.
+_AUTOBAN_DIR_DEFAULT = "/app/autoban"
+_BAN_LOG_NAME = "bans.jsonl"
 
 # Thumb-rating targets, in display order.
 _RATING_TARGETS = ("digest", "live_highlight")
@@ -258,6 +266,48 @@ def _debrief_summary(row: FlightDebriefRow) -> str:
     return ""
 
 
+def _get_edge_bans_section(since: datetime, until: datetime) -> EdgeBansSectionData:
+    """IPs the edge autoban blocked in the window, one entry per IP.
+
+    An IP banned twice (first offence, then the 24h repeat) is merged: earliest
+    ban time, longest ban, the latest record's counts and sites.
+    """
+    log = Path(os.environ.get("AUTOBAN_DIR", _AUTOBAN_DIR_DEFAULT).strip()) / _BAN_LOG_NAME
+    # autoban rewrites the file every 5 min, so a missing file means the
+    # directory is not mounted (or autoban is not running), never "no bans".
+    if not log.is_file():
+        return EdgeBansSectionData(available=False)
+    lo, hi = since.timestamp(), until.timestamp()
+    by_ip: dict[str, EdgeBanInfo] = {}
+    try:
+        lines = log.read_text().splitlines()
+    except OSError:
+        logger.warning("Could not read %s", log, exc_info=True)
+        return EdgeBansSectionData(available=False)
+    for line in lines:
+        try:
+            rec = json.loads(line)
+            ts, ip = float(rec["ts"]), str(rec["ip"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not lo <= ts <= hi:
+            continue
+        at = datetime.fromtimestamp(ts, tz=timezone.utc)
+        hours = int(rec.get("hours") or 0)
+        prev = by_ip.get(ip)
+        by_ip[ip] = EdgeBanInfo(
+            ip=ip,
+            first_banned_at=min(at, prev.first_banned_at) if prev else at,
+            hours=max(hours, prev.hours) if prev else hours,
+            requests=int(rec.get("requests") or 0),
+            errors=int(rec.get("errors") or 0),
+            repeat=bool(rec.get("repeat")) or (prev.repeat if prev else False),
+            sites={str(k): int(v) for k, v in (rec.get("sites") or {}).items()},
+        )
+    bans = sorted(by_ip.values(), key=lambda b: b.first_banned_at, reverse=True)
+    return EdgeBansSectionData(available=True, bans=bans)
+
+
 def _get_debriefs_section(
     db: Session, since: datetime, until: datetime,
 ) -> DebriefsSectionData:
@@ -327,7 +377,8 @@ def get_admin_digest_data(
     """Build complete admin digest payload.
 
     Users and flights/briefings always cover the last 24h and 7 days before
-    ``until``; the other sections cover ``since``..``until``.
+    ``until``, edge bans the last 24h; the other sections cover
+    ``since``..``until``.
     """
     day, week = until - _DAY, until - _WEEK
     return AdminDigestData(
@@ -338,5 +389,6 @@ def get_admin_digest_data(
         flights_briefings_7d=_get_flights_briefings_section(db, week, until),
         performance=_get_performance_section(db, since, until),
         donations=_get_donations_section(db, since, until),
+        edge_bans=_get_edge_bans_section(day, until),
         debriefs=_get_debriefs_section(db, since, until),
     )

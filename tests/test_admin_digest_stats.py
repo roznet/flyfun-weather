@@ -244,7 +244,8 @@ def test_render_order_and_window_tables(db_session):
     h = _build_html(data)
     pl = _build_plain(data)
 
-    order = ["USERS", "FLIGHTS & BRIEFINGS", "DONATIONS", "FLIGHT DEBRIEFS",
+    order = ["USERS", "FLIGHTS & BRIEFINGS", "DONATIONS", "EDGE BANS (LAST 24H)",
+             "FLIGHT DEBRIEFS",
              "PERFORMANCE & RESOURCES"]
     assert [pl.index(s_) for s_ in order] == sorted(pl.index(s_) for s_ in order)
     assert "Last 24h" in h and "Last 7 days" in h
@@ -259,3 +260,60 @@ def test_subject_hearts_only_when_donated(db_session):
     assert "💙" not in _subject(_window(db_session))
     _mk_donation(db_session, 10.0, provider_ref="pi_h")
     assert "💙" in _subject(_window(db_session))
+
+
+# --- Edge bans -------------------------------------------------------------
+
+
+def _write_bans(tmp_path, monkeypatch, records):
+    import json as _json
+
+    monkeypatch.setenv("AUTOBAN_DIR", str(tmp_path))
+    (tmp_path / "bans.jsonl").write_text(
+        "".join(_json.dumps(r) + "\n" for r in records) + "not json\n"
+    )
+
+
+def _ban(ip, hours_ago, hours=1, repeat=False, sites=None):
+    ts = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).timestamp()
+    return {"ts": ts, "ip": ip, "hours": hours, "requests": 75, "errors": 70,
+            "repeat": repeat, "sites": sites or {"weather.flyfun.aero": 75}}
+
+
+def test_edge_bans_last_24h_merged_per_ip(db_session, tmp_path, monkeypatch):
+    from weatherbrief.notify.admin_digest_email import _subject
+
+    _write_bans(tmp_path, monkeypatch, [
+        _ban("194.169.54.41", 3),
+        _ban("194.169.54.41", 2.9, hours=24, repeat=True,
+             sites={"weather.flyfun.aero": 70, "mcp.flyfun.aero": 5}),
+        _ban("203.0.113.50", 30),  # outside the 24h window
+    ])
+    _mk_user(db_session)
+    data = _window(db_session)
+
+    assert data.edge_bans.available
+    [b] = data.edge_bans.bans
+    assert (b.ip, b.hours, b.repeat) == ("194.169.54.41", 24, True)
+    assert "⚠️" in _subject(data)
+    pl = _build_plain(data)
+    assert "194.169.54.41 (repeat): 24 h" in pl and "weather 70, mcp 5" in pl
+    assert "203.0.113.50" not in pl
+    assert "194.169.54.41" in _build_html(data)
+
+
+def test_edge_bans_none_and_unavailable(db_session, tmp_path, monkeypatch):
+    from weatherbrief.notify.admin_digest_email import _subject
+
+    _mk_user(db_session)
+    monkeypatch.setenv("AUTOBAN_DIR", str(tmp_path))
+    (tmp_path / "bans.jsonl").write_text("")  # autoban ran, nothing banned
+    data = _window(db_session)
+    assert data.edge_bans.available and not data.edge_bans.bans
+    assert "⚠️" not in _subject(data)
+    assert "No IPs banned." in _build_plain(data)
+
+    (tmp_path / "bans.jsonl").unlink()  # not mounted / autoban not running
+    data = _window(db_session)
+    assert not data.edge_bans.available
+    assert "Ban log not available." in _build_plain(data)
