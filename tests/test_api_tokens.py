@@ -457,7 +457,8 @@ class TestUserTokenName:
 
     @pytest.mark.parametrize(
         "name",
-        ["", "   ", "<script>alert(1)</script>", "a>b", "tab\there", "nul\x00", "x" * 101],
+        ["", "   ", "<script>alert(1)</script>", "a>b", "tab\there", "nul\x00", "x" * 101,
+         "bidi\u202eoverride", "zero\u200bwidth"],
     )
     def test_rejects_bad_names(self, client, db_session, name):
         resp = client.post("/api/tokens", json={"name": name}, cookies=_user_cookie())

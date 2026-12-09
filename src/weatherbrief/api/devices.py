@@ -55,6 +55,13 @@ class DeviceRegistration(BaseModel):
         # ':' (~150-170 chars today); capped at the column's 512.
         pattern = _APNS_TOKEN_RE if self.platform == "ios" else _FCM_TOKEN_RE
         if not pattern.fullmatch(self.token):
+            # The app doesn't surface a failed registration, so a too-strict
+            # pattern would only show as missing pushes: log the shape (never
+            # the token itself).
+            logger.warning(
+                "Rejected %s device token: length=%d, hex=%s",
+                self.platform, len(self.token), all(c in "0123456789abcdefABCDEF" for c in self.token),
+            )
             raise ValueError(f"Invalid {self.platform} device token")
         return self
 

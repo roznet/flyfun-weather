@@ -41,7 +41,9 @@ class CreateTokenRequest(BaseModel):
             raise ValueError("Token name must not be empty")
         if len(v) > MAX_TOKEN_NAME_LENGTH:
             raise ValueError(f"Token name must be at most {MAX_TOKEN_NAME_LENGTH} characters")
-        if any(c in "<>" or unicodedata.category(c) == "Cc" for c in v):
+        # Cc: control characters; Cf: invisible format characters (bidi
+        # overrides, zero-width), which can make a label read as something else.
+        if any(c in "<>" or unicodedata.category(c) in ("Cc", "Cf") for c in v):
             raise ValueError("Token name must not contain '<', '>' or control characters")
         return v
 

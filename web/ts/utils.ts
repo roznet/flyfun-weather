@@ -577,6 +577,24 @@ export function redirectToLogin(): void {
   location.href = '/login.html?next=' + encodeURIComponent(next);
 }
 
+// --- API error text ---
+
+/**
+ * A FastAPI ``detail`` as one readable sentence. Validation errors (422) carry
+ * a list of ``{msg}`` objects whose text pydantic prefixes with "Value error, ";
+ * plain HTTPExceptions carry a string.
+ */
+export function formatApiErrorDetail(detail: unknown): string {
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d) => (d && typeof d === 'object' && 'msg' in d ? String((d as { msg: unknown }).msg) : ''))
+      .map((m) => m.replace(/^Value error, /, ''))
+      .filter(Boolean)
+      .join('; ');
+  }
+  return typeof detail === 'string' ? detail : '';
+}
+
 // --- Shared API fetch ---
 
 export const API_BASE = '/api';
