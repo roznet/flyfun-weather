@@ -13,6 +13,7 @@ To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 | 2026-10-C1 | Critical | Magic-link email lookup used a pattern match, so special characters in a requester's address could resolve to a different user's account. | `flyfun-common` 0.6.8 |
 | 2026-10-C1b | Critical | Account email matching under an accent-insensitive database collation could resolve a look-alike internationalised address to an existing account. | `flyfun-common` 0.6.8 |
 | 2026-10-C2 | Critical | OAuth redirect pages embedded a client-registered redirect URI in an inline script without escaping, allowing script injection on the app's origin. | `flyfun-common` 0.6.8 |
+| 2026-10-H3 | High | The magic-link email validator used a regular expression with quadratic running time and no length limit, so a single unauthenticated request with a very long address could stall the API worker. | `flyfun-common` 0.6.16 (2026-12-09) |
 | 2026-10-M1 | Medium | The feedback `flight_id` field was not validated and could inject text into the trusted section of the feedback-triage prompt. | 2026-10-02 |
 | 2026-10-M5 | Medium | The local HTTPS development server, which runs with authentication disabled, listened on all network interfaces. | 2026-10-02 |
 | 2026-10-L1 | Low | The pack refresh-status endpoint did not check flight visibility, and a non-owner's poll could suppress the owner's completion notification. | 2026-10-02 |
