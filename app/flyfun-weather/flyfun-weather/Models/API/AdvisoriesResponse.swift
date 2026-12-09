@@ -165,6 +165,9 @@ nonisolated struct AirportModelCondition: Codable, Identifiable, Sendable {
     let model: String
     let flightCategory: String
     let ceilingFt: Int?
+    /// Raw metres — the web prefers it over `visibilitySm`. Absent on packs
+    /// serialized before the field existed, hence optional.
+    let visibilityM: Double?
     let visibilitySm: Double?
     let windSpeedKt: Double?
     let windDirectionDeg: Double?

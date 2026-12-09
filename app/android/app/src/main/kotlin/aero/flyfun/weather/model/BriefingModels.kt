@@ -185,6 +185,9 @@ data class AirportModelCondition(
     val flightCategory: String = "",
     @SerialName("ceiling_ft")
     val ceilingFt: Int? = null,
+    /** Raw metres — preferred over [visibilitySm] (absent on old packs). */
+    @SerialName("visibility_m")
+    val visibilityM: Double? = null,
     @SerialName("visibility_sm")
     val visibilitySm: Double? = null,
     @SerialName("wind_speed_kt")
