@@ -30,6 +30,7 @@ from flyfun_common.db.models import (
     ApiTokenRow,
     CostLedgerRow,
     DonationRow,
+    SignupEventRow,
     UserPreferencesRow,
     UserRow,
 )
@@ -106,6 +107,8 @@ _USER_SECTIONS: dict[str, type] = {
     "live_deliveries": LiveDeliveryRow,
     "mcp_tool_calls": McpToolCallRow,
     "platform_days": UserPlatformDayRow,
+    # The account-creation record (IP, email, provider) kept 90 days (#1065).
+    "signup_record": SignupEventRow,
 }
 
 # Tables with a ``user_id`` column that are deliberately not exported.
