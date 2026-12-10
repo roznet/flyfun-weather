@@ -173,7 +173,9 @@ def _on_signup_refused(refusal, db):
     flyfun-common calls this inside the sign-in request, just before the
     429/400. The SMTP send runs on a daemon thread so a slow or failing mail
     server never delays or breaks that response; ``refusal`` is plain data,
-    safe to hand to another thread.
+    safe to hand to another thread. One thread per call is bounded only
+    because flyfun-common calls this at most once per IP / domain per 24 h
+    (``signup_guard._first_refusal_today``); revisit if that throttle moves.
     """
     import threading
 

@@ -139,7 +139,7 @@ New accounts (never sign-ins to an existing one) go through `flyfun_common.auth.
 
 - **Table** `signup_events` (migration 126), purged after 90 days by the scheduler's retention loop next to the magic-link purge.
 - **Admin alert**: `_on_signup_refused` in `api/app.py` → `notify/admin_email.send_signup_refused_alert` (flyfun-common de-dups to one per IP / domain per 24 h).
-- **Digest**: "Signup watch (last 24h)" in the admin digest (`_get_signups_section`), shown only when something happened: IPs with 2+ attempts, non-standard domains, refused count, scripted-looking new users.
+- **Digest**: "Signup watch (last 24h)" in the admin digest (`_get_signups_section`), shown only when something happened: IPs with 2+ attempts, non-standard domains, refused count, scripted-looking new users. If `signup_events` can't be read (missing table), it shows "Signup log not available" instead of disappearing, so an outage never reads as "no signups".
 - **Allowlist** for a club or company domain: `FLYFUN_SIGNUP_ALLOWED_DOMAINS` (comma list) or `FLYFUN_SIGNUP_ALLOWED_DOMAINS_FILE`, read per signup, no restart.
 - `web/auth-verify.html` shows the server's 429/400 message to the pilot instead of "link expired". The apps still show their generic sign-in error.
 - The scanner that prompted this came from one IP: the edge (Caddy) IP blocking in the digitalocean repo is the first line; these limits are the app-level second line.

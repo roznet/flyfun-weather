@@ -279,10 +279,14 @@ class SignupsSectionData(BaseModel):
     by_domain: list[SignupGroupInfo] = Field(default_factory=list)
     scripted: list[str] = Field(default_factory=list)
     refused_count: int = 0
+    # False when the signup log could not be read (e.g. migration 126 not run).
+    available: bool = True
 
     @property
     def is_empty(self) -> bool:
-        return not (self.by_ip or self.by_domain or self.scripted or self.refused_count)
+        return self.available and not (
+            self.by_ip or self.by_domain or self.scripted or self.refused_count
+        )
 
 
 class FlightsBriefingsSectionData(BaseModel):

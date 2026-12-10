@@ -13,8 +13,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import case, func, select
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
+from flyfun_common.auth import signup_activity
 from flyfun_common.db.models import CostLedgerRow, DonationRow, UserRow
 from weatherbrief.db.models import (
     BriefingUsageRow,
@@ -97,10 +99,6 @@ def _get_users_section(db: Session, since: datetime, until: datetime) -> UsersSe
 
 def _get_signups_section(db: Session, since: datetime, until: datetime) -> SignupsSectionData:
     """Signup watch (#1065), from flyfun-common's signup log."""
-    from flyfun_common.auth import signup_activity
-
-    from sqlalchemy.exc import OperationalError, ProgrammingError
-
     try:
         act = signup_activity(db, since, until)
     except (OperationalError, ProgrammingError):
@@ -108,7 +106,8 @@ def _get_signups_section(db: Session, since: datetime, until: datetime) -> Signu
         # any other error propagates like the digest's other sections.
         logger.error("Signup activity unavailable for the digest", exc_info=True)
         db.rollback()
-        return SignupsSectionData()
+        # Shown as "not available", so it never reads as "no signups".
+        return SignupsSectionData(available=False)
 
     def groups(gs):
         return [SignupGroupInfo(key=g.key, created=g.created, refused=g.refused) for g in gs]

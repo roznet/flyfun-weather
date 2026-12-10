@@ -145,6 +145,8 @@ def _signup_group_text(g: SignupGroupInfo) -> str:
 
 def _signup_lines(sg: SignupsSectionData) -> list[str]:
     """Signup watch lines, shared by the HTML and plain builders."""
+    if not sg.available:
+        return ["Signup log not available (see the server log)."]
     lines = []
     if sg.refused_count:
         lines.append(f"Refused signups: {sg.refused_count}")

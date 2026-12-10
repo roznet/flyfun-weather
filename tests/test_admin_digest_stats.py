@@ -360,3 +360,19 @@ def test_signup_watch_hidden_when_quiet(db_session):
     assert data.signups.is_empty
     assert "Signup watch" not in _build_html(data)
     assert "SIGNUP WATCH" not in _build_plain(data)
+
+
+def test_signup_watch_unavailable_is_shown(db_session, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    import weatherbrief.tasks.admin_digest_stats as stats
+
+    def boom(*a, **k):
+        raise OperationalError("SELECT", {}, Exception("no such table: signup_events"))
+
+    monkeypatch.setattr(stats, "signup_activity", boom)
+    _mk_user(db_session)
+    data = _window(db_session)
+    assert not data.signups.available and not data.signups.is_empty
+    assert "Signup log not available" in _build_plain(data)
+    assert "Signup log not available" in _build_html(data)
