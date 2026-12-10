@@ -1,0 +1,5 @@
+- Departure and arrival cards now show ceiling, visibility and the headwind and crosswind for the runway, and the summary follows the briefing's overall picture.
+- Quick debrief straight from the flight list: flown, cancelled or monitor only, with a note.
+- "Monitor only" is back as a debrief choice.
+- Briefings now use high-resolution ECMWF guidance up to 8 days ahead.
+- Fixes and stability improvements.
