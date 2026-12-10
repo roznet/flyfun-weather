@@ -1,10 +1,22 @@
 # Security Audit — Flyfun Weather (fixed findings)
 
-Flyfun Weather (backend, the shared `flyfun-common` auth library, web frontend, iOS app and deployment) has been reviewed in a series of security passes since the initial audit on 2026-02-26, with updates on 2026-03-23, 2026-04-20, 2026-05-20, 2026-06-11, 2026-06-20, 2026-06-28 and 2026-10-02. This file lists the findings from those passes that have been fixed. Open findings are tracked privately and are added here once they are fixed and deployed.
+Flyfun Weather (backend, the shared `flyfun-common` auth library, web frontend, iOS app and deployment) has been reviewed in a series of security passes since the initial audit on 2026-02-26, with updates on 2026-03-23, 2026-04-20, 2026-05-20, 2026-06-11, 2026-06-20, 2026-06-28, 2026-10-02 and 2026-12-10. This file lists the findings from those passes that have been fixed. Open findings are tracked privately and are added here once they are fixed and deployed.
 
 To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 ---
+
+## 2026-12-10 pass
+
+| ID | Severity | Finding | Fixed |
+|----|----------|---------|-------|
+| 2026-12-H1 | High | Flight altitude fields were unbounded, so a single request could make the altitude-table sweep and the advisory engine do unbounded work and hold server resources. | weather `661b2e9d` (2026-12-10) |
+| 2026-12-H2 | High | The flight duration field accepted any number, including NaN; an out-of-range value stored on one flight could stop the live-observation tick for all users. | weather `661b2e9d` (2026-12-10) |
+| 2026-12-M5 | Medium | MCP tool arguments used as flight IDs and pack timestamps were placed into API paths without validation or encoding. | weather `661b2e9d` (2026-12-10) |
+| 2026-12-M6 | Medium | Flight replay and recap endpoints did not apply the owner's position-sharing setting for other viewers. | weather `661b2e9d` (2026-12-10) |
+| 2026-12-M7 | Medium | The digest locale preference was free text and was used to build a file path for the prompt. | weather `661b2e9d` (2026-12-10) |
+| 2026-12-M22 | Medium | The route-distance endpoint accepted an unbounded number of waypoints. | weather `661b2e9d` (2026-12-10) |
+| 2026-10-L14 (part) | Low | The feedback-triage classification was stored without checking it against the allowed values and shown unescaped in the admin view. | weather `661b2e9d` (2026-12-10) |
 
 ## 2026-10-02 pass
 
