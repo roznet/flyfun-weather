@@ -57,7 +57,7 @@ fun QuickDebriefSheet(
     var saved by remember { mutableStateOf(false) }
     val decision = DebriefSectionRules.decision(debrief, null)
 
-    fun send(d: DebriefSectionRules.Decision, reasons: List<String>, text: String?) {
+    fun send(d: DebriefSectionRules.Decision, reasons: List<String>, text: String?, after: () -> Unit = {}) {
         if (busy) return
         busy = true
         error = null
@@ -66,6 +66,7 @@ fun QuickDebriefSheet(
             if (stored != null) {
                 debrief = stored
                 saved = true
+                after()
             } else {
                 error = "Could not save. Check your connection and try again."
             }
@@ -142,7 +143,20 @@ fun QuickDebriefSheet(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { onClose(saved) }, modifier = Modifier.testTag("quickDebriefDone")) { Text("Done") }
+                TextButton(
+                    onClick = {
+                        // A note typed but not saved goes in first; a failed save keeps the sheet open.
+                        val stored = debrief
+                        if (decision != null && DebriefSectionRules.hasUnsavedNote(note, stored)) {
+                            val reasons = if (decision == DebriefSectionRules.Decision.CANCELLED) stored?.reasons.orEmpty() else emptyList()
+                            send(decision, reasons, note.trim().ifEmpty { null }) { onClose(true) }
+                        } else {
+                            onClose(saved)
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.testTag("quickDebriefDone"),
+                ) { Text("Done") }
             }
         }
     }

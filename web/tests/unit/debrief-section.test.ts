@@ -96,6 +96,18 @@ describe('debrief section', () => {
     expect(html).not.toContain('data-testid="debrief-reason"');
   });
 
+  it('monitoring stays the decision once questions have answers, and hides them', () => {
+    const r = report();
+    const q = r.questions[0];
+    q.answer = { kind: q.kind, answer: q.options[0].id, avoided: false, note: null,
+      answered_at: '2026-11-20T10:30:00+00:00', rules_version: '1' };
+    const d = debrief({ decision: 'monitoring' });
+    expect(sectionDecision({ report: r, debrief: d })).toBe('monitoring');
+    const html = debriefSectionHtml(state({ report: r, debrief: d }));
+    expect(html).toContain('class="debrief-decision-btn active" data-decision="monitoring"');
+    expect(html).not.toContain('data-testid="debrief-question"');
+  });
+
   it('no report draws nothing', () => {
     expect(debriefSectionHtml(state({ report: null }))).toBe('');
   });

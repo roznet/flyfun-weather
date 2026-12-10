@@ -124,6 +124,12 @@ final class DebriefSectionViewModel {
         await saveDecision(.cancelled, reasons: taxonomy.tags.map(\.id).filter { reasons.contains($0) })
     }
 
+    /// The note as typed differs from the one stored with a decision. The
+    /// list's quick debrief saves it on Done rather than drop it.
+    var hasUnsavedNote: Bool {
+        decision != nil && !noteTooLong && trimmedNote != debrief?.note
+    }
+
     func saveNote() async {
         guard let decision, !noteTooLong else { return }
         await saveDecision(decision, reasons: decision == .cancelled ? Array(debrief?.reasons ?? []) : [])

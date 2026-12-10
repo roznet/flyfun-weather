@@ -74,6 +74,15 @@ object DebriefSectionRules {
 
     const val NOTE_MAX_LENGTH = 300
 
+    /**
+     * The note as typed (trimmed) differs from the one stored with a decision. The list's quick
+     * debrief saves it on Done rather than drop it. A note over the limit is never sent.
+     */
+    fun hasUnsavedNote(typed: String, debrief: DebriefResponse?): Boolean {
+        if (debrief == null || debrief.decision.isBlank() || typed.length > NOTE_MAX_LENGTH) return false
+        return typed.trim().ifEmpty { null } != debrief.note
+    }
+
     /** The stored decision, else flown once any question has an answer. */
     fun decision(debrief: DebriefResponse?, report: DebriefReport?): Decision? = when (debrief?.decision) {
         "flown" -> Decision.FLOWN

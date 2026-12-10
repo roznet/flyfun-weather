@@ -189,7 +189,10 @@ Offered to the owner before departure ("Not flying?": cancelled and monitor only
 knows ahead; marking one also skips the window-close push), on a recent past flight, and while
 the report has open questions. Flown there stores the decision only; the questions stay in the
 briefing, which the panel links to. A note on an old-form flown debrief re-sends `form: "legacy"`
-with its outcomes, so they are not re-derived from absent answers. Web: inline panel under the
+with its outcomes, so they are not re-derived from absent answers. Unlike the section, the panel
+or sheet closes, so Done first saves a note typed but not saved (`hasUnsavedNote` on each
+client); a failed save keeps it open on its error, and iOS blocks swipe-to-dismiss meanwhile
+(Android's back/scrim dismiss still drops it). Web: inline panel under the
 row (`components/quick-debrief.ts`, reusing the section's chips; closing after a save reloads
 the list). iOS: leading swipe or context menu, `QuickDebriefSheet` driving
 `DebriefSectionViewModel` with no report (`offered`, `FlightResponse.offersQuickDebrief`).

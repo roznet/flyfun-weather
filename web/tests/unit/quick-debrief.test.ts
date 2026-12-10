@@ -15,7 +15,7 @@ vi.mock('../../ts/adapters/debrief-adapter', () => ({
 }));
 
 import type { DebriefResponse } from '../../ts/store/types';
-import { mountQuickDebrief, quickDebriefHtml, quickDecisions, type QuickDebriefState } from '../../ts/components/quick-debrief';
+import { hasUnsavedNote, mountQuickDebrief, quickDebriefHtml, quickDecisions, type QuickDebriefState } from '../../ts/components/quick-debrief';
 import { saveDebrief } from '../../ts/adapters/debrief-adapter';
 
 const debrief = (over: Partial<DebriefResponse> = {}): DebriefResponse => ({
@@ -101,6 +101,39 @@ describe('quick debrief saves', () => {
     await flush();
     expect(vi.mocked(saveDebrief).mock.calls.at(-1)?.[1]).toEqual(
       { decision: 'flown', reasons: [], outcomes: { ICE: 'worse' }, note: 'bumpy', form: 'legacy' });
+  });
+
+  it('Done saves a note typed but not saved, then closes', async () => {
+    const stored = debrief({ decision: 'monitoring', note: null });
+    vi.mocked(saveDebrief).mockResolvedValue(debrief({ decision: 'monitoring', note: 'watching only' }));
+    const onClose = vi.fn();
+    const { host, click } = stubHost('  watching only ');
+    mountQuickDebrief(host, { flightId: 'f', isPast: true, debrief: stored, questionsOpen: 0 }, onClose);
+    vi.mocked(saveDebrief).mockClear();
+    click({}, 'debrief-quick-close');
+    await flush();
+    expect(vi.mocked(saveDebrief).mock.calls.at(-1)?.[1]).toEqual(
+      { decision: 'monitoring', reasons: [], note: 'watching only', form: 'questions' });
+    expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it('Done keeps the panel open when saving the note fails', async () => {
+    vi.mocked(saveDebrief).mockRejectedValueOnce(new Error('offline'));
+    const onClose = vi.fn();
+    const { host, click } = stubHost('icy');
+    mountQuickDebrief(host, { flightId: 'f', isPast: false, debrief: debrief({ decision: 'cancelled', reasons: ['ICE'] }), questionsOpen: 0 }, onClose);
+    click({}, 'debrief-quick-close');
+    await flush();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(host.innerHTML).toContain('data-testid="debrief-error"');
+  });
+
+  it('an unsaved note needs a stored decision and a change', () => {
+    expect(hasUnsavedNote('x', null)).toBe(false);
+    expect(hasUnsavedNote('x', debrief({ note: 'x' }))).toBe(false);
+    expect(hasUnsavedNote(null, debrief({ note: null }))).toBe(false);
+    expect(hasUnsavedNote('y', debrief({ note: 'x' }))).toBe(true);
+    expect(hasUnsavedNote(null, debrief({ note: 'x' }))).toBe(true);
   });
 
   it('closing without a save does not reload', () => {

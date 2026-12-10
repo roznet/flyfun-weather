@@ -73,12 +73,21 @@ struct QuickDebriefSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") {
+                        Task {
+                            // A note typed but not saved goes in first; a
+                            // failed save keeps the sheet open on its error.
+                            if viewModel.hasUnsavedNote { await viewModel.saveNote() }
+                            if viewModel.errorMessage == nil { dismiss() }
+                        }
+                    }
                         .accessibilityIdentifier("quickDebriefDone")
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        // Swiping away would drop an unsaved note: Done saves it.
+        .interactiveDismissDisabled(viewModel.hasUnsavedNote)
         .onDisappear { onClose(viewModel.didSave) }
         .accessibilityIdentifier("quickDebriefSheet")
     }

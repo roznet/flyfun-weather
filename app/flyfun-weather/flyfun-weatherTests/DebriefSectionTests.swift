@@ -117,6 +117,25 @@ import Foundation
         #expect(vm.report == nil)
     }
 
+    @Test func anUnsavedNoteNeedsAStoredDecisionAndAChange() {
+        let stored = DebriefResponse(flightId: "ZZ-flt", decision: "monitoring", reasons: [], outcomes: [:],
+                                     note: "watching", form: "questions", createdAt: "2026-11-20T12:00:00Z",
+                                     updatedAt: "2026-11-20T12:00:00Z")
+        let vm = DebriefSectionViewModel(flightId: "ZZ-flt", debrief: stored, taxonomy: .bundledBaseline,
+                                         repository: MockBriefingRepository())
+        #expect(!vm.hasUnsavedNote)
+        vm.note = " watching "
+        #expect(!vm.hasUnsavedNote)
+        vm.note = "watching only"
+        #expect(vm.hasUnsavedNote)
+        vm.note = ""
+        #expect(vm.hasUnsavedNote)
+        let none = DebriefSectionViewModel(flightId: "ZZ-flt", debrief: nil, taxonomy: .bundledBaseline,
+                                           repository: MockBriefingRepository())
+        none.note = "typed"
+        #expect(!none.hasUnsavedNote)
+    }
+
     @Test func aNoteOnAnOldFormFlownDebriefKeepsItsOutcomes() async {
         let mock = MockBriefingRepository()
         let legacy = DebriefResponse(flightId: "ZZ-flt", decision: "flown", reasons: [], outcomes: ["ICE": "worse"],

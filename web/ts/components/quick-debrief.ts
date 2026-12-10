@@ -26,6 +26,13 @@ export function quickDecisions(isPast: boolean): readonly DebriefDecision[] {
   return isPast ? ALL_DECISIONS : ALL_DECISIONS.filter((d) => d !== 'flown');
 }
 
+/** Whether the note as typed (trimmed, null when empty) differs from the one
+ *  stored with a decision. Done saves it rather than drop it: unlike the
+ *  briefing's section, the panel closes. */
+export function hasUnsavedNote(typed: string | null, debrief: DebriefResponse | null): boolean {
+  return !!debrief?.decision && typed !== (debrief.note ?? null);
+}
+
 export interface QuickDebriefState {
   flightId: string;
   isPast: boolean;
@@ -106,7 +113,14 @@ export function mountQuickDebrief(
     if (!el || state.busy) return;
     ev.stopPropagation();
     if (el.classList.contains('debrief-quick-close')) {
-      close();
+      const d = state.debrief?.decision;
+      const typed = noteValue();
+      if (d && host.querySelector('.debrief-note') && hasUnsavedNote(typed, state.debrief)) {
+        // A save that fails keeps the panel open, with its error.
+        void save(d, d === 'cancelled' ? state.debrief!.reasons : [], typed).then(() => { if (!state.error) close(); });
+      } else {
+        close();
+      }
     } else if (el.dataset.decision) {
       const d = el.dataset.decision as DebriefDecision;
       if (d === state.debrief?.decision) return;

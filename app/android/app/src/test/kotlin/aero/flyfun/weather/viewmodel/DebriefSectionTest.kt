@@ -92,6 +92,17 @@ class DebriefSectionTest {
     }
 
     @Test
+    fun `an unsaved note needs a stored decision and a change`() {
+        val stored = DebriefResponse(decision = "monitoring", note = "watching")
+        assertFalse(DebriefSectionRules.hasUnsavedNote("typed", null))
+        assertFalse(DebriefSectionRules.hasUnsavedNote(" watching ", stored))
+        assertTrue(DebriefSectionRules.hasUnsavedNote("watching only", stored))
+        assertTrue(DebriefSectionRules.hasUnsavedNote("", stored))
+        assertFalse(DebriefSectionRules.hasUnsavedNote("", stored.copy(note = null)))
+        assertFalse(DebriefSectionRules.hasUnsavedNote("x".repeat(DebriefSectionRules.NOTE_MAX_LENGTH + 1), stored))
+    }
+
+    @Test
     fun `the list offers a quick debrief to the owner, before departure or on a recent or open flight`() {
         val base = FixtureBriefingRepository().flights.first()
         val farFuture = Long.MIN_VALUE / 2  // any departure is after this instant
