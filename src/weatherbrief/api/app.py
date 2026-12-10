@@ -168,10 +168,24 @@ def _on_new_user(user, request, db):
 
 
 def _on_signup_refused(refusal, db):
-    """Callback when flyfun-common's signup limits refuse a new account (#1065)."""
+    """Callback when flyfun-common's signup limits refuse a new account (#1065).
+
+    flyfun-common calls this inside the sign-in request, just before the
+    429/400. The SMTP send runs on a daemon thread so a slow or failing mail
+    server never delays or breaks that response; ``refusal`` is plain data,
+    safe to hand to another thread.
+    """
+    import threading
+
     from weatherbrief.notify.admin_email import send_signup_refused_alert
 
-    send_signup_refused_alert(refusal)
+    def _send():
+        try:
+            send_signup_refused_alert(refusal)
+        except Exception:
+            logger.warning("Signup-refused alert failed", exc_info=True)
+
+    threading.Thread(target=_send, name="signup-refused-alert", daemon=True).start()
 
 
 @asynccontextmanager

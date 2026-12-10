@@ -1,4 +1,4 @@
-"""signup_events: new-account log for the signup limits (flyfun-common 0.6.16, #1065).
+"""signup_events: new-account log for the signup limits (flyfun-common 0.6.17, #1065).
 
 One row per account about to be created (outcome created or refused), counted
 by flyfun_common.auth.signup_guard's per-IP and per-domain limits and grouped

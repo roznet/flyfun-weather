@@ -88,10 +88,14 @@
           window.location.href = resp.url || (next || '/');
           return;
         }
-        // 429/400 from the signup limits carry a message meant for the pilot.
+        // Signup-limit refusals (flyfun-common marks them with
+        // X-Signup-Refused) carry a message meant for the pilot. Other
+        // 400/429s keep the generic "link may have expired" wording.
         let detail = null;
-        try { detail = (await resp.json()).detail; } catch (_) { /* not JSON */ }
-        if (typeof detail === 'string' && (resp.status === 429 || resp.status === 400)) {
+        if (resp.headers.get('X-Signup-Refused')) {
+          try { detail = (await resp.json()).detail; } catch (_) { /* not JSON */ }
+        }
+        if (typeof detail === 'string') {
           const e = new Error(detail);
           e.pilotMessage = true;
           throw e;

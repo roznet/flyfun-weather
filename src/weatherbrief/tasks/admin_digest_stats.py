@@ -99,11 +99,14 @@ def _get_signups_section(db: Session, since: datetime, until: datetime) -> Signu
     """Signup watch (#1065), from flyfun-common's signup log."""
     from flyfun_common.auth import signup_activity
 
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+
     try:
         act = signup_activity(db, since, until)
-    except Exception:
-        # signup_events missing (migration not run) must not kill the digest.
-        logger.warning("Signup activity unavailable for the digest", exc_info=True)
+    except (OperationalError, ProgrammingError):
+        # signup_events missing (migration not run) must not kill the digest;
+        # any other error propagates like the digest's other sections.
+        logger.error("Signup activity unavailable for the digest", exc_info=True)
         db.rollback()
         return SignupsSectionData()
 
