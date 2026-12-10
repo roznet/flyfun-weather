@@ -14,6 +14,10 @@ from pydantic import BaseModel, Field
 
 _CONFIGS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "configs" / "weather_digest"
 _LOCALES_DIR = _CONFIGS_DIR / "prompts" / "locales"
+#: Digest locales with a prompt file. Same set as the web UI (``i18n.ts``);
+#: anything else renders English. Never build a path from an unlisted value.
+SUPPORTED_LOCALES: tuple[str, ...] = ("en", "fr", "de", "es")
+DigestLocale = Literal["en", "fr", "de", "es"]
 _GUIDANCE_DIR_DEFAULT = Path(__file__).resolve().parent.parent.parent.parent / "configs" / "digest_guidance"
 
 DEFAULT_GUIDANCE = "balanced"
@@ -35,7 +39,7 @@ def resolve_locale_key(locale: str | None) -> str:
     Single source of truth for the rule — ``_inject_locale`` resolves through
     here too, so the fallback cannot drift away from the caching decision.
     """
-    lang = locale if locale and locale != "en" else "en"
+    lang = locale if locale in SUPPORTED_LOCALES else "en"
     if not (_LOCALES_DIR / f"{lang}.md").exists():
         lang = "en"
     return lang

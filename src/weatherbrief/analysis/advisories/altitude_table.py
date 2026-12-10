@@ -22,6 +22,7 @@ from weatherbrief.models import (
     RouteCrossSection,
     RoutePointAnalysis,
 )
+from weatherbrief.models.flight_limits import clamp_altitude_ft
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,10 @@ def compute_altitude_table(
     Returns:
         AltitudeTableResult with rows sorted altitude-descending.
     """
+    # Rows stored before the API bounded these may hold anything; every row
+    # below is evaluated up to the ceiling, so clamp before any work.
+    flight_ceiling_ft = clamp_altitude_ft(flight_ceiling_ft)
+    cruise_altitude_ft = clamp_altitude_ft(cruise_altitude_ft)
     from weatherbrief.analysis.advisories import (
         RouteContext,
         evaluate_all,
@@ -171,7 +176,9 @@ def compute_altitude_table(
     terrain_floor_ft = _terrain_floor_ft(elevation)
     terrain_complete = elevation is None or not elevation.points or elevation.terrain_complete
 
-    # Build altitude range: 2000 to ceiling, stepping by step_ft
+    # Build altitude range: 2000 to ceiling, stepping by step_ft (never finer
+    # than 500 ft, so the sweep stays a bounded number of rows).
+    step_ft = max(500, step_ft)
     altitudes = set(range(2000, flight_ceiling_ft + 1, step_ft))
     if terrain_floor_ft is not None:
         altitudes = {a for a in altitudes if a >= terrain_floor_ft}

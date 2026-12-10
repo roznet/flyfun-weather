@@ -762,3 +762,32 @@ def test_recap_capped_and_no_packs(client, app_db, monkeypatch):
     monkeypatch.setattr(live_snapshots, "SNAPSHOT_MAX_BYTES", 1)
     recap = client.get(f"/api/flights/{flight.id}/recap").json()
     assert recap["capped"] is True and "size cap" in recap["message"]
+
+
+def _set_position_sharing(app_db, flight_id: str, sharing: str) -> None:
+    from weatherbrief.db.models import FlightRow
+
+    session = app_db()
+    session.get(FlightRow, flight_id).position_sharing = sharing
+    session.commit()
+    session.close()
+
+
+def test_recap_hidden_from_viewer_when_owner_shares_no_progress(client, app_db):
+    flight = _seed_flight(app_db, owner=_OTHER_USER, suffix="recapnone")
+    _seed_pack(app_db, flight, owner=_OTHER_USER)
+    _set_position_sharing(app_db, flight.id, "none")
+
+    recap = client.get(f"/api/flights/{flight.id}/recap")
+    assert recap.status_code == 200
+    body = recap.json()
+    assert body["status"] == "not_shared"
+    assert body["departed_at"] is None and body["segments"] == []
+    assert client.get(f"/api/flights/{flight.id}/recap/summary").json()["recap"] is None
+
+
+def test_recap_served_to_viewer_with_along_route_sharing(client, app_db):
+    flight = _seed_flight(app_db, owner=_OTHER_USER, suffix="recapalong")
+    _seed_pack(app_db, flight, owner=_OTHER_USER)
+    _set_position_sharing(app_db, flight.id, "along_route")
+    assert client.get(f"/api/flights/{flight.id}/recap").json()["status"] != "not_shared"

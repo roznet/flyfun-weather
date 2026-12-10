@@ -173,9 +173,6 @@ def find_live_flights(
     candidates; only those read their progress events (#760) for the real
     end, so finished flights never touch the disk.
     """
-    from weatherbrief.storage.flights import _resolve_artifact_path
-    from weatherbrief.tasks.live_layer import flight_dir_for_pack, load_progress_events
-
     now = now or datetime.now(timezone.utc)
     before_h, after_h = live_window_hours()
     stmt = (
@@ -186,24 +183,36 @@ def find_live_flights(
     )
     out = []
     for row in db.execute(stmt).scalars().all():
-        if row.departure_time is None or not in_live_window(
-            row.departure_time, row.flight_duration_hours, now, before_h, after_h + MAX_TAKEOFF_DELAY_H,
-        ):
-            continue
-        # The entries live beside the packs, where the endpoint wrote them.
-        artifact = db.execute(
-            select(BriefingPackRow.artifact_path)
-            .where(BriefingPackRow.flight_id == row.id, BriefingPackRow.artifact_path.is_not(None))
-            .order_by(BriefingPackRow.fetch_timestamp.desc())
-            .limit(1)
-        ).scalar()
-        events = load_progress_events(flight_dir_for_pack(_resolve_artifact_path(artifact))) if artifact else ()
-        if not in_live_window(row.departure_time, row.flight_duration_hours, now, before_h, after_h, events):
-            continue
-        if started_only and not is_started(row, events, now):
-            continue
-        out.append(row)
+        try:
+            if _is_live(db, row, now, before_h, after_h, started_only):
+                out.append(row)
+        except Exception:
+            # One bad row must never stop the tick for every other flight.
+            logger.exception("live tick: skipping flight %s", row.id)
     return out
+
+
+def _is_live(
+    db: Session, row: FlightRow, now: datetime, before_h: float, after_h: float, started_only: bool,
+) -> bool:
+    from weatherbrief.storage.flights import _resolve_artifact_path
+    from weatherbrief.tasks.live_layer import flight_dir_for_pack, load_progress_events
+
+    if row.departure_time is None or not in_live_window(
+        row.departure_time, row.flight_duration_hours, now, before_h, after_h + MAX_TAKEOFF_DELAY_H,
+    ):
+        return False
+    # The entries live beside the packs, where the endpoint wrote them.
+    artifact = db.execute(
+        select(BriefingPackRow.artifact_path)
+        .where(BriefingPackRow.flight_id == row.id, BriefingPackRow.artifact_path.is_not(None))
+        .order_by(BriefingPackRow.fetch_timestamp.desc())
+        .limit(1)
+    ).scalar()
+    events = load_progress_events(flight_dir_for_pack(_resolve_artifact_path(artifact))) if artifact else ()
+    if not in_live_window(row.departure_time, row.flight_duration_hours, now, before_h, after_h, events):
+        return False
+    return not started_only or is_started(row, events, now)
 
 
 # --- Shared report sources ---------------------------------------------------

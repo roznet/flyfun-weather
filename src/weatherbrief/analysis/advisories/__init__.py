@@ -105,6 +105,16 @@ class RouteContext:
     flight_path: FlightPath | None = None
     flight_path_live: bool = False
 
+    def __post_init__(self) -> None:
+        # Stored flight values are client input: an absurd ceiling would make
+        # every altitude-searching advisory loop up to it, NaN/huge durations
+        # break the time arithmetic.
+        from weatherbrief.models.flight_limits import clamp_altitude_ft, clamp_duration_h
+
+        object.__setattr__(self, "cruise_altitude_ft", clamp_altitude_ft(self.cruise_altitude_ft))
+        object.__setattr__(self, "flight_ceiling_ft", clamp_altitude_ft(self.flight_ceiling_ft))
+        object.__setattr__(self, "flight_duration_hours", clamp_duration_h(self.flight_duration_hours))
+
     def path_slice(self, idx: int) -> PathSlice | None:
         """What the aircraft flies in the cell owned by ``analyses[idx]``.
 

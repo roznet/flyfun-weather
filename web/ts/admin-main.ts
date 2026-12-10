@@ -183,7 +183,7 @@ function renderFeedbackCard(fb: FeedbackEntry): string {
     : '';
 
   const classificationBadge = fb.classification
-    ? `<span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;background:var(--surface);color:var(--primary);border:1px solid var(--border);margin-left:6px;">${CLASSIFICATION_LABELS[fb.classification] ?? fb.classification}</span>`
+    ? `<span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;background:var(--surface);color:var(--primary);border:1px solid var(--border);margin-left:6px;">${escapeHtml(CLASSIFICATION_LABELS[fb.classification] ?? fb.classification)}</span>`
     : '';
   const sentimentBadge = fb.sentiment
     ? `<span title="${fb.sentiment === 'up' ? 'Thumbs up' : 'Thumbs down'}${fb.target ? ` on ${fb.target}` : ''}" style="font-size:14px;">${fb.sentiment === 'up' ? '👍' : '👎'}</span>`

@@ -112,6 +112,7 @@ from functools import cached_property
 
 from weatherbrief.analysis.route_geometry import RouteTrack
 from weatherbrief.models.analysis import RouteConfig
+from weatherbrief.models.flight_limits import clamp_duration_h
 
 SOURCE_PLAN = "plan"
 #: The plan corrected by a manual take-off and/or landing (#760). Named for
@@ -389,6 +390,11 @@ class FlightProgress:
     duration_h: float
     as_of: datetime
     events: tuple[ProgressEvent, ...] = ()
+
+    def __post_init__(self) -> None:
+        # A stored duration is client input: NaN, negative or absurd values
+        # would overflow the datetime arithmetic below.
+        object.__setattr__(self, "duration_h", clamp_duration_h(self.duration_h))
 
     @classmethod
     def from_route(

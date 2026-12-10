@@ -9,9 +9,23 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
+
+# One path segment as the tools pass it (flight id, pack timestamp). Tool
+# arguments come from the model, so a value that is not a plain id must never
+# reach the URL: httpx would resolve ``..`` and ``/`` to another API route.
+_SEGMENT_RE = re.compile(r"[A-Za-z0-9._:+-]{1,300}")
+
+
+def _seg(value: object) -> str:
+    text = str(value)
+    if not _SEGMENT_RE.fullmatch(text) or set(text) <= {"."}:
+        raise ValueError(f"invalid identifier: {text[:40]!r}")
+    return quote(text, safe="")
 
 logger = logging.getLogger(__name__)
 
@@ -96,14 +110,14 @@ class WeatherbriefClient:
     def get_latest_pack(self, flight_id: str) -> dict | None:
         """Get the latest briefing pack metadata, or None if no packs yet."""
         try:
-            return self._get(f"/flights/{flight_id}/packs/latest")
+            return self._get(f"/flights/{_seg(flight_id)}/packs/latest")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
             raise
 
     def get_freshness(self, flight_id: str) -> dict:
-        return self._get(f"/flights/{flight_id}/packs/freshness")
+        return self._get(f"/flights/{_seg(flight_id)}/packs/freshness")
 
     def refresh_briefing(self, flight_id: str) -> dict:
         """Trigger a briefing refresh. Returns pack meta on success.
@@ -112,15 +126,15 @@ class WeatherbriefClient:
         (an MCP/agent refresh is non-user-present, unlike an in-app manual one).
         """
         return self._post(
-            f"/flights/{flight_id}/packs/refresh", params={"source": "mcp"}
+            f"/flights/{_seg(flight_id)}/packs/refresh", params={"source": "mcp"}
         )
 
     def get_refresh_status(self, flight_id: str) -> dict:
-        return self._get(f"/flights/{flight_id}/packs/refresh/status")
+        return self._get(f"/flights/{_seg(flight_id)}/packs/refresh/status")
 
     def get_advisories(self, flight_id: str, timestamp: str) -> dict | None:
         try:
-            return self._get(f"/flights/{flight_id}/packs/{timestamp}/advisories")
+            return self._get(f"/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/advisories")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
@@ -129,7 +143,7 @@ class WeatherbriefClient:
     def get_route_analyses(self, flight_id: str, timestamp: str) -> dict | None:
         """Get the per-point route analyses (soundings per model) for a pack."""
         try:
-            return self._get(f"/flights/{flight_id}/packs/{timestamp}/route-analyses")
+            return self._get(f"/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/route-analyses")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
@@ -138,7 +152,7 @@ class WeatherbriefClient:
     def get_alternates(self, flight_id: str, timestamp: str) -> dict | None:
         """Get the weather-based alternates block for a pack (None if none)."""
         try:
-            return self._get(f"/flights/{flight_id}/packs/{timestamp}/alternates")
+            return self._get(f"/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/alternates")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
@@ -148,7 +162,7 @@ class WeatherbriefClient:
         """The compact flight-day live block for ``pack_timestamp``'s pack, or None."""
         try:
             return self._get(
-                f"/flights/{flight_id}/live/summary", params={"pack_timestamp": pack_timestamp}
+                f"/flights/{_seg(flight_id)}/live/summary", params={"pack_timestamp": pack_timestamp}
             ).get("live")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
@@ -158,7 +172,7 @@ class WeatherbriefClient:
     def get_recap_summary(self, flight_id: str) -> dict | None:
         """The compact observed recap (#711), or None before departure."""
         try:
-            return self._get(f"/flights/{flight_id}/recap/summary").get("recap")
+            return self._get(f"/flights/{_seg(flight_id)}/recap/summary").get("recap")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
@@ -168,7 +182,7 @@ class WeatherbriefClient:
         """The debrief headline and open questions (#1023), or None before
         window close (or for a flight the caller does not own)."""
         try:
-            return self._get(f"/flights/{flight_id}/debrief/summary").get("debrief")
+            return self._get(f"/flights/{_seg(flight_id)}/debrief/summary").get("debrief")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
@@ -176,7 +190,7 @@ class WeatherbriefClient:
 
     def get_digest_json(self, flight_id: str, timestamp: str) -> dict | None:
         try:
-            return self._get(f"/flights/{flight_id}/packs/{timestamp}/digest/json")
+            return self._get(f"/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/digest/json")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None
@@ -186,7 +200,7 @@ class WeatherbriefClient:
         """Get the markdown digest text."""
         try:
             r = self._client.get(
-                f"/api/flights/{flight_id}/packs/{timestamp}/digest",
+                f"/api/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/digest",
             )
             r.raise_for_status()
             return r.text
@@ -201,7 +215,7 @@ class WeatherbriefClient:
             # text/plain response — intentionally bypasses _get(), whose .json()
             # decode would fail on this endpoint.
             r = self._client.get(
-                f"/api/flights/{flight_id}/packs/{timestamp}/digest/context",
+                f"/api/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/digest/context",
             )
             r.raise_for_status()
             return r.text
@@ -212,7 +226,7 @@ class WeatherbriefClient:
 
     def get_altitude_table(self, flight_id: str, timestamp: str) -> dict | None:
         try:
-            return self._post(f"/flights/{flight_id}/packs/{timestamp}/advisories/altitude-table")
+            return self._post(f"/flights/{_seg(flight_id)}/packs/{_seg(timestamp)}/advisories/altitude-table")
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return None

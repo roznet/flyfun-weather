@@ -24,6 +24,8 @@ from flyfun_common.credentials import (
 from flyfun_common.db import current_user_id, get_db
 from flyfun_common.db.models import UserPreferencesRow
 
+from weatherbrief.models.flight_limits import AltitudeFt
+from weatherbrief.digest.llm_config import SUPPORTED_LOCALES, DigestLocale
 from weatherbrief.analysis.advisories.engine_methods import ENGINE_METHOD_DEFAULTS
 from weatherbrief.api.user_migrations import run_pending_migrations
 
@@ -94,8 +96,8 @@ class AdvisoryPreferences(BaseModel):
 class FlightDefaults(BaseModel):
     """User's default flight parameters."""
 
-    cruise_altitude_ft: int | None = None
-    flight_ceiling_ft: int | None = None
+    cruise_altitude_ft: AltitudeFt | None = None
+    flight_ceiling_ft: AltitudeFt | None = None
     models: list[str] | None = None  # e.g. ["gfs", "ecmwf", "icon"]
     advisory_models: list[str] | None = None  # subset of models for advisories
 
@@ -175,7 +177,7 @@ class PreferencesUpdate(BaseModel):
     gramet_enabled: bool | None = None
     llm_digest_enabled: bool | None = None
     icing_severity_enhance: bool | None = None
-    locale: str | None = None
+    locale: DigestLocale | None = None
     units_region: Literal["auto", "europe", "us"] | None = None
     flight_order: FlightOrder | None = None
     default_departure_tz: DepartureTz | None = None
@@ -287,7 +289,7 @@ def _parse_service_toggles(raw: str) -> dict:
         "gramet_enabled": data.get("gramet_enabled", True),
         "llm_digest_enabled": data.get("llm_digest_enabled", True),
         "icing_severity_enhance": data.get("icing_severity_enhance", False),
-        "locale": data.get("locale", "en"),
+        "locale": data.get("locale") if data.get("locale") in SUPPORTED_LOCALES else "en",
         "units_region": data.get("units_region", "auto"),
         "flight_order": _normalize_flight_order(data.get("flight_order")),
         "default_departure_tz": _normalize_departure_tz(data.get("default_departure_tz")),
@@ -586,7 +588,7 @@ def load_user_locale(db: Session, user_id: str) -> str | None:
     try:
         data = json.loads(row.app_prefs_json)
         locale = data.get("locale")
-        return locale if locale and locale != "en" else None
+        return locale if locale in SUPPORTED_LOCALES and locale != "en" else None
     except json.JSONDecodeError:
         return None
 

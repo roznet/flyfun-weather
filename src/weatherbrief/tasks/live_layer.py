@@ -1238,6 +1238,27 @@ def redact_live(resp: LiveLayerResponse, sharing: str) -> LiveLayerResponse:
     return out
 
 
+def redact_tick(resp, sharing: str):
+    """A replayed tick (``/live/at``, a ``LiveTickResponse``) as a viewer with
+    ``sharing`` may see it: :func:`redact_live`, plus its ``progress`` dict
+    (no position for ``along_route``, nothing for ``none``)."""
+    if sharing == "full":
+        return resp
+    progress = resp.progress
+    out = redact_live(resp.model_copy(update={"progress": None}), sharing)
+    if sharing != "none" and progress:
+        out.progress = {k: v for k, v in progress.items() if k not in ("lat", "lon")}
+    return out
+
+
+def redact_tick_index(ticks: list[dict], sharing: str) -> list[dict]:
+    """``/live/ticks`` entries as a viewer with ``sharing`` may see them:
+    with ``none``, no along-route position or its source."""
+    if sharing != "none":
+        return ticks
+    return [{**t, "flown_nm": None, "progress_source": None} for t in ticks]
+
+
 def redact_summary(summary: dict | None, sharing: str) -> dict | None:
     """:func:`summarize_live`'s block as a viewer with ``sharing`` may see it
     (the agent ``live`` block and the flight-day email)."""

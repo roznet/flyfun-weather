@@ -6388,13 +6388,16 @@ def get_live_ticks(
     one's time, radar frame valid time, pack and planned position (flown NM).
     Empty when nothing was recorded (no live window, or flown before per-tick
     snapshots existed). ``segments=1`` adds each tick's radar lane."""
-    _load_flight_or_404(db, flight_id, viewer_id=user_id)
+    flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
     audit_pack_access(user_id, flight_id, "get_live_ticks", request)
+    from weatherbrief.tasks.live_layer import redact_tick_index, sharing_for_viewer
     from weatherbrief.tasks.live_snapshots import load_snapshots, tick_index
 
     flight_dir = _live_flight_dir(db, flight_id)
     snapshots = load_snapshots(flight_dir) if flight_dir is not None else []
-    return {"flight_id": flight_id, "ticks": tick_index(snapshots, segments=segments)}
+    sharing = sharing_for_viewer(flight.user_id, user_id, flight.position_sharing)
+    return {"flight_id": flight_id,
+            "ticks": redact_tick_index(tick_index(snapshots, segments=segments), sharing)}
 
 
 @live_router.get("/{flight_id}/live/at", response_model=LiveTickResponse)
@@ -6408,8 +6411,9 @@ def get_live_at(
     """The Observed section as it stood at a recorded tick, in the ``/live``
     shape (single-tick replay). 404 when no tick was recorded at or before
     ``tick``."""
-    _load_flight_or_404(db, flight_id, viewer_id=user_id)
+    flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
     audit_pack_access(user_id, flight_id, "get_live_at", request)
+    from weatherbrief.tasks.live_layer import redact_tick, sharing_for_viewer
     from weatherbrief.tasks.live_snapshots import find_tick, load_snapshots, tick_view
 
     flight_dir = _live_flight_dir(db, flight_id)
@@ -6417,7 +6421,10 @@ def get_live_at(
     snap = find_tick(snapshots, ensure_utc(tick))
     if snap is None:
         raise HTTPException(status_code=404, detail="No observations recorded at or before this time")
-    return LiveTickResponse(flight_id=flight_id, **tick_view(flight_dir, snap))
+    return redact_tick(
+        LiveTickResponse(flight_id=flight_id, **tick_view(flight_dir, snap)),
+        sharing_for_viewer(flight.user_id, user_id, flight.position_sharing),
+    )
 
 
 @live_router.get("/{flight_id}/recap", response_model=RecapResponse)
@@ -6433,9 +6440,16 @@ def get_recap(
     markers, and the forecast row of ``pack`` (default: the newest pack before
     departure). ``status`` says when there is nothing to show and why
     (``no_live_window`` / ``not_recorded`` / ``untimed``)."""
-    _load_flight_or_404(db, flight_id, viewer_id=user_id)
+    flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
     audit_pack_access(user_id, flight_id, "get_recap", request)
-    from weatherbrief.tasks.live_recap import recap_for_flight
+    from weatherbrief.tasks.live_layer import sharing_for_viewer
+    from weatherbrief.tasks.live_recap import RECAP_NOTE, recap_for_flight
+
+    # The recap is the flight's times along the route: hidden when the owner
+    # shares no progress.
+    if sharing_for_viewer(flight.user_id, user_id, flight.position_sharing) == "none":
+        return RecapResponse(flight_id=flight_id, note=RECAP_NOTE, status="not_shared",
+                             message="The pilot does not share this flight's progress.")
 
     # No packs is "no_live_window", as /recap/summary and get_briefing say.
     try:
@@ -6454,8 +6468,11 @@ def get_recap_summary(
     """The compact recap agents get next to ``live`` in ``get_briefing``
     (``live_recap.recap_summary``); ``recap`` is null before departure or
     when nothing was recorded."""
-    _load_flight_or_404(db, flight_id, viewer_id=user_id)
+    flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
     audit_pack_access(user_id, flight_id, "get_recap_summary", request)
+    from weatherbrief.tasks.live_layer import sharing_for_viewer
     from weatherbrief.tasks.live_recap import recap_summary
 
+    if sharing_for_viewer(flight.user_id, user_id, flight.position_sharing) == "none":
+        return {"flight_id": flight_id, "recap": None}
     return {"flight_id": flight_id, "recap": recap_summary(db, flight_id)}

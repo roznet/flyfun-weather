@@ -50,6 +50,8 @@ TRIAGE_SCHEMA = {
     ],
 }
 
+_CLASSIFICATIONS = frozenset(TRIAGE_SCHEMA["properties"]["classification"]["enum"])
+
 RATE_LIMIT_WINDOW_DAYS = 7
 RATE_LIMIT_MAX = 10
 
@@ -254,6 +256,12 @@ def _apply_result(fb: FeedbackRow, parsed: dict) -> None:
     result = parsed["result"]
     logger.debug("Triage result keys: %s", list(result.keys()) if isinstance(result, dict) else type(result))
 
+    if (isinstance(result, dict) and result.get("classification")
+            and result["classification"] not in _CLASSIFICATIONS):
+        # The free-form parse fallback skips the schema: never store a value
+        # outside the enum (the admin view renders it).
+        parsed = {**parsed, "error": "classification outside the schema enum"}
+        result = None
     if not isinstance(result, dict) or not result.get("classification"):
         # No usable structured output — leave as pending with a note
         error = parsed.get("error", "no structured output")

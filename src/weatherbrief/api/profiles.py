@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from flyfun_common.db import current_user_id, get_db
+from weatherbrief.models.flight_limits import AltitudeFt
 from weatherbrief.db.models import FlightProfileRow
 from weatherbrief.storage.flights import (
     delete_profile,
@@ -31,8 +32,8 @@ router = APIRouter(prefix="/user/profiles", tags=["profiles"])
 class ProfileSettings(BaseModel):
     """Settings stored inside a profile."""
 
-    cruise_altitude_ft: int | None = None
-    flight_ceiling_ft: int | None = None
+    cruise_altitude_ft: AltitudeFt | None = None
+    flight_ceiling_ft: AltitudeFt | None = None
     models: list[str] | None = None
     advisory_models: list[str] | None = None
     gramet_enabled: bool | None = None

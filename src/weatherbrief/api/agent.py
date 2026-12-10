@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from flyfun_common.db import current_user_id, get_db
+from weatherbrief.models.flight_limits import AltitudeFt, DurationHours
 from weatherbrief.api import flights as flights_api
 from weatherbrief.api import maps as maps_api
 from weatherbrief.api import packs as packs_api
@@ -168,10 +169,10 @@ class CreateFlightInput(BaseModel):
         ...,
         description="Departure time as ISO 8601 with timezone, e.g. '2026-04-10T14:00:00+02:00'.",
     )
-    flight_duration_hours: float = Field(
+    flight_duration_hours: DurationHours = Field(
         ..., description="Expected flight duration in hours, e.g. 1.5.",
     )
-    cruise_altitude_ft: int | None = Field(
+    cruise_altitude_ft: AltitudeFt | None = Field(
         None,
         description="Cruise altitude in feet (default: from user profile, typically 8000).",
     )
@@ -451,7 +452,10 @@ def get_briefing(
     # aircraft was there. Null before departure or when nothing was recorded.
     from weatherbrief.tasks.live_recap import recap_summary
 
-    result["recap"] = recap_summary(db, flight_id)
+    result["recap"] = (
+        None if sharing_for_viewer(flight.user_id, user_id, flight.position_sharing) == "none"
+        else recap_summary(db, flight_id)
+    )
 
     # After the live window (#1023): the debrief headline and the questions
     # still open. Owner only; null before window close.

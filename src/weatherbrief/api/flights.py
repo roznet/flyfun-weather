@@ -25,6 +25,7 @@ from flyfun_common.autorouter import (
 )
 from flyfun_common.db import current_user_id, get_db
 from flyfun_common.db.models import UserRow
+from weatherbrief.models.flight_limits import AltitudeFt, DurationHours
 from weatherbrief.airports import RejectedWaypoint
 from weatherbrief.db.models import (
     FLIGHT_DESCRIPTION_MAX_LEN,
@@ -112,9 +113,9 @@ class CreateFlightRequest(BaseModel):
     # list omits it.
     raw_route: str | None = Field(default=None, max_length=4000)
     departure_time: str  # ISO 8601 datetime with timezone (e.g. "2026-02-21T09:00:00Z")
-    cruise_altitude_ft: int | None = None
-    flight_ceiling_ft: int | None = None
-    flight_duration_hours: float | None = None
+    cruise_altitude_ft: AltitudeFt | None = None
+    flight_ceiling_ft: AltitudeFt | None = None
+    flight_duration_hours: DurationHours | None = None
     profile_id: int | None = None  # flight profile to associate
     aircraft_id: int | None = None  # user aircraft to associate
     # Timing-scenario Flexibility mode. "alternate" needs alt_departure_time,
@@ -1084,7 +1085,7 @@ def _euro_aip_parser_version() -> str:
 class RouteDistanceRequest(BaseModel):
     """Request body for computing route distance from waypoints."""
 
-    waypoints: list[str]
+    waypoints: list[str] = Field(max_length=MAX_ROUTE_WAYPOINTS)
 
     @field_validator("waypoints")
     @classmethod
@@ -1545,9 +1546,9 @@ class MoveFlightRequest(BaseModel):
 
     departure_time: str | None = None  # ISO 8601 with timezone
     waypoints: list[str] | None = None  # min 2; new origin/dest allowed (unlike PATCH)
-    cruise_altitude_ft: int | None = None
-    flight_ceiling_ft: int | None = None
-    flight_duration_hours: float | None = None
+    cruise_altitude_ft: AltitudeFt | None = None
+    flight_ceiling_ft: AltitudeFt | None = None
+    flight_duration_hours: DurationHours | None = None
     # raw_route follows the same sync rules as PATCH: when waypoints
     # change without a raw_route in the body, the new flight clears
     # the (now-stale) stored value rather than carrying it forward.
@@ -2205,9 +2206,9 @@ class UpdateFlightRequest(BaseModel):
     notify_override: Literal["default", "notify", "mute"] | None = None
     # Free-text description (#587); None = no change, "" clears.
     description: str | None = Field(default=None, max_length=FLIGHT_DESCRIPTION_MAX_LEN)
-    cruise_altitude_ft: int | None = None
-    flight_ceiling_ft: int | None = None
-    flight_duration_hours: float | None = None
+    cruise_altitude_ft: AltitudeFt | None = None
+    flight_ceiling_ft: AltitudeFt | None = None
+    flight_duration_hours: DurationHours | None = None
     waypoints: list[str] | None = Field(default=None, max_length=MAX_ROUTE_WAYPOINTS)  # updated route (origin+destination must match)
     # Optional original Field-15 input. When supplied alongside ``waypoints``
     # (web Save flow), both are stored and ``parser_version`` is re-stamped.
