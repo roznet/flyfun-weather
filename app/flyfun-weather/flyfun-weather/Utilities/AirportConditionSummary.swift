@@ -165,13 +165,14 @@ nonisolated enum AirportConditionSummary {
     /// Metric only: UnitsRegion isn't plumbed into iOS yet (project_unit_system).
     static func visibilityText(_ line: AirportConditionLine) -> String? {
         if let m = line.visibilityM { return "vis \(visibilityMetres(m))" }
-        if let sm = line.visibilitySm { return "vis \(sm.formatted()) SM" }
+        // Fixed format, not locale-aware `.formatted()` ("6,2" in French): matches Android.
+        if let sm = line.visibilitySm { return "vis \(sm == sm.rounded() ? String(Int(sm)) : String(sm)) SM" }
         return nil
     }
 
     /// Web `formatVisibility` (EU region).
     static func visibilityMetres(_ m: Double) -> String {
-        if m >= 10000 { return ">10 km" }
+        if m >= 9999 { return ">10 km" }  // 9999 m: the METAR code for "10 km or more"
         if m >= 5000 { return "\(Int((m / 1000).rounded())) km" }
         return "\(Int(m.rounded())) m"
     }

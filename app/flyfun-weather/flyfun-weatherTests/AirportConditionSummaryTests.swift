@@ -103,6 +103,10 @@ struct AirportConditionSummaryTests {
         let legacy = AirportConditionLine(cond("x", "VFR", ceil: 800, visSm: 3))
         #expect(S.ceilingVisibilityText(legacy) == "ceil 800ft · vis 3 SM")
         #expect(S.visibilityMetres(7400) == "7 km")
+        #expect(S.visibilityMetres(9999) == ">10 km")
+        #expect(S.visibilityMetres(9998) == "10 km")
+        let decimal = AirportConditionLine(cond("x", "VFR", visSm: 6.2))
+        #expect(S.visibilityText(decimal) == "vis 6.2 SM")
     }
 
     @Test func runwayComponentsMatchTheWebArrows() {

@@ -62,6 +62,8 @@ describe('formatVisibility', () => {
     expect(formatVisibility(4500, 'europe')).toBe('4500 m');
     expect(formatVisibility(6000, 'europe')).toBe('6 km');
     expect(formatVisibility(10000, 'europe')).toBe('>10 km');
+    expect(formatVisibility(9999, 'europe')).toBe('>10 km');
+    expect(formatVisibility(9998, 'europe')).toBe('10 km');
   });
 });
 

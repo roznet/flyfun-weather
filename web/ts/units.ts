@@ -89,7 +89,8 @@ export function formatVisibility(
     if (sm >= 10) return '>10 SM';
     return `${sm.toFixed(1)} SM`;
   }
-  if (meters >= 10000) return '>10 km';
+  // 9999 m is the METAR code for "10 km or more".
+  if (meters >= 9999) return '>10 km';
   if (meters >= 5000) return `${(meters / 1000).toFixed(0)} km`;
   return `${Math.round(meters)} m`;
 }

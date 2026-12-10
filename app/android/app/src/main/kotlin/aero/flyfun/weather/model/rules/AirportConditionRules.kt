@@ -173,7 +173,7 @@ object AirportConditionRules {
 
     /** Web `formatVisibility` (EU region). */
     fun visibilityMetres(m: Double): String = when {
-        m >= 10000 -> ">10 km"
+        m >= 9999 -> ">10 km"  // 9999 m: the METAR code for "10 km or more"
         m >= 5000 -> "${(m / 1000).roundToInt()} km"
         else -> "${m.roundToInt()} m"
     }

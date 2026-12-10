@@ -104,6 +104,9 @@ class AirportConditionRulesTest {
         assertEquals("CLR · vis 3000 m", r.ceilingVisibilityText(AirportConditionLine.of(cond("x", "VFR", visM = 3000.0))))
         assertEquals("ceil 800ft · vis 3 SM", r.ceilingVisibilityText(AirportConditionLine.of(cond("x", "VFR", ceil = 800, visSm = 3.0))))
         assertEquals("7 km", r.visibilityMetres(7400.0))
+        assertEquals(">10 km", r.visibilityMetres(9999.0))
+        assertEquals("10 km", r.visibilityMetres(9998.0))
+        assertEquals("vis 6.2 SM", r.visibilityText(AirportConditionLine.of(cond("x", "VFR", visSm = 6.2))))
     }
 
     @Test
