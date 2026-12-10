@@ -412,8 +412,6 @@ def send_feedback_reply(
     logger.info("Feedback reply sent to %s", mask_email(to_email))
 
 
-
-
 _SIGNUP_REASON_TEXT = {
     "ip_limit": "too many new accounts from one IP",
     "domain_day": "too many new accounts on a non-standard email domain (24 h)",

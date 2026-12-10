@@ -22,6 +22,10 @@ When you sign in with Apple, Apple's **Private Relay** system is used. The serve
 
 You can also sign in with just your email address: the app emails you a one-time sign-in link and code. To deliver and secure it, the server briefly stores your email address and the IP address of the request (and of any attempt to use the link). These records are deleted automatically after 24 hours.
 
+### New-Account Security Log
+
+When a new account is created (with Google, Apple or an email link), the server records the IP address and email address used, the sign-in method and the time. Refused attempts are recorded the same way. This lets us limit how many accounts can be opened from one network or one email domain, block throwaway email addresses, and investigate abuse after the fact, as we had to after an automated attack in December 2026. The legal basis is our legitimate interest in keeping the service and its users' accounts secure (GDPR Article 6(1)(f); Recital 49 names network and information security as such an interest). These records are deleted after 90 days. If you delete your account within that time, the email address is removed from the record straight away, and the IP address and time are kept until the 90 days are up, so that deleting and re-creating an account cannot be used to get around the limits.
+
 ---
 
 ## What Data Is Stored
@@ -147,6 +151,7 @@ The app tracks the real cost of each briefing (LLM tokens, infrastructure share,
 
 - **Briefing packs** are trimmed in two stages: 30 days after the flight's departure the heavy files (charts, raw model data) are removed, and after 180 days the briefing is deleted entirely (90 days if you haven't used the app for 30 days). Briefings for flights you debriefed are not deleted (their heavy files are still trimmed).
 - **Email sign-in records** (email, IP address) are deleted after 24 hours.
+- **New-account security records** (IP address, email address, sign-in method) are deleted after 90 days.
 - **In-app usage events** (raw page events) are deleted after 60 days.
 - **Account data and flight history** are retained as long as your account exists
 - You can delete your account and all data at any time from the app settings (see Account Deletion below)
