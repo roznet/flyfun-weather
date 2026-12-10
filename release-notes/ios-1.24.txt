@@ -1,0 +1,6 @@
+- Departure and arrival cards now show the headwind and crosswind for each runway, plus ceiling and visibility. The collapsed summary follows the briefing's overall call.
+- Quick debrief from the flight list: mark a flight flown, cancelled or monitor only without opening it.
+- "Monitor only" is back as a choice in the Debrief section.
+- Pressing Done in the quick debrief now saves a note you haven't saved yet.
+- Briefings use ECMWF high-resolution guidance up to 8 days ahead, a day earlier than before.
+- A visibility of 9999 m now reads ">10 km", and statute-mile visibility uses a consistent format.
