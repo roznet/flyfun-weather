@@ -192,7 +192,7 @@ the decisions above are recorded in meteorology-decisions.md.
   (already cached server-side, `verification_cache`), draw the ECMWF per-model
   `flight_category`. When the map has no sample at that hour, say so in the
   stamp rather than borrowing another hour. Skip airports whose ECMWF values
-  are all null (see "Found along the way").
+  are all null (none since fdd93536, see "Found along the way").
 - **Defaults:** terrain, isobars, H/L, cloud ≥ 50 %, convection, airports, wind
   850 hPa, pressure dip on; fronts per the open question below. Wind picker
   includes "off".
@@ -235,8 +235,9 @@ frame rates on the Mac and one iPhone recorded in the PR.
 
 - **Forecast map gives VFR for an all-null model entry.** At BIAR (outside the
   ECMWF grids) the ECMWF entry has every value null and `flight_category:
-  "VFR"`. Probably the empty-input default of the category function; worth a
-  look on its own, outside this plan.
+  "VFR"` (`classify_flight_category(None, None)` is VFR). **Fixed in fdd93536:**
+  `airport_consensus.has_forecast_data()`; the forecast map, historical map and
+  alternates leave such rows out. P2 can rely on it.
 - **The a1 US sub-grid appears twice** (0–360° and −180–180° longitude
   conventions, different variable sets). Harmless for Europe readers that take
   the first grid holding the lattice; note for anyone adding US fields.
