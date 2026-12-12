@@ -95,6 +95,15 @@ def _cmd_inspect(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Like the Hewson CLI: load the checkout's .env so ECMWF_GRIB_DIR, DATA_DIR
+    # etc. are set when the node runner calls `build` without sourcing it
+    # (otherwise ECMWF_GRIB_DIR falls back to /data/ecmwf: "no-complete-run").
+    try:
+        from weatherbrief.envfiles import load_env
+
+        load_env()
+    except ImportError:
+        pass
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="python -m weatherbrief.atmos3d")
     sub = p.add_subparsers(dest="cmd", required=True)
