@@ -129,11 +129,13 @@ imports its types, so 2D users never download three.js. Bundled, so no CSP chang
 | `step-data.ts` | fields by name, bilinear, marching squares, projection, preset targets |
 | `airports.ts` | forecast-map slot and ECMWF dots |
 | `scene.ts` | renderer, orbit / pan / pinch camera, presets, picking, render-on-demand loop |
-| `layers/*.ts` | paper + coast/borders, isobars, H/L, fronts, clouds/cells, convection, sheets, precip, airports, wind |
-| `legend.ts` | stamp and one legend line per mark |
+| `layers/*.ts` | ground (land/sea) + coast/borders, isobars, H/L, fronts, clouds/cells, convection, sheets, precip, airports, wind |
+| `legend.ts` | stamp line, run details, one legend line per mark, tower colour bands |
 
-Coastlines and borders: `web/geo/atmos3d-basemap.json` (Natural Earth 50 m, clipped
-to the wide frame, built by `scripts/build_atmos3d_basemap.py`).
+Coastlines, borders and a land mask: `web/geo/atmos3d-basemap.json` (Natural Earth
+50 m, clipped to the wide frame, built by `scripts/build_atmos3d_basemap.py`). The
+mask is a uint8 land fraction on the wide frame's 0.25° lattice (base64, its own
+grid geometry in the file, ~54 KB gzipped for the whole file).
 
 Choices:
 
@@ -154,6 +156,18 @@ Choices:
 - **Nothing derived on the client** beyond drawing: H/L, towers, front links and
   symbols, icing bit, heights are the server's. The client contours `msl`
   (4 hPa, Europe inside its lattice, wide frame outside) and places marks.
+- **Colour scheme** (white cloud is the brightest thing): ground muted and
+  mid-dark, sea slate `#34505f`, land sage `#5f6b52` → tan → rock grey with model
+  height, the pressure-only frame darker; isobars, coasts and borders light.
+  Fronts red / blue `#4d8bff` / purple with a pale inverted-hull outline. Convective
+  columns are solid shaded meshes (column, anvil downwind, ground ring), yellow →
+  amber → orange by top (FL250 / FL350 bands, `TOWER_BANDS`), so they read as
+  neither cloud nor front. Wind is one mint/teal family at every level. Airports
+  carry a pale ring.
+- **Stamp**: one always-visible line (run, valid time, and any note that changes
+  the meaning: other run drawn, fronts or wide frame missing); counts, airports and
+  fps live in a "Run details" fold-out next to "What each mark is" (open state in
+  `localStorage`; on a phone both show when "Layers" is open).
 - Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
   900 with reduced motion). The loop draws only while something moves and stops
   when the tab or the 2D view is shown.

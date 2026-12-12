@@ -13,13 +13,15 @@ const SPEED = 0.06;
 const PREWARM_STEPS = 60;
 const PREWARM_DT = 0.025;
 
+/** One mint / teal family for every level (one level shows at a time): no
+ *  front (red / blue / purple), tower (yellow / orange) or cloud (white) hue. */
 const COLOURS: Record<number, [number, number, number]> = {
-  925: [0.16, 0.36, 0.92],
-  850: [0.09, 0.27, 0.86],
-  700: [0.02, 0.47, 0.42],
-  500: [0.85, 0.55, 0.05],
-  300: [0.66, 0.09, 0.72],
-  250: [0.78, 0.1, 0.45],
+  925: [0.55, 0.94, 0.8],
+  850: [0.4, 0.88, 0.74],
+  700: [0.3, 0.8, 0.68],
+  500: [0.3, 0.74, 0.7],
+  300: [0.36, 0.76, 0.78],
+  250: [0.42, 0.8, 0.84],
 };
 export const windColour = (L: number): string => {
   const c = COLOURS[L] ?? [0.5, 0.5, 0.5];

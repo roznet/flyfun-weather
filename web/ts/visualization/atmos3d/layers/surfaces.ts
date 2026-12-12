@@ -96,6 +96,12 @@ export function buildAirports(ctx: BuildCtx, dots: AirportDot[]): { group: THREE
     size: 2.3, map: ctx.tex.disc, vertexColors: true, transparent: true, alphaTest: 0.35, sizeAttenuation: true,
   }));
   points.renderOrder = 5;
+  // A pale disc under each dot: a light ring that keeps VFR green readable on land.
+  const halo = new THREE.Points(geo, new THREE.PointsMaterial({
+    size: 2.9, map: ctx.tex.soft, color: 0xf4f6f7, transparent: true, opacity: 0.85, depthWrite: false, sizeAttenuation: true,
+  }));
+  halo.renderOrder = 4;
+  g.add(halo);
   g.add(points);
   return { group: g, points };
 }

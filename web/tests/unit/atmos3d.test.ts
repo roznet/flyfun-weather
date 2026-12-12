@@ -12,7 +12,7 @@ import {
   StepData, bilinear, cellInside, contourSegments, latOf, lonOf, longestFrontNear, lowestLow, px, pz,
   type Grid,
 } from '../../ts/visualization/atmos3d/step-data';
-import { legendHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
+import { TOWER_BANDS, legendHtml, runDetailsHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
 import type { DayAvailability, ForecastMapResponse } from '../../ts/adapters/maps-adapter';
 
 const fixture = (name: string): Buffer => readFileSync(new URL(`../fixtures/atmos3d/${name}`, import.meta.url));
@@ -228,20 +228,28 @@ describe('stamp and legend', () => {
     airportNote: null, airportRun: null, puffs: 1234, fps: null,
   };
 
-  it('stamps run, valid time and each count', () => {
+  it('stamps run and valid time on one line, counts in the details', () => {
     const h = stampHtml({ ...base, airportCount: 600 });
     expect(h).toContain('run Sat 12 Dec 00Z');
     expect(h).toContain('Valid Sat 12 Dec 12Z</b> (+12 h)');
-    expect(h).toContain('vertical ×60');
-    expect(h).toContain('1,234 cloud cells ≥ 50 %');
-    expect(h).toContain('2 front lines (default gate)');
-    expect(h).toContain('600 airports');
+    expect(h).not.toContain('airports');
+    const d = runDetailsHtml({ ...base, airportCount: 600, fps: 58 });
+    expect(d).toContain('Vertical ×60');
+    expect(d).toContain('1,234 cloud cells ≥ 50 %');
+    expect(d).toContain('2 front lines (default gate)');
+    expect(d).toContain('600 airports');
+    expect(d).toContain('58 fps');
   });
 
-  it('says why airports are missing and when another run is drawn', () => {
-    const h = stampHtml({ ...base, airportNote: 'the forecast map starts today', otherRunNote: 'drawing ECMWF <x>' });
-    expect(h).toContain('Airports: none, the forecast map starts today.');
-    expect(h).toContain('drawing ECMWF &lt;x&gt;');
+  it('keeps the other-run note on the line, the airport reason in the details', () => {
+    const i = { ...base, airportNote: 'the forecast map starts today', otherRunNote: 'drawing ECMWF <x>' };
+    expect(stampHtml(i)).toContain('drawing ECMWF &lt;x&gt;');
+    expect(runDetailsHtml(i)).toContain('Airports: none, the forecast map starts today.');
+  });
+
+  it('says on the line when fronts are missing', () => {
+    const header = { ...S.header, fronts: { ...S.header.fronts!, status: 'missing' } } as typeof S.header;
+    expect(stampHtml({ ...base, header })).toContain('Fronts unavailable');
   });
 
   it('legend states the rules it was given', () => {
@@ -249,5 +257,6 @@ describe('stamp and legend', () => {
     expect(l).toContain('≥ 70 %');
     expect(l).toContain('FL180');
     expect(l).toContain('Fronts (experimental)');
+    for (const b of TOWER_BANDS) expect(l).toContain(b.css);
   });
 });

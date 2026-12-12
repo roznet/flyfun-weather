@@ -9,11 +9,11 @@ import type { DayAvailability, ForecastMapResponse } from '../../adapters/maps-a
 import {
   airportDots, airportTip, forecastMapSlot, responseMatches, slotUnavailableReason, type AirportDot,
 } from './airports';
-import { fmtUtc, legendHtml, stampHtml } from './legend';
+import { fmtUtc, legendHtml, runDetailsHtml, stampHtml, type StampInfo } from './legend';
 import {
   StepCache, chooseStep, fetchAtmos3DManifest, fetchStep, type Atmos3DManifest, type Atmos3DRun,
 } from './loader';
-import type { Basemap } from './layers/paper';
+import { decodeLand, type Basemap, type LandGrid } from './layers/paper';
 import { Atmos3DScene, type PresetName } from './scene';
 import {
   CLOUD_CHOICES, LAYERS, LAYER_LABELS, VEX_CHOICES, WIND_CHOICES, type LayerKey, type Scene3DSettings,
@@ -44,15 +44,19 @@ const CSS = `
 .a3d-hud button[aria-pressed=true]{background:#e9eef1;color:#10191e;border-color:#e9eef1}
 .a3d-hud button:focus-visible,.a3d-views button:focus-visible,.a3d-hud select:focus-visible{outline:2px solid #ffb400;outline-offset:2px}
 .a3d-views{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:5px}
-.a3d-stamp{position:absolute;left:10px;top:86px;background:rgba(16,25,30,.84);border:1px solid #2a3a44;padding:7px 11px;border-radius:8px;pointer-events:none;max-width:min(430px,calc(100% - 20px))}
-.a3d-stamp b{font-size:14px}.a3d-m{color:#a9b6bf}.a3d-note{color:#ffc46b}
-.a3d-legend{position:absolute;right:10px;bottom:10px;width:min(390px,calc(100% - 20px));max-height:55%;overflow:auto;background:rgba(16,25,30,.9);border:1px solid #2a3a44;border-radius:8px;padding:7px 11px;font-size:12px}
-.a3d-legend summary{cursor:pointer;font-weight:600;font-size:13px}
-.a3d-legend li{margin:4px 0}.a3d-legend ul{padding-left:16px;margin:6px 0}.a3d-legend code{color:#cfe3ef}
+.a3d-stamp{position:absolute;left:10px;top:86px;background:rgba(16,25,30,.78);border:1px solid #2a3a44;padding:4px 10px;border-radius:8px;pointer-events:none;max-width:min(520px,calc(100% - 20px));font-size:12px}
+.a3d-stamp:empty{display:none}.a3d-note{color:#ffc46b}
+.a3d-dock{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:min(390px,calc(100% - 20px));max-height:calc(100% - 140px);pointer-events:none}
+.a3d-dock details{pointer-events:auto;max-width:100%;min-height:0;overflow:auto;background:rgba(16,25,30,.9);border:1px solid #2a3a44;border-radius:8px;padding:5px 11px;font-size:12px}
+.a3d-dock details[open]{width:100%;box-sizing:border-box}
+.a3d-dock summary{cursor:pointer;font-weight:600;font-size:12px}
+.a3d-dock li{margin:4px 0}.a3d-dock ul{padding-left:16px;margin:6px 0}.a3d-dock code{color:#cfe3ef}
+.a3d-runinfo{flex:none}.a3d-runinfo ul{list-style:none;padding-left:0;color:#c3ced5}
 .a3d-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .a3d-msg{position:absolute;left:0;right:0;top:42%;text-align:center;padding:0 24px;color:#cfd8dd}
 .a3d-tip{position:absolute;display:none;background:rgba(16,25,30,.94);border:1px solid #4b6070;border-radius:6px;padding:6px 10px;pointer-events:none;max-width:270px}
-@media (max-width:700px){.a3d-stamp{top:auto;bottom:52px;font-size:12px}.a3d-stamp b{font-size:13px}.a3d-legend{display:none}
+@media (max-width:700px){.a3d-stamp{top:auto;bottom:52px;font-size:11px}
+.a3d-dock{display:none;left:10px;right:10px;width:auto;bottom:84px;max-height:55%}.a3d-root.layers-open .a3d-dock{display:flex}
 .a3d-hud .a3d-toggle{display:inline-block}.a3d-list{display:none;margin-top:5px}.a3d-hud.open .a3d-list{display:flex}}
 `;
 
@@ -71,13 +75,27 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: 
   return e;
 }
 
+/** A fold-out in the dock that remembers whether it was left open. */
+function foldout(dock: HTMLElement, cls: string, title: string, key: string): HTMLDivElement {
+  const d = el('details', cls, dock);
+  d.innerHTML = `<summary>${title}</summary>`;
+  try { d.open = localStorage.getItem(key) === '1'; } catch { /* storage blocked */ }
+  d.addEventListener('toggle', () => {
+    try { localStorage.setItem(key, d.open ? '1' : '0'); } catch { /* storage blocked */ }
+  });
+  return el('div', '', d);
+}
+
 async function loadBasemap(url: string): Promise<Basemap | null> {
   try {
     const r = await fetch(url);
     if (!r.ok) return null;
-    const d = await r.json() as { scale: number; coast: number[][]; borders: number[][] };
+    const d = await r.json() as {
+      scale: number; coast: number[][]; borders: number[][];
+      land?: Omit<LandGrid, 'frac'> & { b64: string };
+    };
     const f = (lines: number[][]): number[][] => lines.map((l) => l.map((v) => v / d.scale));
-    return { coast: f(d.coast), borders: f(d.borders) };
+    return { coast: f(d.coast), borders: f(d.borders), land: d.land ? decodeLand(d.land) : null };
   } catch {
     return null;
   }
@@ -87,7 +105,7 @@ export class Atmos3DView {
   private readonly root: HTMLDivElement;
   private readonly stamp: HTMLDivElement;
   private readonly views: HTMLDivElement;
-  private readonly legend: HTMLDetailsElement;
+  private readonly runInfoBody: HTMLDivElement;
   private readonly legendBody: HTMLDivElement;
   private readonly msg: HTMLDivElement;
   private readonly tip: HTMLDivElement;
@@ -115,9 +133,9 @@ export class Atmos3DView {
     this.stamp = el('div', 'a3d-stamp', this.root);
     this.stamp.textContent = 'Loading 3D…';
     this.views = el('div', 'a3d-views', this.root);
-    this.legend = el('details', 'a3d-legend', this.root);
-    this.legend.innerHTML = '<summary>What each mark is</summary>';
-    this.legendBody = el('div', '', this.legend);
+    const dock = el('div', 'a3d-dock', this.root);
+    this.runInfoBody = foldout(dock, 'a3d-runinfo', 'Run details', 'a3d.fold.run');
+    this.legendBody = foldout(dock, 'a3d-legend', 'What each mark is', 'a3d.fold.legend');
     this.msg = el('div', 'a3d-msg', this.root);
     this.tip = el('div', 'a3d-tip', this.root);
     this.renderHud();
@@ -154,6 +172,7 @@ export class Atmos3DView {
       const b = (e.target as HTMLElement).closest('button');
       if (b?.classList.contains('a3d-toggle')) {
         const open = this.hud.classList.toggle('open');
+        this.root.classList.toggle('layers-open', open);
         b.setAttribute('aria-expanded', String(open));
         return;
       }
@@ -209,7 +228,7 @@ export class Atmos3DView {
   private updateStamp(): void {
     const c = this.current;
     if (!c) return;
-    this.stamp.innerHTML = stampHtml({
+    const info: StampInfo = {
       header: c.S.header,
       settings: this.settings,
       otherRunNote: c.otherRunNote,
@@ -218,7 +237,9 @@ export class Atmos3DView {
       airportRun: this.airport.run && this.airport.run !== c.S.header.init ? this.airport.run : null,
       puffs: this.scene?.puffCount ?? 0,
       fps: this.scene?.fps || null,
-    });
+    };
+    this.stamp.innerHTML = stampHtml(info);
+    this.runInfoBody.innerHTML = runDetailsHtml(info);
   }
 
   // --- data -----------------------------------------------------------------
@@ -281,6 +302,7 @@ export class Atmos3DView {
     if (choice.kind === 'none') {
       this.current = null;
       this.stamp.textContent = '';
+      this.runInfoBody.textContent = '';
       this.views.innerHTML = '';
       this.setMessage(choice.reason);
       return;

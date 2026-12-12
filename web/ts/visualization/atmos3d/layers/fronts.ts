@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { FrontLine } from '../decode';
 import { px, pz } from '../step-data';
-import { FRONT_FALLBACK_M, KIND_COLOUR, OTHER_FRONT, positions, type BuildCtx } from './common';
+import { FRONT_FALLBACK_M, FRONT_HALO, KIND_COLOUR, OTHER_FRONT, positions, type BuildCtx } from './common';
 
 const SYMBOL_SPACING_KM = 90;
 const SYMBOL_SIZE = 0.9;
@@ -27,8 +27,16 @@ export function buildFronts(ctx: BuildCtx): THREE.Group {
       if (p.length < 2) return;
       const lowest = L === levels[0];
       const curve = new THREE.CatmullRomCurve3(p, false, 'catmullrom', 0);
+      const segs = Math.min(400, p.length * 2);
+      const r = lowest ? 0.32 : 0.22;
+      // Outline: a wider tube showing only its inside faces, so it peeks out
+      // around the coloured tube as a rim (the "inverted hull").
       g.add(new THREE.Mesh(
-        new THREE.TubeGeometry(curve, Math.min(400, p.length * 2), lowest ? 0.32 : 0.22, 5, false),
+        new THREE.TubeGeometry(curve, segs, r + (lowest ? 0.14 : 0.1), 6, false),
+        new THREE.MeshBasicMaterial({ color: FRONT_HALO, side: THREE.BackSide, transparent: true, opacity: lowest ? 0.9 : 0.7 }),
+      ));
+      g.add(new THREE.Mesh(
+        new THREE.TubeGeometry(curve, segs, r, 5, false),
         new THREE.MeshBasicMaterial({
           color: KIND_COLOUR[line.kind] ?? OTHER_FRONT, transparent: !lowest, opacity: lowest ? 1 : 0.8,
         }),
