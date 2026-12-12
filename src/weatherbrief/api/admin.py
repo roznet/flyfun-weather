@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from flyfun_common.auth import get_jwt_secret, is_dev_mode
 from flyfun_common.db import get_db, DEV_USER_ID
-from flyfun_common.db.deps import current_user_id
+from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import ApiTokenRow, UserPreferencesRow, UserRow
 from flyfun_common.admin import (
     generate_api_token,
@@ -30,6 +30,7 @@ from flyfun_common.admin import (
     TOKEN_PREFIX,
 )
 from flyfun_common.db.models import CostLedgerRow
+from flyfun_common.tokens import revoke_api_token, revoke_user_credentials
 from weatherbrief.privacy import mask_email
 from weatherbrief.db.models import (
     BriefingUsageRow, FlightRow, McpToolCallRow, UserPlatformDayRow,
@@ -43,24 +44,20 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 # --- Admin dependency ---
 
-def require_admin(
-    request: Request,
-    db: Session = Depends(get_db, scope="function"),
-) -> str:
-    """Validate that the current request comes from an admin user.
+def admin_user_id(request: Request, db: Session) -> str:
+    """Return the user_id if the request comes from a signed-in admin; raise otherwise.
 
-    In dev mode the dev user is always treated as admin.
-    In production, authenticates via JWT cookie or Bearer token (using the
-    shared auth logic in deps.py — which also enforces account suspension and
-    session-epoch revocation), then checks the user's email against
-    ADMIN_EMAILS.
-    Returns the user_id on success, raises 401/403 otherwise.
+    The plain function behind ``require_admin``: call this one directly (with
+    the request's ``db``), never ``require_admin``, so no ``Depends`` default
+    stands in for a real argument.
+
+    Admin needs a signed-in session: the web cookie or the apps' session JWT.
+    Any ``ff_`` API token, including a connector's, is refused with 403
+    (``require_first_party_session``, which also applies the suspension and
+    session-epoch checks). The email must then be in ADMIN_EMAILS. In dev mode
+    the dev user is always admin. Raises 401/403.
     """
-    # Delegate authentication to current_user_id (called with an explicit db,
-    # so the Depends default is overridden). This applies the same approved +
-    # session-revocation checks as every other endpoint before we layer the
-    # admin-email check on top.
-    user_id = current_user_id(request, db)
+    user_id = require_first_party_session(request, db)
 
     if is_dev_mode():
         return user_id
@@ -73,6 +70,23 @@ def require_admin(
         raise HTTPException(status_code=403, detail="Admin access required")
 
     return user_id
+
+
+def is_admin_request(request: Request, db: Session) -> bool:
+    """True if ``admin_user_id`` accepts the request (admin privileges, not a 4xx)."""
+    try:
+        admin_user_id(request, db)
+        return True
+    except HTTPException:
+        return False
+
+
+def require_admin(
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+) -> str:
+    """FastAPI dependency for admin routes (thin wrapper over ``admin_user_id``)."""
+    return admin_user_id(request, db)
 
 
 # --- Endpoints ---
@@ -944,10 +958,7 @@ def revoke_agent(
         raise HTTPException(status_code=404, detail="Agent not found")
 
     user.approved = False
-    db.query(ApiTokenRow).filter(ApiTokenRow.user_id == user_id).update(
-        {"revoked": True}
-    )
-    db.flush()
+    revoke_user_credentials(db, user_id)
     audit_admin_action(
         "revoke_agent", _admin_id, request,
         target_user_id=user_id, details=f"name={user.display_name}",
@@ -1069,8 +1080,7 @@ def revoke_agent_token(
     if not token_row:
         raise HTTPException(status_code=404, detail="Token not found")
 
-    token_row.revoked = True
-    db.flush()
+    revoke_api_token(db, token_row)
     audit_admin_action(
         "revoke_token", _admin_id, request,
         target_user_id=user_id, details=f"token_id={token_id}",

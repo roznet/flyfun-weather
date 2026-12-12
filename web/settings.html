@@ -328,6 +328,11 @@
             Tools that don't support OAuth sign-in (such as Claude Code) authenticate with an API token. Generate one
             below and supply it to the same <code>https://mcp.flyfun.aero/weather</code> endpoint.
           </p>
+          <p class="muted section-hint">
+            A token expires one year after it is created; generate a new one when it does. Connected apps
+            (such as Claude) are listed here too: <strong>Disconnect</strong> removes their access. Signing out
+            of all devices also disconnects every connected app and revokes all these tokens.
+          </p>
           <div id="mcp-token-list"></div>
           <div id="mcp-new-token" style="margin-top:0.75rem">
             <div class="form-row" style="align-items:flex-end; gap:0.5rem">

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from flyfun_common.db import current_user_id, get_db, DEV_USER_ID
+from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import (
     ApiTokenRow,
     Base,
@@ -125,6 +126,9 @@ def client(app_db, tmp_path, monkeypatch):
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[current_user_id] = lambda: DEV_USER_ID
+    # The export needs a signed-in session; who may call it is covered in
+    # test_session_only_routes.py, these tests are about its content.
+    app.dependency_overrides[require_first_party_session] = lambda: DEV_USER_ID
     app.dependency_overrides[require_admin] = lambda: DEV_USER_ID
     return TestClient(app, raise_server_exceptions=False)
 

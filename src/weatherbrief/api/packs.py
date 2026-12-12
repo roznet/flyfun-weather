@@ -1584,12 +1584,8 @@ def _can_force_refresh(request: Request, db: Session) -> bool:
     """Return True if the user is allowed to force-refresh (admin or dev mode)."""
     if is_dev_mode():
         return True
-    try:
-        from weatherbrief.api.admin import require_admin
-        require_admin(request, db=db)
-        return True
-    except HTTPException:
-        return False
+    from weatherbrief.api.admin import is_admin_request
+    return is_admin_request(request, db)
 
 
 # --- Stage metadata for SSE progress ---

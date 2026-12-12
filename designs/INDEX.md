@@ -321,7 +321,7 @@ Key exports: `BriefingRefreshJobRow`, `record_queued`, `record_running`, `record
 → Full doc: refresh-durability.md
 
 ### multi-user-deployment
-Deployment architecture for weather.flyfun.aero: Docker on DigitalOcean, auth via flyfun-common (OAuth, JWT, cross-subdomain SSO), MySQL/SQLite DB schema, rate limiting, per-user limits (flights, trips, profiles, devices, refresh runs; `api/limits.py`) and the service-wide daily LLM budget, encrypted credentials, account deletion + GDPR data export, admin hub, Resend email, deploy commands, env vars.
+Deployment architecture for weather.flyfun.aero: Docker on DigitalOcean, auth via flyfun-common (OAuth, JWT, cross-subdomain SSO, signed-in-session-only routes: admin, token creation, export; API token expiry and revocation; consent-page trusted hosts; report-only Origin check), MySQL/SQLite DB schema, rate limiting, per-user limits (flights, trips, profiles, devices, refresh runs; `api/limits.py`) and the service-wide daily LLM budget, encrypted credentials, account deletion + GDPR data export, admin hub, Resend email, deploy commands, env vars.
 → Full doc: multi-user-deployment.md
 
 ### cost-attribution

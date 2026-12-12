@@ -413,12 +413,8 @@ def _is_admin_or_dev(request: Request, db: Session) -> bool:
     """Return True if the request comes from an admin user or dev mode is active."""
     if is_dev_mode():
         return True
-    try:
-        from weatherbrief.api.admin import require_admin
-        require_admin(request, db=db)
-        return True
-    except HTTPException:
-        return False
+    from weatherbrief.api.admin import is_admin_request
+    return is_admin_request(request, db)
 
 
 def _reject_if_beyond_booking_cap(departure_time: datetime) -> None:

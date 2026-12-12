@@ -22,6 +22,7 @@ from flyfun_common.credentials import (
     clear_encrypted_creds,
 )
 from flyfun_common.db import current_user_id, get_db
+from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import UserPreferencesRow
 
 from weatherbrief.models.flight_limits import AltitudeFt
@@ -527,10 +528,10 @@ def update_preferences(
 
 @router.delete("/autorouter", status_code=204)
 def clear_autorouter_credentials(
-    user_id: str = Depends(current_user_id),
+    user_id: str = Depends(require_first_party_session),
     db: Session = Depends(get_db, scope="function"),
 ):
-    """Clear the user's stored autorouter credentials."""
+    """Clear the user's stored autorouter credentials (signed-in session only)."""
     clear_encrypted_creds(db, user_id)
 
 
