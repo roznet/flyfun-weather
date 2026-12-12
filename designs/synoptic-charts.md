@@ -162,7 +162,8 @@ cost likely near-free.
 ### Phase 4 — SynopticMap chart-basemap mode
 
 `web/ts/visualization/synoptic-map.ts`: `setBasemap(mode: 'osm'|'chart',
-spec?)`. OSM↔chart transitions preserve geographic bbox (project/inverse-project
+spec?)` (a third mode, `'relief'`, the 3D view's ground on its own projection,
+came with #1080: `designs/atmos3d.md`). OSM↔chart transitions preserve geographic bbox (project/inverse-project
 `getBounds()`, `fitBounds`). Chart mode = `L.CRS.Simple` + `L.imageOverlay` at
 native dims + grid layer with projector. **Front polylines**: project each
 coord and feed as `L.latLng(py, px)` — native reprojection (the priority item,
@@ -231,9 +232,9 @@ the chart-basemap renderer. Promotion should close that gap rather than leave a
 dangling pointer.
 
 Two items deferred from the plan, by choice:
-- **URL state `syn.base`** — skipped to stay consistent with the existing
-  decision that the synoptic tab's *inner* controls aren't deep-linked (only
-  `tab` is). Easy to add later if we deep-link the rest.
+- **URL state `syn.base`** — charts are still not linked (they depend on the
+  viewer's access). Since #1080 `syn.base` exists for the map and the "Model
+  relief" basemap only; a chart is written as the map.
 - **Gap-based disable of far-out charts** — instead of disabling the toggle
   when the Hewson valid time is beyond a source's horizon, we always render the
   closest chart and surface the gap in the info line (`… 36 h gap from Hewson

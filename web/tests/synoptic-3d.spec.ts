@@ -45,6 +45,11 @@ async function mockApis(page: Page): Promise<{ steps: string[]; chunk: string[] 
     format: 1, model: 'ecmwf', init: INIT, levels: [925, 850, 700],
     steps: [{ hour: 12, valid: '2026-12-12T12:00:00Z', file: 'f012.a3d' }],
   }] } }));
+  // Model ground for the relief basemap (#1080): a 2x2 lattice is enough.
+  await page.route('**/api/atmos3d/terrain*', (r) => r.fulfill({ json: {
+    model: 'ecmwf', init: INIT, step_m: 25, nodata: 255, b64: 'AAgQZA==',
+    lattice: { lat0: 45, lon0: 5, dlat: 0.25, dlon: 0.25, n_lat: 2, n_lon: 2 },
+  } }));
   await page.route('**/api/atmos3d/step?*', (r) => {
     seen.steps.push(new URL(r.request().url()).searchParams.get('hour') ?? '');
     return r.fulfill({ body: STEP, contentType: 'application/octet-stream' });
@@ -119,5 +124,44 @@ test.describe('Synoptic 3D view', () => {
     await mockApis(page);
     await page.goto('/maps.html?tab=synoptic&syn.mode=3d&syn.hour=15');
     await expect(page.locator('.a3d-msg')).toContainText('No 3D snapshot covers this valid time');
+  });
+
+  test('model relief basemap: linked, warms 3D when idle, and hands its view to 3D and back (#1080)', async ({ page }) => {
+    const seen = await mockApis(page);
+    await page.goto('/maps.html?tab=synoptic&syn.hour=12');
+    const relief = page.locator('#syn-basemap-picker button[data-base="relief"]');
+    await expect(relief).toBeVisible();
+    await relief.click();
+    await expect(page.locator('#syn-basemap-info')).toContainText('model relief');
+    await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
+    await expect.poll(() => param(page.url(), 'syn.base')).toBe('relief');
+    // Idle warm-up: the chunk and the step the switch will draw, before any switch.
+    await expect.poll(() => seen.chunk.length).toBe(1);
+    await expect.poll(() => seen.steps).toContain('12');
+
+    await page.locator('#syn-mode-picker button[data-mode="3d"]').click();
+    const root = page.locator('.a3d-root');
+    await expect(root).toHaveAttribute('data-handover', /^-?\d+\.\d+,-?\d+\.\d+,\d+$/);
+    const [lat, lon, widthKm] = ((await root.getAttribute('data-handover')) ?? '').split(',').map(Number);
+    // The map opens on central Europe (48°N 10°E).
+    expect(Math.abs(lat - 48)).toBeLessThan(3);
+    expect(Math.abs(lon - 10)).toBeLessThan(3);
+    expect(widthKm).toBeGreaterThan(300);
+    expect(seen.chunk.length).toBe(1);
+
+    await page.locator('#syn-mode-picker button[data-mode="2d"]').click();
+    await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
+    expect(param(page.url(), 'syn.base')).toBe('relief');
+  });
+
+  test('a link that names the relief basemap opens on it, at the linked view', async ({ page }) => {
+    await mockApis(page);
+    await page.goto('/maps.html?tab=synoptic&syn.base=relief&syn.view=55.00,0.00,5');
+    await expect(page.locator('#syn-basemap-picker button[data-base="relief"]')).toHaveClass(/active/);
+    await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
+    await expect.poll(() => param(page.url(), 'syn.view')).toBe('55.00,0.00,5');
+    await page.locator('#syn-basemap-picker button[data-base="osm"]').click();
+    await expect.poll(() => param(page.url(), 'syn.base')).toBeNull();
+    await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane')).toHaveCount(0);
   });
 });

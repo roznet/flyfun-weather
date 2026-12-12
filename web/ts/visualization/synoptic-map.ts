@@ -4,8 +4,11 @@
  * markers, no per-metric color matrix — just the gridded canvas overlay.
  * Lives in the "Synoptic Forecast" tab on the forecast page.
  *
- * Two basemap modes:
+ * Three basemap modes:
  *   - 'osm'   — OSM / Esri base tiles (default), Web Mercator.
+ *   - 'relief' — the 3D view's ground drawn flat on the 3D projection
+ *               (`relief-basemap.ts`, #1080), so the 2D → 3D switch starts
+ *               from the same picture.
  *   - 'chart' — a DWD / Met Office surface chart as the basemap, via
  *               `L.CRS.Simple` + an image overlay, with the Hewson grid and
  *               front polylines re-projected into the chart's polar-stereo
@@ -23,8 +26,15 @@ import type { HewsonAllMetricsSlice, HewsonFront, HewsonSlice } from '../adapter
 import { COLORMAPS, gradientCss, type HewsonMetric } from './hewson-colormaps';
 import { HewsonGridLayer } from './hewson-grid-layer';
 import type { ChartProjection } from './chart-projection';
-import { bindMapView, DEFAULT_MAP_VIEW, type MapViewBinding } from '../utils/map-view';
+import { bindMapView, DEFAULT_MAP_VIEW, parseMapView, type MapViewBinding } from '../utils/map-view';
 import { SYNOPTIC_URL_SCHEMA } from './synoptic-url';
+import {
+  RELIEF_BG, RELIEF_FRONT_COLOURS, RELIEF_FRONT_HALO, RELIEF_MAX_ZOOM, RELIEF_MIN_ZOOM,
+  graticuleLatLngs, lineLatLngs, makeReliefCrs, reliefPxPerKm, reliefZoomForWidth,
+} from './relief-basemap';
+import {
+  BORDER_HEX, BORDER_OPACITY, COAST_HEX, COAST_OPACITY, GRATICULE_HEX, GRATICULE_OPACITY, type Basemap,
+} from './atmos3d/ground';
 
 // Gate-detected front-axis colours (match the CLI DWD overlay: blue cold,
 // red warm, purple quasi-stationary).
@@ -43,7 +53,26 @@ function isDark(): boolean {
   return document.documentElement.dataset.theme === 'dark';
 }
 
-export type BasemapMode = 'osm' | 'chart';
+export type BasemapMode = 'osm' | 'chart' | 'relief';
+
+/** Everything SynopticMap needs to render the "Model relief" basemap. */
+export interface ReliefBasemapSpec {
+  /** The ground image (`reliefGroundUrl`) and its lat/lon bounds. */
+  groundUrl: string;
+  bounds: [[number, number], [number, number]];
+  /** Coast and border lines; null draws the ground only. */
+  lines: Basemap | null;
+  attributionHtml: string;
+}
+
+/** The view handed to / from the 3D scene: centre and visible width. */
+export interface GeoView {
+  lat: number;
+  lon: number;
+  widthKm: number;
+}
+
+const hexCss = (h: number): string => `#${h.toString(16).padStart(6, '0')}`;
 
 /** The chart image to show, with an optional full-resolution swap on zoom. */
 export interface ChartImage {
@@ -81,14 +110,17 @@ export class SynopticMap {
   private legendEl: HTMLElement | null = null;
 
   private mode: BasemapMode = 'osm';
-  // Viewport <-> `syn.view` (#796). Tracked on the OSM basemap only: a chart's
-  // CRS.Simple zoom isn't a geographic zoom, and the basemap isn't linked, so
-  // while a chart is shown the key keeps the last OSM view.
+  // Viewport <-> `syn.view` (#796). Tracked on the geographic basemaps (OSM
+  // and relief, whose zoom levels match at 47°N): a chart's CRS.Simple zoom
+  // isn't a geographic zoom, so while a chart is shown the key keeps the last
+  // geographic view.
   private viewChange: (() => void) | null = null;
   private viewBinding: MapViewBinding | null = null;
-  private lastOsmView = '';
+  private lastGeoView = '';
   private chartSpec: ChartBasemapSpec | null = null;
   private chartAttr: string | null = null;
+  private reliefSpec: ReliefBasemapSpec | null = null;
+  private reliefGround: L.ImageOverlay | null = null;
 
   // Re-applied across basemap rebuilds.
   private lastSlice: { slice: HewsonSlice; vmin?: number; vmax?: number } | null = null;
@@ -124,19 +156,46 @@ export class SynopticMap {
    *  after init(). */
   bindView(initial: string, onChange: () => void): void {
     this.viewChange = onChange;
-    this.lastOsmView = initial;
-    if (this.mode === 'osm') this.attachViewBinding(initial);
+    this.lastGeoView = initial;
+    if (this.isGeographic()) this.attachViewBinding(initial);
   }
 
   /** The `syn.view` value: '' while at the default view. */
   currentView(): string {
-    return this.viewBinding?.current() ?? this.lastOsmView;
+    return this.viewBinding?.current() ?? this.lastGeoView;
+  }
+
+  get basemapMode(): BasemapMode {
+    return this.mode;
+  }
+
+  private isGeographic(): boolean {
+    return this.mode === 'osm' || this.mode === 'relief';
+  }
+
+  /** Centre and visible width (km) in relief mode, for the 3D scene to open
+   *  on; null in any other mode or before the map has a size. */
+  reliefView(): GeoView | null {
+    if (this.mode !== 'relief' || !this.map) return null;
+    const w = this.map.getSize().x;
+    if (!(w > 0)) return null;
+    const c = this.map.getCenter();
+    return { lat: c.lat, lon: c.lng, widthKm: w / reliefPxPerKm(this.map.getZoom()) };
+  }
+
+  /** Show about the area the 3D camera showed (relief mode only). */
+  setReliefView(v: GeoView): void {
+    if (this.mode !== 'relief' || !this.map) return;
+    const w = this.map.getSize().x;
+    if (!(w > 0) || !(v.widthKm > 0)) return;
+    const z = Math.round(reliefZoomForWidth(w, v.widthKm));
+    this.map.setView([v.lat, v.lon], Math.min(RELIEF_MAX_ZOOM, Math.max(RELIEF_MIN_ZOOM, z)), { animate: false });
   }
 
   private attachViewBinding(initial: string): void {
     this.viewBinding?.dispose();
     this.viewBinding = null;
-    if (!this.map || !this.viewChange || this.mode !== 'osm') return;
+    if (!this.map || !this.viewChange || !this.isGeographic()) return;
     this.viewBinding = bindMapView(this.map, {
       initial, onChange: this.viewChange, defaultView: DEFAULT_MAP_VIEW,
     });
@@ -150,12 +209,30 @@ export class SynopticMap {
    * (Leaflet can't change CRS after init, so the map is rebuilt). For 'chart'
    * mode a spec is required; switching the chart *image* within the same
    * source should use {@link updateChartImage} (cheaper, no rebuild). */
-  setBasemap(mode: BasemapMode, spec?: ChartBasemapSpec): void {
-    if (mode === 'chart' && !spec) return;
+  setBasemap(mode: 'osm'): void;
+  setBasemap(mode: 'chart', spec: ChartBasemapSpec): void;
+  /** `view`: a `syn.view` value to open on instead of the current area (a
+   *  link that names the relief basemap). */
+  setBasemap(mode: 'relief', spec: ReliefBasemapSpec, view?: string): void;
+  setBasemap(mode: BasemapMode, spec?: ChartBasemapSpec | ReliefBasemapSpec, view?: string): void {
+    if (mode !== 'osm' && !spec) return;
     const geo = this.getGeoBounds();
     this.mode = mode;
-    this.chartSpec = mode === 'chart' ? spec! : null;
-    this.rebuild(geo);
+    this.chartSpec = mode === 'chart' ? spec as ChartBasemapSpec : null;
+    this.reliefSpec = mode === 'relief' ? spec as ReliefBasemapSpec : null;
+    this.rebuild(geo, view);
+  }
+
+  /** Swap the relief ground image (another model's terrain, another vertical
+   *  factor) without rebuilding the map. No-op outside relief mode. */
+  updateReliefGround(url: string, attributionHtml: string): void {
+    if (this.mode !== 'relief' || !this.reliefSpec || !this.map) return;
+    if (attributionHtml !== this.reliefSpec.attributionHtml) {
+      this.map.attributionControl.removeAttribution(this.reliefSpec.attributionHtml);
+      this.map.attributionControl.addAttribution(attributionHtml);
+    }
+    this.reliefSpec = { ...this.reliefSpec, groundUrl: url, attributionHtml };
+    this.reliefGround?.setUrl(url);
   }
 
   /** Swap the chart image without rebuilding the map (e.g. on hour change
@@ -188,9 +265,9 @@ export class SynopticMap {
 
   /** Tear down and rebuild the Leaflet map for the current mode, re-applying
    * the slice / fronts / opacity and fitting to `geo` (if given). */
-  private rebuild(geo: GeoBounds | null): void {
+  private rebuild(geo: GeoBounds | null, view?: string): void {
     if (this.viewBinding) {
-      this.lastOsmView = this.viewBinding.current();
+      this.lastGeoView = this.viewBinding.current();
       this.viewBinding.dispose();
       this.viewBinding = null;
     }
@@ -199,11 +276,12 @@ export class SynopticMap {
       this.map = null;
       this.tileLayer = null;
       this.imageOverlay = null;
+      this.reliefGround = null;
       this.gridLayer = null;
       this.frontsLayer = null;
     }
     this.removeLegend();
-    this.buildMap(geo);
+    this.buildMap(geo, view);
 
     // Re-apply rendered state onto the fresh layers.
     if (this.lastSlice) {
@@ -213,16 +291,20 @@ export class SynopticMap {
     this.gridLayer?.setOpacity(this.opacity);
     if (this.lastFronts.length) this.drawFronts(this.lastFronts);
 
-    // Back on OSM (fitted to the chart's area): track, and report the move.
-    if (this.mode === 'osm' && this.viewChange) {
-      this.attachViewBinding('');
-      if (this.currentView() !== this.lastOsmView) this.viewChange();
+    // On a geographic basemap (fitted to the previous area, or the linked
+    // view): track, and report the move.
+    if (this.isGeographic() && this.viewChange) {
+      this.attachViewBinding(view ?? '');
+      if (this.currentView() !== this.lastGeoView) this.viewChange();
     }
   }
 
-  private buildMap(geo: GeoBounds | null): void {
+  private buildMap(geo: GeoBounds | null, view?: string): void {
+    this.container.style.background = this.mode === 'relief' ? RELIEF_BG : '';
     if (this.mode === 'chart' && this.chartSpec) {
       this.buildChartMap(this.chartSpec, geo);
+    } else if (this.mode === 'relief' && this.reliefSpec) {
+      this.buildReliefMap(this.reliefSpec, geo, view);
     } else {
       this.buildOsmMap(geo);
     }
@@ -282,6 +364,44 @@ export class SynopticMap {
     // Created after the fit so the first image is the right one for that zoom.
     this.imageOverlay = L.imageOverlay(this.chartImageUrl(), bounds, { pane: 'chartBasemapPane' }).addTo(this.map);
     this.map.on('zoomend', this.handleChartZoom);
+  }
+
+  private buildReliefMap(spec: ReliefBasemapSpec, geo: GeoBounds | null, view?: string): void {
+    // A linked view opens the map there directly: set later, Leaflet pans by
+    // whole pixels and the linked centre would drift by a fraction of one.
+    const linked = view ? parseMapView(view) : null;
+    const start = linked ?? DEFAULT_MAP_VIEW;
+    this.map = L.map(this.container, {
+      crs: makeReliefCrs(L),
+      center: [start.lat, start.lon],
+      zoom: Math.min(RELIEF_MAX_ZOOM, Math.max(RELIEF_MIN_ZOOM, start.zoom)),
+      minZoom: RELIEF_MIN_ZOOM,
+      maxZoom: RELIEF_MAX_ZOOM,
+      zoomControl: true,
+    });
+    const bounds = L.latLngBounds(spec.bounds);
+    this.map.setMaxBounds(bounds.pad(0.1));
+    // Ground under the Hewson grid (z 350), lines between the two.
+    const groundPane = this.map.createPane('reliefGroundPane');
+    groundPane.style.zIndex = '240';
+    const linePane = this.map.createPane('reliefLinePane');
+    linePane.style.zIndex = '300';
+    linePane.style.pointerEvents = 'none';
+    this.map.attributionControl.addAttribution(spec.attributionHtml);
+    this.reliefGround = L.imageOverlay(spec.groundUrl, bounds, { pane: 'reliefGroundPane' }).addTo(this.map);
+    const renderer = L.canvas({ pane: 'reliefLinePane', padding: 0.2 });
+    const line = (lls: [number, number][][], hex: number, opacity: number, weight: number): void => {
+      L.polyline(lls, {
+        renderer, pane: 'reliefLinePane', color: hexCss(hex), opacity, weight, interactive: false,
+        smoothFactor: 0.5,
+      }).addTo(this.map!);
+    };
+    line(graticuleLatLngs(), GRATICULE_HEX, GRATICULE_OPACITY, 1);
+    if (spec.lines) {
+      line(lineLatLngs(spec.lines.borders), BORDER_HEX, BORDER_OPACITY, 1.2);
+      line(lineLatLngs(spec.lines.coast), COAST_HEX, COAST_OPACITY, 1);
+    }
+    if (geo && !linked) this.fitGeoBounds(geo);
   }
 
   // -------------------------------------------------------------------------
@@ -429,11 +549,19 @@ export class SynopticMap {
   private drawFronts(fronts: HewsonFront[]): void {
     if (!this.frontsLayer) return;
     this.frontsLayer.clearLayers();
+    const relief = this.mode === 'relief';
+    const colours = relief ? RELIEF_FRONT_COLOURS : FRONT_COLORS;
     for (const f of fronts) {
       // API gives GeoJSON [lon, lat]; project into the active CRS.
       const latlngs = f.coordinates.map(([lon, lat]) => this.toLatLng(lat, lon));
       if (latlngs.length < 2) continue;
-      const color = FRONT_COLORS[f.kind] ?? FRONT_COLORS['quasi-stationary'];
+      const color = colours[f.kind] ?? colours['quasi-stationary'];
+      // On the dark relief ground a pale halo, as the 3D fronts have.
+      if (relief) {
+        L.polyline(latlngs, {
+          color: RELIEF_FRONT_HALO, weight: 7, opacity: 0.75, lineJoin: 'round', interactive: false,
+        }).addTo(this.frontsLayer);
+      }
       const line = L.polyline(latlngs, {
         color, weight: 4, opacity: 0.9, lineJoin: 'round',
       });

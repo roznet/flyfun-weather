@@ -687,6 +687,33 @@ def test_endpoints_require_auth(client_anon):
     assert client_anon.get("/api/atmos3d/step", params={"init": "2026-12-12T00:00:00Z", "hour": 0}).status_code == 401
 
 
+def test_terrain_endpoint_serves_the_newest_runs_ground(client, served):
+    import base64
+
+    import numpy as np
+
+    r = client.get("/api/atmos3d/terrain")
+    assert r.status_code == 200
+    assert "max-age" in r.headers["cache-control"]
+    body = r.json()
+    assert body["model"] == "ecmwf" and body["init"] == "2026-12-12T00:00:00Z"
+    lat = body["lattice"]
+    assert (lat["n_lat"], lat["n_lon"]) == (99, 229)
+    q = np.frombuffer(base64.b64decode(body["b64"]), dtype=np.uint8).reshape(99, 229)
+    _, arrays = decode_step((run_dir(INIT, served) / step_name(0)).read_bytes())
+    zs = arrays["zs"]
+    ok = np.isfinite(zs)
+    # 25 m steps, sea level and below at 0, NaN as nodata.
+    assert np.all(np.abs(q[ok].astype(float) * body["step_m"] - np.maximum(zs[ok], 0)) <= body["step_m"] / 2 + 1e-3)
+    assert np.all(q[~ok] == body["nodata"])
+
+
+def test_terrain_endpoint_errors(client, served, client_anon):
+    assert client.get("/api/atmos3d/terrain", params={"model": "gfs"}).status_code == 400
+    assert client.get("/api/atmos3d/terrain", params={"model": "icon"}).status_code == 404
+    assert client_anon.get("/api/atmos3d/terrain").status_code == 401
+
+
 def test_frame_matches_the_hewson_steps():
     assert len(frame.STEP_HOURS) == 40 and frame.STEP_HOURS[-1] == 117
     assert (frame.EUROPE_LAT.size, frame.EUROPE_LON.size) == (99, 229)

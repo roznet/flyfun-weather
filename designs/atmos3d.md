@@ -31,6 +31,7 @@ compute node (mini), after `python -m weatherbrief.hewson precompute`:
 droplet: run_atmos3d_ingest_loop (scheduler.py, every 10 min)
   inbox.ingest_inbox → <DATA_DIR>/atmos3d/<model>/<init>/ (whole run, one rename)
   GET /api/atmos3d/manifest?model= · GET /api/atmos3d/step?model=&init=&hour=
+  GET /api/atmos3d/terrain?model=  (2D relief basemap, #1080)
 ```
 
 No droplet fallback build: the scene shows the newest ingested run with its
@@ -226,7 +227,8 @@ Choices:
   wind 850 hPa, precipitation, pressure dip on; cells, 0 °C, −10 °C, icing off. Fronts are
   on, as in 2D, tagged experimental (#1070 open question; one line in `state.ts`).
 - **URL**: `syn.mode`, `syn.l3d` (overrides of the defaults, "precip,-fronts"),
-  `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The camera is not linked.
+  `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The 3D camera is not in the
+  URL; it is linked to the 2D map only on the relief basemap (next section).
 - **Nothing derived on the client** beyond drawing: H/L, towers, front links and
   symbols, icing bit, heights are the server's. The client contours `msl`
   (4 hPa, Europe inside its lattice, wide frame outside) and places marks.
@@ -283,3 +285,44 @@ Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step
 written by the server's encoder (`scripts/export_atmos3d_fixture.py`;
 `tests/test_atmos3d_web_fixture.py` fails on drift); `web/tests/synoptic-3d.spec.ts`
 covers the switch, the lazy chunk and the links without needing WebGL.
+
+## 2D "Model relief" basemap and the linked switch (#1080)
+
+A third 2D basemap (`syn.base=relief`, picker "Model relief", not the default)
+draws this ground flat on this projection, so 2D → 3D opens on the same picture.
+
+- **Projection**: `makeReliefCrs` (`web/ts/visualization/relief-basemap.ts`), a
+  Leaflet CRS that is `px` / `pz` in km. Its zoom scale is Web Mercator's at
+  47°N, so `syn.view` (tracked on map and relief, not on charts) means about
+  the same area on either. Zoom 3–6 (6 ≈ 10 px per 0.25° cell).
+- **Ground**: one image over the wide frame (exact: the projection is linear in
+  lat/lon), from node colours as the 3D paper's vertex colours: `ground.ts`
+  holds `PAPER`, `groundColour`, `shadeFactor` and the line colours as plain
+  functions (no three.js) that `layers/paper.ts` and 2D both use. Hillshade is
+  the 3D one at the current `syn.vex` and terrain switch; the pressure dip is
+  never drawn in 2D (it changes every hour). Lines (coast, borders, 5°
+  graticule) from `atmos3d-basemap.json` as canvas polylines. Fronts take the
+  3D colours with a pale halo, so they read on the dark ground.
+- **Terrain**: `GET /api/atmos3d/terrain?model=` returns `zs` of the newest
+  served run in 25 m steps (~30 KB JSON, cached per model and run in the
+  process, `max-age` a day), not a static file: building one needs model
+  GRIB, and the served runs already carry it. No run → flat ground, said in the
+  basemap line.
+- **Switch** (`setSynopticMode`): 2D hands `reliefView()` (centre, visible
+  width) to `Atmos3DView.enterFromAbove`; the scene opens straight overhead
+  (`overheadOrbit`, `TOP_PH`, width from the 42° field of view) with
+  `root.scale.y` (and wind) at 0, holds 450 ms once the step is drawn, then
+  flies to the overview's angle while the scale eases to 1, so heights and the
+  dip rise in one movement. Fog is pushed out while flat and far up. A pointer
+  press cancels the tilt (heights still come in). Reduced motion: straight to
+  the end state. 3D → 2D hands back `cameraView()` (target, width at the
+  target; whole zoom levels). Tiles and charts keep the old behaviour.
+- **Linked view on open**: a link naming relief builds the map at the linked
+  view (set afterwards, Leaflet pans by whole pixels and the centre drifts).
+- **Warm-up**: on relief, an idle callback imports `dist/atmos3d.js` and calls
+  its `warm()` (manifest and step into the module-level cache the view uses),
+  so the first switch has no pause. Map and chart users still never load it.
+- Alignment is tested numerically (`relief-basemap.test.ts`: a three.js camera
+  at the handover orbit puts coast points within 2 px of the 2D map); headless
+  screenshots of WebGL are not reliable for it.
+

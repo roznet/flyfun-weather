@@ -13,7 +13,7 @@ import { fmtUtc, legendHtml, runDetailsHtml, stampHtml, type StampInfo } from '.
 import {
   StepCache, atmos3dModel, chooseStep, fetchAtmos3DManifest, fetchStep, type Atmos3DManifest, type Atmos3DRun,
 } from './loader';
-import { decodeLand, type Basemap, type LandGrid } from './layers/paper';
+import { parseBasemap, type Basemap } from './ground';
 import { Atmos3DScene, type PresetName } from './scene';
 import {
   CLOUD_CHOICES, LAYERS, LAYER_LABELS, VEX_CHOICES, WIND_CHOICES, windLabel, type LayerKey, type Scene3DSettings,
@@ -34,6 +34,31 @@ export interface Atmos3DViewOptions {
 }
 
 const STYLE_ID = 'a3d-style';
+
+// Snapshot lists (one per 3D model, each refreshed on its own clock) and the
+// decoded steps live at module level, so `warm()` can fill them from the 2D
+// relief map before the view is mounted (#1080).
+const MANIFESTS = new Map<string, { m: Atmos3DManifest; at: number }>();
+const STEPS = new StepCache(4);
+
+async function ensureManifest(apiBase: string, model: string, force = false): Promise<Atmos3DManifest> {
+  // Refresh every 10 min: a new run lands twice a day.
+  const have = MANIFESTS.get(model);
+  if (!force && have && Date.now() - have.at <= 600_000) return have.m;
+  const m = await fetchAtmos3DManifest(apiBase, model);
+  MANIFESTS.set(model, { m, at: Date.now() });
+  return m;
+}
+
+/** Fetch and decode the step the picker names, without a view: the 2D relief
+ *  map calls it when idle, so the first switch to 3D has no pause. */
+export async function warm(apiBase: string, picker: PickerState): Promise<void> {
+  const manifest = await ensureManifest(apiBase, atmos3dModel(picker.model));
+  const choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
+  if (choice.kind === 'none') return;
+  const { run, step } = choice;
+  await STEPS.get(run, step.hour, () => fetchStep(apiBase, run, step.hour));
+}
 /** Forecast-map answers kept per page (one per day|hour visited). */
 const MAP_CACHE_SIZE = 8;
 
@@ -112,12 +137,7 @@ async function loadBasemap(url: string): Promise<Basemap | null> {
   try {
     const r = await fetch(url);
     if (!r.ok) { console.warn(`3D basemap: ${r.status}; drawing without coasts and land`); return null; }
-    const d = await r.json() as {
-      scale: number; coast: number[][]; borders: number[][];
-      land?: Omit<LandGrid, 'frac'> & { b64: string };
-    };
-    const f = (lines: number[][]): number[][] => lines.map((l) => l.map((v) => v / d.scale));
-    return { coast: f(d.coast), borders: f(d.borders), land: d.land ? decodeLand(d.land) : null };
+    return parseBasemap(await r.json());
   } catch (e) {
     console.warn('3D basemap did not load; drawing without coasts and land', e);
     return null;
@@ -134,9 +154,7 @@ export class Atmos3DView {
   private readonly tip: HTMLDivElement;
   private readonly hud: HTMLDivElement;
   private scene: Atmos3DScene | null = null;
-  // One snapshot list per 3D model, each refreshed on its own clock.
-  private readonly manifests = new Map<string, { m: Atmos3DManifest; at: number }>();
-  private readonly cache = new StepCache(4);
+  private readonly cache = STEPS;
   private days: DayAvailability[] | null = null;
   private daysAt = 0;
   private readonly mapCache = new Map<string, Promise<ForecastMapResponse>>();
@@ -275,17 +293,12 @@ export class Atmos3DView {
 
   // --- data -----------------------------------------------------------------
 
-  private async ensureManifest(model: string, force = false): Promise<Atmos3DManifest> {
-    // Refresh every 10 min: a new run lands twice a day.
-    const have = this.manifests.get(model);
-    if (!force && have && Date.now() - have.at <= 600_000) return have.m;
-    const m = await fetchAtmos3DManifest(this.opts.apiBase, model);
-    this.manifests.set(model, { m, at: Date.now() });
-    return m;
+  private ensureManifest(model: string, force = false): Promise<Atmos3DManifest> {
+    return ensureManifest(this.opts.apiBase, model, force);
   }
 
   private manifestAge(model: string): number {
-    const have = this.manifests.get(model);
+    const have = MANIFESTS.get(model);
     return have ? Date.now() - have.at : Infinity;
   }
 
@@ -411,6 +424,19 @@ export class Atmos3DView {
           .catch((e) => console.debug('3D prefetch failed', s.hour, e));
       }
     }
+  }
+
+  /** Open straight above the 2D relief map's view, then tilt (#1080). */
+  enterFromAbove(v: { lat: number; lon: number; widthKm: number }): void {
+    // Recorded on the root too, so a page test can check the handover without WebGL.
+    this.root.dataset.handover = `${v.lat.toFixed(2)},${v.lon.toFixed(2)},${Math.round(v.widthKm)}`;
+    this.scene?.startFromAbove(v.lat, v.lon, v.widthKm);
+  }
+
+  /** Centre and visible width of the camera, for the 2D map; null without
+   *  WebGL. */
+  cameraView(): { lat: number; lon: number; widthKm: number } | null {
+    return this.scene?.view() ?? null;
   }
 
   /** Run the render loop only while the view is on screen. */
