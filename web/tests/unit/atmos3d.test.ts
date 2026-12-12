@@ -271,12 +271,10 @@ describe('stamp and legend', () => {
     airportNote: null, airportRun: null, puffs: 1234, fps: null,
   };
 
-  it('stamps run and valid time on one line, counts in the details', () => {
-    const h = stampHtml({ ...base, airportCount: 600 });
-    expect(h).toContain('run Sat 12 Dec 00Z');
-    expect(h).toContain('Valid Sat 12 Dec 12Z</b> (+12 h)');
-    expect(h).not.toContain('airports');
+  it('shows no box when nothing changes the meaning; run, time and counts in the details', () => {
+    expect(stampHtml({ ...base, airportCount: 600 })).toBe('');
     const d = runDetailsHtml({ ...base, airportCount: 600, fps: 58 });
+    expect(d).toContain('ECMWF run Sat 12 Dec 00Z · valid Sat 12 Dec 12Z (+12 h)');
     expect(d).toContain('Vertical ×60');
     expect(d).toContain('1,234 cloud cells ≥ 50 %');
     expect(d).toContain('2 front lines (default gate)');
@@ -290,11 +288,10 @@ describe('stamp and legend', () => {
     expect(runDetailsHtml(i)).toContain('Airports: none, the forecast map starts today.');
   });
 
-  it('labels a borrowed forecast-map hour on the line and in the details', () => {
+  it('notes a borrowed forecast-map hour over the scene and in the details', () => {
     const i = { ...base, airportCount: 600, airportSlot: '2026-12-12T09:00:00Z' };
     expect(stampHtml(i)).toContain('Airports from the nearest forecast hour, Sat 12 Dec 09Z.');
     expect(runDetailsHtml(i)).toContain('600 airports at Sat 12 Dec 09Z, the nearest forecast-map hour');
-    expect(stampHtml({ ...base, airportCount: 600 })).not.toContain('nearest');
   });
 
   it('says on the line when fronts are missing', () => {

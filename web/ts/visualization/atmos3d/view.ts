@@ -370,8 +370,8 @@ export class Atmos3DView {
     }
     if (my !== this.token) return;
     const validMs = new Date(S.header.valid).getTime();
-    const otherRunNote = choice.sameRun ? null
-      : picker.init == null ? `Drawing the newest ECMWF 3D run, ${fmtUtc(run.init)}.`
+    // The newest run when none is picked is what the Init picker implies: no note.
+    const otherRunNote = choice.sameRun || picker.init == null ? null
       : `3D exists for ECMWF only: drawing ECMWF run ${fmtUtc(run.init)} at this valid time.`;
     this.current = { S, run, otherRunNote };
     this.airport = { dots: [], note: 'loading', run: null, slotMs: null };

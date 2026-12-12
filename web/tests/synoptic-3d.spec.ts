@@ -68,8 +68,10 @@ test.describe('Synoptic 3D view', () => {
     await page.goto('/maps.html?tab=synoptic&syn.hour=12');
     await expect(page.locator('#syn-model-picker button[data-model="ecmwf"]')).toBeVisible();
     await page.locator('#syn-mode-picker button[data-mode="3d"]').click();
-    await expect(page.locator('.a3d-stamp')).toContainText('Valid Sat 12 Dec 12Z');
-    await expect(page.locator('.a3d-stamp')).toContainText('run Sat 12 Dec 00Z');
+    await expect(page.locator('.a3d-runinfo')).toContainText('valid Sat 12 Dec 12Z');
+    await expect(page.locator('.a3d-runinfo')).toContainText('run Sat 12 Dec 00Z');
+    // Run and time are the pickers' and the slider's: no box over the scene.
+    await expect(page.locator('.a3d-stamp')).toBeHidden();
     expect(seen.chunk.length).toBe(1);
     expect(seen.steps).toContain('12');
     await expect(page.locator('#syn-metric-picker')).toBeHidden();
@@ -88,7 +90,7 @@ test.describe('Synoptic 3D view', () => {
     const other = await ctx.newPage();
     await mockApis(other);
     await other.goto(page.url());
-    await expect(other.locator('.a3d-stamp')).toContainText('Valid Sat 12 Dec 12Z');
+    await expect(other.locator('.a3d-runinfo')).toContainText('valid Sat 12 Dec 12Z');
     await expect(other.locator('.a3d-hud button[data-layer="icing"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(other.locator('.a3d-hud select[data-ctl="wind"]')).toHaveValue('300');
 

@@ -177,8 +177,8 @@ Choices:
   earlier hour on a tie), and the answer's `forecast_time` must match that hour.
   The 3D steps are 3-hourly round the clock but the map samples only
   06/09/12/15/18Z (fewer later), so an exact-hour rule left most steps without
-  dots. A borrowed hour is labelled on the stamp line, in the run details and in
-  the airport tip; with no hour within 6 h the details say why. Rows with
+  dots. A borrowed hour is noted over the scene, in the run details and in the
+  airport tip; with no hour within 6 h the details say why. Rows with
   all-null ECMWF values are skipped. The map's ECMWF run is stamped when it is not
   the scene's run.
 - **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
@@ -211,8 +211,10 @@ Choices:
   showers. Steps built before these fields get a neutral grey and no flashes.
   Additive header fields, no format bump. Wind is one mint/teal family at every level; the picker names each level by its flight level (pressure altitude on 1013.25 hPa, fixed per level: 925 FL25, 850 FL50, 700 FL100, 500 FL180, 300 FL300, 250 FL340) with the hPa in brackets, `LEVEL_FL` in `state.ts`. Airports
   carry a pale ring.
-- **Stamp**: one always-visible line (run, valid time, and any note that changes
-  the meaning: other run drawn, airports from another hour, fronts or wide frame missing); counts, airports and
+- **Stamp**: no always-visible line (model, run and valid time are the pickers'
+  and the slider's); a box over the scene only for a note that changes the
+  meaning: another model's run drawn, airports from the nearest forecast hour,
+  fronts or wide frame missing. Run and valid time, counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
   `localStorage`; on a phone both show when "Layers" is open).
 - **Cloud cover**: puff size and opacity by okta band (`COVER_BANDS` in
