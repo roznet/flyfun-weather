@@ -8926,8 +8926,12 @@ convective cards stay the authority.
 - **Tower strength and lightning (#1072 follow-up, 2026-12-12).** Each column
   carries its group's max `mucape` and ECMWF lightning density
   (`max(litoti, litota1)`), and a display `strength`: the briefing's CAPE ladder
-  (`_CAPE_THRESHOLDS`) — HIGH+ (≥ 1000 J/kg) strong, MODERATE (≥ 300) or any
-  lightning (≥ 0.005 km⁻² day⁻¹) moderate, else weak. Why not the top-based
+  (`_CAPE_THRESHOLDS` via the public `cape_tier`) — HIGH+ (≥ 1000 J/kg) strong,
+  MODERATE (≥ 300) or any lightning (stored value ≥ 0.01 km⁻² day⁻¹) moderate,
+  else weak. Tuned for ECMWF 0.25° `mucape` and lightning, the only model the
+  scene draws, on one case (12 Dec 2026), not a calibration. No CAPE field with
+  lightning: CAPE counts as nothing (moderate at most); neither field: no
+  strength, a neutral grey. Why not the top-based
   `tower_risk` alone: on 12 Dec 2026 12Z the NW UK/Ireland winter showers
   (MUCAPE 10–70 J/kg, no lightning, `cp` ≤ 1.5 mm/h) came out "high" because one
   grid point of deep `hcct` sets the group's top, while the eastern-Med storms

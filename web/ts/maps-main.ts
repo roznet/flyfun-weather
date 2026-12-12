@@ -1165,6 +1165,8 @@ function wireSynopticControls(): void {
     }
   });
   hourSlider?.addEventListener('change', () => {
+    // The release loads the step itself; drop the pending scrub so it is not drawn twice.
+    window.clearTimeout(syn3dScrubTimer);
     synHour = parseInt(hourSlider.value);
     syncUrl();
     loadSynoptic();
@@ -1231,12 +1233,15 @@ async function initSynopticTab(): Promise<void> {
       synManifest = await fetchHewsonManifest();
     } catch (err) {
       if (info) info.textContent = `Failed to load manifest: ${err instanceof Error ? err.message : err}`;
+      // 3D reads /atmos3d, not the Hewson manifest: a 3D link still draws.
+      if (synMode === '3d') void show3D();
       return;
     }
     // Pick the first model that has data — fallback if ECMWF isn't precomputed yet
     const modelsWithData = Object.keys(synManifest.models);
     if (modelsWithData.length === 0) {
       if (info) info.textContent = 'No Hewson snapshots on disk yet — run the precompute loop.';
+      if (synMode === '3d') void show3D();
       return;
     }
     // A linked model, level, init or hour the manifest no longer has falls
@@ -1314,6 +1319,7 @@ function setSynopticMode(mode: SynopticMode): void {
     track(EVENTS.SYNOPTIC_3D_OPENED);
     void show3D();
   } else {
+    window.clearTimeout(syn3dScrubTimer);
     atmos3dView?.setActive(false);
     synopticMap?.invalidateSize();
     void loadSynoptic();
@@ -1325,6 +1331,8 @@ async function ensureAtmos3DView(): Promise<Atmos3DView | null> {
   if (atmos3dView) return atmos3dView;
   const box = $('syn3d-container');
   if (!box) return null;
+  // A load error lives in its own element, so a later retry mounts cleanly.
+  box.querySelector('.syn3d-error')?.remove();
   try {
     atmos3dModule ??= import(ATMOS3D_BUNDLE) as Promise<Atmos3DModule>;
     const mod = await atmos3dModule;
@@ -1337,7 +1345,10 @@ async function ensureAtmos3DView(): Promise<Atmos3DView | null> {
     return atmos3dView;
   } catch (err) {
     atmos3dModule = null;
-    box.textContent = `The 3D view did not load (${err instanceof Error ? err.message : err}).`;
+    const msg = document.createElement('div');
+    msg.className = 'syn3d-error';
+    msg.textContent = `The 3D view did not load (${err instanceof Error ? err.message : err}).`;
+    box.appendChild(msg);
     return null;
   }
 }

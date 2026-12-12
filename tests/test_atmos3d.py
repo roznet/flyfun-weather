@@ -821,3 +821,15 @@ def test_towers_carry_group_max_cape_and_lightning():
     assert d["lightning"] is True and d["strength"] == "moderate"
     (bare,) = _towers(cp, top, np.full((20, 20), 800.0))
     assert bare.to_dict()["strength"] is None and bare.to_dict()["lightning"] is None
+
+
+def test_lightning_flag_matches_the_stored_value():
+    from weatherbrief.atmos3d.convection import Tower
+
+    t = Tower(lat=0, lon=0, base_m=None, top_m=9000, n_cells=1, area_km2=1, cp_max_mm_h=1,
+              mucape_max_jkg=10, lightning_max=0.004)
+    d = t.to_dict()
+    assert d["lightning_max"] == 0.0 and d["lightning"] is False and d["strength"] == "weak"
+    t.lightning_max = 0.006
+    d = t.to_dict()
+    assert d["lightning_max"] == 0.01 and d["lightning"] is True and d["strength"] == "moderate"

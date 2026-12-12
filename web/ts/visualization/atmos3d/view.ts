@@ -34,6 +34,8 @@ export interface Atmos3DViewOptions {
 }
 
 const STYLE_ID = 'a3d-style';
+/** Forecast-map answers kept per page (one per day|hour visited). */
+const MAP_CACHE_SIZE = 8;
 const CSS = `
 .a3d-root{position:absolute;inset:0;background:#10191e;color:#e9eef1;font:13px/1.45 system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:8px}
 .a3d-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
@@ -100,14 +102,15 @@ function foldout(dock: HTMLElement, cls: string, title: string, key: string): HT
 async function loadBasemap(url: string): Promise<Basemap | null> {
   try {
     const r = await fetch(url);
-    if (!r.ok) return null;
+    if (!r.ok) { console.warn(`3D basemap: ${r.status}; drawing without coasts and land`); return null; }
     const d = await r.json() as {
       scale: number; coast: number[][]; borders: number[][];
       land?: Omit<LandGrid, 'frac'> & { b64: string };
     };
     const f = (lines: number[][]): number[][] => lines.map((l) => l.map((v) => v / d.scale));
     return { coast: f(d.coast), borders: f(d.borders), land: d.land ? decodeLand(d.land) : null };
-  } catch {
+  } catch (e) {
+    console.warn('3D basemap did not load; drawing without coasts and land', e);
     return null;
   }
 }
@@ -154,7 +157,7 @@ export class Atmos3DView {
     this.legendBody.innerHTML = legendHtml(null, this.settings);
     try {
       this.scene = new Atmos3DScene(canvasHost, this.settings);
-      this.scene.onFps = () => this.updateStamp();
+      this.scene.onFps = () => this.updateStamp(false);
       this.scene.onTap = (dot, x, y) => this.showTip(dot, x, y);
     } catch (e) {
       console.warn('3D view: WebGL unavailable', e);
@@ -240,7 +243,9 @@ export class Atmos3DView {
     this.msg.style.display = text ? 'block' : 'none';
   }
 
-  private updateStamp(): void {
+  /** Stamp line and run details; an fps tick (`all` false) only refreshes the
+   *  details, so the stamp line is not rebuilt every second. */
+  private updateStamp(all = true): void {
     const c = this.current;
     if (!c) return;
     const info: StampInfo = {
@@ -253,15 +258,15 @@ export class Atmos3DView {
       puffs: this.scene?.puffCount ?? 0,
       fps: this.scene?.fps || null,
     };
-    this.stamp.innerHTML = stampHtml(info);
+    if (all) this.stamp.innerHTML = stampHtml(info);
     this.runInfoBody.innerHTML = runDetailsHtml(info);
   }
 
   // --- data -----------------------------------------------------------------
 
-  private async ensureManifest(): Promise<Atmos3DManifest> {
+  private async ensureManifest(force = false): Promise<Atmos3DManifest> {
     // Refresh every 10 min: a new run lands twice a day.
-    if (!this.manifest || Date.now() - this.manifestAt > 600_000) {
+    if (force || !this.manifest || Date.now() - this.manifestAt > 600_000) {
       this.manifest = await fetchAtmos3DManifest(this.opts.apiBase);
       this.manifestAt = Date.now();
     }
@@ -273,10 +278,11 @@ export class Atmos3DView {
       try {
         const r = await fetch(`${this.opts.apiBase}/maps/forecast/days`, { credentials: 'include' });
         this.days = r.ok ? (await r.json()).days : null;
-        this.daysAt = Date.now();
       } catch {
         this.days = null;
       }
+      // A failure is retried after a minute, not on every hour scrub.
+      this.daysAt = this.days ? Date.now() : Date.now() - 540_000;
     }
     return this.days;
   }
@@ -294,32 +300,46 @@ export class Atmos3DView {
         .then((r) => { if (!r.ok) throw new Error(`Forecast map: ${r.status}`); return r.json(); });
       p.catch(() => this.mapCache.delete(k));
       this.mapCache.set(k, p);
+      while (this.mapCache.size > MAP_CACHE_SIZE) this.mapCache.delete(this.mapCache.keys().next().value as string);
     }
     const resp = await p;
     if (!responseMatches(resp, validMs)) return { dots: [], note: 'the forecast map has no sample at this hour', run: null };
     return { dots: airportDots(resp), note: null, run: resp.model_init_times?.ecmwf ?? null };
   }
 
+  /** Nothing to draw for this picker state: clear the scene and say why. */
+  private blank(message: string): void {
+    this.current = null;
+    this.scene?.clearStep();
+    this.stamp.textContent = '';
+    this.runInfoBody.textContent = '';
+    this.views.innerHTML = '';
+    this.setMessage(message);
+  }
+
   /** Draw the step the picker names (see `chooseStep`). */
-  async show(picker: PickerState): Promise<void> {
+  async show(picker: PickerState, retried = false): Promise<void> {
     const my = ++this.token;
     this.showTip(null, 0, 0);
+    this.setMessage('');
     let manifest: Atmos3DManifest;
     try {
-      manifest = await this.ensureManifest();
+      manifest = await this.ensureManifest(retried);
     } catch (e) {
       if (my !== this.token) return;
-      this.setMessage(`Could not load the 3D snapshot list (${e instanceof Error ? e.message : e}).`);
+      this.blank(`Could not load the 3D snapshot list (${e instanceof Error ? e.message : e}).`);
       return;
     }
     if (my !== this.token) return;
-    const choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
+    let choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
+    if (choice.kind === 'none' && !retried && Date.now() - this.manifestAt > 30_000) {
+      // A run may have landed since the list was fetched: look once more.
+      try { manifest = await this.ensureManifest(true); } catch { /* keep the old list */ }
+      if (my !== this.token) return;
+      choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
+    }
     if (choice.kind === 'none') {
-      this.current = null;
-      this.stamp.textContent = '';
-      this.runInfoBody.textContent = '';
-      this.views.innerHTML = '';
-      this.setMessage(choice.reason);
+      this.blank(choice.reason);
       return;
     }
     const { run, step } = choice;
@@ -329,12 +349,16 @@ export class Atmos3DView {
       S = new StepData(await this.cache.get(run, step.hour, () => fetchStep(this.opts.apiBase, run, step.hour)));
     } catch (e) {
       if (my !== this.token) return;
-      this.setMessage(`Could not load this 3D step (${e instanceof Error ? e.message : e}).`);
+      const why = e instanceof Error ? e.message : String(e);
+      // A 404 means the run was pruned since the list was fetched: refresh it once.
+      if (!retried && / 404$/.test(why)) { void this.show(picker, true); return; }
+      this.blank(`Could not load this 3D step (${why}).`);
       return;
     }
     if (my !== this.token) return;
     const validMs = new Date(S.header.valid).getTime();
     const otherRunNote = choice.sameRun ? null
+      : picker.init == null ? `Drawing the newest ECMWF 3D run, ${fmtUtc(run.init)}.`
       : `3D exists for ECMWF only: drawing ECMWF run ${fmtUtc(run.init)} at this valid time.`;
     this.current = { S, run, otherRunNote };
     this.airport = { dots: [], note: 'loading', run: null };
@@ -362,7 +386,8 @@ export class Atmos3DView {
     for (const j of [i + 1, i - 1]) {
       const s = run.steps[j];
       if (s && !this.cache.has(run, s.hour)) {
-        this.cache.get(run, s.hour, () => fetchStep(this.opts.apiBase, run, s.hour)).catch(() => {});
+        this.cache.get(run, s.hour, () => fetchStep(this.opts.apiBase, run, s.hour))
+          .catch((e) => console.debug('3D prefetch failed', s.hour, e));
       }
     }
   }

@@ -137,8 +137,11 @@ export function decodeA3D(buf: ArrayBuffer): A3DStep {
   for (const spec of header.arrays) {
     const dt = DTYPES[spec.dtype];
     if (!dt) throw new A3DFormatError(`${spec.name}: unknown dtype ${spec.dtype}`);
+    if (!Array.isArray(spec.shape) || spec.shape.some((d) => !Number.isInteger(d) || d < 0)) {
+      throw new A3DFormatError(`${spec.name}: bad shape`);
+    }
     const n = spec.shape.reduce((a, b) => a * b, 1);
-    if (spec.shape.some((d) => !(d >= 0)) || spec.length !== n * dt.size) {
+    if (spec.length !== n * dt.size) {
       throw new A3DFormatError(`${spec.name}: length does not match shape`);
     }
     if (spec.offset < 0 || spec.offset % 4 || spec.offset + spec.length > body) {

@@ -164,7 +164,10 @@ Choices:
 - **The scene follows the 2D picker** (model, init, hour; no own slider; drag
   redraws after 120 ms). Step choice: the same ECMWF run at the picker hour; else the
   newest 3D run with a step at the picker's valid time, named in the stamp (other
-  models, or an init past the 48 h retention); else a message. Never a neighbouring hour.
+  models, or an init past the 48 h retention); else a message, and the scene is
+  cleared (`clearStep`), as on a failed manifest or step load. Never a neighbouring
+  hour. A "none" or a step 404 refetches the manifest once first (a run may have
+  landed or been pruned since it was read).
 - **Airports** come from `/api/maps/forecast` only when the valid hour is one the
   day offers (`/api/maps/forecast/days`, since the endpoint snaps other hours) and
   the answer's `forecast_time` matches; otherwise the stamp says why. Rows with
@@ -190,8 +193,9 @@ Choices:
   Shaded by `tower.strength` (server, `tower_strength`): weak (light: group max
   `mucape` < 300 J/kg and no lightning, cold-air winter showers), moderate
   (300–999 J/kg or any ECMWF lightning), strong (≥ 1000 J/kg), on the briefing's
-  CAPE ladder. Where ECMWF forecasts lightning (`litoti`/`litota1` ≥ 0.005
-  flashes km⁻² day⁻¹ in the group) the column **flickers from inside**
+  CAPE ladder (`convective.cape_tier`; the top tier via `native_tower_tier`, both
+  public helpers of the briefing's module). Where ECMWF forecasts lightning
+  (`litoti`/`litota1`, stored rounded to 0.01, ≥ 0.01 flashes km⁻² day⁻¹ in the group) the column **flickers from inside**
   (`LightningFx`: 1–3 strokes, interval shorter for a higher density, each stroke
   held for at least one frame; steady glow with reduced motion), which keeps the
   render loop running while the convection layer is shown. `tower.risk` (the

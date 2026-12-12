@@ -6,7 +6,7 @@ maritime showers), and only half of the native firing area. P1 uses the
 briefing's own native firing gate instead:
 
 * a cell **fires** when the convective precipitation rate exceeds
-  ``_FIRING_PRECIP_MM_H`` (imported from the convective analysis, not copied),
+  ``FIRING_PRECIP_MM_H`` (imported from the convective analysis, not copied),
   with or without ``hcct`` (Phase 3). CAPE is not a firing signal here;
 * firing cells group 8-connected; groups larger than :data:`TILE_MAX_KM2`
   are cut into ~5 × 5-cell tiles, so one column never stands for a sea of
@@ -36,12 +36,9 @@ import numpy as np
 from scipy import ndimage
 
 from weatherbrief.analysis.sounding.convective import (
-    _CAPE_THRESHOLDS,
-    _CORROB_PRECIP_MM_H,
-    _FIRING_PRECIP_MM_H,
-    _RISK_LEVELS,
-    _risk_from_conv_top,
-    _up_one,
+    FIRING_PRECIP_MM_H,
+    cape_tier,
+    native_tower_tier,
 )
 from weatherbrief.models.analysis import ConvectiveRisk
 
@@ -90,24 +87,29 @@ class Tower:
 
 #: Flash density at or above which a column is marked with lightning: anything
 #: the model forecasts once rounded to the stored precision (0.01 km⁻² day⁻¹).
-LIGHTNING_MIN = 0.005
+LIGHTNING_MIN = 0.01
 
 
 def has_lightning(flash_density: float) -> bool:
-    return flash_density >= LIGHTNING_MIN
+    """Forecast lightning, judged on the stored value (rounded to 0.01), so the
+    flag and the ``lightning_max`` in the file never disagree."""
+    return round(flash_density, 2) >= LIGHTNING_MIN
 
 
 def tower_strength(mucape_jkg: float | None, lightning: float | None) -> str | None:
     """How strong the drawn cumulonimbus looks: ``weak`` / ``moderate`` /
     ``strong``, or None when the step carries neither CAPE nor lightning.
 
-    On the briefing's CAPE ladder (``_CAPE_THRESHOLDS``): HIGH or EXTREME
+    On the briefing's CAPE ladder (:func:`cape_tier`): HIGH or EXTREME
     (≥ 1000 J/kg) is strong; MODERATE (≥ 300 J/kg) or any forecast lightning is
-    moderate; otherwise weak (shallow-CAPE winter showers)."""
+    moderate; otherwise weak (shallow-CAPE winter showers). Tuned for ECMWF's
+    0.25° ``mucape`` and ``litoti``/``litota1``, the only model the scene draws.
+    A step with lightning but no CAPE field counts the CAPE as nothing: at most
+    moderate, weak without lightning. Neither field (an older a1 order): None,
+    and the client draws a neutral grey with no flashes."""
     if mucape_jkg is None and lightning is None:
         return None
-    cape = mucape_jkg or 0.0
-    tier = next((lvl for thr, lvl in _CAPE_THRESHOLDS if cape >= thr), ConvectiveRisk.NONE)
+    tier = cape_tier(mucape_jkg)
     if tier in (ConvectiveRisk.HIGH, ConvectiveRisk.EXTREME):
         return "strong"
     if tier == ConvectiveRisk.MODERATE or (lightning is not None and has_lightning(lightning)):
@@ -118,12 +120,9 @@ def tower_strength(mucape_jkg: float | None, lightning: float | None) -> str | N
 def tower_risk(top_m: float, cp_max_mm_h: float) -> ConvectiveRisk:
     """The briefing's native tier for a firing tower: tower top (primary scale),
     up one level when its convective rain exceeds the corroboration rate, never
-    past HIGH that way (``convective._nwp_risk`` rules, same constants). A
+    past HIGH that way (:func:`~weatherbrief.analysis.sounding.convective.native_tower_tier`). A
     column always fires, so there is no hold-down here."""
-    risk = _risk_from_conv_top(top_m * FT_PER_M)
-    if cp_max_mm_h > _CORROB_PRECIP_MM_H and _RISK_LEVELS.index(risk) < _RISK_LEVELS.index(ConvectiveRisk.HIGH):
-        risk = _up_one(risk)
-    return risk
+    return native_tower_tier(top_m * FT_PER_M, cp_max_mm_h)
 
 
 def cell_area_km2(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
@@ -137,7 +136,7 @@ def cell_area_km2(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
 def firing_cells(cp_mm_h: np.ndarray) -> np.ndarray:
     """The native firing gate on the convective precipitation rate."""
     with np.errstate(invalid="ignore"):
-        return np.nan_to_num(np.asarray(cp_mm_h, np.float64), nan=0.0) > _FIRING_PRECIP_MM_H
+        return np.nan_to_num(np.asarray(cp_mm_h, np.float64), nan=0.0) > FIRING_PRECIP_MM_H
 
 
 def _groups(firing: np.ndarray, area: np.ndarray) -> list[np.ndarray]:

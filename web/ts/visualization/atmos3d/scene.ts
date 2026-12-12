@@ -91,6 +91,24 @@ export class Atmos3DScene {
     this.build();
   }
 
+  /** Drop the drawn step (no step for this valid time, or it failed to load):
+   *  the scene must never show another hour's weather under the message. */
+  clearStep(): void {
+    if (this.root) {
+      this.scene.remove(this.root);
+      disposeTree(this.root, new Set([this.tex.soft, this.tex.disc]));
+    }
+    this.root = null;
+    this.groups = {};
+    this.clouds = null;
+    this.cells = null;
+    this.airportPts = null;
+    this.S = null;
+    this.dots = [];
+    this.wind.mesh.visible = false;
+    this.kick();
+  }
+
   setAirports(dots: AirportDot[]): void {
     this.dots = dots;
     if (!this.root || !this.S) return;
@@ -448,7 +466,7 @@ export class Atmos3DScene {
   }
 
   private animating(): boolean {
-    return !!this.goal || (this.settings.wind > 0 && this.wind.active) || !!this.lightning();
+    return !!this.goal || (!!this.S && this.settings.wind > 0 && this.wind.active) || !!this.lightning();
   }
 
   private frame(now: number): void {
@@ -465,7 +483,7 @@ export class Atmos3DScene {
       if (done) this.goal = null;
       this.dirty = true;
     }
-    if (this.settings.wind > 0 && this.wind.active) {
+    if (this.S && this.settings.wind > 0 && this.wind.active) {
       this.wind.radius = this.orb.r;
       this.wind.step(dt);
       this.dirty = true;

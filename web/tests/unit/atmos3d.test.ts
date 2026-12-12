@@ -52,6 +52,22 @@ describe('.a3d decoder reads what the server encoder writes (#1072)', () => {
     new DataView(hugeHeader.buffer).setUint32(4, 1 << 30, true);
     expect(() => decodeA3D(hugeHeader.buffer)).toThrow(/past end/);
   });
+
+  it('refuses a header whose array shape is not a list of whole sizes', () => {
+    const good = new Uint8Array(stepBuffer());
+    const hlen = new DataView(good.buffer).getUint32(4, true);
+    const forge = (shape: unknown): ArrayBuffer => {
+      const h = JSON.parse(new TextDecoder().decode(good.slice(8, 8 + hlen)));
+      h.arrays[0].shape = shape;
+      const text = new TextEncoder().encode(JSON.stringify(h).padEnd(hlen, ' '));
+      expect(text.length).toBe(hlen);
+      const out = good.slice();
+      out.set(text, 8);
+      return out.buffer;
+    };
+    expect(() => decodeA3D(forge('3x4'))).toThrow(/bad shape/);
+    expect(() => decodeA3D(forge([3, 4.5]))).toThrow(/bad shape/);
+  });
 });
 
 describe('StepData and geometry helpers', () => {

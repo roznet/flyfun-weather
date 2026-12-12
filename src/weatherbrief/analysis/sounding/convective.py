@@ -1825,3 +1825,34 @@ def classify_convective_character(
     ):
         return ConvectiveCharacter.ORGANIZED
     return band
+
+
+# --- Public helpers for other views of the same ladders (atmos3d, #1072) ------
+# The 3D Synoptic scene grades its tower columns with the briefing's own rules;
+# it calls these rather than the private constants, so a change to a ladder
+# here reaches the scene too.
+
+#: A model cell "fires" above this convective precipitation rate (mm/h).
+FIRING_PRECIP_MM_H = _FIRING_PRECIP_MM_H
+
+
+def native_tower_tier(top_ft: float, conv_precip_mm_h: float) -> ConvectiveRisk:
+    """The native NWP tier of a *firing* tower: the tower-top ladder, one level
+    up when its convective rain corroborates (``> _CORROB_PRECIP_MM_H``), never
+    past HIGH that way (only an overshooting ≥FL380 top is EXTREME). The rain
+    leg of the ``_nwp_risk`` corroboration; the K-index and Total Totals legs
+    need a sounding and are not used here."""
+    risk = _risk_from_conv_top(top_ft)
+    if conv_precip_mm_h > _CORROB_PRECIP_MM_H and _RISK_LEVELS.index(risk) < _RISK_LEVELS.index(
+        ConvectiveRisk.HIGH
+    ):
+        risk = _up_one(risk)
+    return risk
+
+
+def cape_tier(cape_jkg: float | None) -> ConvectiveRisk:
+    """The CAPE ladder (``_CAPE_THRESHOLDS``, European-calibrated): LOW ≥ 50,
+    MODERATE ≥ 300, HIGH ≥ 1000, EXTREME ≥ 2000 J/kg; NONE below or unknown."""
+    if cape_jkg is None:
+        return ConvectiveRisk.NONE
+    return next((lvl for thr, lvl in _CAPE_THRESHOLDS if cape_jkg >= thr), ConvectiveRisk.NONE)
