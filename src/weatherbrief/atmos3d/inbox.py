@@ -63,6 +63,9 @@ class RunIncomplete(RunValidationError):
 class IngestResult:
     ingested: list[str] = field(default_factory=list)
     rejected: list[Path] = field(default_factory=list)
+    # What a caller keeps in its skip set: (run dir, manifest mtime), so a run
+    # the node rebuilds (new manifest) is looked at again.
+    rejected_keys: list[tuple[Path, int]] = field(default_factory=list)
     waiting: list[str] = field(default_factory=list)
     purged: int = 0
 
@@ -93,6 +96,30 @@ def _read_capped(path: Path, cap: int) -> bytes:
     return data
 
 
+def _manifest_steps(manifest: dict, init: str) -> list[tuple[int, str, int | None]]:
+    """``[(hour, file name, bytes or None)]``; any malformed entry is a
+    :class:`RunValidationError`, never a bare ``ValueError``/``AttributeError``
+    that would abort the whole ingest pass."""
+    steps = manifest.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise RunValidationError(f"{init}: manifest lists no steps")
+    out = []
+    for entry in steps:
+        try:
+            if not isinstance(entry, dict):
+                raise TypeError("not an object")
+            hour = int(entry["hour"])
+            size = entry.get("bytes")
+            size = None if size is None else int(size)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RunValidationError(f"{init}: bad step entry {entry!r}") from exc
+        name = step_name(hour)
+        if hour < 0 or entry.get("file") != name:
+            raise RunValidationError(f"{init}: step {hour} names {entry.get('file')!r}")
+        out.append((hour, name, size))
+    return out
+
+
 def validate_run(src: Path, init: str, sink: Path | None = None) -> tuple[dict, dict[str, int]]:
     """``(manifest, {file name: size})`` of a complete, consistent run.
 
@@ -105,20 +132,12 @@ def validate_run(src: Path, init: str, sink: Path | None = None) -> tuple[dict, 
         manifest = json.loads(manifest_bytes)
     except ValueError as exc:
         raise RunValidationError(f"{init}: manifest is not JSON") from exc
+    if not isinstance(manifest, dict):
+        raise RunValidationError(f"{init}: manifest is not an object")
     if manifest.get("init") != init or manifest.get("model") != frame.MODEL:
         raise RunValidationError(f"{init}: manifest names {manifest.get('model')} {manifest.get('init')}")
-    steps = manifest.get("steps")
-    if not isinstance(steps, list) or not steps:
-        raise RunValidationError(f"{init}: manifest lists no steps")
     files: dict[str, int] = {}
-    for entry in steps:
-        try:
-            hour = int(entry["hour"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise RunValidationError(f"{init}: bad step entry {entry!r}") from exc
-        name = step_name(hour)
-        if entry.get("file") != name:
-            raise RunValidationError(f"{init}: step {hour} names {entry.get('file')!r}")
+    for hour, name, expected_bytes in _manifest_steps(manifest, init):
         if not os.path.lexists(src / name):
             raise RunIncomplete(f"{init}: {name} not there yet")
         data = _read_capped(src / name, MAX_STEP_BYTES)
@@ -128,8 +147,8 @@ def validate_run(src: Path, init: str, sink: Path | None = None) -> tuple[dict, 
             raise RunValidationError(f"{init}/{name}: {exc}") from exc
         if header.get("init") != init or header.get("step") != hour or header.get("model") != frame.MODEL:
             raise RunValidationError(f"{init}/{name}: header is {header.get('init')} +{header.get('step')}")
-        if entry.get("bytes") is not None and int(entry["bytes"]) != len(data):
-            raise RunValidationError(f"{init}/{name}: {len(data)} bytes, manifest says {entry['bytes']}")
+        if expected_bytes is not None and expected_bytes != len(data):
+            raise RunValidationError(f"{init}/{name}: {len(data)} bytes, manifest says {expected_bytes}")
         files[name] = len(data)
         if sink is not None:
             (sink / name).write_bytes(data)
@@ -143,7 +162,7 @@ def ingest_inbox(
     inbox: Path | str,
     output_dir: Path | str | None = None,
     *,
-    skip: set[Path] | None = None,
+    skip: set[tuple[Path, int]] | None = None,
     retention_hours: int = frame.RETENTION_HOURS,
     now: datetime | None = None,
 ) -> IngestResult:
@@ -160,7 +179,7 @@ def ingest_inbox(
         return result
     for src in sorted(src_model.iterdir()):
         name = src.name
-        if not _INIT_RE.match(name) or src in skip:
+        if not _INIT_RE.match(name):
             continue
         if src.is_symlink() or not src.is_dir():
             continue
@@ -169,8 +188,12 @@ def ingest_inbox(
         dest = dest_model / name
         if (dest / MANIFEST_NAME).exists():
             continue
-        if not (src / MANIFEST_NAME).exists():
+        try:
+            key = (src, os.lstat(src / MANIFEST_NAME).st_mtime_ns)
+        except OSError:
             result.waiting.append(name)
+            continue
+        if key in skip:
             continue
         dest_model.mkdir(parents=True, exist_ok=True)
         tmp = dest_model / f".{name}.ingest-tmp"
@@ -182,10 +205,14 @@ def ingest_inbox(
             shutil.rmtree(tmp, ignore_errors=True)
             result.waiting.append(name)
             continue
-        except RunValidationError:
+        except Exception:
+            # RunValidationError, or anything unforeseen in a node-written
+            # file: reject this run and go on with the others, never abort
+            # the pass (one bad run would otherwise block every later one).
             shutil.rmtree(tmp, ignore_errors=True)
             logger.warning("atmos3d inbox: rejected %s", name, exc_info=True)
             result.rejected.append(src)
+            result.rejected_keys.append(key)
             continue
         if dest.exists():
             shutil.rmtree(dest)
