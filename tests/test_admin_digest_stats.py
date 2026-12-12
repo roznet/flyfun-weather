@@ -295,11 +295,30 @@ def test_edge_bans_last_24h_merged_per_ip(db_session, tmp_path, monkeypatch):
     assert data.edge_bans.available
     [b] = data.edge_bans.bans
     assert (b.ip, b.hours, b.repeat) == ("194.169.54.41", 24, True)
-    assert "⚠️" in _subject(data)
+    assert "⚠️" not in _subject(data)  # one IP is background noise
     pl = _build_plain(data)
     assert "194.169.54.41 (repeat): 24 h" in pl and "weather 70, mcp 5" in pl
     assert "203.0.113.50" not in pl
     assert "194.169.54.41" in _build_html(data)
+
+
+def test_edge_bans_subject_warns_from_threshold(db_session, tmp_path, monkeypatch):
+    from weatherbrief.notify.admin_digest_email import (
+        EDGE_BAN_SUBJECT_WARN_MIN,
+        _subject,
+    )
+
+    _mk_user(db_session)
+    n = EDGE_BAN_SUBJECT_WARN_MIN
+    _write_bans(tmp_path, monkeypatch,
+                [_ban(f"203.0.113.{i}", 2) for i in range(n - 1)])
+    data = _window(db_session)
+    assert len(data.edge_bans.bans) == n - 1
+    assert "⚠️" not in _subject(data)
+
+    _write_bans(tmp_path, monkeypatch,
+                [_ban(f"203.0.113.{i}", 2) for i in range(n)])
+    assert "⚠️" in _subject(_window(db_session))
 
 
 def test_edge_bans_none_and_unavailable(db_session, tmp_path, monkeypatch):

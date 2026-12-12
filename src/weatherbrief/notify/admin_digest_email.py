@@ -466,12 +466,20 @@ def _build_plain(data: AdminDigestData) -> str:
 # ---------------------------------------------------------------------------
 
 
+#: Distinct IPs banned at the edge in 24h before the subject gets a warning
+#: sign. Background scanners get 1-4 banned a day (12-10..12-12), so warning
+#: on any ban fired daily; 5+ suggests a distributed sweep. The body still
+#: lists every ban.
+EDGE_BAN_SUBJECT_WARN_MIN = 5
+
+
 def _subject(data: AdminDigestData) -> str:
     """Subject line; the app's donation heart flags a period with a donation,
-    a warning sign a day with an IP banned at the edge."""
+    a warning sign a day with at least EDGE_BAN_SUBJECT_WARN_MIN IPs banned
+    at the edge."""
     label = data.period_label or "Daily"
     heart = " 💙" if data.donations.count > 0 else ""
-    warn = " ⚠️" if data.edge_bans.bans else ""
+    warn = " ⚠️" if len(data.edge_bans.bans) >= EDGE_BAN_SUBJECT_WARN_MIN else ""
     return f"[FlyFun] Admin Digest{warn}{heart} — {label}"
 
 
