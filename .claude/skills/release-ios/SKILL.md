@@ -348,6 +348,10 @@ Only if they say yes, mint it:
 source venv/bin/activate && python3 scripts/mint_reviewer_token.py --days 60
 ```
 
+It signs on the production container over ssh (dev checkouts have their own `JWT_SECRET`, which
+prod does not accept), so it needs ssh to `weather.flyfun.aero`. Never use `--local` for a
+reviewer token.
+
 Keep the printed `flyfunweather://auth?token=…` line — Step 10 passes it to `--review-notes`.
 If the user declines, skip `--review-notes` and leave whatever is already on the version.
 

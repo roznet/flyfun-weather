@@ -103,9 +103,10 @@ Write for a pilot, not a changelog reader:
 App Review needs a working sign-in, which is delivered as a deep link in the review notes.
 
 - The reviewer signs in through the app's `flyfunweather://auth?token=<jwt>` deep link. The JWT
-  is **self-contained** — auth verifies the signature only, it does not hit the DB — so the
-  token can be minted from a dev checkout as long as it's signed with the production
-  `JWT_SECRET`.
+  is **self-contained** — auth verifies the signature only, it does not hit the DB — so it
+  only needs signing with the production `JWT_SECRET`. Dev checkouts have their own secret,
+  so the script pipes itself into the production `weatherbrief` container over ssh and signs
+  there; the production secret never leaves the droplet.
 - The token is bound to a dedicated **"Sign in with Apple" test account** (private-relay
   email). That account already exists in the production DB; the script only issues a session
   token for it, it does not create the user.
@@ -115,14 +116,14 @@ App Review needs a working sign-in, which is delivered as a deep link in the rev
 - **Tokens expire**, 7–60 days after minting, so the one in the current review notes may well
   be stale by the next submission. Mint fresh rather than assuming.
 
-**Nothing sensitive is committed.** The script reads everything from `.env` (gitignored):
-`JWT_SECRET` plus the reviewer identity `REVIEWER_USER_ID` / `REVIEWER_EMAIL` /
+**Nothing sensitive is committed.** The script reads the reviewer identity from `.env`
+(gitignored): `REVIEWER_USER_ID` / `REVIEWER_EMAIL` /
 `REVIEWER_NAME`. A fresh checkout missing these gets an error naming the missing variable —
 re-add them to `.env`; they are absent from the repo by design.
 
-> Note that the dev `.env` `JWT_SECRET` is the same value as production's. That's what makes
-> local minting work, and it also means a compromised dev checkout can forge production
-> tokens. Worth knowing when deciding where that file lives.
+> `--local` signs with the current environment's `JWT_SECRET` instead (used inside the
+> container, or for a token against a local devserver). A `--local` token from a dev
+> checkout does not work against production.
 
 ## §A6 — Release notes: App Store only, no release-stream entry
 
