@@ -161,9 +161,14 @@ day it was built, so a bump must never orphan them.
 - `hcct` and `cbh` are not in every cell: "no cloud" is a bitmap-missing NaN.
 - Process pool workers re-read GRIB themselves; only fronts are computed in
   the parent (one `SnapshotFieldSource` for all levels and hours).
-- ICON files live in the GRIB cache, whose TTL is 12 h of file age: build a
-  run soon after downloading it (the node runs it right after the Hewson
-  precompute). Each worker loads the ICON grid (~12 MB) once.
+- ICON files live in the shared GRIB cache. A file expires 12 h after its
+  download, but `purge_old_runs` drops the whole run directory 12 h after its
+  **init**, from any process sharing `DATA_DIR` (the node's forecast-eu
+  prefetch, a dev server). Its pins are per process, so they don't protect
+  the build. Build an ICON run within ~12 h of its init: the node does, right
+  after the Hewson precompute. A late build (seen 12-12, 00Z built at 16Z)
+  loses its files mid-download and its steps fail. Each worker loads the ICON
+  grid (~12 MB) once.
 - The inbox walks every model of `frame.MODELS`; a run must name the model of
   the directory it sits in, so an ICON run under `ecmwf/` is rejected.
 
