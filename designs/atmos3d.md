@@ -1,0 +1,109 @@
+# 3D atmosphere snapshot (server side of the 3D Synoptic view)
+
+> Status: P1 built (#1071, part of #1070). The web 3D mode that reads it is P2
+> (#1072). Build plan and P0 findings: [plans/synoptic-3d.md](./plans/synoptic-3d.md).
+> Meteorology rules: [meteorology-decisions.md §96](./meteorology-decisions.md).
+
+## Purpose
+
+One compact binary file per ECMWF step (0–117 h every 3 h, the Hewson steps)
+holding everything the 3D scene draws: pressure (Europe and a wide frame), H/L
+centres, model ground, freezing and −10 °C levels, cloud cover / phase / icing
+proxy on 10 levels, wind on 6, precipitation rates and type, 700 hPa omega,
+convective towers and Hewson fronts placed at height with level links and
+symbols. Nothing is derived on the client (architecture principle: phones and
+web draw server-built data only).
+
+## Flow
+
+```
+compute node (mini), after `python -m weatherbrief.hewson precompute`:
+  python -m weatherbrief.atmos3d build
+    ECMWF a1/a2 (ECMWF_GRIB_DIR) + Hewson NPZ (same init) + open-data msl
+      → <DATA_DIR>/atmos3d/ecmwf/<init>/fHHH.a3d … manifest.json (written last)
+  rsync --delete <DATA_DIR>/atmos3d/ → droplet:$HOST_ATMOS3D_INBOX
+droplet: run_atmos3d_ingest_loop (scheduler.py, every 10 min)
+  inbox.ingest_inbox → <DATA_DIR>/atmos3d/ecmwf/<init>/ (whole run, one rename)
+  GET /api/atmos3d/manifest · GET /api/atmos3d/step?init=&hour=
+```
+
+No droplet fallback build: the scene shows the newest ingested run with its
+init stamped. A dev box can run `build` itself (it only needs ECMWF files).
+
+## Code (`src/weatherbrief/atmos3d/`)
+
+| Module | Role |
+|---|---|
+| `frame.py` | Europe lattice 35–59.5°N × 17.5°W–39.5°E (99 × 229), wide 35–72°N × 45°W–40°E (149 × 341), levels, steps, 48 h retention |
+| `fields.py` | a1/a2 on the Europe lattice via `hewson.grib_source.read_lattice_vars` |
+| `heights.py` | model ground (`decode.model_surface_height_m_grid`), sentinels, AGL→MSL |
+| `rates.py` | `cp`/`tp` rates over the real step gap |
+| `clouds.py` | phase, icing proxy, the stored phase byte |
+| `centres.py` | H/L finder |
+| `convection.py` | towers through the native firing gate |
+| `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
+| `wide_msl.py` | wide `msl` from ECMWF open data, ECPDS Europe+Nordic fallback |
+| `encode.py` | the `.a3d` format |
+| `build.py` | run discovery, per-step build (process pool), manifest, purge |
+| `inbox.py` | validated ingest |
+| `cli.py` | `build`, `ingest`, `list`, `inspect` |
+
+Library pieces added for it (reuse them, don't copy): `read_lattice_vars`
+(any vars, pressure or single level; `read_lattice_fields` is now a call of
+it), `model_surface_height_m_grid` (parity-tested against the scalar), and
+`hewson/fronts.py` (`snapshot_front_lines`, `front_features`,
+`load_cached_terrain_mask`), which the 2D `/api/hewson-map/fronts` endpoint
+also calls, so the two can never draw different fronts.
+
+## Format (`fHHH.a3d`)
+
+`b"A3D1"`, u32 header length, header JSON (space-padded to 4 bytes), then the
+arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
+`q == nodata` is none. Header: model, init, valid, step, frame, levels,
+`arrays` specs, `centres`, `towers`, `fronts` (`levels → lines` with
+`points [lon, lat, z_m]`, `links [seg, upper_line, a, b]`,
+`symbols [seg, side]`, side +1 = left of the line's direction), `rules`,
+`provenance` (source files, Hewson snapshot, wide-msl source).
+
+| Array | dtype | scale |
+|---|---|---|
+| `msl`, `wide_msl` | int16 | 0.1 hPa |
+| `zs`, `deg0l`, `degm10l`, `gh_<p>` | uint8 | 25 m above the array's own minimum (`add`) |
+| `cc_<p>` | uint8 | 1 %, 0 below 30 % |
+| `phase_<p>` | uint8 | bits 0–1 phase (0 none, 1 liquid, 2 ice, 3 mixed), bit 2 icing proxy |
+| `u_<p>`, `v_<p>` (925/850/700/500/300/250) | int8 | 0.5 m/s, clamps ±63.5 |
+| `tp`, `cp` | uint8 | 0.1 mm/h, clamps 25.4; nodata at step 0 |
+| `ptype` | uint8 | WMO 4.201 code |
+| `w_700` | int8 | 0.05 Pa/s |
+
+Size: ~1.26 MB raw; on smooth synthetic fields ~220 KB gzipped. Not yet
+measured on a real run: `python -m weatherbrief.atmos3d inspect <file>` prints
+raw and gzip size per step. Caddy gzips on the wire.
+
+## Choices
+
+- **Europe lattice stops at 59.5°N** although P0 saw the delivered grid reach
+  60°N: #911 found 59.5. 59.5 is inside both, and the reader refuses any grid
+  that does not hold every lattice point, so a domain change fails loudly.
+- **Wide `msl` from ECMWF open data** (decision A, CC-BY-4.0), fetched by
+  byte range from the AWS mirror (`WB_ATMOS3D_OPEN_DATA_BASE` overrides).
+  Its index entry must name the same date/time/step as the ECPDS run, else it
+  is not used. The bucket answers 503 SlowDown under bursts: 5 attempts with
+  backoff. Fallback: a1 Europe + Nordic, nodata elsewhere, header says
+  `ecpds-europe+nordic`.
+- **A run is all or nothing.** A failed step means no manifest, so it is never
+  served or shipped; the CLI exits 1 (the node withholds its deadman ping).
+- **Fronts missing is not a failure**: without the Hewson NPZ of the same init
+  the run is built with empty fronts and `fronts.status = "no-hewson-snapshot"`.
+- **Inbox hardening** (audit 12-M13/M14): sizes checked before reading
+  (step ≤ 4 MB, manifest ≤ 256 KB), symlinks refused, every step parsed and
+  matched to the manifest's init and step; a step not there yet waits, a bad
+  one rejects the run (memory skip set, cleared on restart).
+
+## Gotchas
+
+- The open-data path is `…/<YYYYMMDD>/<HH>z/ifs/0p25/oper/…` for 00/12Z,
+  `scda` for 06/18Z (which only reach 90 h: those steps fall back).
+- `hcct` and `cbh` are not in every cell: "no cloud" is a bitmap-missing NaN.
+- Process pool workers re-read GRIB themselves; only fronts are computed in
+  the parent (one `SnapshotFieldSource` for all levels and hours).

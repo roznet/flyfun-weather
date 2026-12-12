@@ -2760,6 +2760,46 @@ async def _try_ingest_hewson_snapshots() -> set[str] | None:
 
 
 # ---------------------------------------------------------------------------
+# 3D atmosphere snapshot ingest (#1071)
+# ---------------------------------------------------------------------------
+
+_ATMOS3D_INGEST_TICK_SECONDS = 600
+
+
+async def run_atmos3d_ingest_loop(app_state) -> None:
+    """Ingest the compute node's 3D atmosphere runs, then purge old ones.
+
+    The node builds them in its Hewson 08Z/20Z loop and mirrors
+    ``<DATA_DIR>/atmos3d`` into ``ATMOS3D_INBOX_DIR``. A pass only copies runs
+    the box does not have, so a 10-min tick is cheap, and a run lands within
+    minutes of its push whatever the Hewson wait does. No local fallback: the
+    Synoptic 3D view shows the newest ingested run with its init stamped.
+    """
+    from weatherbrief.atmos3d.build import purge_old_runs
+    from weatherbrief.atmos3d.inbox import ingest_inbox, inbox_dir
+
+    rejected: set[Path] = set()
+    while True:
+        try:
+            inbox = inbox_dir()
+            if inbox is not None:
+                result = await asyncio.to_thread(ingest_inbox, inbox, skip=rejected)
+                rejected.update(result.rejected)
+                if result.ingested or result.rejected:
+                    logger.info(
+                        "atmos3d inbox: ingested %s, rejected %s, purged %d",
+                        result.ingested, [p.name for p in result.rejected], result.purged,
+                    )
+            else:
+                await asyncio.to_thread(purge_old_runs)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.error("atmos3d ingest cycle failed", exc_info=True)
+        await asyncio.sleep(_ATMOS3D_INGEST_TICK_SECONDS)
+
+
+# ---------------------------------------------------------------------------
 # GRIB pre-cache loop (issue #126)
 # ---------------------------------------------------------------------------
 

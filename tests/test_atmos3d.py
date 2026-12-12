@@ -1,0 +1,684 @@
+"""3D atmosphere snapshot (#1071): library parity, rules, format, build, inbox, API.
+
+Synthetic ECMWF a1/a2 files are written with eccodes (``tests/grib_synth.py``)
+in the ECPDS naming, so the build reads them through the same discovery and
+lattice reader as production. Fields are simple closed forms so each rule can
+be checked by value.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+pytest.importorskip("eccodes")
+
+from grib_synth import EUROPE, NORDIC, US_G1, linear_field, write  # noqa: E402
+from weatherbrief.atmos3d import frame  # noqa: E402
+from weatherbrief.atmos3d.build import (  # noqa: E402
+    MANIFEST_NAME,
+    build_run,
+    list_runs,
+    purge_old_runs,
+    run_dir,
+    step_name,
+)
+from weatherbrief.atmos3d.centres import find_centres  # noqa: E402
+from weatherbrief.atmos3d.clouds import (  # noqa: E402
+    ICING_BIT,
+    PHASE_ICE,
+    PHASE_LIQUID,
+    PHASE_MIXED,
+    PHASE_NONE,
+    cloud_pct_for_scene,
+    cloud_phase,
+    icing_proxy,
+    phase_byte,
+)
+from weatherbrief.atmos3d.convection import find_towers, firing_cells  # noqa: E402
+from weatherbrief.atmos3d.encode import (  # noqa: E402
+    A3DFormatError,
+    Quant,
+    decode_header,
+    decode_step,
+    encode_step,
+)
+from weatherbrief.atmos3d.fronts import link_levels  # noqa: E402
+from weatherbrief.atmos3d.heights import agl_to_msl, drop_sentinels  # noqa: E402
+from weatherbrief.atmos3d.inbox import ingest_inbox  # noqa: E402
+from weatherbrief.atmos3d.rates import previous_step, rate_mm_h  # noqa: E402
+from weatherbrief.atmos3d.wide_msl import msl_index_entry  # noqa: E402
+from weatherbrief.fetch.grib.decode import (  # noqa: E402
+    model_surface_height_m,
+    model_surface_height_m_grid,
+)
+from weatherbrief.frontal.contour_fronts import FrontPolyline, FrontVertex  # noqa: E402
+from weatherbrief.hewson.grib_source import read_lattice_fields, read_lattice_vars  # noqa: E402
+
+INIT = datetime(2026, 12, 12, 0, tzinfo=timezone.utc)
+
+# ---------------------------------------------------------------------------
+# Library: lattice reader and orography
+# ---------------------------------------------------------------------------
+
+
+def test_read_lattice_vars_matches_hewson_reader_and_reads_surface():
+    buf = io.BytesIO()
+    for area in (NORDIC, US_G1, EUROPE):
+        for k, var in enumerate(("t", "r", "u", "v", "gh")):
+            write(buf, sample="regular_ll_pl_grib2", short=var, type_of_level="isobaricInhPa",
+                  level=850, area=area,
+                  values=lambda la, lo, _k=k: linear_field(la, lo, offset=10.0 * _k))
+        write(buf, sample="regular_ll_sfc_grib2", short="msl", type_of_level="surface",
+              level=0, area=area, values=lambda la, lo: linear_field(la, lo, offset=1000.0))
+    data = buf.getvalue()
+    lat, lon = frame.EUROPE_LAT[::7], frame.EUROPE_LON[::11]
+    hewson = read_lattice_fields(data, [850], lat, lon)
+    generic = read_lattice_vars(data, ("t", "r", "u", "v", "gh"), [850], lat, lon)
+    for var in ("t", "r", "u", "v"):
+        np.testing.assert_array_equal(hewson[850][var], generic[850][var].astype(np.float64))
+    np.testing.assert_allclose(generic[850]["gh"], linear_field(lat, lon, offset=40.0), atol=1e-3)
+    surface = read_lattice_vars(data, ("msl",), None, lat, lon)[0]
+    np.testing.assert_allclose(surface["msl"], linear_field(lat, lon, offset=1000.0), atol=1e-2)
+    # Pressure-level vars are not read as surface ones and vice versa.
+    assert "t" not in read_lattice_vars(data, ("t",), None, lat, lon)[0]
+    assert read_lattice_vars(data, ("msl",), [850], lat, lon) == {850: {}}
+
+
+def test_vectorised_orography_matches_scalar_on_random_columns():
+    rng = np.random.default_rng(7)
+    levels = [1000, 950, 925, 900, 850, 800, 700, 600, 500]
+    std = {1000: 110, 950: 540, 925: 760, 900: 990, 850: 1460, 800: 1950,
+           700: 3010, 600: 4200, 500: 5570}
+    n = 400
+    gh = np.stack([std[p] + rng.normal(0, 60, n) for p in levels])
+    t = np.stack([15 - 6.5 * std[p] / 1000 + rng.normal(0, 3, n) for p in levels])
+    rh = np.stack([rng.uniform(5, 100, n) for _ in levels])
+    sp = rng.uniform(450, 1045, n)
+    # Holes: missing heights, a missing temperature at the surface level,
+    # no RH at all on some columns, a bad surface pressure.
+    gh[0, :40] = np.nan
+    gh[3, 40:60] = np.nan
+    t[0, 60:80] = np.nan
+    t[1, :40] = np.nan
+    rh[:, 80:100] = np.nan
+    sp[100] = np.nan
+    sp[101] = 0.0
+    grid = model_surface_height_m_grid(levels, gh, sp, temperature_c=t, relative_humidity_pct=rh)
+    for k in range(n):
+        column = [
+            SimpleNamespace(
+                pressure_hpa=p,
+                geopotential_height_m=None if np.isnan(gh[i, k]) else float(gh[i, k]),
+                temperature_c=None if np.isnan(t[i, k]) else float(t[i, k]),
+                relative_humidity_pct=None if np.isnan(rh[i, k]) else float(rh[i, k]),
+            )
+            for i, p in enumerate(levels)
+        ]
+        spk = None if np.isnan(sp[k]) else float(sp[k])
+        expected = model_surface_height_m(column, spk) if spk is not None else None
+        if expected is None:
+            assert np.isnan(grid[k]), k
+        else:
+            assert grid[k] == pytest.approx(expected, abs=1e-6), k
+
+
+def test_vectorised_orography_level_order_does_not_matter():
+    levels = [500, 850, 1000, 700]
+    gh = np.array([[5570.0], [1460.0], [110.0], [3010.0]])
+    a = model_surface_height_m_grid(levels, gh, np.array([900.0]))
+    b = model_surface_height_m_grid(sorted(levels), gh[np.argsort(levels)], np.array([900.0]))
+    assert a[0] == pytest.approx(b[0])
+    assert 900 < a[0] < 1460
+
+
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
+
+
+def test_sentinels_hcct_only_literal_9999_others_capped():
+    hcct = np.array([9999.0, 9999.4, 10500.0, 3000.0, np.nan])
+    out = drop_sentinels("hcct", hcct)
+    assert np.isnan(out[0]) and np.isnan(out[1]) and np.isnan(out[4])
+    assert out[2] == 10500.0 and out[3] == 3000.0
+    deg0l = np.array([9999.0, 12000.0, 2500.0, -150.0])
+    out = drop_sentinels("deg0l", deg0l)
+    assert np.isnan(out[0]) and np.isnan(out[1])
+    assert out[2] == 2500.0 and out[3] == -150.0  # below the model's ground: kept
+    msl = agl_to_msl("cbh", np.array([800.0, 9999.0]), np.array([1200.0, 1200.0]))
+    assert msl[0] == 2000.0 and np.isnan(msl[1])
+    assert np.isnan(agl_to_msl("degm10l", None, np.zeros(2))).all()
+
+
+def test_rates_follow_the_real_gap_across_cadence_changes():
+    available = list(range(0, 91)) + list(range(93, 145, 3)) + list(range(150, 241, 6))
+    assert previous_step(available, 0) is None
+    assert previous_step(available, 24) == 23
+    assert previous_step(available, 90) == 89
+    assert previous_step(available, 93) == 90
+    assert previous_step(available, 117) == 114
+    assert previous_step(available, 150) == 144
+    # 3 mm in 3 h is 1 mm/h, not 3.
+    r = rate_mm_h(np.array([0.010]), np.array([0.007]), 3)
+    assert r[0] == pytest.approx(1.0)
+    assert rate_mm_h(np.array([0.0069999]), np.array([0.007]), 1)[0] == 0.0
+    with pytest.raises(ValueError):
+        rate_mm_h(np.zeros(1), np.zeros(1), 0)
+
+
+def _wide_low(depth, sigma_km, lat0, lon0, base=1015.0, gradient=0.0):
+    la, lo = np.meshgrid(frame.WIDE_LAT, frame.WIDE_LON, indexing="ij")
+    dy = (la - lat0) * 111.2
+    dx = (lo - lon0) * 111.2 * np.cos(np.radians(lat0))
+    return base - depth * np.exp(-(dx ** 2 + dy ** 2) / (2 * sigma_km ** 2)) + gradient * la
+
+
+def test_closed_low_and_high_found():
+    msl = _wide_low(20.0, 400.0, 55.0, -20.0) + _wide_low(-15.0, 500.0, 45.0, 20.0, base=0.0)
+    cs = find_centres(msl, frame.WIDE_LAT, frame.WIDE_LON)
+    lows = [c for c in cs if c.kind == "L"]
+    highs = [c for c in cs if c.kind == "H"]
+    assert len(lows) == 1 and len(highs) == 1
+    assert lows[0].lat == pytest.approx(55.0, abs=0.3) and lows[0].lon == pytest.approx(-20.0, abs=0.3)
+    assert lows[0].closed_by == "250km" and not lows[0].outside
+    assert highs[0].lat == pytest.approx(45.0, abs=0.3)
+
+
+def test_broad_shallow_low_closes_on_the_outer_ring():
+    # 5 hPa deep, σ 400 km: 0.9 hPa rise at 250 km, 2.3 hPa at 450 km.
+    msl = _wide_low(5.0, 400.0, 50.0, 10.0)
+    cs = [c for c in find_centres(msl, frame.WIDE_LAT, frame.WIDE_LON) if c.kind == "L"]
+    assert len(cs) == 1 and cs[0].closed_by == "450km"
+
+
+def test_open_gradient_gives_no_centre_and_edge_low_is_outside():
+    # A plain north-south gradient: no closed centre anywhere inside.
+    msl = 1030.0 - 0.8 * (np.meshgrid(frame.WIDE_LAT, frame.WIDE_LON, indexing="ij")[0] - 35.0)
+    assert [c for c in find_centres(msl, frame.WIDE_LAT, frame.WIDE_LON) if not c.outside] == []
+    # A deep low centred west of the frame: kept on the edge, labelled outside.
+    msl = _wide_low(30.0, 600.0, 58.0, -52.0)
+    lows = [c for c in find_centres(msl, frame.WIDE_LAT, frame.WIDE_LON) if c.kind == "L"]
+    assert len(lows) == 1 and lows[0].outside and lows[0].closed_by is None
+    assert lows[0].lon == pytest.approx(-45.0)
+
+
+def test_missing_data_window_needs_80_percent():
+    msl = _wide_low(20.0, 400.0, 50.0, 0.0)
+    holed = msl.copy()
+    i = int(np.argmin(np.abs(frame.WIDE_LAT - 50.0)))
+    j = int(np.argmin(np.abs(frame.WIDE_LON - 0.0)))
+    holed[i - 9:i + 10, j:j + 16] = np.nan  # ~half the window, centre kept
+    assert any(c.kind == "L" for c in find_centres(msl, frame.WIDE_LAT, frame.WIDE_LON))
+    assert not any(
+        c.kind == "L" and not c.outside
+        for c in find_centres(holed, frame.WIDE_LAT, frame.WIDE_LON)
+    )
+
+
+def test_convection_gate_is_the_advisory_constant():
+    from weatherbrief.analysis.sounding.convective import _FIRING_PRECIP_MM_H
+
+    cp = np.array([[_FIRING_PRECIP_MM_H, _FIRING_PRECIP_MM_H + 0.01, np.nan]])
+    assert firing_cells(cp).tolist() == [[False, True, False]]
+
+
+def _towers(cp, top, base, lat=None, lon=None):
+    lat = frame.EUROPE_LAT[:20] if lat is None else lat
+    lon = frame.EUROPE_LON[:20] if lon is None else lon
+    return find_towers(cp, top, base, lat, lon)
+
+
+def test_convection_columns_need_deep_tops_and_hcct():
+    cp = np.zeros((20, 20))
+    top = np.full((20, 20), np.nan)
+    base = np.full((20, 20), 900.0)
+    cp[2:4, 2:4] = 2.0
+    top[2:4, 2:4] = 4000.0          # FL131: shallow shower, no column
+    cp[10:12, 10:12] = 3.0
+    top[10:12, 10:12] = 9000.0      # FL295: column
+    cp[15:17, 2:4] = 1.0            # cp but no hcct: precipitation only
+    towers = _towers(cp, top, base)
+    assert len(towers) == 1
+    t = towers[0]
+    assert t.top_m == 9000.0 and t.base_m == 900.0 and t.n_cells == 4
+    assert t.cp_max_mm_h == 3.0
+
+
+def test_convection_splits_large_groups_into_tiles():
+    lat, lon = frame.EUROPE_LAT[:20], frame.EUROPE_LON[:20]
+    cp = np.full((20, 20), 1.0)         # ~180,000 km² of firing cells
+    top = np.full((20, 20), 7000.0)
+    towers = _towers(cp, top, np.full((20, 20), 800.0), lat, lon)
+    assert len(towers) == 16            # 5 × 5-cell tiles
+    assert all(t.area_km2 <= 20000.0 for t in towers)
+
+
+def test_cloud_phase_and_icing_proxy():
+    liq = np.array([0.0, 1e-4, 0.0, 6e-5, 5e-7])
+    ice = np.array([0.0, 0.0, 1e-4, 4e-5, 3e-7])
+    ph = cloud_phase(liq, ice)
+    assert ph.tolist() == [PHASE_NONE, PHASE_LIQUID, PHASE_ICE, PHASE_MIXED, PHASE_NONE]
+    t_k = np.full(5, 273.15 - 10.0)
+    cc = np.full(5, 80.0)
+    ice_flag = icing_proxy(ph, t_k, cc)
+    assert ice_flag.tolist() == [False, True, False, True, False]
+    # Too warm, too cold, too little cloud.
+    assert not icing_proxy(np.array([PHASE_LIQUID]), np.array([274.0]), np.array([80.0]))[0]
+    assert not icing_proxy(np.array([PHASE_MIXED]), np.array([273.15 - 25]), np.array([80.0]))[0]
+    assert not icing_proxy(np.array([PHASE_LIQUID]), np.array([268.0]), np.array([20.0]))[0]
+    b = phase_byte(ph, ice_flag)
+    assert b[1] == PHASE_LIQUID | ICING_BIT and b[2] == PHASE_ICE
+    assert cloud_pct_for_scene(np.array([0.29, 0.3, np.nan])).tolist()[:2] == [0.0, 30.0]
+
+
+def test_front_links_and_symbols():
+    def line(kind, lon0, lats):
+        vs = [FrontVertex(lat=float(la), lon=lon0, gradient=1.0, delta_theta_e=1.0,
+                          advection=-1.0) for la in lats]
+        return FrontPolyline(kind=kind, vertices=vs, length_km=500.0,
+                             mean_gradient=1.0, mean_delta_theta_e=1.0)
+
+    lats = np.arange(45.0, 50.01, 0.5)
+    lower_cold = line("cold", 2.0, lats)
+    upper_cold = line("cold", 1.0, lats)        # ~78 km west: the cold side
+    far_cold = line("cold", -3.0, lats)         # ~390 km: too far
+    upper_warm = line("warm", 1.0, lats)
+    (links, symbols), = link_levels([lower_cold], [far_cold, upper_cold, upper_warm])
+    assert len(links) == lats.size - 1
+    assert all(m == 1 for _, m, _, _ in links)
+    # North-going line, cold air to the west: triangles point east (right).
+    assert {side for _, side in symbols} == {-1}
+    (wl, ws), = link_levels([line("warm", 2.0, lats)], [upper_cold, upper_warm])
+    assert all(m == 1 for _, m, _, _ in wl) and {side for _, side in ws} == {1}
+    (ql, qs), = link_levels([line("quasi-stationary", 2.0, lats)],
+                            [line("quasi-stationary", 1.0, lats)])
+    assert len(ql) == lats.size - 1 and qs == []
+    (nl, ns), = link_levels([lower_cold], [far_cold])
+    assert nl == [] and ns == []
+
+
+def test_open_data_index_must_be_the_same_run():
+    line = {"domain": "g", "date": "20261212", "time": "0000", "step": "24",
+            "levtype": "sfc", "param": "msl", "_offset": 10, "_length": 20}
+    other = dict(line, param="2t")
+    text = "\n".join(json.dumps(x) for x in (other, line))
+    assert msl_index_entry(text, INIT, 24)["_offset"] == 10
+    assert msl_index_entry(text, INIT + timedelta(hours=12), 24) is None
+    assert msl_index_entry(text, INIT, 27) is None
+
+
+# ---------------------------------------------------------------------------
+# Format
+# ---------------------------------------------------------------------------
+
+
+def test_encode_round_trip_within_quantisation():
+    rng = np.random.default_rng(3)
+    msl = rng.uniform(960, 1045, (5, 7))
+    gh = rng.uniform(1200, 1700, (5, 7))
+    wind = rng.uniform(-80, 80, (5, 7))
+    msl[0, 0] = np.nan
+    data = encode_step(
+        {"model": "ecmwf", "init": "x", "step": 3, "towers": [{"top_m": 9000}]},
+        [("msl", msl, Quant("int16", 0.1)),
+         ("gh", gh, Quant("uint8", 25.0, relative=True)),
+         ("u", wind, Quant("int8", 0.5))],
+    )
+    header, arrays = decode_step(data)
+    assert header["towers"] == [{"top_m": 9000}] and header["format"] == 1
+    assert np.isnan(arrays["msl"][0, 0])
+    np.testing.assert_allclose(arrays["msl"][1:], msl[1:], atol=0.05 + 1e-4)
+    np.testing.assert_allclose(arrays["gh"], gh, atol=12.5 + 1e-3)
+    np.testing.assert_allclose(arrays["u"], np.clip(wind, -63.5, 63.5), atol=0.25 + 1e-4)
+    assert all(spec["offset"] % 4 == 0 for spec in header["arrays"])
+
+
+def test_decode_header_rejects_torn_and_forged_files():
+    data = encode_step({"a": 1}, [("x", np.ones((10, 10)), Quant("uint8"))])
+    decode_header(data)
+    with pytest.raises(A3DFormatError):
+        decode_header(data[:-4])           # torn: array past end of file
+    with pytest.raises(A3DFormatError):
+        decode_header(b"NOPE" + data[4:])
+    with pytest.raises(A3DFormatError):
+        decode_header(data[:20])
+
+
+# ---------------------------------------------------------------------------
+# Build, end to end on a synthetic ECPDS run
+# ---------------------------------------------------------------------------
+
+_STD_GH = {1000: 110, 950: 540, 925: 760, 900: 990, 850: 1460, 800: 1950, 700: 3010,
+           600: 4200, 500: 5570, 400: 7180, 300: 9160, 250: 10360, 200: 11780}
+_MOUNTAIN = dict(lat=(46.0, 47.0), lon=(7.0, 9.0))   # sp 850 hPa → ground ≈ 1460 m
+_STORM = dict(lat=(48.0, 48.5), lon=(2.0, 2.5))
+_HOURS = (0, 3, 6)
+
+
+def _in(box, la, lo):
+    return (la >= box["lat"][0]) & (la <= box["lat"][1]) & (lo >= box["lon"][0]) & (lo <= box["lon"][1])
+
+
+def _ecpds_name(feed, init, step):
+    valid = init + timedelta(hours=step)
+    return f"brg_{feed}_ifs-ens-cf_od_oper_fc_{init:%Y%m%dT%H%M%SZ}_{valid:%Y%m%dT%H%M%SZ}_{step}h"
+
+
+def _write_a1(path, step):
+    buf = io.BytesIO()
+
+    def sfc(short, tol, fn):
+        write(buf, sample="regular_ll_sfc_grib2", short=short, type_of_level=tol, level=0,
+              area=EUROPE, values=lambda la, lo: fn(*np.meshgrid(la, lo, indexing="ij")))
+
+    def low(la, lo):
+        d2 = ((la - 52.0) * 111.2) ** 2 + ((lo - 5.0) * 111.2 * 0.62) ** 2
+        return (1015.0 - 20.0 * np.exp(-d2 / (2 * 350.0 ** 2))) * 100.0
+
+    sfc("msl", "meanSea", low)
+    sfc("sp", "surface", lambda la, lo: np.where(_in(_MOUNTAIN, la, lo), 85000.0, 101300.0))
+    sfc("tcc", "entireAtmosphere", lambda la, lo: np.full(la.shape, 0.5))
+    sfc("deg0l", "isothermal", lambda la, lo: np.where(lo < -10, 9999.0, 1500.0))
+    sfc("degm10l", "isothermal", lambda la, lo: np.full(la.shape, 3000.0))
+    sfc("hcct", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 9000.0, 9999.0))
+    sfc("cbh", "cloudBase", lambda la, lo: np.full(la.shape, 800.0))
+    sfc("mlcape100", "mixedLayerParcel", lambda la, lo: np.zeros(la.shape))
+    # Accumulated since init: 2 mm/h in the storm box, nothing else.
+    sfc("cp", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 0.002 * step, 0.0))
+    sfc("tp", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 0.003 * step, 0.0))
+    sfc("ptype", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 1.0, 0.0))
+    # A Nordic msl too, for the wide-frame fallback.
+    write(buf, sample="regular_ll_sfc_grib2", short="msl", type_of_level="meanSea", level=0,
+          area=NORDIC, values=lambda la, lo: np.full((la.size, lo.size), 101000.0))
+    path.write_bytes(buf.getvalue())
+
+
+def _write_a2(path):
+    buf = io.BytesIO()
+    for p, z in _STD_GH.items():
+        consts = {
+            "gh": z, "t": 288.15 - 0.0065 * z, "r": 70.0, "u": 10.0, "v": -5.0,
+            "w": 0.1, "cc": 0.6 if p in (850, 700) else 0.0,
+            "clwc": 1e-4 if p == 700 else 0.0, "ciwc": 1e-5 if p == 700 else 0.0,
+        }
+        for var, val in consts.items():
+            write(buf, sample="regular_ll_pl_grib2", short=var, type_of_level="isobaricInhPa",
+                  level=p, area=EUROPE,
+                  values=lambda la, lo, _v=val: np.full((la.size, lo.size), float(_v)))
+    path.write_bytes(buf.getvalue())
+
+
+@pytest.fixture(scope="module")
+def ecmwf_run(tmp_path_factory):
+    d = tmp_path_factory.mktemp("ecmwf")
+    a2 = d / "a2.tmpl"
+    _write_a2(a2)
+    for h in range(0, _HOURS[-1] + 1):
+        _write_a1(d / _ECPDS_NAME_A1(h), h)
+    for h in _HOURS:
+        (d / _ecpds_name("a2", INIT, h)).write_bytes(a2.read_bytes())
+    a2.unlink()
+    (d / f".ready_{INIT:%Y%m%d}_{INIT:%H}z").write_text("files=1/1")
+    return d
+
+
+def _ECPDS_NAME_A1(h):
+    return _ecpds_name("a1", INIT, h)
+
+
+@pytest.fixture(scope="module")
+def built(ecmwf_run, tmp_path_factory):
+    out = tmp_path_factory.mktemp("atmos3d")
+    hewson = tmp_path_factory.mktemp("hewson")
+    r = build_run(output_dir=out, ecmwf_dir=ecmwf_run, hewson_dir=hewson, hours=_HOURS,
+                  workers=1, use_open_data=False, now=INIT + timedelta(hours=8))
+    return r, out
+
+
+def test_build_writes_every_step_and_the_manifest(built):
+    r, out = built
+    assert r.skipped_reason is None and not r.failed and r.written == len(_HOURS)
+    d = run_dir(INIT, out)
+    manifest = json.loads((d / MANIFEST_NAME).read_text())
+    assert [s["hour"] for s in manifest["steps"]] == list(_HOURS)
+    assert manifest["fronts"]["status"] == "no-hewson-snapshot"
+    assert list_runs(out)[0]["init"] == "2026-12-12T00:00:00Z"
+
+
+def test_build_step_content(built):
+    _, out = built
+    header, arrays = decode_step((run_dir(INIT, out) / step_name(6)).read_bytes())
+    assert header["valid"] == "2026-12-12T06:00:00Z" and header["step"] == 6
+    assert header["provenance"]["wide_msl"] == "ecpds-europe+nordic"
+    assert header["rules"]["rate_gap_h"] == 1      # a1 hourly: f005 → f006
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    la, lo = np.meshgrid(lat, lon, indexing="ij")
+    mountain = _in(_MOUNTAIN, la, lo)
+    # Model ground from the gh column at sp: 850 hPa → the 850 hPa height.
+    assert np.nanmean(arrays["zs"][mountain]) == pytest.approx(1460.0, abs=13.0)
+    assert np.nanmax(np.abs(arrays["zs"][~mountain & (lo > 0)])) < 150.0
+    # deg0l: AGL + ground; 9999 sentinel west of 10°W is nodata.
+    assert np.isnan(arrays["deg0l"][lo < -10]).all()
+    assert np.nanmean(arrays["deg0l"][mountain]) == pytest.approx(2960.0, abs=13.0)
+    # Rates: 2 mm/h convective in the storm box, 0 elsewhere.
+    storm = _in(_STORM, la, lo)
+    np.testing.assert_allclose(arrays["cp"][storm], 2.0, atol=0.05)
+    assert np.nanmax(arrays["cp"][~storm]) == 0.0
+    # One tower: top hcct 9000 m AGL over sea-level ground.
+    assert len(header["towers"]) == 1
+    t = header["towers"][0]
+    assert 8900 < t["top_m"] < 9150 and t["base_m"] == pytest.approx(800, abs=150)
+    # Cloud: 60 % at 850/700, none elsewhere; icing on the 700 hPa liquid cloud.
+    assert np.nanmax(arrays["cc_850"]) == 60.0 and np.nanmax(arrays["cc_500"]) == 0.0
+    assert set(np.unique(arrays["phase_700"])) == {float(PHASE_LIQUID | ICING_BIT)}
+    # The low: one closed L near 52N 5E.
+    lows = [c for c in header["centres"] if c["kind"] == "L" and not c["outside"]]
+    assert len(lows) == 1 and abs(lows[0]["lat"] - 52.0) < 0.5
+    # Wide frame filled where Europe / Nordic exist, nodata west of 17.5°W.
+    wide = arrays["wide_msl"]
+    assert np.isnan(wide[:, 0]).all() and np.isfinite(wide[0, frame.WIDE_LON.size // 2])
+    assert np.nanmax(arrays["u_850"]) == 10.0 and np.nanmin(arrays["v_250"]) == -5.0
+
+
+def test_step0_has_no_rate_and_the_file_stays_small(built):
+    _, out = built
+    data = (run_dir(INIT, out) / step_name(0)).read_bytes()
+    _, arrays = decode_step(data)
+    assert np.isnan(arrays["cp"]).all()
+    assert len(data) < 1_500_000
+
+
+def test_rebuild_is_skipped_and_old_runs_purged(ecmwf_run, built):
+    r0, out = built
+    r = build_run(output_dir=out, ecmwf_dir=ecmwf_run, hours=_HOURS, workers=1,
+                  use_open_data=False, now=INIT + timedelta(hours=8))
+    assert r.skipped_reason == "exists"
+    stale = run_dir(INIT - timedelta(days=3), out)
+    stale.mkdir(parents=True)
+    assert purge_old_runs(out, now=INIT + timedelta(hours=8)) == 1 and not stale.exists()
+
+
+def test_build_reads_fronts_from_the_hewson_snapshot(ecmwf_run, tmp_path):
+    from test_api_hewson_map import _write_front_snapshot
+
+    # The synthetic Hewson snapshot is for another init; copy it to ours.
+    hewson = tmp_path / "hewson"
+    src = _write_front_snapshot(tmp_path / "tmp_hewson")
+    from weatherbrief.hewson.precompute import snapshot_path
+
+    dest = snapshot_path("ecmwf", int(INIT.timestamp()), hewson)
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(src.read_bytes())
+    r = build_run(output_dir=tmp_path / "out", ecmwf_dir=ecmwf_run, hewson_dir=hewson,
+                  hours=_HOURS, workers=1, use_open_data=False, now=INIT)
+    assert not r.failed
+    header, _ = decode_step((run_dir(INIT, tmp_path / "out") / step_name(6)).read_bytes())
+    fronts = header["fronts"]
+    assert fronts["status"] == "ok" and fronts["experimental"]
+    lines = fronts["levels"]["850"]
+    assert lines and lines[0]["kind"] == "cold"
+    # Placed at the 850 hPa height; vertical front, so every segment links up.
+    assert {p[2] for p in lines[0]["points"]} == {1460}
+    assert len(lines[0]["links"]) == len(lines[0]["points"]) - 1
+
+
+# ---------------------------------------------------------------------------
+# Fronts identical to the 2D endpoint
+# ---------------------------------------------------------------------------
+
+from test_api_hewson_map import (  # noqa: E402,F401
+    _INIT_ISO,
+    _write_front_snapshot,
+    app_db,
+    client,
+    client_anon,
+    hewson_data_dir,
+    hewson_env,
+)
+
+
+@pytest.mark.parametrize("level", [925, 850, 700])
+def test_snapshot_fronts_identical_to_endpoint(client, hewson_data_dir, level):
+    from weatherbrief.atmos3d.fronts import fronts_payload, step_front_lines
+
+    path = _write_front_snapshot(hewson_data_dir / "hewson")
+    body = client.get("/api/hewson-map/fronts", params={
+        "model": "ecmwf", "init": _INIT_ISO, "level": level, "hour": 6, "gate": "default",
+    }).json()
+    lines = step_front_lines(path, [6], hewson_dir=hewson_data_dir / "hewson")[6]
+    payload = fronts_payload(lines, {}, frame.EUROPE_LAT, frame.EUROPE_LON)
+    ours = [[p[:2] for p in line["points"]] for line in payload["levels"][str(level)]]
+    assert ours == [f["coordinates"] for f in body["fronts"]]
+    assert ours  # the synthetic front is found
+
+
+# ---------------------------------------------------------------------------
+# Inbox
+# ---------------------------------------------------------------------------
+
+
+def _mirror(built, tmp_path):
+    import shutil
+
+    _, out = built
+    inbox = tmp_path / "inbox"
+    shutil.copytree(out, inbox)
+    return inbox, inbox / "ecmwf" / "2026-12-12T00:00:00Z"
+
+
+def test_ingest_copies_a_complete_valid_run(built, tmp_path):
+    inbox, _ = _mirror(built, tmp_path)
+    dest = tmp_path / "local"
+    r = ingest_inbox(inbox, dest, now=INIT + timedelta(hours=8))
+    assert r.ingested == ["2026-12-12T00:00:00Z"] and not r.rejected
+    assert (run_dir(INIT, dest) / MANIFEST_NAME).is_file()
+    assert sorted(p.name for p in run_dir(INIT, dest).iterdir()) == sorted(
+        [MANIFEST_NAME] + [step_name(h) for h in _HOURS])
+    assert ingest_inbox(inbox, dest, now=INIT + timedelta(hours=8)).ingested == []
+
+
+def test_ingest_rejects_a_torn_step(built, tmp_path):
+    inbox, src = _mirror(built, tmp_path)
+    p = src / step_name(3)
+    p.write_bytes(p.read_bytes()[:-100])
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.rejected == [src] and r.ingested == []
+    assert not run_dir(INIT, tmp_path / "local").exists()
+
+
+def test_ingest_waits_for_missing_steps_and_manifest(built, tmp_path):
+    inbox, src = _mirror(built, tmp_path)
+    (src / step_name(6)).unlink()
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.waiting == ["2026-12-12T00:00:00Z"] and not r.rejected
+    (src / MANIFEST_NAME).unlink()
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.waiting == ["2026-12-12T00:00:00Z"]
+
+
+def test_ingest_refuses_symlinks_and_oversize(built, tmp_path):
+    inbox, src = _mirror(built, tmp_path)
+    target = tmp_path / "elsewhere.a3d"
+    target.write_bytes((src / step_name(3)).read_bytes())
+    (src / step_name(3)).unlink()
+    os.symlink(target, src / step_name(3))
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.rejected == [src]
+    inbox2, src2 = _mirror(built, tmp_path / "b")
+    with open(src2 / step_name(0), "ab") as fh:
+        fh.truncate(5 * 1024 * 1024)
+    r = ingest_inbox(inbox2, tmp_path / "local2", now=INIT + timedelta(hours=8))
+    assert r.rejected == [src2]
+
+
+def test_ingest_skips_runs_past_retention(built, tmp_path):
+    inbox, _ = _mirror(built, tmp_path)
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(days=3))
+    assert r.ingested == [] and r.rejected == []
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def served(built, hewson_data_dir):
+    import shutil
+
+    _, out = built
+    shutil.copytree(out, hewson_data_dir / "atmos3d")
+    return hewson_data_dir / "atmos3d"
+
+
+def test_manifest_and_step_endpoints(client, served):
+    m = client.get("/api/atmos3d/manifest").json()
+    assert m["model"] == "ecmwf" and m["runs"][0]["init"] == "2026-12-12T00:00:00Z"
+    r = client.get("/api/atmos3d/step", params={"init": "2026-12-12T00:00:00Z", "hour": 3})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/octet-stream"
+    assert "immutable" in r.headers["cache-control"]
+    assert decode_header(r.content)[0]["step"] == 3
+
+
+def test_step_endpoint_errors(client, served):
+    assert client.get("/api/atmos3d/step", params={"init": "2026-12-12T00:00:00Z", "hour": 9}).status_code == 404
+    assert client.get("/api/atmos3d/step", params={"init": "../../etc", "hour": 0}).status_code == 400
+    assert client.get("/api/atmos3d/step", params={"model": "gfs", "init": "2026-12-12T00:00:00Z", "hour": 0}).status_code == 400
+    assert client.get("/api/atmos3d/manifest", params={"model": "../x"}).status_code == 400
+
+
+def test_step_endpoint_refuses_runs_without_manifest(client, served):
+    (run_dir(INIT, served) / MANIFEST_NAME).unlink()
+    r = client.get("/api/atmos3d/step", params={"init": "2026-12-12T00:00:00Z", "hour": 0})
+    assert r.status_code == 404
+    assert client.get("/api/atmos3d/manifest").json()["runs"] == []
+
+
+def test_endpoints_require_auth(client_anon):
+    assert client_anon.get("/api/atmos3d/manifest").status_code == 401
+    assert client_anon.get("/api/atmos3d/step", params={"init": "2026-12-12T00:00:00Z", "hour": 0}).status_code == 401
+
+
+def test_frame_matches_the_hewson_steps():
+    assert len(frame.STEP_HOURS) == 40 and frame.STEP_HOURS[-1] == 117
+    assert (frame.EUROPE_LAT.size, frame.EUROPE_LON.size) == (99, 229)
+    assert (frame.WIDE_LAT.size, frame.WIDE_LON.size) == (149, 341)
+
+
+def test_process_pool_build_matches_inline(ecmwf_run, built, tmp_path):
+    _, out = built
+    r = build_run(output_dir=tmp_path, ecmwf_dir=ecmwf_run, hours=_HOURS, workers=2,
+                  use_open_data=False, now=INIT + timedelta(hours=8))
+    assert r.written == len(_HOURS) and not r.failed
+    for h in _HOURS:
+        a, _ = decode_step((run_dir(INIT, out) / step_name(h)).read_bytes())
+        b, _ = decode_step((run_dir(INIT, tmp_path) / step_name(h)).read_bytes())
+        assert a == b

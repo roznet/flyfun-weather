@@ -1,0 +1,119 @@
+"""CLI for the 3D atmosphere snapshot (#1071).
+
+    python -m weatherbrief.atmos3d build [--init 2026-12-12T00Z] [--workers 4]
+                                         [--force] [--no-open-data] [--output-dir DIR]
+    python -m weatherbrief.atmos3d ingest [--inbox DIR]
+    python -m weatherbrief.atmos3d list
+    python -m weatherbrief.atmos3d inspect PATH/fHHH.a3d
+
+``build`` is what the compute node runs right after
+``python -m weatherbrief.hewson precompute``; it exits 1 when the run was not
+built (no complete run, a failed step), so the node withholds its deadman ping.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import logging
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def _parse_init(s: str) -> datetime:
+    s = s.strip().upper().rstrip("Z")
+    for fmt in ("%Y-%m-%dT%H", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    raise argparse.ArgumentTypeError(f"--init {s!r}: expected e.g. 2026-12-12T00Z")
+
+
+def _cmd_build(args) -> int:
+    from weatherbrief.atmos3d.build import build_run
+
+    r = build_run(
+        init=args.init, output_dir=args.output_dir, workers=args.workers,
+        use_open_data=not args.no_open_data, force=args.force,
+    )
+    if r.skipped_reason == "exists":
+        print(f"{r.run_dir}: already built")
+        return 0
+    if r.skipped_reason:
+        print(f"not built: {r.skipped_reason}", file=sys.stderr)
+        return 1
+    print(
+        f"{r.run_dir}: {r.written} steps, {r.total_bytes / 1e6:.1f} MB, "
+        f"largest {r.max_step_bytes / 1e3:.0f} KB, {r.purged} old runs purged, "
+        f"{r.elapsed_s:.1f}s"
+    )
+    if r.failed:
+        print("FAILED steps: " + ", ".join(f"f{h:03d} ({e})" for h, e in sorted(r.failed.items())),
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+def _cmd_ingest(args) -> int:
+    from weatherbrief.atmos3d.inbox import ingest_inbox, inbox_dir
+
+    inbox = Path(args.inbox) if args.inbox else inbox_dir()
+    if inbox is None:
+        print("no inbox", file=sys.stderr)
+        return 1
+    r = ingest_inbox(inbox, args.output_dir)
+    print(f"ingested {r.ingested}, waiting {r.waiting}, rejected {[p.name for p in r.rejected]}, purged {r.purged}")
+    return 1 if r.rejected else 0
+
+
+def _cmd_list(args) -> int:
+    from weatherbrief.atmos3d.build import list_runs
+
+    for m in list_runs(args.output_dir):
+        sizes = [s["bytes"] for s in m["steps"]]
+        print(f"{m['init']}: {len(sizes)} steps, max {max(sizes) / 1e3:.0f} KB, "
+              f"fronts {m.get('fronts', {}).get('status')}")
+    return 0
+
+
+def _cmd_inspect(args) -> int:
+    from weatherbrief.atmos3d.encode import decode_step
+
+    data = Path(args.path).read_bytes()
+    header, arrays = decode_step(data)
+    print(f"{args.path}: {len(data) / 1e3:.0f} KB raw, {len(gzip.compress(data, 6)) / 1e3:.0f} KB gzip")
+    print(f"  {header['model']} init {header['init']} +{header['step']} h, valid {header['valid']}")
+    print(f"  centres {len(header['centres'])}, towers {len(header['towers'])}, "
+          f"fronts {sum(len(v) for v in header['fronts']['levels'].values())} lines "
+          f"({header['fronts'].get('status')}), wide msl {header['provenance']['wide_msl']}")
+    for spec in header["arrays"]:
+        print(f"  {spec['name']:10s} {spec['dtype']:6s} {spec['shape']} {spec['length'] / 1e3:6.1f} KB")
+    del arrays
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    p = argparse.ArgumentParser(prog="python -m weatherbrief.atmos3d")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build", help="build one ECMWF run")
+    b.add_argument("--init", type=_parse_init, default=None)
+    b.add_argument("--workers", type=int, default=4)
+    b.add_argument("--force", action="store_true")
+    b.add_argument("--no-open-data", action="store_true", help="wide msl from ECPDS only")
+    b.add_argument("--output-dir", default=None)
+    b.set_defaults(fn=_cmd_build)
+    i = sub.add_parser("ingest", help="one inbox pass")
+    i.add_argument("--inbox", default=None)
+    i.add_argument("--output-dir", default=None)
+    i.set_defaults(fn=_cmd_ingest)
+    ls = sub.add_parser("list", help="complete runs on disk")
+    ls.add_argument("--output-dir", default=None)
+    ls.set_defaults(fn=_cmd_list)
+    ins = sub.add_parser("inspect", help="sizes and contents of a step file")
+    ins.add_argument("path")
+    ins.set_defaults(fn=_cmd_inspect)
+    args = p.parse_args(argv)
+    return args.fn(args)

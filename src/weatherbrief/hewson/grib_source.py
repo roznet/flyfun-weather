@@ -140,26 +140,38 @@ def lattice_indices(
     return rows, cols
 
 
-def read_lattice_fields(
+def read_lattice_vars(
     sources: Path | bytes | Sequence[Path | bytes],
-    levels: Sequence[int],
+    variables: Sequence[str],
+    levels: Sequence[int] | None,
     lat: np.ndarray,
     lon: np.ndarray,
 ) -> dict[int, dict[str, np.ndarray]]:
-    """Read T/RH/u/v on the target lattice from one step's GRIB data.
+    """Read any set of variables on the target lattice from one step's GRIB.
 
-    Returns ``{level: {"t": K, "r": %, "u": m/s, "v": m/s}}`` as float64
-    ``(n_lat, n_lon)`` arrays, with only the (variable, level) pairs found.
-    Messages are unpacked only when their header matches; the first grid that
-    holds the whole lattice wins (the ECMWF files also carry Nordic and US
-    sub-grids, which never do).
+    ``levels`` given: pressure-level fields (``isobaricInhPa``), returned as
+    ``{level: {var: (n_lat, n_lon) float32}}``. ``levels=None``: single-level
+    fields of any other level type (ECMWF a1: ``surface``, ``meanSea``,
+    ``isothermZero`` …), returned under the key ``0``. Variables match on the
+    reader's ``var`` (cfVarName, else shortName), case-insensitive.
+
+    Only the (variable, level) pairs found are returned. Messages are unpacked
+    only when their header matches; the first grid that holds the whole lattice
+    wins (the ECMWF files also carry Nordic and US sub-grids, which never do,
+    and the US one twice). Coordinates are matched exactly
+    (``lattice_indices``), never by nearest neighbour.
     """
     from weatherbrief.fetch.grib.grib_reader import iter_messages
 
     if isinstance(sources, (Path, str, bytes, bytearray)):
         sources = [sources]
-    wanted_levels = {float(L): int(L) for L in levels}
-    out: dict[int, dict[str, np.ndarray]] = {int(L): {} for L in levels}
+    wanted_vars = {v.lower(): v for v in variables}
+    if levels is None:
+        wanted_levels: dict[float, int] | None = None
+        out: dict[int, dict[str, np.ndarray]] = {0: {}}
+    else:
+        wanted_levels = {float(L): int(L) for L in levels}
+        out = {int(L): {} for L in levels}
     # grid_key → (grid, (rows, cols)), or None (grid does not hold the lattice)
     index_cache: dict[str, tuple[object, tuple[np.ndarray, np.ndarray]] | None] = {}
 
@@ -169,10 +181,20 @@ def read_lattice_fields(
 
     for source in sources:
         for msg in iter_messages(source):
-            if msg.var not in HEWSON_GRIB_VARS or msg.type_of_level != "isobaricInhPa":
+            var = wanted_vars.get(msg.var.lower())
+            if var is None:
                 continue
-            level = wanted_levels.get(msg.level)
-            if level is None or msg.var in out[level]:
+            if wanted_levels is None:
+                if msg.type_of_level == "isobaricInhPa":
+                    continue
+                level = 0
+            else:
+                if msg.type_of_level != "isobaricInhPa":
+                    continue
+                level = wanted_levels.get(msg.level)
+                if level is None:
+                    continue
+            if var in out[level]:
                 continue
             if msg.uuid:
                 if msg.uuid not in native_cache:
@@ -181,9 +203,7 @@ def read_lattice_fields(
                 values = msg.native_values() if cells is not None else None
                 if values is None:
                     continue
-                out[level][msg.var] = (
-                    values[cells].reshape(lat.size, lon.size).astype(np.float64)
-                )
+                out[level][var] = values[cells].reshape(lat.size, lon.size)
                 continue
             if msg.grid_key not in index_cache:
                 grid = msg.grid()
@@ -199,8 +219,27 @@ def read_lattice_fields(
             values = msg.values(grid)
             if values is None:
                 continue
-            out[level][msg.var] = values[np.ix_(rows, cols)].astype(np.float64)
+            out[level][var] = values[np.ix_(rows, cols)]
     return out
+
+
+def read_lattice_fields(
+    sources: Path | bytes | Sequence[Path | bytes],
+    levels: Sequence[int],
+    lat: np.ndarray,
+    lon: np.ndarray,
+) -> dict[int, dict[str, np.ndarray]]:
+    """Read T/RH/u/v on the target lattice from one step's GRIB data.
+
+    Returns ``{level: {"t": K, "r": %, "u": m/s, "v": m/s}}`` as float64
+    ``(n_lat, n_lon)`` arrays, with only the (variable, level) pairs found.
+    The Hewson reader: ``read_lattice_vars`` with its four variables.
+    """
+    raw = read_lattice_vars(sources, HEWSON_GRIB_VARS, levels, lat, lon)
+    return {
+        L: {v: a.astype(np.float64) for v, a in fields.items()}
+        for L, fields in raw.items()
+    }
 
 
 def _native_lattice_cells(uuid: str, lat: np.ndarray, lon: np.ndarray) -> np.ndarray | None:
@@ -558,6 +597,7 @@ __all__ = [
     "lattice_indices",
     "level_inputs",
     "read_lattice_fields",
+    "read_lattice_vars",
     "read_step",
     "resolve_run",
 ]

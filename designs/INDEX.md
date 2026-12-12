@@ -95,6 +95,11 @@ DWD + Met Office surface-analysis charts as the Synoptic Forecast basemap, with 
 Key exports: `ChartCache`, `ChartCalibration`, `serve_chart_bytes`, `build_source_manifest`, `SOURCES`, `makeChartProjection`, `makeChartInverseProjection`, `HewsonGridLayer.setProjector`, `SynopticMap.setBasemap`
 → Full doc: synoptic-charts.md
 
+### atmos3d
+Server side of the 3D Synoptic view (#1071): one binary `.a3d` file per ECMWF step (0–117 h) with msl (Europe + wide 35–72°N × 45°W–40°E frame from ECMWF open data), H/L centres, model ground, freezing levels, cloud/phase/icing proxy on 10 levels, winds, precipitation rates, towers through the native firing gate, and Hewson fronts at height with level links and symbols. Built on the compute node after the Hewson precompute, shipped through a validated inbox, served by `/api/atmos3d/manifest` and `/api/atmos3d/step`.
+Key exports: `build_run`, `build_step`, `encode_step`, `decode_step`, `decode_header`, `find_centres`, `find_towers`, `link_levels`, `fronts_payload`, `wide_msl`, `ingest_inbox`, `read_lattice_vars`, `model_surface_height_m_grid`, `snapshot_front_lines`
+→ Full doc: atmos3d.md
+
 ### frontal-detection
 Zone-scale frontal presence detection from 850hPa gridded fields. Two-pass anomaly filtering, dual T850+θe gradient thresholding, 20 European zones, cross-front wind classification, clearance timing. Integrated-but-experimental: per-leg Hewson path wired into pipeline/scheduler (gated by `auto_front_detection`); zone-aggregation path is CLI-only. Hewson snapshots are precomputed from each model's GRIB (ECMWF a2, GFS S3, ICON-EU DWD; 0 Open-Meteo calls, #911) on the 99 × 183 grid.
 Key exports: `compute_frontal_zones_dual`, `classify_front_type`, `build_zone_timeseries`, `find_fronts_in_regions`, `find_frontal_clearance_time`, `compute_timing_spread`, `hewson.grib_source.resolve_run`, `read_lattice_fields`, `prepare_level_fields`

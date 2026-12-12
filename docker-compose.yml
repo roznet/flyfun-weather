@@ -44,6 +44,10 @@ services:
       # its hewson/<model>/*.npz). Read-only like snapshot_inbox: the app copies
       # valid files into DATA_DIR/hewson and the node's mirror prunes the inbox.
       - ${HOST_HEWSON_INBOX:-./data/hewson_inbox}:/app/hewson_inbox:ro
+      # 3D atmosphere runs built by the home node (#1071): rsync --delete
+      # mirror of its atmos3d/ecmwf/<init>/ tree. Read-only; the app copies each
+      # complete, validated run into DATA_DIR/atmos3d.
+      - ${HOST_ATMOS3D_INBOX:-./data/atmos3d_inbox}:/app/atmos3d_inbox:ro
       # Caddy autoban state (shared-infra/caddy/autoban.py, brice's crontab on
       # the host): the admin digest reads bans.jsonl to flag IPs banned at the
       # edge in the last 24h. Read-only; autoban owns the files. Without
