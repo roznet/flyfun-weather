@@ -16,7 +16,7 @@ import {
 import { decodeLand, type Basemap, type LandGrid } from './layers/paper';
 import { Atmos3DScene, type PresetName } from './scene';
 import {
-  CLOUD_CHOICES, LAYERS, LAYER_LABELS, VEX_CHOICES, WIND_CHOICES, type LayerKey, type Scene3DSettings,
+  CLOUD_CHOICES, LAYERS, LAYER_LABELS, VEX_CHOICES, WIND_CHOICES, windLabel, type LayerKey, type Scene3DSettings,
 } from './state';
 import { StepData } from './step-data';
 
@@ -187,7 +187,7 @@ export class Atmos3DView {
       + LAYERS.map((k) =>
       `<button type="button" data-layer="${k}" aria-pressed="${s.layers[k]}">${LAYER_LABELS[k]}</button>`).join('')
       + `<select data-ctl="wind" aria-label="Wind level">${WIND_CHOICES.map((L) =>
-        opt(L, L ? `Wind ${L} hPa` : 'Wind off', L === s.wind)).join('')}</select>`
+        opt(L, windLabel(L), L === s.wind)).join('')}</select>`
       + `<select data-ctl="cloud" aria-label="Cloud threshold">${CLOUD_CHOICES.map((v) =>
         opt(v, `Cloud ≥ ${v} %`, v === s.cloudMin)).join('')}</select>`
       + `<select data-ctl="vex" aria-label="Vertical exaggeration">${VEX_CHOICES.map((v) =>

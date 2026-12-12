@@ -52,6 +52,22 @@ export const LAYER_LABELS: Readonly<Record<LayerKey, string>> = {
 /** Wind ribbon level, 0 = off. The levels the step file carries. */
 export const WIND_CHOICES: readonly number[] = [0, 925, 850, 700, 500, 300, 250];
 export const DEFAULT_WIND = 850;
+
+/** Flight level of a pressure surface. A flight level is pressure altitude
+ *  (ISA, 1013.25 hPa datum), so each pressure level is always the same FL,
+ *  whatever the day's temperature or QNH; only its true altitude moves.
+ *  Rounded as aviation charts label them (925 hPa ≈ 2,500 ft, 850 ≈ 4,780 ft,
+ *  700 ≈ 9,880 ft, 500 ≈ 18,280 ft, 300 ≈ 30,050 ft, 250 ≈ 33,990 ft). */
+export const LEVEL_FL: Readonly<Record<number, number>> = Object.freeze({
+  925: 25, 850: 50, 700: 100, 500: 180, 300: 300, 250: 340,
+});
+
+/** "Wind FL50 (850 hPa)", or "Wind off" for 0. */
+export function windLabel(hpa: number): string {
+  if (!hpa) return 'Wind off';
+  const fl = LEVEL_FL[hpa];
+  return fl == null ? `Wind ${hpa} hPa` : `Wind FL${fl} (${hpa} hPa)`;
+}
 /** Cloud puff threshold, % (the server sends cover from 30 % up). */
 export const CLOUD_CHOICES: readonly number[] = [30, 50, 70, 90];
 export const DEFAULT_CLOUD_MIN = 50;

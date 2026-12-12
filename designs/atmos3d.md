@@ -209,7 +209,7 @@ Choices:
   render loop running while the convection layer is shown. `tower.risk` (the
   briefing's top-based tier) is carried but not drawn: alone it over-reads winter
   showers. Steps built before these fields get a neutral grey and no flashes.
-  Additive header fields, no format bump. Wind is one mint/teal family at every level. Airports
+  Additive header fields, no format bump. Wind is one mint/teal family at every level; the picker names each level by its flight level (pressure altitude on 1013.25 hPa, fixed per level: 925 FL25, 850 FL50, 700 FL100, 500 FL180, 300 FL300, 250 FL340) with the hPa in brackets, `LEVEL_FL` in `state.ts`. Airports
   carry a pale ring.
 - **Stamp**: one always-visible line (run, valid time, and any note that changes
   the meaning: other run drawn, airports from another hour, fronts or wide frame missing); counts, airports and

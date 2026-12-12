@@ -2,7 +2,7 @@
  *  the rule that drew it. Pure strings (no three.js), unit-tested. */
 
 import type { A3DHeader } from './decode';
-import type { Scene3DSettings } from './state';
+import { windLabel, type Scene3DSettings } from './state';
 
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -61,7 +61,7 @@ export function runDetailsHtml(i: StampInfo): string {
     `${i.puffs.toLocaleString('en-GB')} cloud cells ≥ ${i.settings.cloudMin} %`,
     `${h.towers.length} convective columns`,
     fr?.status === 'ok' ? `${nFronts} front lines (${esc(fr.gate)} gate)` : 'Fronts unavailable for this run',
-    i.settings.wind ? `Wind ${i.settings.wind} hPa` : 'Wind off',
+    windLabel(i.settings.wind),
     ap,
   ];
   if (h.step === 0) rows.push('No precipitation rate at +0 h.');
@@ -82,7 +82,7 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
 <li>${sw('#4d8bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ECMWF at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band (translucent, lighter top edge): joined where the next level's line of the same type lies within 300 km, so the front's slope shows; gaps left open. Symbols only where the matched upper line gives the cold side. Fronts are drawn over cloud; terrain and CBs still hide them.</li>
 <li><b>Cloud puff:</b> ECMWF cloud fraction <code>cc</code> ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at the level's height. Size and opacity by aviation cover: FEW (&lt; 38 %) faint, SCT (38–62 %) small separate puffs, BKN (63–87 %) large puffs merging with gaps, OVC (≥ 88 %) fusing into a near-solid deck. "Show cells" draws the raw boxes instead.</li>
 <li>${sw('#959ba1')}${sw('#6f767d')}${sw('#474e56')}<b>Convection column (CB):</b> a stylised cumulonimbus, solid grey (dark base, lit top) from cloud base to top with the anvil spread downwind at 300 hPa and its shadow on the ground. Lighter for a weak column (most-unstable CAPE under 300 J/kg and no lightning: cold-air winter showers), darker for moderate (300–999 J/kg, or any ECMWF lightning), darkest for strong (≥ 1000 J/kg), on the briefing's CAPE ladder. <b>Flickering inside</b>: ECMWF's lightning forecast (flash density) is above zero in the column's area; more frequent flashes for a higher density. The label gives the top. Drawn for cells where convective rain exceeds the briefing's firing rate (0.1 mm/h), grouped; drawn only when the highest top (<code>hcct</code>) reaches FL${Math.round(minTop / 100)}; base <code>cbh</code>, anvil downwind at 300 hPa. Means "deep convection signalled", not a storm cell.</li>
-<li><b>Wind:</b> particles moved by ECMWF <code>u</code>/<code>v</code> at the chosen level, drawn at its height; speed scaled for display.</li>
+<li><b>Wind:</b> particles moved by ECMWF <code>u</code>/<code>v</code> at the chosen pressure level, drawn at its height. The flight level shown is that level's pressure altitude (1013.25 hPa datum), the same every day; its true altitude varies with the weather. Speed scaled for display.</li>
 <li>${sw('#4fb3e8')}<b>0 °C level</b> <code>deg0l</code>, ${sw('#9a7cf0')}<b>−10 °C level</b> <code>degm10l</code>, both in metres above the sea, on the model's ground.</li>
 <li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>
 <li><b>Precip:</b> streaks where the rate over the last step reaches 0.5 mm/h, from the lowest cloud level to the ground; colour by <code>ptype</code>: <span style="color:#4f8fe6">rain</span>, snow (white), <span style="color:#b6d6f2">wet snow / mix</span>, <span style="color:#ff3b8a">freezing</span>, <span style="color:#c58cff">ice pellets</span>.</li>

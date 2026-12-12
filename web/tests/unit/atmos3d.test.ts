@@ -6,7 +6,7 @@ import {
   airportDots, airportTip, nearestMapSlot, responseMatches,
 } from '../../ts/visualization/atmos3d/airports';
 import {
-  DEFAULT_LAYERS, defaultSettings, formatLayerOverrides, parseLayerOverrides,
+  DEFAULT_LAYERS, defaultSettings, formatLayerOverrides, parseLayerOverrides, WIND_CHOICES, windLabel,
 } from '../../ts/visualization/atmos3d/state';
 import {
   StepData, bilinear, cellInside, contourSegments, latOf, lonOf, longestFrontNear, lowestLow, px, pz,
@@ -239,6 +239,18 @@ describe('airport dots from the forecast map', () => {
     expect(airportTip(dots[0], 18)).toBe('ZZAA · MVFR · ceiling 1,100 ft · vis 4.2 km (ECMWF 18Z)');
     expect(responseMatches(resp, Date.parse('2026-12-12T12:00:00Z'))).toBe(true);
     expect(responseMatches(resp, Date.parse('2026-12-12T15:00:00Z'))).toBe(false);
+  });
+});
+
+describe('wind level labels', () => {
+  it('names each pressure level by its flight level', () => {
+    expect(windLabel(850)).toBe('Wind FL50 (850 hPa)');
+    expect(windLabel(925)).toBe('Wind FL25 (925 hPa)');
+    expect(windLabel(500)).toBe('Wind FL180 (500 hPa)');
+    expect(windLabel(250)).toBe('Wind FL340 (250 hPa)');
+    expect(windLabel(0)).toBe('Wind off');
+    expect(windLabel(600)).toBe('Wind 600 hPa');
+    for (const L of WIND_CHOICES) if (L) expect(windLabel(L)).toMatch(/^Wind FL\d+ \(\d+ hPa\)$/);
   });
 });
 
