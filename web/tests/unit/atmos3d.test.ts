@@ -230,9 +230,9 @@ describe('airport dots from the forecast map', () => {
 describe('3D settings in the URL', () => {
   it('stores only overrides of the defaults', () => {
     expect(formatLayerOverrides({ ...DEFAULT_LAYERS })).toBe('');
-    const s = { ...DEFAULT_LAYERS, precip: true, fronts: false };
-    expect(formatLayerOverrides(s)).toBe('-fronts,precip');
-    expect(parseLayerOverrides('-fronts,precip')).toEqual(s);
+    const s = { ...DEFAULT_LAYERS, icing: true, fronts: false };
+    expect(formatLayerOverrides(s)).toBe('-fronts,icing');
+    expect(parseLayerOverrides('-fronts,icing')).toEqual(s);
     expect(parseLayerOverrides('bogus,,-')).toEqual({ ...DEFAULT_LAYERS });
   });
 });
