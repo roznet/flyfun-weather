@@ -7,7 +7,7 @@
 
 import type { DayAvailability, ForecastMapResponse } from '../../adapters/maps-adapter';
 import {
-  airportDots, airportTip, forecastMapSlot, responseMatches, slotUnavailableReason, type AirportDot,
+  airportDots, airportTip, nearestMapSlot, responseMatches, type AirportDot,
 } from './airports';
 import { fmtUtc, legendHtml, runDetailsHtml, stampHtml, type StampInfo } from './legend';
 import {
@@ -36,6 +36,15 @@ export interface Atmos3DViewOptions {
 const STYLE_ID = 'a3d-style';
 /** Forecast-map answers kept per page (one per day|hour visited). */
 const MAP_CACHE_SIZE = 8;
+
+/** Airport dots and where they came from. `slotMs` is the forecast-map hour
+ *  drawn when it is not the scene's valid time (null when it is). */
+interface AirportState {
+  dots: AirportDot[];
+  note: string | null;
+  run: string | null;
+  slotMs: number | null;
+}
 const CSS = `
 .a3d-root{position:absolute;inset:0;background:#10191e;color:#e9eef1;font:13px/1.45 system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:8px}
 .a3d-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
@@ -134,7 +143,7 @@ export class Atmos3DView {
   private settings: Scene3DSettings;
   private token = 0;
   private current: { S: StepData; run: Atmos3DRun; otherRunNote: string | null } | null = null;
-  private airport: { dots: AirportDot[]; note: string | null; run: string | null } = { dots: [], note: null, run: null };
+  private airport: AirportState = { dots: [], note: null, run: null, slotMs: null };
   private basemap: Promise<Basemap | null>;
 
   constructor(container: HTMLElement, private readonly opts: Atmos3DViewOptions) {
@@ -231,7 +240,7 @@ export class Atmos3DView {
 
   private showTip(dot: AirportDot | null, x: number, y: number): void {
     if (!dot) { this.tip.style.display = 'none'; return; }
-    this.tip.textContent = airportTip(dot);
+    this.tip.textContent = airportTip(dot, this.airport.slotMs == null ? null : new Date(this.airport.slotMs).getUTCHours());
     const w = this.root.clientWidth;
     this.tip.style.left = `${Math.min(x + 12, w - 280)}px`;
     this.tip.style.top = `${y + 12}px`;
@@ -255,6 +264,8 @@ export class Atmos3DView {
       airportCount: this.airport.dots.length,
       airportNote: this.settings.layers.airports ? this.airport.note : null,
       airportRun: this.airport.run && this.airport.run !== c.S.header.init ? this.airport.run : null,
+      airportSlot: this.settings.layers.airports && this.airport.slotMs != null
+        ? new Date(this.airport.slotMs).toISOString() : null,
       puffs: this.scene?.puffCount ?? 0,
       fps: this.scene?.fps || null,
     };
@@ -287,12 +298,11 @@ export class Atmos3DView {
     return this.days;
   }
 
-  private async loadAirports(validMs: number): Promise<{ dots: AirportDot[]; note: string | null; run: string | null }> {
+  private async loadAirports(validMs: number): Promise<AirportState> {
     const days = await this.ensureDays();
-    const now = Date.now();
-    const why = slotUnavailableReason(validMs, now, days);
-    if (why) return { dots: [], note: why, run: null };
-    const { day, hour } = forecastMapSlot(validMs, now);
+    const slot = nearestMapSlot(validMs, Date.now(), days);
+    if (slot.reason !== null) return { dots: [], note: slot.reason, run: null, slotMs: null };
+    const { day, hour, slotMs } = slot;
     const k = `${day}|${hour}`;
     let p = this.mapCache.get(k);
     if (!p) {
@@ -303,8 +313,11 @@ export class Atmos3DView {
       while (this.mapCache.size > MAP_CACHE_SIZE) this.mapCache.delete(this.mapCache.keys().next().value as string);
     }
     const resp = await p;
-    if (!responseMatches(resp, validMs)) return { dots: [], note: 'the forecast map has no sample at this hour', run: null };
-    return { dots: airportDots(resp), note: null, run: resp.model_init_times?.ecmwf ?? null };
+    if (!responseMatches(resp, slotMs)) return { dots: [], note: 'the forecast map has no sample at this hour', run: null, slotMs: null };
+    return {
+      dots: airportDots(resp), note: null, run: resp.model_init_times?.ecmwf ?? null,
+      slotMs: slotMs === validMs ? null : slotMs,
+    };
   }
 
   /** Nothing to draw for this picker state: clear the scene and say why. */
@@ -361,7 +374,7 @@ export class Atmos3DView {
       : picker.init == null ? `Drawing the newest ECMWF 3D run, ${fmtUtc(run.init)}.`
       : `3D exists for ECMWF only: drawing ECMWF run ${fmtUtc(run.init)} at this valid time.`;
     this.current = { S, run, otherRunNote };
-    this.airport = { dots: [], note: 'loading', run: null };
+    this.airport = { dots: [], note: 'loading', run: null, slotMs: null };
     this.setMessage('');
     this.scene?.setStep(S, []);
     this.legendBody.innerHTML = legendHtml(S.header, this.settings);
@@ -374,7 +387,7 @@ export class Atmos3DView {
       this.airport = a;
     } catch (e) {
       if (my !== this.token) return;
-      this.airport = { dots: [], note: `the forecast map did not load (${e instanceof Error ? e.message : e})`, run: null };
+      this.airport = { dots: [], note: `the forecast map did not load (${e instanceof Error ? e.message : e})`, run: null, slotMs: null };
     }
     this.scene?.setAirports(this.airport.dots);
     this.updateStamp();

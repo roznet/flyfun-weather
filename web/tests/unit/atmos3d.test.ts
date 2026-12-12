@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { A3DFormatError, decodeA3D } from '../../ts/visualization/atmos3d/decode';
 import { StepCache, chooseStep, type Atmos3DManifest, type Atmos3DRun } from '../../ts/visualization/atmos3d/loader';
 import {
-  airportDots, airportTip, forecastMapSlot, responseMatches, slotUnavailableReason,
+  airportDots, airportTip, nearestMapSlot, responseMatches,
 } from '../../ts/visualization/atmos3d/airports';
 import {
   DEFAULT_LAYERS, defaultSettings, formatLayerOverrides, parseLayerOverrides,
@@ -190,16 +190,30 @@ describe('airport dots from the forecast map', () => {
     { day: 1, date: '2026-12-13', available: true, hours: [6, 9, 12, 15, 18], models: ['gfs'] },
   ];
 
-  it('maps a valid time to the map day and hour', () => {
-    expect(forecastMapSlot(Date.parse('2026-12-13T15:00:00Z'), now)).toEqual({ day: 1, hour: 15 });
+  const slot = (iso: string, d = days) => nearestMapSlot(Date.parse(iso), now, d);
+
+  it('uses the valid hour itself when the map has it', () => {
+    expect(slot('2026-12-12T12:00:00Z')).toEqual({ day: 0, hour: 12, slotMs: Date.parse('2026-12-12T12:00:00Z'), reason: null });
   });
 
-  it('says why there is no sample instead of borrowing one', () => {
-    expect(slotUnavailableReason(Date.parse('2026-12-12T12:00:00Z'), now, days)).toBeNull();
-    expect(slotUnavailableReason(Date.parse('2026-12-12T00:00:00Z'), now, days)).toMatch(/samples 06Z, 09Z/);
-    expect(slotUnavailableReason(Date.parse('2026-12-11T12:00:00Z'), now, days)).toMatch(/starts today/);
-    expect(slotUnavailableReason(Date.parse('2026-12-13T12:00:00Z'), now, days)).toMatch(/no ECMWF/);
-    expect(slotUnavailableReason(Date.parse('2026-12-20T12:00:00Z'), now, days)).toMatch(/no data/);
+  it('takes the nearest ECMWF hour otherwise, the earlier one on a tie', () => {
+    expect(slot('2026-12-12T21:00:00Z')).toMatchObject({ day: 0, hour: 18 });
+    expect(slot('2026-12-12T03:00:00Z')).toMatchObject({ day: 0, hour: 6 });
+    expect(slot('2026-12-12T13:30:00Z')).toMatchObject({ day: 0, hour: 12 });
+    // Day 1 has no ECMWF: its hours are never used.
+    expect(slot('2026-12-13T00:00:00Z')).toMatchObject({ day: 0, hour: 18 });
+    const two: DayAvailability[] = [
+      days[0], { day: 1, date: '2026-12-13', available: true, hours: [6, 12], models: ['ecmwf'] },
+    ];
+    expect(slot('2026-12-13T00:00:00Z', two)).toMatchObject({ day: 0, hour: 18 });
+    expect(slot('2026-12-13T09:00:00Z', two)).toMatchObject({ day: 1, hour: 6 });
+  });
+
+  it('says why when no hour is within the cap', () => {
+    expect(slot('2026-12-13T03:00:00Z').reason).toMatch(/within 6 h/);
+    expect(slot('2026-12-20T12:00:00Z').reason).toMatch(/within 6 h/);
+    expect(slot('2026-12-12T12:00:00Z', [days[1]]).reason).toMatch(/no ECMWF data/);
+    expect(slot('2026-12-12T12:00:00Z', null).reason).toMatch(/no ECMWF data/);
   });
 
   const model = (over: Record<string, unknown>) => ({
@@ -222,6 +236,7 @@ describe('airport dots from the forecast map', () => {
     const dots = airportDots(resp);
     expect(dots.map((d) => d.icao)).toEqual(['ZZAA']);
     expect(airportTip(dots[0])).toBe('ZZAA · MVFR · ceiling 1,100 ft · vis 4.2 km (ECMWF)');
+    expect(airportTip(dots[0], 18)).toBe('ZZAA · MVFR · ceiling 1,100 ft · vis 4.2 km (ECMWF 18Z)');
     expect(responseMatches(resp, Date.parse('2026-12-12T12:00:00Z'))).toBe(true);
     expect(responseMatches(resp, Date.parse('2026-12-12T15:00:00Z'))).toBe(false);
   });
@@ -261,6 +276,13 @@ describe('stamp and legend', () => {
     const i = { ...base, airportNote: 'the forecast map starts today', otherRunNote: 'drawing ECMWF <x>' };
     expect(stampHtml(i)).toContain('drawing ECMWF &lt;x&gt;');
     expect(runDetailsHtml(i)).toContain('Airports: none, the forecast map starts today.');
+  });
+
+  it('labels a borrowed forecast-map hour on the line and in the details', () => {
+    const i = { ...base, airportCount: 600, airportSlot: '2026-12-12T09:00:00Z' };
+    expect(stampHtml(i)).toContain('Airports from the nearest forecast hour, Sat 12 Dec 09Z.');
+    expect(runDetailsHtml(i)).toContain('600 airports at Sat 12 Dec 09Z, the nearest forecast-map hour');
+    expect(stampHtml({ ...base, airportCount: 600 })).not.toContain('nearest');
   });
 
   it('says on the line when fronts are missing', () => {

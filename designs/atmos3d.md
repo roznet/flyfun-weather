@@ -172,9 +172,13 @@ Choices:
   which reads as a broken view, so in 3D mode the shared hour slider starts at the
   first step after it (`reconfigureHourSlider`); a 3D link or switch at +0 h moves
   to it and the URL follows. 2D keeps +0 h.
-- **Airports** come from `/api/maps/forecast` only when the valid hour is one the
-  day offers (`/api/maps/forecast/days`, since the endpoint snaps other hours) and
-  the answer's `forecast_time` matches; otherwise the stamp says why. Rows with
+- **Airports** come from `/api/maps/forecast` at the hour nearest the valid time
+  among those the map offers with ECMWF (`/api/maps/forecast/days`; within 6 h,
+  earlier hour on a tie), and the answer's `forecast_time` must match that hour.
+  The 3D steps are 3-hourly round the clock but the map samples only
+  06/09/12/15/18Z (fewer later), so an exact-hour rule left most steps without
+  dots. A borrowed hour is labelled on the stamp line, in the run details and in
+  the airport tip; with no hour within 6 h the details say why. Rows with
   all-null ECMWF values are skipped. The map's ECMWF run is stamped when it is not
   the scene's run.
 - **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
@@ -208,7 +212,7 @@ Choices:
   Additive header fields, no format bump. Wind is one mint/teal family at every level. Airports
   carry a pale ring.
 - **Stamp**: one always-visible line (run, valid time, and any note that changes
-  the meaning: other run drawn, fronts or wide frame missing); counts, airports and
+  the meaning: other run drawn, airports from another hour, fronts or wide frame missing); counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
   `localStorage`; on a phone both show when "Layers" is open).
 - **Cloud cover**: puff size and opacity by okta band (`COVER_BANDS` in

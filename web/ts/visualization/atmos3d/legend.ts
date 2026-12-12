@@ -25,6 +25,8 @@ export interface StampInfo {
   airportNote: string | null;
   /** The forecast map's ECMWF run, when it is not the scene's. */
   airportRun: string | null;
+  /** The forecast-map hour the dots are from, when it is not the valid time. */
+  airportSlot?: string | null;
   puffs: number;
   fps: number | null;
 }
@@ -35,6 +37,7 @@ export function stampHtml(i: StampInfo): string {
   const h = i.header;
   const notes: string[] = [];
   if (i.otherRunNote) notes.push(esc(i.otherRunNote));
+  if (i.airportSlot) notes.push(`Airports from the nearest forecast hour, ${esc(fmtUtc(i.airportSlot))}.`);
   if (h.fronts?.status !== 'ok') notes.push('Fronts unavailable for this run.');
   if (String(h.provenance?.wide_msl ?? '') === 'ecpds-europe+nordic') {
     notes.push('Wide pressure frame unavailable: isobars stop at the Europe and Nordic grids.');
@@ -51,7 +54,8 @@ export function runDetailsHtml(i: StampInfo): string {
   const ap = i.airportNote === 'loading' ? 'Airports loading…'
     : i.airportNote
     ? `Airports: none, ${esc(i.airportNote)}.`
-    : `${i.airportCount} airports${i.airportRun ? ` (forecast map ECMWF run ${esc(fmtUtc(i.airportRun))})` : ''}`;
+    : `${i.airportCount} airports${i.airportSlot ? ` at ${esc(fmtUtc(i.airportSlot))}, the nearest forecast-map hour` : ''}`
+      + (i.airportRun ? ` (forecast map ECMWF run ${esc(fmtUtc(i.airportRun))})` : '');
   const rows = [
     `Vertical ×${i.settings.vex}`,
     `${i.puffs.toLocaleString('en-GB')} cloud cells ≥ ${i.settings.cloudMin} %`,
@@ -73,7 +77,7 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
   const gate = h?.fronts?.gate ?? 'default';
   return `<ul>
 <li>${sw('#34505f')}${sw('#5f6b52')}${sw('#7d7356')}<b>Ground:</b> ECMWF 0.25° Europe grid (35–59.5°N, 17.5°W–39.5°E) raised by the model's own ground (z at surface pressure); sea slate blue, land sage turning tan then grey with the model's height. The darker frame around it carries pressure only (35–72°N, 45°W–40°E). Land, coastlines and borders: Natural Earth 50 m.</li>
-<li>${sw('#2d8a4e')}${sw('#2563eb')}${sw('#c0392b')}${sw('#8e24aa')}<b>Airports:</b> our monitored airports, ECMWF flight category (VFR / MVFR / IFR / LIFR) from the forecast map at this valid time; only at the map's sample hours. Tap a dot for ceiling and visibility.</li>
+<li>${sw('#2d8a4e')}${sw('#2563eb')}${sw('#c0392b')}${sw('#8e24aa')}<b>Airports:</b> our monitored airports, ECMWF flight category (VFR / MVFR / IFR / LIFR) from the forecast map at this valid time, or at the map's nearest sample hour (within 6 h) when it has none at this time, as the stamp then says. Tap a dot for ceiling and visibility.</li>
 <li><b>Isobars</b> (light lines): ECMWF <code>msl</code> every 4 hPa. <b>H / L:</b> extremum of smoothed <code>msl</code> closed by a 250 km ring (≥ 1 hPa) or a 450 km ring (≥ 2 hPa); on the frame edge it says "centre outside".</li>
 <li>${sw('#4d8bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ECMWF at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band (translucent, lighter top edge): joined where the next level's line of the same type lies within 300 km, so the front's slope shows; gaps left open. Symbols only where the matched upper line gives the cold side. Fronts are drawn over cloud; terrain and CBs still hide them.</li>
 <li><b>Cloud puff:</b> ECMWF cloud fraction <code>cc</code> ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at the level's height. Size and opacity by aviation cover: FEW (&lt; 38 %) faint, SCT (38–62 %) small separate puffs, BKN (63–87 %) large puffs merging with gaps, OVC (≥ 88 %) fusing into a near-solid deck. "Show cells" draws the raw boxes instead.</li>

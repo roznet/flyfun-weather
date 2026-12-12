@@ -45,7 +45,8 @@ What did not, and drives this plan:
    but only removes a quarter.
 5. **Size:** JSON is 5–8× over the issue's 100–150 KB estimate.
 6. **Airport categories exist only at the forecast map's sample hours**
-   (06/09/12/15/18Z, coarser later), not at 00Z.
+   (06/09/12/15/18Z, coarser later), not at 00Z. The 3D view draws the
+   nearest one and labels it (see `designs/atmos3d.md`).
 
 ## Architecture
 
