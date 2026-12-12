@@ -239,6 +239,12 @@ export class Atmos3DScene {
     return out;
   }
 
+  /** Zoom by a factor (< 1 in, > 1 out), eased like a preset. */
+  zoomBy(f: number): void {
+    const from = this.goal ?? this.orb;
+    this.fly({ ...from, r: Math.min(R_MAX, Math.max(R_MIN, from.r * f)) });
+  }
+
   fly(o: Orbit): void {
     this.goal = { ...o };
     this.kick();
@@ -300,7 +306,10 @@ export class Atmos3DScene {
     cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.orb.r = Math.min(R_MAX, Math.max(R_MIN, this.orb.r * (1 + Math.sign(e.deltaY) * 0.08)));
+      // Proportional to the scroll (a trackpad sends many small deltas), at most 6 % per event.
+      const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      const step = Math.max(-0.06, Math.min(0.06, px * 0.0006));
+      this.orb.r = Math.min(R_MAX, Math.max(R_MIN, this.orb.r * (1 + step)));
       this.goal = null;
       this.kick();
     }, { passive: false });

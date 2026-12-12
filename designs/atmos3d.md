@@ -40,7 +40,7 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 | `rates.py` | `cp`/`tp` rates over the real step gap |
 | `clouds.py` | phase, icing proxy, the stored phase byte |
 | `centres.py` | H/L finder |
-| `convection.py` | towers through the native firing gate |
+| `convection.py` | towers through the native firing gate; `tower_risk` = the briefing's native tier |
 | `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
 | `wide_msl.py` | wide `msl` from ECMWF open data, ECPDS Europe+Nordic fallback |
 | `encode.py` | the `.a3d` format |
@@ -60,7 +60,7 @@ also calls, so the two can never draw different fronts.
 `b"A3D1"`, u32 header length, header JSON (space-padded to 4 bytes), then the
 arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 `q == nodata` is none. Header: model, init, valid, step, frame, levels,
-`arrays` specs, `centres`, `towers`, `fronts` (`levels → lines` with
+`arrays` specs, `centres`, `towers` (incl. `cp_max_mm_h`, `risk`), `fronts` (`levels → lines` with
 `points [lon, lat, z_m]`, `links [seg, upper_line, a, b]`,
 `symbols [seg, side]`, side +1 = left of the line's direction), `rules`,
 `provenance` (source files, Hewson snapshot, wide-msl source).
@@ -130,7 +130,7 @@ imports its types, so 2D users never download three.js. Bundled, so no CSP chang
 | `airports.ts` | forecast-map slot and ECMWF dots |
 | `scene.ts` | renderer, orbit / pan / pinch camera, presets, picking, render-on-demand loop |
 | `layers/*.ts` | ground (land/sea) + coast/borders, isobars, H/L, fronts, clouds/cells, convection, sheets, precip, airports, wind |
-| `legend.ts` | stamp line, run details, one legend line per mark, tower colour bands |
+| `legend.ts` | stamp line, run details, one legend line per mark |
 
 Coastlines, borders and a land mask: `web/geo/atmos3d-basemap.json` (Natural Earth
 50 m, clipped to the wide frame, built by `scripts/build_atmos3d_basemap.py`). The
@@ -164,12 +164,18 @@ Choices:
   ellipsoid billows (flat bases, cauliflower lumps on the upper half), shaded by a
   fixed light in vertex colours, grey dark at the base to lit at the top, a flatter
   anvil downwind plus overshooting dome, soft grey puffs on the silhouette and a
-  ground shadow; solid grey so they never read as the translucent white puffs. Wind is one mint/teal family at every level. Airports
+  ground shadow; solid grey so they never read as the translucent white puffs.
+  Darker for a stronger `tower.risk` (low / moderate / high / extreme, the
+  briefing's ladder: top FL120/200/280/380, one step up to HIGH at most when
+  `cp_max_mm_h` > 0.5, via `convective.py`'s own helpers); a step without `risk`
+  (built before it) gets a neutral grey. Additive header field, no format bump. Wind is one mint/teal family at every level. Airports
   carry a pale ring.
 - **Stamp**: one always-visible line (run, valid time, and any note that changes
   the meaning: other run drawn, fronts or wide frame missing); counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
   `localStorage`; on a phone both show when "Layers" is open).
+- **Zoom**: +/− buttons (eased, ×0.75 per click) before the presets; the wheel is
+  proportional to the scroll, at most 6 % per event (trackpads send many).
 - Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
   900 with reduced motion). The loop draws only while something moves and stops
   when the tab or the 2D view is shown.

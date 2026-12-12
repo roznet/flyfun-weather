@@ -41,7 +41,7 @@ from weatherbrief.atmos3d.clouds import (  # noqa: E402
     icing_proxy,
     phase_byte,
 )
-from weatherbrief.atmos3d.convection import find_towers, firing_cells  # noqa: E402
+from weatherbrief.atmos3d.convection import find_towers, firing_cells, tower_risk  # noqa: E402
 from weatherbrief.atmos3d.encode import (  # noqa: E402
     A3DFormatError,
     Quant,
@@ -756,3 +756,22 @@ def test_failed_step_leaves_no_half_run(ecmwf_run, tmp_path, monkeypatch):
                   use_open_data=False, now=INIT)
     assert set(r.failed) == {3}
     assert list(run_dir(INIT, tmp_path).iterdir()) == []
+
+
+def test_tower_risk_follows_the_briefing_ladder():
+    ft = 1 / 3.28084
+    # FL180–279: MODERATE, HIGH once the convective rain corroborates (> 0.5 mm/h).
+    assert tower_risk(20000 * ft, 0.3).value == "moderate"
+    assert tower_risk(20000 * ft, 2.0).value == "high"
+    # FL280–379: HIGH; corroboration never lifts past HIGH.
+    assert tower_risk(30000 * ft, 0.3).value == "high"
+    assert tower_risk(30000 * ft, 8.0).value == "high"
+    # Only an overshooting ≥FL380 top is EXTREME.
+    assert tower_risk(38500 * ft, 0.2).value == "extreme"
+
+
+def test_tower_dict_carries_its_risk():
+    cp = np.zeros((20, 20)); cp[4:6, 4:6] = 3.0
+    top = np.full((20, 20), np.nan); top[4:6, 4:6] = 9000.0
+    (t,) = _towers(cp, top, np.full((20, 20), 800.0))
+    assert t.to_dict()["risk"] == "high"
