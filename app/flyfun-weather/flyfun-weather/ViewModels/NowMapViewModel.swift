@@ -68,8 +68,10 @@ final class NowMapViewModel {
         imagery = RouteObservedImageryModel(repository: repository)
         cells = RouteCellsModel(repository: repository)
         lightning = RouteLightningModel(repository: repository)
-        if let v = deepLink?.view { initialRegion = ForecastMapViewModel.region(for: v) }
-        region = initialRegion
+        let start = deepLink?.view.map { ForecastMapViewModel.region(for: $0) }
+            ?? ForecastMapViewModel.europeRegion
+        initialRegion = start
+        region = start
         pendingOpenIcao = deepLink?.airport
     }
 
