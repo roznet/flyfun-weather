@@ -355,6 +355,24 @@ def _new_flight_id(*, route_name: str, departure_time: datetime) -> str:
     return f"{route}-{departure_time.strftime('%Y-%m-%d')}-{suffix}"
 
 
+def _serialize_user_flight_writes(db: Session, user_id: str) -> None:
+    """Make "check, then insert" on one user's flights atomic for this request.
+
+    Ends the request's (read-only so far) transaction, then takes a row lock on
+    the user (``SELECT … FOR UPDATE``; a no-op on SQLite, whose writers are
+    serialised anyway). A second create or move for the same user waits here
+    until the first commits, and its reads start a fresh snapshot after that
+    commit. Prod MySQL runs REPEATABLE READ, so the commit matters: without it
+    a request that had already read would keep its older snapshot and miss the
+    flight the other request just saved. Covers :func:`_find_same_flight` (a
+    double-tap answers 409) and the per-user flight limits.
+
+    Call it before any write in the request: whatever is pending is committed.
+    """
+    db.commit()
+    db.execute(select(UserRow.id).where(UserRow.id == user_id).with_for_update())
+
+
 def _find_same_flight(
     db: Session,
     *,
@@ -1053,6 +1071,8 @@ def create_flight(
 
     # Same route, departure minute, altitude, ceiling and duration as one of
     # the caller's flights: refuse, as when the ID was derived from them.
+    # Serialised per user so two concurrent creates can't both pass.
+    _serialize_user_flight_writes(db, user_id)
     existing_id = _find_same_flight(
         db,
         user_id=user_id,
@@ -1766,6 +1786,7 @@ def move_flight(
             detail="Move requires at least one structural change (date, origin/dest, altitude, ceiling, duration).",
         )
     # Reject if the moved flight would duplicate another of the caller's flights.
+    _serialize_user_flight_writes(db, user_id)
     clash = _find_same_flight(
         db,
         user_id=user_id,

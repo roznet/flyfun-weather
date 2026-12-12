@@ -160,6 +160,9 @@ class _RefreshRegistry:
     #: One active refresh per user. The executor has two workers, so a cap
     #: of two let one user hold both; at one, every user's refresh can start
     #: beside someone else's, and one user can never fill the queue alone.
+    # One active refresh per user. This is also what makes the daily refresh
+    # quota exact under concurrency: two requests can both pass the quota
+    # check, but only one registers; the other is refused here.
     MAX_PER_USER = 1
 
     #: Trigger classes that bypass the queue-depth and per-user caps. The

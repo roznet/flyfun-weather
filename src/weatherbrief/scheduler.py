@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: (UTC day, flight id) already logged as over its refresh quota; pruned to today.
+_quota_skip_logged: set[tuple] = set()
+
 _POLL_INTERVAL_SECONDS = 600  # 10 minutes
 _STARTUP_DELAY_SECONDS = 30
 _PREFLIGHT_LEAD_HOURS = 2
@@ -236,7 +239,14 @@ async def process_auto_refreshes(app_state) -> None:
                 logger.warning("Auto-refresh: quota check failed for %s", row.id, exc_info=True)
                 over_quota = None
             if over_quota is not None:
-                logger.info("Auto-refresh: skipping %s (%s)", row.id, over_quota)
+                # Logged once per flight per UTC day: it stays due, so every
+                # cycle until midnight would otherwise log it again.
+                quota_key = (datetime.now(timezone.utc).date(), row.id)
+                if quota_key not in _quota_skip_logged:
+                    stale = {k for k in _quota_skip_logged if k[0] != quota_key[0]}
+                    _quota_skip_logged.difference_update(stale)
+                    _quota_skip_logged.add(quota_key)
+                    logger.info("Auto-refresh: skipping %s until 00Z (%s)", row.id, over_quota)
                 if row.trip_id:
                     trip_refresh.note_leg_done(db, row.trip_id, row.id, "busy")
                 continue
