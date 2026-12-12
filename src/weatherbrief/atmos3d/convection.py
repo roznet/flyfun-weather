@@ -15,6 +15,16 @@ briefing's own native firing gate instead:
   (MSL) reaches :data:`COLUMN_MIN_TOP_FT` (FL180, proposal, to tune on a
   summer run). Base = median ``cbh`` (MSL) of its cells. Groups with ``cp``
   but no ``hcct`` get no column, only precipitation.
+
+Each column carries the briefing's own native tier (:func:`tower_risk`: the
+tower-top ladder, one level up when the convective rain corroborates, capped at
+HIGH), and the scene's **strength** (:func:`tower_strength`), which the drawn
+cumulonimbus is shaded by: the group's highest ``mucape`` on the briefing's CAPE
+ladder, and ECMWF's own lightning forecast (``litoti`` / ``litota1``, flashes
+km⁻² day⁻¹). The top-based tier alone over-reads cold-air winter showers: a
+single grid point of deep ``hcct`` makes an FL300 "high" column with no CAPE
+and no lightning (12 Dec 2026, NW Scotland), while the eastern-Med storms of
+the same step have 300–700 J/kg and lightning.
 """
 
 from __future__ import annotations
@@ -25,7 +35,15 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
-from weatherbrief.analysis.sounding.convective import _FIRING_PRECIP_MM_H
+from weatherbrief.analysis.sounding.convective import (
+    _CAPE_THRESHOLDS,
+    _CORROB_PRECIP_MM_H,
+    _FIRING_PRECIP_MM_H,
+    _RISK_LEVELS,
+    _risk_from_conv_top,
+    _up_one,
+)
+from weatherbrief.models.analysis import ConvectiveRisk
 
 FT_PER_M = 3.28084
 COLUMN_MIN_TOP_FT = 18000.0
@@ -44,6 +62,14 @@ class Tower:
     n_cells: int
     area_km2: float
     cp_max_mm_h: float
+    #: Highest most-unstable CAPE in the group, J/kg; None when the step lacks it.
+    mucape_max_jkg: float | None = None
+    #: Highest ECMWF lightning flash density (max of litoti, litota1), km⁻² day⁻¹.
+    lightning_max: float | None = None
+
+    @property
+    def risk(self) -> ConvectiveRisk:
+        return tower_risk(self.top_m, self.cp_max_mm_h)
 
     def to_dict(self) -> dict:
         return {
@@ -54,7 +80,50 @@ class Tower:
             "n_cells": self.n_cells,
             "area_km2": round(self.area_km2),
             "cp_max_mm_h": round(self.cp_max_mm_h, 1),
+            "risk": self.risk.value,
+            "mucape_max_jkg": None if self.mucape_max_jkg is None else round(self.mucape_max_jkg),
+            "lightning_max": None if self.lightning_max is None else round(self.lightning_max, 2),
+            "lightning": None if self.lightning_max is None else has_lightning(self.lightning_max),
+            "strength": tower_strength(self.mucape_max_jkg, self.lightning_max),
         }
+
+
+#: Flash density at or above which a column is marked with lightning: anything
+#: the model forecasts once rounded to the stored precision (0.01 km⁻² day⁻¹).
+LIGHTNING_MIN = 0.005
+
+
+def has_lightning(flash_density: float) -> bool:
+    return flash_density >= LIGHTNING_MIN
+
+
+def tower_strength(mucape_jkg: float | None, lightning: float | None) -> str | None:
+    """How strong the drawn cumulonimbus looks: ``weak`` / ``moderate`` /
+    ``strong``, or None when the step carries neither CAPE nor lightning.
+
+    On the briefing's CAPE ladder (``_CAPE_THRESHOLDS``): HIGH or EXTREME
+    (≥ 1000 J/kg) is strong; MODERATE (≥ 300 J/kg) or any forecast lightning is
+    moderate; otherwise weak (shallow-CAPE winter showers)."""
+    if mucape_jkg is None and lightning is None:
+        return None
+    cape = mucape_jkg or 0.0
+    tier = next((lvl for thr, lvl in _CAPE_THRESHOLDS if cape >= thr), ConvectiveRisk.NONE)
+    if tier in (ConvectiveRisk.HIGH, ConvectiveRisk.EXTREME):
+        return "strong"
+    if tier == ConvectiveRisk.MODERATE or (lightning is not None and has_lightning(lightning)):
+        return "moderate"
+    return "weak"
+
+
+def tower_risk(top_m: float, cp_max_mm_h: float) -> ConvectiveRisk:
+    """The briefing's native tier for a firing tower: tower top (primary scale),
+    up one level when its convective rain exceeds the corroboration rate, never
+    past HIGH that way (``convective._nwp_risk`` rules, same constants). A
+    column always fires, so there is no hold-down here."""
+    risk = _risk_from_conv_top(top_m * FT_PER_M)
+    if cp_max_mm_h > _CORROB_PRECIP_MM_H and _RISK_LEVELS.index(risk) < _RISK_LEVELS.index(ConvectiveRisk.HIGH):
+        risk = _up_one(risk)
+    return risk
 
 
 def cell_area_km2(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
@@ -100,6 +169,8 @@ def find_towers(
     lon: np.ndarray,
     *,
     min_top_ft: float = COLUMN_MIN_TOP_FT,
+    mucape_jkg: np.ndarray | None = None,
+    lightning: np.ndarray | None = None,
 ) -> list[Tower]:
     """Tower columns of one step (heights already MSL, sentinels NaN)."""
     area = cell_area_km2(lat, lon)
@@ -126,5 +197,17 @@ def find_towers(
             n_cells=int(mask.sum()),
             area_km2=float(area[mask].sum()),
             cp_max_mm_h=float(cp[mask].max()),
+            mucape_max_jkg=_group_max(mucape_jkg, mask),
+            lightning_max=_group_max(lightning, mask),
         ))
     return towers
+
+
+def _group_max(field: np.ndarray | None, mask: np.ndarray) -> float | None:
+    """Highest finite value of ``field`` over the group, 0 when all NaN; None
+    when the step has no such field."""
+    if field is None:
+        return None
+    vals = np.asarray(field, np.float64)[mask]
+    vals = vals[np.isfinite(vals)]
+    return float(vals.max()) if vals.size else 0.0

@@ -185,7 +185,10 @@ def build_step(job: StepJob) -> bytes:
         if "tp" in s and "tp" in prev:
             tp_rate = rate_mm_h(s["tp"], prev["tp"], gap)
 
-    towers = find_towers(cp_rate, hcct, cbh, lat, lon)
+    # ECMWF lightning: the larger of the instantaneous and last-hour densities.
+    lights = [s[k] for k in ("litoti", "litota1") if k in s]
+    lightning = np.fmax.reduce(lights) if lights else None
+    towers = find_towers(cp_rate, hcct, cbh, lat, lon, mucape_jkg=s.get("mucape"), lightning=lightning)
     wide = wide_msl(job.init, job.hour, job.a1, use_open_data=job.use_open_data)
     centres = find_centres(wide.msl_pa / 100.0, frame.WIDE_LAT, frame.WIDE_LON)
     gh = {L: f.level(L, "gh") for L in frame.FRONT_LEVELS}

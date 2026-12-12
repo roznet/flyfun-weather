@@ -41,7 +41,7 @@ from weatherbrief.atmos3d.clouds import (  # noqa: E402
     icing_proxy,
     phase_byte,
 )
-from weatherbrief.atmos3d.convection import find_towers, firing_cells  # noqa: E402
+from weatherbrief.atmos3d.convection import find_towers, firing_cells, tower_risk, tower_strength  # noqa: E402
 from weatherbrief.atmos3d.encode import (  # noqa: E402
     A3DFormatError,
     Quant,
@@ -776,3 +776,48 @@ def test_failed_step_leaves_no_half_run(ecmwf_run, tmp_path, monkeypatch):
                   use_open_data=False, now=INIT)
     assert set(r.failed) == {3}
     assert list(run_dir(INIT, tmp_path).iterdir()) == []
+
+
+def test_tower_risk_follows_the_briefing_ladder():
+    ft = 1 / 3.28084
+    # FL180–279: MODERATE, HIGH once the convective rain corroborates (> 0.5 mm/h).
+    assert tower_risk(20000 * ft, 0.3).value == "moderate"
+    assert tower_risk(20000 * ft, 2.0).value == "high"
+    # FL280–379: HIGH; corroboration never lifts past HIGH.
+    assert tower_risk(30000 * ft, 0.3).value == "high"
+    assert tower_risk(30000 * ft, 8.0).value == "high"
+    # Only an overshooting ≥FL380 top is EXTREME.
+    assert tower_risk(38500 * ft, 0.2).value == "extreme"
+
+
+def test_tower_dict_carries_its_risk():
+    cp = np.zeros((20, 20)); cp[4:6, 4:6] = 3.0
+    top = np.full((20, 20), np.nan); top[4:6, 4:6] = 9000.0
+    (t,) = _towers(cp, top, np.full((20, 20), 800.0))
+    assert t.to_dict()["risk"] == "high"
+
+
+def test_tower_strength_from_cape_and_lightning():
+    # Winter shower: little CAPE, no lightning → weak, whatever its top.
+    assert tower_strength(40.0, 0.0) == "weak"
+    # Any ECMWF lightning, or MODERATE CAPE on the briefing ladder → moderate.
+    assert tower_strength(40.0, 0.05) == "moderate"
+    assert tower_strength(450.0, 0.0) == "moderate"
+    # HIGH CAPE (≥ 1000 J/kg) → strong.
+    assert tower_strength(1200.0, 0.0) == "strong"
+    # A step with neither field: no strength (the client draws a neutral grey).
+    assert tower_strength(None, None) is None
+
+
+def test_towers_carry_group_max_cape_and_lightning():
+    cp = np.zeros((20, 20)); cp[4:6, 4:6] = 3.0
+    top = np.full((20, 20), np.nan); top[4:6, 4:6] = 9000.0
+    cape = np.zeros((20, 20)); cape[5, 5] = 700.0
+    light = np.zeros((20, 20)); light[4, 4] = 0.2
+    (t,) = find_towers(cp, top, np.full((20, 20), 800.0), frame.EUROPE_LAT[:20], frame.EUROPE_LON[:20],
+                       mucape_jkg=cape, lightning=light)
+    d = t.to_dict()
+    assert d["mucape_max_jkg"] == 700 and d["lightning_max"] == 0.2
+    assert d["lightning"] is True and d["strength"] == "moderate"
+    (bare,) = _towers(cp, top, np.full((20, 20), 800.0))
+    assert bare.to_dict()["strength"] is None and bare.to_dict()["lightning"] is None

@@ -1,0 +1,87 @@
+/** Stamp and legend text for the 3D Synoptic view: one line per mark saying
+ *  the rule that drew it. Pure strings (no three.js), unit-tested. */
+
+import type { A3DHeader } from './decode';
+import type { Scene3DSettings } from './state';
+
+const esc = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+/** "Sat 12 Dec 12Z" in UTC. */
+export function fmtUtc(iso: string): string {
+  const d = new Date(iso);
+  const day = d.toLocaleString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  const mon = d.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' });
+  return `${day} ${d.getUTCDate()} ${mon} ${String(d.getUTCHours()).padStart(2, '0')}Z`;
+}
+
+export interface StampInfo {
+  header: A3DHeader;
+  settings: Scene3DSettings;
+  /** The drawn run is not the one the picker names. */
+  otherRunNote: string | null;
+  airportCount: number;
+  /** Why there are no airport dots, or null. */
+  airportNote: string | null;
+  /** The forecast map's ECMWF run, when it is not the scene's. */
+  airportRun: string | null;
+  puffs: number;
+  fps: number | null;
+}
+
+/** The always-visible line: model, run, valid time, and any note that changes
+ *  what the scene means (another run drawn, fronts or wide frame missing). */
+export function stampHtml(i: StampInfo): string {
+  const h = i.header;
+  const notes: string[] = [];
+  if (i.otherRunNote) notes.push(esc(i.otherRunNote));
+  if (h.fronts?.status !== 'ok') notes.push('Fronts unavailable for this run.');
+  if (String(h.provenance?.wide_msl ?? '') === 'ecpds-europe+nordic') {
+    notes.push('Wide pressure frame unavailable: isobars stop at the Europe and Nordic grids.');
+  }
+  return `<b>ECMWF</b> run ${esc(fmtUtc(h.init))} · <b>Valid ${esc(fmtUtc(h.valid))}</b> (+${h.step} h)`
+    + (notes.length ? `<br><span class="a3d-note">${notes.join(' ')}</span>` : '');
+}
+
+/** The "Run details" fold-out: counts, airports, frame rate. */
+export function runDetailsHtml(i: StampInfo): string {
+  const h = i.header;
+  const fr = h.fronts;
+  const nFronts = Object.values(fr?.levels ?? {}).reduce((a, l) => a + l.length, 0);
+  const ap = i.airportNote === 'loading' ? 'Airports loading…'
+    : i.airportNote
+    ? `Airports: none, ${esc(i.airportNote)}.`
+    : `${i.airportCount} airports${i.airportRun ? ` (forecast map ECMWF run ${esc(fmtUtc(i.airportRun))})` : ''}`;
+  const rows = [
+    `Vertical ×${i.settings.vex}`,
+    `${i.puffs.toLocaleString('en-GB')} cloud cells ≥ ${i.settings.cloudMin} %`,
+    `${h.towers.length} convective columns`,
+    fr?.status === 'ok' ? `${nFronts} front lines (${esc(fr.gate)} gate)` : 'Fronts unavailable for this run',
+    i.settings.wind ? `Wind ${i.settings.wind} hPa` : 'Wind off',
+    ap,
+  ];
+  if (h.step === 0) rows.push('No precipitation rate at +0 h.');
+  if (i.fps) rows.push(`${i.fps} fps`);
+  return `<ul>${rows.map((r) => `<li>${r}</li>`).join('')}</ul>`;
+}
+
+const sw = (c: string): string => `<span class="a3d-sw" style="background:${c}"></span>`;
+
+/** One line per mark, stating its rule. `rules` comes from the step header. */
+export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
+  const minTop = Number(h?.rules?.column_min_top_ft ?? 18000);
+  const gate = h?.fronts?.gate ?? 'default';
+  return `<ul>
+<li>${sw('#34505f')}${sw('#5f6b52')}${sw('#7d7356')}<b>Ground:</b> ECMWF 0.25° Europe grid (35–59.5°N, 17.5°W–39.5°E) raised by the model's own ground (z at surface pressure); sea slate blue, land sage turning tan then grey with the model's height. The darker frame around it carries pressure only (35–72°N, 45°W–40°E). Land, coastlines and borders: Natural Earth 50 m.</li>
+<li>${sw('#2d8a4e')}${sw('#2563eb')}${sw('#c0392b')}${sw('#8e24aa')}<b>Airports:</b> our monitored airports, ECMWF flight category (VFR / MVFR / IFR / LIFR) from the forecast map at this valid time; only at the map's sample hours. Tap a dot for ceiling and visibility.</li>
+<li><b>Isobars</b> (light lines): ECMWF <code>msl</code> every 4 hPa. <b>H / L:</b> extremum of smoothed <code>msl</code> closed by a 250 km ring (≥ 1 hPa) or a 450 km ring (≥ 2 hPa); on the frame edge it says "centre outside".</li>
+<li>${sw('#4d8bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ECMWF at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band: joined where the next level's line of the same type lies within 300 km; gaps left open. Symbols only where the matched upper line gives the cold side.</li>
+<li><b>Cloud puff:</b> ECMWF cloud fraction <code>cc</code> ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at the level's height; opacity from <code>cc</code>. "Show cells" draws the raw boxes.</li>
+<li>${sw('#959ba1')}${sw('#6f767d')}${sw('#474e56')}<b>Convection column (CB):</b> a stylised cumulonimbus, solid grey (dark base, lit top) from cloud base to top with the anvil spread downwind at 300 hPa and its shadow on the ground. Lighter for a weak column (most-unstable CAPE under 300 J/kg and no lightning: cold-air winter showers), darker for moderate (300–999 J/kg, or any ECMWF lightning), darkest for strong (≥ 1000 J/kg), on the briefing's CAPE ladder. <b>Flickering inside</b>: ECMWF's lightning forecast (flash density) is above zero in the column's area; more frequent flashes for a higher density. The label gives the top. Drawn for cells where convective rain exceeds the briefing's firing rate (0.1 mm/h), grouped; drawn only when the highest top (<code>hcct</code>) reaches FL${Math.round(minTop / 100)}; base <code>cbh</code>, anvil downwind at 300 hPa. Means "deep convection signalled", not a storm cell.</li>
+<li><b>Wind:</b> particles moved by ECMWF <code>u</code>/<code>v</code> at the chosen level, drawn at its height; speed scaled for display.</li>
+<li>${sw('#4fb3e8')}<b>0 °C level</b> <code>deg0l</code>, ${sw('#9a7cf0')}<b>−10 °C level</b> <code>degm10l</code>, both in metres above the sea, on the model's ground.</li>
+<li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>
+<li><b>Precip:</b> streaks where the rate over the last step reaches 0.5 mm/h, from the lowest cloud level to the ground; colour by <code>ptype</code>: <span style="color:#4f8fe6">rain</span>, snow (white), <span style="color:#b6d6f2">wet snow / mix</span>, <span style="color:#ff3b8a">freezing</span>, <span style="color:#c58cff">ice pellets</span>.</li>
+<li><b>Pressure dip</b> (exaggerated): the ground sinks below 1013 hPa and rises above it, so lows sit in hollows (at ×60, 1 hPa ≈ 230 m of drawn height). Never a height; everything else is drawn on the dipped ground. The ground is shaded by slope (light from the north-west), so hollows and mountains read as relief.</li>
+</ul>`;
+}

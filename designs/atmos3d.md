@@ -1,7 +1,7 @@
 # 3D atmosphere snapshot (server side of the 3D Synoptic view)
 
-> Status: P1 built (#1071, part of #1070). The web 3D mode that reads it is P2
-> (#1072). Build plan and P0 findings: [plans/synoptic-3d.md](./plans/synoptic-3d.md).
+> Status: P1 built (#1071, part of #1070); the web 3D mode that reads it built
+> in #1072 (§ Web 3D view). Build plan and P0 findings: [plans/synoptic-3d.md](./plans/synoptic-3d.md).
 > Meteorology rules: [meteorology-decisions.md §96](./meteorology-decisions.md).
 
 ## Purpose
@@ -40,7 +40,7 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 | `rates.py` | `cp`/`tp` rates over the real step gap |
 | `clouds.py` | phase, icing proxy, the stored phase byte |
 | `centres.py` | H/L finder |
-| `convection.py` | towers through the native firing gate |
+| `convection.py` | towers through the native firing gate; `tower_risk` = the briefing's native tier |
 | `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
 | `wide_msl.py` | wide `msl` from ECMWF open data, ECPDS Europe+Nordic fallback |
 | `encode.py` | the `.a3d` format |
@@ -60,7 +60,7 @@ also calls, so the two can never draw different fronts.
 `b"A3D1"`, u32 header length, header JSON (space-padded to 4 bytes), then the
 arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 `q == nodata` is none. Header: model, init, valid, step, frame, levels,
-`arrays` specs, `centres`, `towers`, `fronts` (`levels → lines` with
+`arrays` specs, `centres`, `towers` (incl. `cp_max_mm_h`, `risk`), `fronts` (`levels → lines` with
 `points [lon, lat, z_m]`, `links [seg, upper_line, a, b]`,
 `symbols [seg, side]`, side +1 = left of the line's direction), `rules`,
 `provenance` (source files, Hewson snapshot, wide-msl source).
@@ -134,3 +134,91 @@ day it was built, so a bump must never orphan them.
 - `hcct` and `cbh` are not in every cell: "no cloud" is a bitmap-missing NaN.
 - Process pool workers re-read GRIB themselves; only fronts are computed in
   the parent (one `SnapshotFieldSource` for all levels and hours).
+
+## Web 3D view (P2, #1072)
+
+The Synoptic tab's `2D | 3D` switch (`maps-main.ts`, `syn.mode`) mounts
+`web/ts/visualization/atmos3d/view.ts`, built as its own ESM bundle
+(`npm run build:atmos3d` → `dist/atmos3d.js`, ~620 KB minified with three.js)
+and loaded by `import('/dist/atmos3d.js')` on the first switch. `maps.js` only
+imports its types, so 2D users never download three.js. Bundled, so no CSP change.
+
+| File | Role |
+|---|---|
+| `decode.ts` | `.a3d` reader (`DataView`), checks every spec like `decode_header` |
+| `loader.ts` | manifest, `chooseStep`, 4-step LRU of decoded steps |
+| `state.ts` | layer defaults and the URL settings (no three.js, imported by `synoptic-url.ts`) |
+| `step-data.ts` | fields by name, bilinear, marching squares, projection, preset targets |
+| `airports.ts` | forecast-map slot and ECMWF dots |
+| `scene.ts` | renderer, orbit / pan / pinch camera, presets, picking, render-on-demand loop |
+| `layers/*.ts` | ground (land/sea) + coast/borders, isobars, H/L, fronts, clouds/cells, convection, sheets, precip, airports, wind |
+| `legend.ts` | stamp line, run details, one legend line per mark |
+
+Coastlines, borders and a land mask: `web/geo/atmos3d-basemap.json` (Natural Earth
+50 m, clipped to the wide frame, built by `scripts/build_atmos3d_basemap.py`). The
+mask is a uint8 land fraction on the wide frame's 0.25° lattice (base64, its own
+grid geometry in the file, ~54 KB gzipped for the whole file).
+
+Choices:
+
+- **The scene follows the 2D picker** (model, init, hour; no own slider; drag
+  redraws after 120 ms). Step choice: the same ECMWF run at the picker hour; else the
+  newest 3D run with a step at the picker's valid time, named in the stamp (other
+  models, or an init past the 48 h retention); else a message. Never a neighbouring hour.
+- **Airports** come from `/api/maps/forecast` only when the valid hour is one the
+  day offers (`/api/maps/forecast/days`, since the endpoint snaps other hours) and
+  the answer's `forecast_time` matches; otherwise the stamp says why. Rows with
+  all-null ECMWF values are skipped. The map's ECMWF run is stamped when it is not
+  the scene's run.
+- **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
+  wind 850 hPa, pressure dip on; cells, 0 °C, −10 °C, icing, precip off. Fronts are
+  on, as in 2D, tagged experimental (#1070 open question; one line in `state.ts`).
+- **URL**: `syn.mode`, `syn.l3d` (overrides of the defaults, "precip,-fronts"),
+  `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The camera is not linked.
+- **Nothing derived on the client** beyond drawing: H/L, towers, front links and
+  symbols, icing bit, heights are the server's. The client contours `msl`
+  (4 hPa, Europe inside its lattice, wide frame outside) and places marks.
+- **Colour scheme** (white cloud is the brightest thing): ground muted and
+  mid-dark, sea slate `#34505f`, land sage `#5f6b52` → tan → rock grey with model
+  height, the pressure-only frame darker; isobars, coasts and borders light.
+  Fronts red / blue `#4d8bff` / purple with a pale inverted-hull outline. Convective
+  columns are stylised cumulonimbus: one continuous mesh of noise-bumped
+  ellipsoid billows (flat bases, cauliflower lumps on the upper half), shaded by a
+  fixed light in vertex colours, grey dark at the base to lit at the top, a flatter
+  anvil downwind plus overshooting dome, soft grey puffs on the silhouette and a
+  ground shadow; solid grey so they never read as the translucent white puffs.
+  Shaded by `tower.strength` (server, `tower_strength`): weak (light: group max
+  `mucape` < 300 J/kg and no lightning, cold-air winter showers), moderate
+  (300–999 J/kg or any ECMWF lightning), strong (≥ 1000 J/kg), on the briefing's
+  CAPE ladder. Where ECMWF forecasts lightning (`litoti`/`litota1` ≥ 0.005
+  flashes km⁻² day⁻¹ in the group) the column **flickers from inside**
+  (`LightningFx`: 1–3 strokes, interval shorter for a higher density, each stroke
+  held for at least one frame; steady glow with reduced motion), which keeps the
+  render loop running while the convection layer is shown. `tower.risk` (the
+  briefing's top-based tier) is carried but not drawn: alone it over-reads winter
+  showers. Steps built before these fields get a neutral grey and no flashes.
+  Additive header fields, no format bump. Wind is one mint/teal family at every level. Airports
+  carry a pale ring.
+- **Stamp**: one always-visible line (run, valid time, and any note that changes
+  the meaning: other run drawn, fronts or wide frame missing); counts, airports and
+  fps live in a "Run details" fold-out next to "What each mark is" (open state in
+  `localStorage`; on a phone both show when "Layers" is open).
+- **Relief**: the pressure dip is 0.7 scene units per hPa (`RELIEF_UNITS_PER_HPA`,
+  was 0.13: invisible next to ×60 towers), and both ground lattices are
+  hill-shaded in vertex colours (`hillshade`: light from the NW, level ground
+  unchanged), since an unlit mesh shows no hollow or mountain otherwise.
+- **Navigation** (also in the "How to move around" fold-out): drag rotates;
+  shift/right-drag, two-finger drag on touch or arrow keys move the centre;
+  double-click / double-tap flies to the ground point (raycast on the paper, else
+  the target's plane) one zoom step closer; the wheel zooms towards the pointer
+  (the ground under it stays put), proportional to the scroll, at most 6 % per
+  event; pinch zooms; +/− buttons and keys zoom ×0.75 eased; `0` = Overview. The
+  canvas takes focus on a pointer press so keys work, without a focus ring.
+- Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
+  900 with reduced motion). The loop draws only while something moves and stops
+  when the tab or the 2D view is shown.
+
+Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step.a3d`,
+written by the server's encoder (`scripts/export_atmos3d_fixture.py`;
+`tests/test_atmos3d_web_fixture.py` fails on drift); `web/tests/synoptic-3d.spec.ts`
+covers the switch, the lazy chunk and the links without needing WebGL.

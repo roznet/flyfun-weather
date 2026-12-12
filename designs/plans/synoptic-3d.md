@@ -1,6 +1,6 @@
 # 3D Synoptic view — P1 (server snapshot) and P2 (web 3D mode)
 
-> **Status (2026-12-12): P1 built in #1071's PR (as-built: [../atmos3d.md](../atmos3d.md)); P2 planned.** Parent issue #1070 (decisions, layer table).
+> **Status (2026-12-12): P1 built in #1071's PR, P2 built in #1072's PR (as-built for both: [../atmos3d.md](../atmos3d.md)); P2 frame rates on a Mac and an iPhone still to record.** Parent issue #1070 (decisions, layer table).
 > P0 prototype done on the MacBook against ECMWF 2026-12-12 00Z: results in the
 > #1070 comment of 2026-12-12. This file is the build plan for P1 and P2 and the
 > record of what P0 taught us. Not in INDEX.md (plan, not current design).
