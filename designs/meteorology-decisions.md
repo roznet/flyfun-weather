@@ -8966,7 +8966,8 @@ every 3 h). Where ICON differs, the choice:
 - **Rates.** `TOT_PREC` and `RAIN_CON + SNOW_CON` (mm accumulated) against the
   previous published step: 1 h to +78 h, 3 h after.
 - **Precipitation type.** `WW` mapped onto ECMWF's WMO 4.201 codes: drizzle and
-  rain (incl. showers and thunderstorms) 1, freezing rain 3, snow 5, rain and
+  rain (incl. showers and thunderstorms; thunderstorm with hail, 96/99, too:
+  hail is not ice pellets and the set has no hail code) 1, freezing rain 3, snow 5, rain and
   snow 7, ice pellets 8, freezing drizzle 12, everything else 0.
 - **Towers.** ICON's columns carry no `mucape` or lightning (CAPE and
   lightning fields are not fetched), so they have no `strength` and draw

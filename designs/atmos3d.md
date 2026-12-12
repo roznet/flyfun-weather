@@ -137,9 +137,13 @@ day it was built, so a bump must never orphan them.
   format with `model: "icon"` (no version bump). Its files are the forecast-map
   snapshot's cache entries (`icon_pressure_cache_key`/`icon_surface_cache_key`)
   plus `CLC` ×10, `OMEGA` 700, `HTOP_CON`, `HBAS_CON`, `WW`: ~88 files a step,
-  the predecessor's accumulations included. A pinned `--init` is used as
-  given; otherwise the newest 00Z/12Z run published ≥ 5 h ago whose f117 is
-  up (HEAD probe, two cycles back). Only 00Z/12Z, like ECMWF and the ICON
+  the predecessor's accumulations included. A pinned `--init` is used if its
+  f117 is up (same HEAD probe); otherwise the newest 00Z/12Z run published
+  ≥ 5 h ago whose f117 is up (two cycles back). The probe is one file, so a
+  run published only in part still builds: a missing required input fails
+  its step (no manifest), a missing optional one (`CLC`, `OMEGA`, `HTOP_CON`,
+  `HBAS_CON`, `WW`, accumulations) leaves NaN fields, named in the step's
+  `provenance.missing` and counted in the manifest's `files_missing`. Only 00Z/12Z, like ECMWF and the ICON
   Hewson snapshots, so fronts exist and the two models share inits. Rules
   that differ (phase from temperature, no icing proxy, partial wide `msl`):
   §97. The header says so (`rules.phase`, `rules.icing_proxy: false`,

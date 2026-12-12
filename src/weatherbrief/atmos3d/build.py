@@ -20,9 +20,11 @@ import os
 import shutil
 import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -42,6 +44,9 @@ from weatherbrief.atmos3d.fronts import DEFAULT_GATE, fronts_payload, step_front
 from weatherbrief.atmos3d.heights import agl_to_msl, model_orography_m
 from weatherbrief.atmos3d.rates import previous_step, rate_mm_h
 from weatherbrief.atmos3d.wide_msl import wide_msl
+
+if TYPE_CHECKING:
+    from weatherbrief.atmos3d.icon import IconStepJob
 
 logger = logging.getLogger(__name__)
 
@@ -260,7 +265,7 @@ def ecmwf_scene(job: StepJob) -> Scene:
     )
 
 
-def build_step(job) -> bytes:
+def build_step(job: StepJob | IconStepJob) -> bytes:
     """Read, derive and encode one step. Pure function of its inputs."""
     if isinstance(job, StepJob):
         model, scene = frame.MODEL, ecmwf_scene(job)
@@ -271,7 +276,7 @@ def build_step(job) -> bytes:
     return encode_scene(model, job, scene)
 
 
-def encode_scene(model: str, job, scene: Scene) -> bytes:
+def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
     """Towers, centres, fronts and the ``.a3d`` bytes of one step.
 
     ``job`` gives ``init``, ``hour``, ``fronts``, ``fronts_status`` and
@@ -411,20 +416,28 @@ def build_run(
     """
     if model not in frame.MODELS:
         raise ValueError(f"model must be one of {frame.MODELS}, got {model!r}")
-    if model == frame.ICON and session is None:
-        from weatherbrief.fetch.grib import _grib_session
+    with ExitStack() as stack:
+        if model == frame.ICON and session is None:
+            from weatherbrief.fetch.grib import _grib_session
 
-        with _grib_session() as own:
-            return build_run(
-                model=model, init=init, output_dir=output_dir, ecmwf_dir=ecmwf_dir,
-                hewson_dir=hewson_dir, hours=hours, workers=workers,
-                use_open_data=use_open_data, force=force,
-                retention_hours=retention_hours, now=now,
-                icon_data_dir=icon_data_dir, session=own,
-            )
+            session = stack.enter_context(_grib_session())
+        return _build_run(
+            model=model, init=init, output_dir=output_dir, ecmwf_dir=ecmwf_dir,
+            hewson_dir=hewson_dir, hours=hours, workers=workers,
+            use_open_data=use_open_data, force=force,
+            retention_hours=retention_hours, now=now,
+            icon_data_dir=icon_data_dir, session=session,
+        )
+
+
+def _build_run(
+    *, model, init, output_dir, ecmwf_dir, hewson_dir, hours, workers,
+    use_open_data, force, retention_hours, now, icon_data_dir, session,
+) -> BuildResult:
     t0 = time.monotonic()
     result = BuildResult()
     icon_run = None
+    files_missing = None
     if model == frame.ICON:
         icon_run, run_init, session = _resolve_icon(init, hours, icon_data_dir, session, now)
     else:
@@ -444,10 +457,15 @@ def build_run(
     if icon_run is not None:
         from weatherbrief.atmos3d.icon import fetch_run
 
-        still_missing = fetch_run(icon_run, session, icon_run_data_dir(icon_data_dir))
-        if still_missing:
-            # Steps would fail one by one; say why once.
-            logger.error("atmos3d icon: %d files still missing after the download", still_missing)
+        files_missing = fetch_run(icon_run, session, icon_run_data_dir(icon_data_dir))
+        if files_missing:
+            # Required inputs fail their steps one by one; optional ones leave
+            # NaN fields, listed in each step's provenance and counted in the
+            # manifest. Say why once.
+            logger.error(
+                "atmos3d icon %s: %d files still missing after the download",
+                init_to_iso_z(run_init), files_missing,
+            )
     out.mkdir(parents=True, exist_ok=True)
     # A forced rebuild drops the old manifest first, so a mirror taken mid-way
     # never pairs a valid manifest with a mix of old and new steps.
@@ -514,6 +532,8 @@ def build_run(
             "fronts": {"status": fronts_status, "hewson": hewson_name, "gate": DEFAULT_GATE},
             "steps": steps,
         }
+        if files_missing is not None:
+            manifest["files_missing"] = files_missing
         _write_atomic(out / MANIFEST_NAME, json.dumps(manifest, indent=1).encode())
     result.purged = purge_old_runs(output_dir, retention_hours, now=now, model=model)
     result.elapsed_s = time.monotonic() - t0
@@ -536,11 +556,11 @@ def icon_run_data_dir(icon_data_dir: Path | None) -> Path:
 def _resolve_icon(init, hours, icon_data_dir, session, now):
     """``(IconRun | None, init | None, session)`` for an ICON build.
 
-    A pinned ``--init`` is used as given; otherwise the newest 00Z/12Z run
+    A pinned ``--init`` is used if DWD serves its last step; otherwise the newest 00Z/12Z run
     whose last step DWD has published. Refused unless the native-grid feed is
     on (``WB_ICON_FEED=v1``): the legacy lat-lon feed ended 2026-11-30.
     """
-    from weatherbrief.atmos3d.icon import plan_run, resolve_init
+    from weatherbrief.atmos3d.icon import is_published, plan_run, resolve_init
     from weatherbrief.fetch.grib.icon_eu_fetch import icon_native_feed
 
     if not icon_native_feed():
@@ -550,6 +570,10 @@ def _resolve_icon(init, hours, icon_data_dir, session, now):
         init = resolve_init(now or datetime.now(timezone.utc), session, hours)
         if init is None:
             return None, None, session
+    elif not is_published(init, session, hours):
+        # A pinned init DWD does not serve yet: fail now, not after a full
+        # download attempt.
+        return None, None, session
     return plan_run(init, hours, icon_run_data_dir(icon_data_dir)), init, session
 
 

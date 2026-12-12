@@ -101,8 +101,9 @@ _WW_TO_PTYPE: dict[int, int] = {
     80: PTYPE_RAIN, 81: PTYPE_RAIN, 82: PTYPE_RAIN,
     83: PTYPE_RASN, 84: PTYPE_RASN,
     85: PTYPE_SNOW, 86: PTYPE_SNOW, 87: PTYPE_PELLETS, 88: PTYPE_PELLETS,
-    # Thunderstorm codes: the precipitation that falls is rain (hail has no
-    # code in the scene's set).
+    # Thunderstorm codes: the precipitation that falls is rain. Hail (96, 99)
+    # is not ice pellets (8), and the scene's set has no hail code, so it is
+    # drawn as rain too; the header's rules["ptype"] says so.
     **{c: PTYPE_RAIN for c in range(89, 100)},
 }
 
@@ -133,6 +134,9 @@ def isotherm_height_m(
     two levels that bracket the crossing (warmer below). No crossing: the
     ground where the lowest level above it is already at or below
     ``target_c`` (ECMWF's 0 m AGL), NaN where the column never gets that cold.
+    A crossing between the ground and the lowest level above it is not
+    interpolated (no 2 m temperature is read): it lands on the ground, at most
+    one level spacing (~700 m at 925 hPa) too low.
     """
     t = np.asarray(t_c, np.float64)
     z = np.asarray(gh_m, np.float64)
@@ -217,8 +221,8 @@ def _url(kind: str, var: str, init: datetime, hour: int, level: int | None = Non
     return icon_eu_single_level_url(d, c, hour, var)
 
 
-def step_keys(hour: int) -> list[tuple]:
-    """Every ``(kind, var, level)`` one step reads."""
+def step_keys() -> list[tuple]:
+    """Every ``(kind, var, level)`` one step reads (the same for every hour)."""
     keys: list[tuple] = [
         ("pl", v, L) for L in frame.COLUMN_LEVELS for v in PL_COLUMN_VARS
     ]
@@ -262,7 +266,7 @@ def plan_run(init: datetime, hours, data_dir: Path) -> IconRun:
     for h in hours:
         run.files.setdefault(h, {}).update({
             k: (_url(k[0], k[1], init, h, k[2]), _cache_name(k[0], k[1], h, k[2]))
-            for k in step_keys(h)
+            for k in step_keys()
         })
         prev = previous_hour(h)
         if prev is not None:
@@ -282,18 +286,28 @@ def candidate_inits(now: datetime) -> list[datetime]:
     return [init - timedelta(hours=12 * k) for k in range(MAX_STEP_BACK + 1)]
 
 
+def is_published(init: datetime, session, hours) -> bool:
+    """Whether DWD serves ``init``'s last wanted step (``T`` at 850 hPa).
+
+    One HEAD, not a check of every file: a run published only in part still
+    passes, and the build then records what it could not fetch
+    (``files_missing`` in the manifest, ``missing`` per step).
+    """
+    last = max(hours)
+    try:
+        ok = session.head(_url("pl", "t", init, last, 850), timeout=10).status_code == 200
+    except Exception:
+        ok = False
+    if not ok:
+        logger.info("atmos3d icon: %s has no f%03d yet", init.isoformat(), last)
+    return ok
+
+
 def resolve_init(now: datetime, session, hours) -> datetime | None:
     """Newest 00Z/12Z ICON-EU run whose last wanted step is on DWD's server."""
-    last = max(hours)
     for init in candidate_inits(now):
-        url = _url("pl", "t", init, last, 850)
-        try:
-            ok = session.head(url, timeout=10).status_code == 200
-        except Exception:
-            ok = False
-        if ok:
+        if is_published(init, session, hours):
             return init
-        logger.info("atmos3d icon: %s has no f%03d yet", init.isoformat(), last)
     return None
 
 
@@ -340,7 +354,7 @@ class IconStepJob:
 
 
 def step_job(run: IconRun, hour: int, fronts: dict, status: str, hewson: str | None) -> IconStepJob:
-    files = {k: p for k in step_keys(hour) if (p := run.path(hour, k)) is not None}
+    files = {k: p for k in step_keys() if (p := run.path(hour, k)) is not None}
     prev = previous_hour(hour)
     prev_files: dict[str, Path] = {}
     if prev is not None:
@@ -445,6 +459,14 @@ def icon_scene(job: IconStepJob):
         if (arr := f.level(L, comp)) is not None
     }
     ptype = ww_to_ptype(s["ww"]) if "ww" in s else nan
+    # Optional inputs this step lacks (its fields are NaN, not "none"): a run
+    # published or downloaded only in part is visible in every step header.
+    missing = [
+        "_".join(str(x) for x in k if x is not None)
+        for k in step_keys() if k not in job.files
+    ]
+    if job.prev_hour is not None:
+        missing += [f"{v}_prev" for v in ACCUM_VARS if v not in job.prev_files]
     return Scene(
         msl_hpa=s["pmsl"] / 100.0,
         wide_msl_hpa=wide_hpa,
@@ -467,11 +489,15 @@ def icon_scene(job: IconStepJob):
             "source": SOURCE,
             "files": len(job.files),
             "prev_hour": job.prev_hour,
+            "missing": missing,
         },
         rules={
             "phase": "temperature (liquid > 0 °C, ice < -20 °C, mixed between)",
             "icing_proxy": False,
-            "degm10l": "derived from the T/FI column",
-            "ptype": "WW mapped to WMO 4.201",
+            "degm10l": (
+                "derived from the T/FI column; none if the column never reaches "
+                "-10 °C below its top level (not distinguishable from no cold air)"
+            ),
+            "ptype": "WW mapped to WMO 4.201; thunderstorm with hail (96, 99) drawn as rain",
         },
     )

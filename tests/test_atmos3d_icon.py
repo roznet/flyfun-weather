@@ -7,6 +7,8 @@ cached file, written under the exact cache names the build plans.
 
 from __future__ import annotations
 
+import json
+
 import shutil
 from datetime import timedelta
 from types import SimpleNamespace
@@ -145,6 +147,11 @@ def icon_cache(tmp_path_factory):
     return data, run
 
 
+# A session whose HEAD says DWD serves the run; no GET is ever made.
+_DWD_UP = SimpleNamespace(head=lambda url, timeout: SimpleNamespace(status_code=200))
+_DWD_DOWN = SimpleNamespace(head=lambda url, timeout: SimpleNamespace(status_code=404))
+
+
 @pytest.fixture(scope="module")
 def icon_built(icon_cache, tmp_path_factory):
     mp = pytest.MonkeyPatch()
@@ -155,7 +162,7 @@ def icon_built(icon_cache, tmp_path_factory):
     r = build_run(
         model="icon", init=INIT, output_dir=out, hewson_dir=hewson, hours=_HOURS,
         workers=1, now=INIT + timedelta(hours=8), icon_data_dir=data,
-        session=SimpleNamespace(),  # every file is cached: no request is made
+        session=_DWD_UP,  # every file is cached: only the publication HEAD
     )
     mp.undo()
     return r, out
@@ -336,6 +343,44 @@ def test_icon_needs_the_native_feed(icon_cache, tmp_path, monkeypatch):
     assert r.skipped_reason == "no-complete-run"
 
 
+def test_a_pinned_init_dwd_does_not_serve_is_skipped(icon_cache, tmp_path, monkeypatch):
+    monkeypatch.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    data, _ = icon_cache
+    r = build_run(model="icon", init=INIT, output_dir=tmp_path, hours=_HOURS, workers=1,
+                  icon_data_dir=data, session=_DWD_DOWN)
+    assert r.skipped_reason == "no-complete-run"
+
+
+def test_icon_manifest_counts_missing_files_and_steps_name_them(icon_built):
+    _, out = icon_built
+    manifest = json.loads((run_dir(INIT, out, "icon") / MANIFEST_NAME).read_text())
+    assert manifest["files_missing"] == 0
+    header, _ = decode_step((run_dir(INIT, out, "icon") / step_name(3)).read_bytes())
+    assert header["provenance"]["missing"] == []
+
+
+def test_a_missing_optional_input_is_named_in_the_step(icon_cache, tmp_path, monkeypatch):
+    from weatherbrief.tasks import standalone_grib
+
+    monkeypatch.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    data, _ = icon_cache
+    local = tmp_path / "data"
+    shutil.copytree(data, local)
+    gone = icon_mod.plan_run(INIT, _HOURS, local)
+    (gone.cache_dir / gone.files[3][("sfc", "ww", None)][1]).unlink()
+    monkeypatch.setattr(standalone_grib, "_icon_native_grid_ready", lambda *a: True)
+    monkeypatch.setattr(standalone_grib, "_download_icon_files", lambda *a: 0)
+    r = build_run(model="icon", init=INIT, output_dir=tmp_path / "out",
+                  hewson_dir=tmp_path / "h", hours=_HOURS, workers=1,
+                  icon_data_dir=local, session=_DWD_UP, now=INIT + timedelta(hours=8))
+    assert not r.failed
+    out = run_dir(INIT, tmp_path / "out", "icon")
+    assert json.loads((out / MANIFEST_NAME).read_text())["files_missing"] == 1
+    header, arrays = decode_step((out / step_name(3)).read_bytes())
+    assert header["provenance"]["missing"] == ["sfc_ww"]
+    assert np.isnan(arrays["ptype"]).all()
+
+
 def test_unknown_model_is_refused(tmp_path):
     with pytest.raises(ValueError):
         build_run(model="gfs", output_dir=tmp_path)
@@ -358,7 +403,7 @@ def test_missing_files_are_downloaded_then_a_gap_fails_the_run(icon_cache, tmp_p
     )
     r = build_run(model="icon", init=INIT, output_dir=tmp_path / "out",
                   hewson_dir=tmp_path / "h", hours=_HOURS, workers=1,
-                  icon_data_dir=local, session=SimpleNamespace(), now=INIT + timedelta(hours=8))
+                  icon_data_dir=local, session=_DWD_UP, now=INIT + timedelta(hours=8))
     assert [name for _url, name in asked] == [pmsl.name]
     assert "/p/PMSL/r/2026-12-12T00:00/s/PT003H00M.grib2" in asked[0][0]
     assert set(r.failed) == {3}

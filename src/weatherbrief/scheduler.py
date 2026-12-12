@@ -2788,7 +2788,7 @@ async def run_atmos3d_ingest_loop(app_state) -> None:
                 if result.ingested or result.rejected:
                     logger.info(
                         "atmos3d inbox: ingested %s, rejected %s, purged %d",
-                        result.ingested, [p.name for p in result.rejected], result.purged,
+                        result.ingested, [f"{p.parent.name}/{p.name}" for p in result.rejected], result.purged,
                     )
             else:
                 from weatherbrief.atmos3d.frame import MODELS
