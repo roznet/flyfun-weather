@@ -191,6 +191,25 @@ struct NowMapTests {
         #expect(vm.chips.contains { $0.name == "METAR" && $0.isWarning })
     }
 
+    @Test func aFailedRefreshKeepsTheLastMetars() async {
+        let repo = MockBriefingRepository()
+        let data = Data(Self.payloadJSON.utf8)
+        repo.nowMapHandler = { try HistoricalMapResponse.decode(from: data) }
+        let vm = NowMapViewModel(repository: repo, deepLink: NowMapDeepLink(layers: NowLayerSet([.airports])),
+                                 defaults: makeDefaults(#function))
+        await vm.refresh()
+        repo.nowMapHandler = { throw URLError(.notConnectedToInternet) }
+        await vm.refresh()
+        #expect(vm.airportsError != nil)
+        #expect(vm.mapPayload?.airports.map(\.icao) == ["LSGG"])
+    }
+
+    @Test func aDegenerateRegionGivesAFiniteZoom() {
+        let region = MKCoordinateRegion(center: .init(latitude: 46, longitude: 6),
+                                        span: .init(latitudeDelta: .nan, longitudeDelta: .nan))
+        #expect((1...18).contains(NowMapRules.viewport(for: region).zoom))
+    }
+
     @Test func aPanRefetchesLightningForTheNewViewportOnly() async throws {
         let repo = MockBriefingRepository()
         repo.observedFlashesHandler = { _ in

@@ -119,9 +119,10 @@ nonisolated enum NowMapRules {
     /// `ForecastMapViewModel.region(for:)` (zoom 5 = the Europe span, each step halves it).
     static func viewport(for region: MKCoordinateRegion) -> MapViewport {
         let ratio = ForecastMapViewModel.europeRegion.span.longitudeDelta / max(region.span.longitudeDelta, 0.0001)
-        let zoom = Int((5 + log2(ratio)).rounded())
-        return MapViewport(lat: region.center.latitude, lon: region.center.longitude,
-                           zoom: min(18, max(1, zoom)))
+        // Clamp before the Int conversion: a degenerate region gives NaN or ±inf, which traps.
+        let raw = 5 + log2(ratio)
+        let zoom = raw.isFinite ? Int(min(18, max(1, raw.rounded()))) : 5
+        return MapViewport(lat: region.center.latitude, lon: region.center.longitude, zoom: zoom)
     }
 
     // MARK: Lightning box

@@ -81,7 +81,9 @@ final class NowMapViewModel {
     /// calling task is cancelled: the mode left the screen or the app went to
     /// the background. A 30-s tick keeps the age chips moving in between.
     func run() async {
-        if lastRefresh.map({ clock().timeIntervalSince($0) >= NowMapRules.showRefreshSeconds }) ?? true {
+        // A failed METAR load is retried on appearing, whatever its age.
+        if airportsError != nil
+            || lastRefresh.map({ clock().timeIntervalSince($0) >= NowMapRules.showRefreshSeconds }) ?? true {
             await refresh()
         }
         Task { await imagery.loadLegendsIfNeeded() }
@@ -89,7 +91,10 @@ final class NowMapViewModel {
             try? await Task.sleep(for: .seconds(30))
             guard !Task.isCancelled else { return }
             now = clock()
-            let interval = TimeInterval(NowMapRules.refreshInterval.components.seconds)
+            // After a failed METAR load, retry every minute rather than in 5.
+            let interval = airportsError == nil
+                ? TimeInterval(NowMapRules.refreshInterval.components.seconds)
+                : NowMapRules.showRefreshSeconds
             if lastRefresh.map({ now.timeIntervalSince($0) >= interval }) ?? true {
                 await refresh()
             }
@@ -99,6 +104,10 @@ final class NowMapViewModel {
     /// Everything, in the order a pilot looks: airports and tiles, then the
     /// cells (paired with the radar frame just drawn) and lightning. One at a
     /// time: the button, the tick and an appearance can all ask.
+    ///
+    /// The work runs in its own task on purpose: it is shared by every caller,
+    /// so one caller being cancelled (the mode leaving the screen) does not
+    /// cancel it; it finishes and leaves consistent state for the next appearance.
     func refresh() async {
         if let refreshTask { return await refreshTask.value }
         let task = Task { [weak self] in
@@ -152,7 +161,7 @@ final class NowMapViewModel {
         } catch {
             if Task.isCancelled || (error as? APIError)?.isCancellation == true { return }
             Self.logger.warning("now map failed: \(error.localizedDescription)")
-            payload = nil
+            // Keep the last good METARs on screen; the chip says the refresh failed.
             airportsError = error.localizedDescription
         }
         rebuildMapPayload()

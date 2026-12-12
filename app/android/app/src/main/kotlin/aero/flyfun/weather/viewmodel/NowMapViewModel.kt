@@ -18,14 +18,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * State for the map's **Now** mode (#1074), port of iOS `NowMapViewModel` and the web "Now" tab
@@ -85,7 +85,7 @@ class NowMapViewModel(
     private var viewport: LatLonBox = LatLonBox(south = 37.0, west = -3.0, north = 59.0, east = 23.0)
     private var lastRefreshMs: Long? = null
     private var pendingOpenIcao: String? = null
-    private val refreshMutex = Mutex()
+    private var refreshJob: Deferred<Unit>? = null
     private var panJob: Job? = null
 
     // ---- Lifecycle ----
@@ -96,13 +96,19 @@ class NowMapViewModel(
      * age chips moving in between.
      */
     suspend fun run(): Nothing {
-        if (lastRefreshMs.let { it == null || clock() - it >= NowMapRules.SHOW_REFRESH_MS }) refresh()
+        // A failed METAR load is retried on appearing, whatever its age.
+        if (airportsFailed() || lastRefreshMs.let { it == null || clock() - it >= NowMapRules.SHOW_REFRESH_MS }) refresh()
         while (true) {
             delay(TICK_MS)
             _nowMs.value = clock()
-            if (lastRefreshMs.let { it == null || clock() - it >= NowMapRules.REFRESH_INTERVAL_MS }) refresh()
+            // After a failed METAR load, retry every minute rather than in 5.
+            val interval = if (airportsFailed()) NowMapRules.SHOW_REFRESH_MS else NowMapRules.REFRESH_INTERVAL_MS
+            if (lastRefreshMs.let { it == null || clock() - it >= interval }) refresh()
         }
     }
+
+    /** A real fetch failed (not the demo build, which never has METARs). */
+    private fun airportsFailed(): Boolean = _airportsError.value.let { it != null && it != MAPS_DEMO_UNAVAILABLE }
 
     /** The Refresh button. */
     fun refreshNow() {
@@ -111,26 +117,28 @@ class NowMapViewModel(
 
     /**
      * Everything, in the order a pilot looks: airports and tiles, then the cells (paired with the
-     * radar frame just drawn) and lightning. One at a time: a second ask waits for the first.
+     * radar frame just drawn) and lightning. One at a time: a second ask joins the one in flight.
+     * The work runs in [scope], shared by every caller, so one caller being cancelled does not
+     * cancel it (same as iOS).
      */
     suspend fun refresh() {
-        if (refreshMutex.isLocked) {
-            refreshMutex.withLock { }
-            return
-        }
-        refreshMutex.withLock {
-            _isRefreshing.value = true
-            try {
-                lastRefreshMs = clock()
-                _nowMs.value = clock()
-                refreshAirports()
-                refreshTiles()
-                refreshCells()
-                refreshFlashes()
-                _nowMs.value = clock()
-            } finally {
-                _isRefreshing.value = false
-            }
+        // Check-and-set without a suspension point: callers on the main thread can't both start one.
+        val job = refreshJob?.takeIf { it.isActive } ?: scope.async { doRefresh() }.also { refreshJob = it }
+        job.await()
+    }
+
+    private suspend fun doRefresh() {
+        _isRefreshing.value = true
+        try {
+            lastRefreshMs = clock()
+            _nowMs.value = clock()
+            refreshAirports()
+            refreshTiles()
+            refreshCells()
+            refreshFlashes()
+            _nowMs.value = clock()
+        } finally {
+            _isRefreshing.value = false
         }
     }
 
@@ -161,9 +169,10 @@ class NowMapViewModel(
         target.layers?.let { _layers.value = it }
         target.view?.let { _focusRequest.value = MapFocusRequest.at(it) }
         pendingOpenIcao = target.airport
-        // Opened from a link: everything is due, whatever the last refresh.
+        // Opened from a link: everything is due now, for the linked layers.
         lastRefreshMs = null
         if (_payload.value?.airports?.any { it.icao == target.airport } == true) openPendingAirport()
+        refreshNow()
     }
 
     // ---- Airports ----
@@ -171,7 +180,9 @@ class NowMapViewModel(
     private suspend fun refreshAirports() {
         val client = api
         if (isMockModeProvider() || client == null) {
+            _payload.value = null
             _airportsError.value = MAPS_DEMO_UNAVAILABLE
+            rebuildMapPayload()
             return
         }
         try {
@@ -180,11 +191,13 @@ class NowMapViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _payload.value = null
+            // Keep the last good METARs on screen; the chip says the refresh failed.
             _airportsError.value = e.message ?: "The METARs didn't load."
         }
         rebuildMapPayload()
         openPendingAirport()
+        // A linked airport absent from a loaded payload is dropped, as on iOS.
+        if (_payload.value != null) pendingOpenIcao = null
     }
 
     private fun openPendingAirport() {

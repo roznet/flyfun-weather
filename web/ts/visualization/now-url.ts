@@ -6,7 +6,11 @@
  * means the viewer's saved set, else the defaults. The key is elided only when
  * the set equals `DEFAULT_NOW_LAYERS`, so a sender with custom layers always
  * carries them. (A sender on the defaults sends no key, so a viewer with a
- * custom saved set sees their own: the price of keeping a bare URL bare.) */
+ * custom saved set sees their own: the price of keeping a bare URL bare.)
+ *
+ * SYNC: hand-ported to the phones (#1074): iOS `Views/ForecastMap/NowMapRules.swift`,
+ * Android `model/rules/NowMapRules.kt`. A change to `now.*` keys, the layer codec
+ * or `now.view` goes to both. */
 
 import { mapViewField } from '../utils/map-view';
 import type { Codec, UrlValues } from '../utils/url-state';
