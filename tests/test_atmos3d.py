@@ -675,8 +675,10 @@ def test_frame_matches_the_hewson_steps():
 
 def test_process_pool_build_matches_inline(ecmwf_run, built, tmp_path):
     _, out = built
-    r = build_run(output_dir=tmp_path, ecmwf_dir=ecmwf_run, hours=_HOURS, workers=2,
-                  use_open_data=False, now=INIT + timedelta(hours=8))
+    # An empty Hewson dir like `built`: the default would read DATA_DIR, which
+    # on a dev box can hold a real snapshot for INIT and give real fronts.
+    r = build_run(output_dir=tmp_path, ecmwf_dir=ecmwf_run, hewson_dir=tmp_path / "hewson",
+                  hours=_HOURS, workers=2, use_open_data=False, now=INIT + timedelta(hours=8))
     assert r.written == len(_HOURS) and not r.failed
     for h in _HOURS:
         a, _ = decode_step((run_dir(INIT, out) / step_name(h)).read_bytes())
@@ -688,6 +690,12 @@ def test_process_pool_build_matches_inline(ecmwf_run, built, tmp_path):
     ["f000.a3d"],                                   # entry is not an object
     [{"hour": 0, "file": "f000.a3d", "bytes": "many"}],
     [{"hour": "x", "file": "f000.a3d"}],
+    [{"hour": True, "file": "f001.a3d"}],          # bool is not an hour
+    [{"hour": 0.0, "file": "f000.a3d"}],
+    [{"hour": 0, "file": "f000.a3d", "bytes": 1.5}],
+    [{"hour": 999, "file": "f999.a3d"}],             # past the API bound
+    [{"hour": 0, "file": "f000.a3d"}, {"hour": 0, "file": "f000.a3d"}],
+    [{"hour": 3 * i, "file": f"f{3 * i:03d}.a3d"} for i in range(129)],  # too many
     "nope",
 ])
 def test_malformed_manifest_rejects_the_run_without_blocking_others(built, tmp_path, bad_steps):

@@ -98,10 +98,15 @@ raw and gzip size per step. Caddy gzips on the wire.
 - **Inbox hardening** (audit 12-M13/M14): sizes checked before reading
   (step ≤ 4 MB, manifest ≤ 256 KB), symlinks refused, every step parsed and
   matched to the manifest's init and step; a step not there yet waits, a bad
-  one rejects the run (memory skip set, cleared on restart).
+  one rejects the run (memory skip set keyed on the manifest mtime, so a
+  node rebuild is looked at again; cleared on restart). A manifest is capped
+  at 128 steps, hours 0–384, JSON integers only.
 
 ## Gotchas
 
+- A served run never changes: ingest skips any init whose manifest is already
+  on the serving box, so a node `--force` rebuild of a served init is not
+  shipped. That is what makes the `immutable` cache on `/api/atmos3d/step` safe.
 - The open-data path is `…/<YYYYMMDD>/<HH>z/ifs/0p25/oper/…` for 00/12Z,
   `scda` for 06/18Z (which only reach 90 h: those steps fall back).
 - `hcct` and `cbh` are not in every cell: "no cloud" is a bitmap-missing NaN.

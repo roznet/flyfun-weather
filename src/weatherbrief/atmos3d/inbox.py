@@ -48,6 +48,10 @@ INBOX_ENV = "ATMOS3D_INBOX_DIR"
 DEFAULT_INBOX = "/app/atmos3d_inbox"
 MAX_STEP_BYTES = 4 * 1024 * 1024
 MAX_MANIFEST_BYTES = 256 * 1024
+# A run is 40 steps (0–117 h every 3 h); the bounds leave room for a longer
+# run without letting a manifest make validate_run read thousands of files.
+MAX_MANIFEST_STEPS = 128
+MAX_STEP_HOUR = 384  # the /api/atmos3d/step bound
 _INIT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
@@ -103,18 +107,31 @@ def _manifest_steps(manifest: dict, init: str) -> list[tuple[int, str, int | Non
     steps = manifest.get("steps")
     if not isinstance(steps, list) or not steps:
         raise RunValidationError(f"{init}: manifest lists no steps")
+    if len(steps) > MAX_MANIFEST_STEPS:
+        raise RunValidationError(f"{init}: manifest lists {len(steps)} steps > {MAX_MANIFEST_STEPS}")
+
+    def _int(value) -> int:
+        # JSON ints only: no bool (an int subclass), float or numeric string.
+        if type(value) is not int:
+            raise TypeError(f"{value!r} is not an integer")
+        return value
+
     out = []
+    seen: set[int] = set()
     for entry in steps:
         try:
             if not isinstance(entry, dict):
                 raise TypeError("not an object")
-            hour = int(entry["hour"])
+            hour = _int(entry["hour"])
             size = entry.get("bytes")
-            size = None if size is None else int(size)
+            size = None if size is None else _int(size)
         except (KeyError, TypeError, ValueError) as exc:
             raise RunValidationError(f"{init}: bad step entry {entry!r}") from exc
+        if not 0 <= hour <= MAX_STEP_HOUR or hour in seen:
+            raise RunValidationError(f"{init}: step hour {hour} out of range or repeated")
+        seen.add(hour)
         name = step_name(hour)
-        if hour < 0 or entry.get("file") != name:
+        if entry.get("file") != name:
             raise RunValidationError(f"{init}: step {hour} names {entry.get('file')!r}")
         out.append((hour, name, size))
     return out

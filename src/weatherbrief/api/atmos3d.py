@@ -6,12 +6,14 @@
         → the ``fHHH.a3d`` bytes of one step (application/octet-stream)
 
 Same auth as the Synoptic tab (``hewson_map._synoptic_auth``). A run is
-immutable once its manifest exists, so steps are cached ``private, immutable``.
+immutable once its manifest exists (ingest never replaces a run that has one),
+so steps are cached ``private, immutable`` and streamed from disk.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 
 from weatherbrief.api.hewson_map import _synoptic_auth
 from weatherbrief.atmos3d import frame
@@ -69,8 +71,8 @@ def get_step(
         raise HTTPException(
             status_code=404, detail=f"No 3D step for {model} {init_to_iso_z(dt)} +{hour} h",
         )
-    return Response(
-        content=path.read_bytes(),
+    return FileResponse(
+        path,
         media_type="application/octet-stream",
         headers={"Cache-Control": "private, max-age=86400, immutable"},
     )
