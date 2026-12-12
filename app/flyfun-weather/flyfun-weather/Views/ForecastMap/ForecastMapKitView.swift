@@ -30,6 +30,22 @@ struct ForecastMapKitView: UIViewRepresentable {
     /// The user panned/zoomed the map (freezes cold-open recentring).
     let onUserInteraction: () -> Void
 
+    // MARK: Observed layers (#1074, the Now mode; empty on Forecast and Past)
+
+    /// Radar / satellite tiles, already resolved by `ObservedMapImagery.compose`.
+    var observedLayers: [ObservedMapImagery.TileLayerSpec] = []
+    var observedTileFetcher: (@Sendable (String) async throws -> Data)? = nil
+    /// The radar-cell overlay to draw, and its identity (request path).
+    var cellsDisplay: CellDisplay? = nil
+    var cellsDisplayKey: String? = nil
+    /// Draw the rain areas (≥20 dBZ) with the cores, as the web Now tab's Rain toggle.
+    var cellsShowRain = false
+    /// Lightning bolts, already faded; the overlay is replaced when the revision moves.
+    var lightningFlashes: [ObservedLightning.DrawableFlash] = []
+    var lightningRevision = -1
+    /// The visible region after every pan or zoom (lightning follows the viewport).
+    var onRegionChange: ((MKCoordinateRegion) -> Void)? = nil
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> MKMapView {
@@ -40,6 +56,8 @@ struct ForecastMapKitView: UIViewRepresentable {
         map.showsCompass = true
         map.register(AirportMarkerView.self,
                      forAnnotationViewWithReuseIdentifier: AirportMarkerView.reuseID)
+        map.register(CellMarkerView.self,
+                     forAnnotationViewWithReuseIdentifier: CellMarkerView.reuseID)
         map.setRegion(initialRegion, animated: false)
         context.coordinator.map = map
         context.coordinator.currentDiameter = Coordinator.diameter(for: map)
@@ -64,6 +82,15 @@ struct ForecastMapKitView: UIViewRepresentable {
         /// ~619 markers even when nothing colour-affecting changed.
         private var appliedColorKey: ColorKey?
         var currentDiameter: CGFloat = 14
+        /// Observed layers (#1074): what is on the map, so an update only touches what changed.
+        private var liveTiles: [String: ObservedTileOverlay] = [:]
+        private var appliedMuted = false
+        private var renderedCellsKey: String?
+        private var lightningOverlay: LightningOverlay?
+        private var renderedLightningRevision: Int?
+        /// A new radar frame is drawn over the old one, which goes after this
+        /// (as the route map), so a swap never flashes an empty sky.
+        static let frameSwapDelay: Duration = .seconds(4)
 
         /// The inputs `configure` reads — a recolour is only needed when one changes.
         private struct ColorKey: Equatable {
@@ -93,6 +120,11 @@ struct ForecastMapKitView: UIViewRepresentable {
                 appliedColorKey = colorKey
                 recolorVisible(on: map)
             }
+
+            updateBaseMap(on: map)
+            updateObservedTiles(on: map)
+            updateCells(on: map)
+            updateLightning(on: map)
 
             if let focus = parent.focusRequest, focus != appliedFocus {
                 appliedFocus = focus
@@ -143,6 +175,120 @@ struct ForecastMapKitView: UIViewRepresentable {
                        diameter: currentDiameter, bringToFront: isSelected)
         }
 
+        // MARK: Observed layers (#1074)
+        //
+        // The briefing route map's rules (`RouteMapKitView`), without its route
+        // and corridor box: tiles at `.aboveRoads` (satellite under radar), cell
+        // outlines and arrows then lightning at `.aboveLabels`. Airport markers
+        // are annotations, so they stay on top of all of it.
+
+        /// A quiet base map under the imagery (web parity). Forecast and Past
+        /// never draw imagery, so they keep the configuration `makeUIView` set.
+        private func updateBaseMap(on map: MKMapView) {
+            let muted = !parent.observedLayers.isEmpty
+            guard muted != appliedMuted else { return }
+            appliedMuted = muted
+            let configuration = MKStandardMapConfiguration(emphasisStyle: muted ? .muted : .default)
+            configuration.pointOfInterestFilter = .excludingAll
+            map.preferredConfiguration = configuration
+        }
+
+        /// Keep overlays whose frame is still wanted (updating opacity), add new
+        /// ones in stacking order, retire the rest after `frameSwapDelay`.
+        private func updateObservedTiles(on map: MKMapView) {
+            let wanted = parent.observedTileFetcher == nil ? [] : parent.observedLayers
+            let wantedKeys = Set(wanted.map(\.key))
+            var added: [ObservedTileOverlay] = []
+            for spec in wanted {
+                if let existing = liveTiles[spec.key] {
+                    let opacity = CGFloat(spec.opacity)
+                    if existing.opacity != opacity {
+                        existing.opacity = opacity
+                        map.renderer(for: existing)?.alpha = opacity
+                    }
+                    continue
+                }
+                guard let fetch = parent.observedTileFetcher else { continue }
+                let overlay = ObservedTileOverlay(spec: spec, fetch: fetch)
+                if let predecessor = liveTiles.values.first(where: {
+                    $0.spec.source == spec.source && !wantedKeys.contains($0.spec.key)
+                }) {
+                    map.insertOverlay(overlay, above: predecessor)
+                } else if !spec.isUnderlay,
+                          let underlay = (Array(liveTiles.values) + added).last(where: { $0.spec.isUnderlay }) {
+                    map.insertOverlay(overlay, above: underlay)
+                } else {
+                    map.insertOverlay(overlay, at: 0, level: .aboveRoads)
+                }
+                added.append(overlay)
+                liveTiles[spec.key] = overlay
+            }
+            for (key, overlay) in liveTiles where !wantedKeys.contains(key) {
+                liveTiles.removeValue(forKey: key)
+                if added.contains(where: { $0.spec.source == overlay.spec.source }) {
+                    Task { @MainActor [weak map] in
+                        try? await Task.sleep(for: Self.frameSwapDelay)
+                        map?.removeOverlay(overlay)
+                    }
+                } else {
+                    map.removeOverlay(overlay)
+                }
+            }
+        }
+
+        /// Rebuild the cell layers when the overlay (or the rain toggle) changes.
+        private func updateCells(on map: MKMapView) {
+            let key = parent.cellsDisplay == nil ? nil
+                : "\(parent.cellsDisplayKey ?? "")|rain=\(parent.cellsShowRain)"
+            guard key != renderedCellsKey else { return }
+            renderedCellsKey = key
+            map.removeOverlays(map.overlays.filter { $0 is CellOutlineOverlay || $0 is CellArrowOverlay })
+            map.removeAnnotations(map.annotations.filter { $0 is CellAnnotation })
+            guard let display = parent.cellsDisplay else { return }
+            let showRain = parent.cellsShowRain
+            // Outlines first: rain areas under the cores, core35 under core41.
+            for tier in (showRain ? ["rain20"] : []) + ["core35", "core41"] {
+                for line in display.outlines?[tier] ?? [] {
+                    let coords = line.compactMap { p in
+                        p.count == 2 ? CLLocationCoordinate2D(latitude: p[0], longitude: p[1]) : nil
+                    }
+                    guard coords.count >= 2 else { continue }
+                    let overlay = CellOutlineOverlay(coordinates: coords, count: coords.count)
+                    overlay.tier = tier
+                    addBelowLightning(overlay, on: map)
+                }
+            }
+            let drawn = display.cells.filter { $0.isCore || (showRain && $0.tier == "rain20") }
+            // Arrows for cores only: a frontal band's centroid motion is not a useful "where will it be".
+            for cell in drawn where cell.isCore {
+                guard let end = CellsOverlay.arrowEnd(cell) else { continue }
+                let coords = [CLLocationCoordinate2D(latitude: cell.lat, longitude: cell.lon), end]
+                addBelowLightning(CellArrowOverlay(coordinates: coords, count: 2), on: map)
+            }
+            map.addAnnotations(drawn.map(CellAnnotation.init))
+        }
+
+        private func addBelowLightning(_ overlay: MKOverlay, on map: MKMapView) {
+            if let lightningOverlay {
+                map.insertOverlay(overlay, below: lightningOverlay)
+            } else {
+                map.addOverlay(overlay, level: .aboveLabels)
+            }
+        }
+
+        /// Replace the bolt overlay when the flashes (or their fade) change.
+        private func updateLightning(on map: MKMapView) {
+            let revision = parent.lightningFlashes.isEmpty ? nil : parent.lightningRevision
+            guard revision != renderedLightningRevision else { return }
+            renderedLightningRevision = revision
+            if let old = lightningOverlay { map.removeOverlay(old) }
+            lightningOverlay = nil
+            guard revision != nil else { return }
+            let overlay = LightningOverlay(flashes: parent.lightningFlashes)
+            lightningOverlay = overlay
+            map.addOverlay(overlay, level: .aboveLabels)
+        }
+
         // MARK: Camera
 
         private func apply(focus: ForecastMapViewModel.FocusRequest, on map: MKMapView) {
@@ -168,7 +314,39 @@ struct ForecastMapKitView: UIViewRepresentable {
 // the (non-isolated) delegate protocol through an inferred isolated conformance
 // (same pattern as `FlightTrackingService`'s `CLLocationManagerDelegate`).
 extension ForecastMapKitView.Coordinator: MKMapViewDelegate {
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let tiles = overlay as? ObservedTileOverlay {
+            let r = MKTileOverlayRenderer(tileOverlay: tiles)
+            r.alpha = tiles.opacity
+            return r
+        }
+        if let outline = overlay as? CellOutlineOverlay {
+            let style = CellsOverlay.outlineStyle(outline.tier)
+            let r = MKPolylineRenderer(polyline: outline)
+            r.strokeColor = style.color.withAlphaComponent(0.95)
+            r.lineWidth = style.width
+            if outline.tier == "rain20" { r.lineDashPattern = [3, 3] }
+            return r
+        }
+        if let arrow = overlay as? CellArrowOverlay {
+            let r = CellArrowRenderer(polyline: arrow)
+            r.strokeColor = CellsOverlay.arrowColor
+            r.lineWidth = 2.5
+            r.lineCap = .round
+            return r
+        }
+        if let lightning = overlay as? LightningOverlay {
+            return LightningRenderer(overlay: lightning)
+        }
+        return MKOverlayRenderer(overlay: overlay)
+    }
+
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if let cell = annotation as? CellAnnotation {
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: CellMarkerView.reuseID, for: cell)
+            (view as? CellMarkerView)?.configure(cell.cell)
+            return view
+        }
         guard let a = annotation as? ForecastAnnotation else { return nil }  // user location → default
         guard let view = mapView.dequeueReusableAnnotationView(
             withIdentifier: AirportMarkerView.reuseID, for: a) as? AirportMarkerView else { return nil }
@@ -206,6 +384,7 @@ extension ForecastMapKitView.Coordinator: MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+        parent.onRegionChange?(mapView.region)
         let d = Self.diameter(for: mapView)
         guard d != currentDiameter else { return }
         currentDiameter = d

@@ -51,10 +51,12 @@ import kotlin.math.hypot
 
 /**
  * Outlines (core35 under core41), then the 30-min motion arrows, then a trend-coloured marker
- * per core. Rain areas are not drawn on the route map (web/iOS parity).
+ * per core. Rain areas are not drawn on the route map (web/iOS parity); the Now mode draws them,
+ * dashed and underneath, when [showRain] (#1074).
  */
-fun DrawScope.drawCellsOverlayOnMap(display: CellDisplay, projection: SlippyMapProjection) {
-    for (tier in CellsOverlayRules.OUTLINE_TIERS) {
+fun DrawScope.drawCellsOverlayOnMap(display: CellDisplay, projection: SlippyMapProjection, showRain: Boolean = false) {
+    val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
+    for (tier in CellsOverlayRules.outlineTiers(showRain)) {
         val (argb, widthDp) = CellsOverlayRules.outlineStyle(tier)
         val color = Color(argb).copy(alpha = 0.95f)
         CellsOverlayRules.outlines(display, tier).forEach { line ->
@@ -63,10 +65,14 @@ fun DrawScope.drawCellsOverlayOnMap(display: CellDisplay, projection: SlippyMapP
                 val p = projection.latLonToScreen(lat, lon)
                 if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
             }
-            drawPath(path, color, style = Stroke(width = widthDp.dp.toPx(), join = StrokeJoin.Round))
+            drawPath(
+                path,
+                color,
+                style = Stroke(width = widthDp.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (tier == "rain20") dash else null),
+            )
         }
     }
-    val cores = CellsOverlayRules.drawnCells(display)
+    val cores = CellsOverlayRules.drawnCells(display, showRain)
     val arrowColor = Color(CellsOverlayRules.ARROW_ARGB)
     cores.forEach { cell ->
         val end = CellsOverlayRules.arrowEnd(cell) ?: return@forEach
@@ -134,9 +140,15 @@ fun DrawScope.drawLightningOnMap(
 }
 
 /** The drawn core nearest [tap] within [thresholdPx], for the measurements card. */
-fun hitCell(display: CellDisplay?, tap: Offset, projection: SlippyMapProjection, thresholdPx: Float): DisplayCell? {
+fun hitCell(
+    display: CellDisplay?,
+    tap: Offset,
+    projection: SlippyMapProjection,
+    thresholdPx: Float,
+    showRain: Boolean = false,
+): DisplayCell? {
     display ?: return null
-    return CellsOverlayRules.drawnCells(display)
+    return CellsOverlayRules.drawnCells(display, showRain)
         .map { it to projection.latLonToScreen(it.lat, it.lon) }
         .minByOrNull { (_, s) -> hypot(s.x - tap.x, s.y - tap.y) }
         ?.takeIf { (_, s) -> hypot(s.x - tap.x, s.y - tap.y) <= thresholdPx }
@@ -197,6 +209,10 @@ fun ObservedLayersDetailsDialog(
     showsCells: Boolean,
     showsLightning: Boolean,
     onDismiss: () -> Unit,
+    /** Where the flashes were asked for: the route's corridor box, or the area on screen (Now mode). */
+    lightningArea: String = "in the corridor box",
+    /** The Now mode's rain areas (#1074) are drawn with the cells. */
+    showsRain: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -220,7 +236,7 @@ fun ObservedLayersDetailsDialog(
                         Text(ObservedLightningRules.LEGEND, style = MaterialTheme.typography.labelSmall)
                     }
                     DetailsFootnote(
-                        "Satellite total lightning (in-cloud and cloud-to-ground) in the corridor box, each flash at its own time.",
+                        "Satellite total lightning (in-cloud and cloud-to-ground) $lightningArea, each flash at its own time.",
                     )
                 }
                 if (showsCells) {
@@ -228,7 +244,8 @@ fun ObservedLayersDetailsDialog(
                     CellsLegend()
                     DetailsFootnote(
                         "Markers are coloured by trend; the magenta arrow points to where a core would be in 30 min if its " +
-                            "motion continued. Tap a marker for its measurements. " + CellsOverlayRules.CAVEAT,
+                            "motion continued. Tap a marker for its measurements. " +
+                            (if (showsRain) "Dashed grey outlines are rain areas (≥20 dBZ). " else "") + CellsOverlayRules.CAVEAT,
                     )
                 }
             }

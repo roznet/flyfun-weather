@@ -143,6 +143,9 @@ protocol BriefingRepository: Sendable {
     func historicalMap(at: Date, lead: Int) async throws -> HistoricalMapResponse
     /// What the historical pickers can offer: date range, time step, leads.
     func historicalRange() async throws -> HistoricalRangeResponse
+    /// The latest METAR per watchlist airport now (`/maps/now`), the map's Now
+    /// mode (#1074). The historical payload's shape, unsnapped. Online-only.
+    func nowMap() async throws -> HistoricalMapResponse
     // Observed map imagery (#654) — online-only, never cached to disk: the route
     // map asks for it only while it is on screen.
     /// Frames a tiled layer can draw (`opera_dbzh`, `opera_rate`, `satellite_ir`), newest first.
@@ -504,6 +507,16 @@ final class OnlineBriefingRepository: BriefingRepository {
 
     func historicalRange() async throws -> HistoricalRangeResponse {
         try await client.request("/api/maps/historical/range")
+    }
+
+    func nowMap() async throws -> HistoricalMapResponse {
+        // Plain decoder, like `historicalMap`: the same airport shape.
+        let data = try await client.requestDataURL("/api/maps/now")
+        do {
+            return try HistoricalMapResponse.decode(from: data)
+        } catch {
+            throw APIError.decodingError(error)
+        }
     }
 
     func observedFrames(source: String) async throws -> ObservedFramesResponse {

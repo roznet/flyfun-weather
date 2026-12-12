@@ -3,6 +3,7 @@ package aero.flyfun.weather
 import aero.flyfun.weather.model.MapViewport
 import aero.flyfun.weather.model.NavigationTarget
 import aero.flyfun.weather.model.UniversalLinkRouter
+import aero.flyfun.weather.model.rules.NowLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -114,7 +115,7 @@ class UniversalLinkRouterTest {
     @Test
     fun `maps link to a web-only tab lands on the forecast map at that tab's view`() {
         val target = UniversalLinkRouter.navigationTarget(
-            "https://weather.flyfun.aero/maps.html?tab=now&now.view=45.00,6.00,8&fc.view=50.00,2.00,5"
+            "https://weather.flyfun.aero/maps.html?tab=synoptic&syn.view=45.00,6.00,8&fc.view=50.00,2.00,5"
         )
         assertEquals(NavigationTarget.ForecastMap(view = MapViewport(lat = 45.0, lon = 6.0, zoom = 8)), target)
         // A malformed or out-of-range view is dropped, not guessed
@@ -125,6 +126,31 @@ class UniversalLinkRouterTest {
         assertEquals(
             NavigationTarget.ForecastMap(),
             UniversalLinkRouter.navigationTarget("https://weather.flyfun.aero/maps.html?fc.view=gramet"),
+        )
+    }
+
+    @Test
+    fun `maps now link opens the now mode with its layers view and airport`() {
+        val target = UniversalLinkRouter.navigationTarget(
+            "https://weather.flyfun.aero/maps.html?tab=now&now.view=45.00,6.00,8&now.layers=radar,lightning&now.apt=LFLL"
+        )
+        assertEquals(
+            NavigationTarget.NowMap(
+                layers = setOf(NowLayer.RADAR, NowLayer.LIGHTNING),
+                view = MapViewport(lat = 45.0, lon = 6.0, zoom = 8),
+                airport = "LFLL",
+            ),
+            target,
+        )
+        // A bare now link keeps the pilot's layers (null) and position
+        assertEquals(
+            NavigationTarget.NowMap(layers = null, view = null, airport = null),
+            UniversalLinkRouter.navigationTarget("https://weather.flyfun.aero/maps.html?tab=now"),
+        )
+        // "none" is every layer off, not "no key"
+        assertEquals(
+            NavigationTarget.NowMap(layers = emptySet(), view = null, airport = null),
+            UniversalLinkRouter.navigationTarget("https://weather.flyfun.aero/maps.html?tab=now&now.layers=none"),
         )
     }
 

@@ -20,4 +20,7 @@ interface MapsApi {
     suspend fun getHistoricalRange(): HistoricalRangeResponse
 
     suspend fun getHistoricalMap(at: String, lead: Int): HistoricalMapResponse
+
+    /** The latest METAR per watchlist airport now (`/maps/now`, the Now mode #1074): the historical shape, unsnapped. */
+    suspend fun getNowMap(): HistoricalMapResponse
 }

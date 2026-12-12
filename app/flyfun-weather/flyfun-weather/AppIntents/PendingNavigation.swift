@@ -19,6 +19,9 @@ nonisolated enum PendingNavigation: Equatable, Sendable {
     /// Open the historical map (#629), optionally in a shared `hist.*` state
     /// (`/maps.html?tab=historical&hist.date=…`).
     case historicalMap(HistoricalMapDeepLink)
+    /// Open the map's Now mode (#1074), optionally in a shared `now.*` state
+    /// (`/maps.html?tab=now&now.view=…&now.layers=…`).
+    case nowMap(NowMapDeepLink)
     /// Open a shared flight by its share code (`/s/{code}`) as a preview with a
     /// Subscribe banner (#446). The flight isn't in `/api/flights` until the
     /// viewer subscribes, so the UI resolves the code via the by-share endpoint.
@@ -189,6 +192,7 @@ struct PendingNavigationStore {
         case .briefingObserved(let id): "briefingObserved:\(id)"
         case .forecastMap(let dl): "forecastMap:" + encodeMap(dl)
         case .historicalMap(let dl): "historicalMap:" + encodeHistorical(dl)
+        case .nowMap(let dl): "nowMap:" + encodeNow(dl)
         case .share(let code): "share:\(code)"
         case .trip(let id): "trip:\(id)"
         case .tripShare(let code): "tripShare:\(code)"
@@ -210,6 +214,9 @@ struct PendingNavigationStore {
         }
         if raw.hasPrefix("historicalMap:") {
             return .historicalMap(decodeHistorical(String(raw.dropFirst("historicalMap:".count))))
+        }
+        if raw.hasPrefix("nowMap:") {
+            return .nowMap(decodeNow(String(raw.dropFirst("nowMap:".count))))
         }
         if raw.hasPrefix("share:") {
             let code = String(raw.dropFirst("share:".count))
@@ -249,6 +256,35 @@ struct PendingNavigationStore {
         if let a = dl.airport { parts.append("apt=\(a)") }
         if let v = dl.view { parts.append("view=\(v.token)") }
         return parts.joined(separator: "&")
+    }
+
+    /// Layers always spelled out (or `none`): a linked default set must stay a
+    /// linked set, so it still beats the pilot's saved one.
+    private static func encodeNow(_ dl: NowMapDeepLink) -> String {
+        var parts: [String] = []
+        if let layers = dl.layers {
+            let on = NowLayer.allCases.filter { layers[$0] }.map(\.rawValue)
+            parts.append("layers=" + (on.isEmpty ? NowMapRules.noneToken : on.joined(separator: ",")))
+        }
+        if let v = dl.view { parts.append("view=\(v.token)") }
+        if let a = dl.airport { parts.append("apt=\(a)") }
+        return parts.joined(separator: "&")
+    }
+
+    private static func decodeNow(_ query: String) -> NowMapDeepLink {
+        var dl = NowMapDeepLink()
+        for pair in query.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            guard kv.count == 2 else { continue }
+            let value = String(kv[1])
+            switch String(kv[0]) {
+            case "layers": dl.layers = NowMapRules.decode(value)
+            case "view": dl.view = MapViewport(token: value)
+            case "apt": dl.airport = value
+            default: break
+            }
+        }
+        return dl
     }
 
     private static func decodeHistorical(_ query: String) -> HistoricalMapDeepLink {
