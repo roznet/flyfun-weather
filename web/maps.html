@@ -432,6 +432,7 @@
 
     /* Synoptic Forecast tab */
     .synoptic-controls input[type="range"] { vertical-align: middle; }
+    .synoptic-controls.mode-3d .syn-2d-only { display: none !important; }
     .synoptic-controls .range-with-value {
       display: inline-flex; align-items: center; gap: 0.4rem;
     }
@@ -643,20 +644,25 @@
         charts — treat the overlays as indicative, not definitive.
       </div>
       <div class="maps-controls synoptic-controls" id="controls-synoptic">
+        <label title="2D: the Hewson fields on a map. 3D: the forecast atmosphere (ECMWF) as a rotatable scene.">View</label>
+        <div class="btn-group" id="syn-mode-picker">
+          <button class="btn-toggle active" data-mode="2d">2D</button>
+          <button class="btn-toggle" data-mode="3d">3D</button>
+        </div>
         <label>Model</label>
         <!-- Buttons populated from /api/hewson-map/manifest at first tab show -->
         <div class="btn-group" id="syn-model-picker"></div>
         <label>Init</label>
         <select id="syn-init-picker"></select>
-        <label>Level</label>
+        <label class="syn-2d-only">Level</label>
         <!-- Hardcoded buttons; disabled per-snapshot based on the manifest's "levels" array -->
-        <div class="btn-group" id="syn-level-picker">
+        <div class="btn-group syn-2d-only" id="syn-level-picker">
           <button class="btn-toggle" data-level="925">925 hPa<br><span style="font-size:0.7em;opacity:0.7">2,500 ft</span></button>
           <button class="btn-toggle active" data-level="850">850 hPa<br><span style="font-size:0.7em;opacity:0.7">5,000 ft</span></button>
           <button class="btn-toggle" data-level="700">700 hPa<br><span style="font-size:0.7em;opacity:0.7">10,000 ft</span></button>
         </div>
-        <label>Field</label>
-        <select id="syn-metric-picker">
+        <label class="syn-2d-only">Field</label>
+        <select id="syn-metric-picker" class="syn-2d-only">
           <optgroup label="Air-mass character">
             <option value="theta_e">θe — equivalent potential T</option>
           </optgroup>
@@ -670,9 +676,9 @@
             <option value="tendency">∂θe/∂t — local tendency</option>
           </optgroup>
         </select>
-        <button class="synoptic-info-btn" id="syn-info-btn" title="What does this field mean?">i</button>
-        <label>Scale</label>
-        <div class="btn-group" id="syn-scale-picker" title="Default = advisory thresholds. Storm = wider range so extreme events stand out.">
+        <button class="synoptic-info-btn syn-2d-only" id="syn-info-btn" title="What does this field mean?">i</button>
+        <label class="syn-2d-only">Scale</label>
+        <div class="btn-group syn-2d-only" id="syn-scale-picker" title="Default = advisory thresholds. Storm = wider range so extreme events stand out.">
           <button class="btn-toggle active" data-scale="default">Default</button>
           <button class="btn-toggle" data-scale="storm">Storm</button>
         </div>
@@ -682,13 +688,13 @@
           <span class="range-value" id="syn-hour-value">+0 h</span>
         </span>
         <span class="forecast-datetime" id="syn-valid-datetime"></span>
-        <label>Opacity</label>
-        <span class="range-with-value">
+        <label class="syn-2d-only">Opacity</label>
+        <span class="range-with-value syn-2d-only">
           <input type="range" id="syn-opacity-slider" min="0" max="100" value="20" style="width:120px">
           <span class="range-value" id="syn-opacity-value">20%</span>
         </span>
-        <label title="Overlay gate-detected TFP=0 front axes. Pick a gate preset to compare against the raw field / official charts.">Fronts</label>
-        <select id="syn-fronts-picker" title="Overlay gate-detected front axes (calibration)">
+        <label class="syn-2d-only" title="Overlay gate-detected TFP=0 front axes. Pick a gate preset to compare against the raw field / official charts.">Fronts</label>
+        <select id="syn-fronts-picker" class="syn-2d-only" title="Overlay gate-detected front axes (calibration)">
           <option value="off">Off</option>
           <option value="default" selected>default gate</option>
           <option value="default-gap75">default + 75 km gaps</option>
@@ -696,14 +702,16 @@
           <option value="sensitive">sensitive gate</option>
           <option value="gradient-only">gradient-only gate</option>
         </select>
-        <label title="Render the overlay on top of a surface-analysis / front chart instead of the map tiles. The Hewson grid and front axes are re-projected to line up with the chart.">Base</label>
-        <div class="btn-group" id="syn-basemap-picker" title="Underlying basemap for the synoptic overlay">
+        <label class="syn-2d-only" title="Render the overlay on top of a surface-analysis / front chart instead of the map tiles. The Hewson grid and front axes are re-projected to line up with the chart.">Base</label>
+        <div class="btn-group syn-2d-only" id="syn-basemap-picker" title="Underlying basemap for the synoptic overlay">
           <button class="btn-toggle active" data-base="osm">Map</button>
         </div>
       </div>
 
       <div class="map-wrapper">
         <div id="map-container-synoptic" style="width:100%; height:calc(100vh - 280px); min-height:400px; border-radius:8px; border:1px solid var(--border); overflow:hidden; position:relative;"></div>
+        <!-- 3D view (#1072): filled by the lazy dist/atmos3d.js chunk when the View switch says 3D. -->
+        <div id="syn3d-container" hidden style="width:100%; height:calc(100vh - 280px); min-height:440px; border-radius:8px; border:1px solid var(--border); overflow:hidden; position:relative;"></div>
       </div>
       <div class="map-info" id="map-info-synoptic"></div>
       <div class="map-info" id="syn-basemap-info"></div>

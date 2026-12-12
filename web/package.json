@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "npm run build:flights && npm run build:flight && npm run build:trip && npm run build:briefing && npm run build:settings && npm run build:admin && npm run build:help && npm run build:user-costs && npm run build:cost-summary && npm run build:donate && npm run build:verification && npm run build:maps && npm run build:eval && npm run build:embed",
+    "build": "npm run build:flights && npm run build:flight && npm run build:trip && npm run build:briefing && npm run build:settings && npm run build:admin && npm run build:help && npm run build:user-costs && npm run build:cost-summary && npm run build:donate && npm run build:verification && npm run build:maps && npm run build:atmos3d && npm run build:eval && npm run build:embed",
     "build:embed": "npx esbuild ts/embed-main.ts --bundle --outfile=dist/embed.js --minify --sourcemap --target=es2020",
     "build:eval": "npx esbuild ts/eval/eval-main.ts --bundle --outfile=dist/eval.js --minify --sourcemap --target=es2020",
     "build:flights": "npx esbuild ts/flights-main.ts --bundle --outfile=dist/flights.js --minify --sourcemap --target=es2020",
@@ -18,7 +18,8 @@
     "build:donate": "npx esbuild ts/donate-main.ts --bundle --outfile=dist/donate.js --minify --sourcemap --target=es2020",
     "build:verification": "npx esbuild ts/verification-main.ts --bundle --outfile=dist/verification.js --minify --sourcemap --target=es2020",
     "build:maps": "npx esbuild ts/maps-main.ts --bundle --outfile=dist/maps.js --minify --sourcemap --target=es2020",
-    "dev": "npm run dev:flights & npm run dev:flight & npm run dev:trip & npm run dev:briefing & npm run dev:settings & npm run dev:admin & npm run dev:help & npm run dev:user-costs & npm run dev:cost-summary & npm run dev:donate & npm run dev:verification & npm run dev:maps & npm run dev:eval & npm run dev:embed",
+    "build:atmos3d": "npx esbuild ts/visualization/atmos3d/view.ts --bundle --format=esm --outfile=dist/atmos3d.js --minify --sourcemap --target=es2020",
+    "dev": "npm run dev:flights & npm run dev:flight & npm run dev:trip & npm run dev:briefing & npm run dev:settings & npm run dev:admin & npm run dev:help & npm run dev:user-costs & npm run dev:cost-summary & npm run dev:donate & npm run dev:verification & npm run dev:maps & npm run dev:atmos3d & npm run dev:eval & npm run dev:embed",
     "dev:embed": "npx esbuild ts/embed-main.ts --bundle --outfile=dist/embed.js --sourcemap --target=es2020 --watch=forever",
     "dev:eval": "npx esbuild ts/eval/eval-main.ts --bundle --outfile=dist/eval.js --sourcemap --target=es2020 --watch=forever",
     "dev:flights": "npx esbuild ts/flights-main.ts --bundle --outfile=dist/flights.js --sourcemap --target=es2020 --watch=forever",
@@ -33,6 +34,7 @@
     "dev:donate": "npx esbuild ts/donate-main.ts --bundle --outfile=dist/donate.js --sourcemap --target=es2020 --watch=forever",
     "dev:verification": "npx esbuild ts/verification-main.ts --bundle --outfile=dist/verification.js --sourcemap --target=es2020 --watch=forever",
     "dev:maps": "npx esbuild ts/maps-main.ts --bundle --outfile=dist/maps.js --sourcemap --target=es2020 --watch=forever",
+    "dev:atmos3d": "npx esbuild ts/visualization/atmos3d/view.ts --bundle --format=esm --outfile=dist/atmos3d.js --sourcemap --target=es2020 --watch=forever",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui"
@@ -40,11 +42,13 @@
   "dependencies": {
     "driver.js": "^1.4.0",
     "leaflet": "^1.9.4",
+    "three": "0.187.0",
     "zustand": "^5.0.11"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@types/leaflet": "^1.9.21",
+    "@types/three": "0.187.0",
     "esbuild": "^0.28.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.5"

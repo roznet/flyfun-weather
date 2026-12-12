@@ -6,11 +6,21 @@
  * clamped to the run), keeping the other params. Empty `syn.init` = newest.
  *
  * The basemap (OSM / DWD / Met Office chart) is not linked: chart sources
- * depend on the viewer's access, and `syn.view` records the OSM view only. */
+ * depend on the viewer's access, and `syn.view` records the OSM view only.
+ *
+ * 3D view (#1072): `syn.mode` picks 2D or 3D (`syn.view` was already the 2D
+ * map position); `syn.l3d` holds layer overrides of the 3D defaults
+ * ("precip,-fronts"), then wind level (0 = off), cloud threshold and vertical
+ * factor. The 3D camera is not linked. */
 
 import type { ColorScale, HewsonMetric } from './hewson-colormaps';
 import { mapViewField } from '../utils/map-view';
 import type { UrlValues } from '../utils/url-state';
+import {
+  CLOUD_CHOICES, DEFAULT_CLOUD_MIN, DEFAULT_VEX, DEFAULT_WIND, VEX_CHOICES, WIND_CHOICES,
+} from './atmos3d/state';
+
+export type SynopticMode = '2d' | '3d';
 
 export const SYNOPTIC_METRICS: readonly HewsonMetric[] = [
   'theta_e', 'gradient', 'neg_laplacian', 'tfp', 'advection', 'tendency',
@@ -30,6 +40,11 @@ export const SYNOPTIC_URL_SCHEMA = {
   'syn.scale':   { default: 'default' as ColorScale, values: ['default', 'storm'] as readonly ColorScale[] },
   'syn.fronts':  { default: 'default', values: SYNOPTIC_FRONT_GATES },
   'syn.view':    mapViewField(),
+  'syn.mode':    { default: '2d' as SynopticMode, values: ['2d', '3d'] as readonly SynopticMode[] },
+  'syn.l3d':     { default: '' },
+  'syn.wind3d':  { default: DEFAULT_WIND, values: WIND_CHOICES },
+  'syn.cloud3d': { default: DEFAULT_CLOUD_MIN, values: CLOUD_CHOICES },
+  'syn.vex':     { default: DEFAULT_VEX, values: VEX_CHOICES },
 };
 
 export type SynopticUrlValues = UrlValues<typeof SYNOPTIC_URL_SCHEMA>;

@@ -29,12 +29,15 @@ import { HistoricalTab } from './visualization/historical-tab';
 import { FORECAST_URL_SCHEMA, forecastDayIsoDate, resolveLinkedDate, type LinkedDateFallback } from './visualization/forecast-url';
 import { HISTORICAL_URL_SCHEMA, type HistoricalUrlValues } from './visualization/historical-url';
 import { NOW_URL_SCHEMA, type NowUrlValues } from './visualization/now-url';
-import { SYNOPTIC_URL_SCHEMA, type SynopticUrlValues } from './visualization/synoptic-url';
+import { SYNOPTIC_URL_SCHEMA, type SynopticMode, type SynopticUrlValues } from './visualization/synoptic-url';
+import {
+  formatLayerOverrides, parseLayerOverrides, defaultSettings, type Scene3DSettings,
+} from './visualization/atmos3d/state';
 import { CLIMATOLOGY_URL_SCHEMA, type ClimatologyUrlValues } from './visualization/climatology-url';
 import { type HewsonMetric, type ColorScale, vRangeFor } from './visualization/hewson-colormaps';
 import { initInfoPopup, showPopupContent } from './components/info-popup';
 import { renderHewsonInfo } from './helpers/hewson-info';
-import { redirectToLogin, renderUserInfo, $ } from './utils';
+import { API_BASE, redirectToLogin, renderUserInfo, $ } from './utils';
 import { initI18n, t } from './i18n/i18n';
 import { setUnitsPreference } from './units';
 import { createUrlState, composeUrlSchemas, type UrlValues } from './utils/url-state';
@@ -76,6 +79,19 @@ let synActiveGrid: HewsonAllMetricsSlice | null = null;
 // has moved on — prevents a stale all-metrics response from poisoning the
 // hover cache after the user changed hour mid-fetch.
 let synLoadToken = 0;
+
+// 3D view (#1072). The three.js chunk (dist/atmos3d.js) is imported only on the
+// first switch to 3D, so 2D users never download it; only its types are
+// imported here (erased at build).
+type Atmos3DModule = typeof import('./visualization/atmos3d/view');
+type Atmos3DView = import('./visualization/atmos3d/view').Atmos3DView;
+const ATMOS3D_BUNDLE = '/dist/atmos3d.js';
+const ATMOS3D_BASEMAP = '/geo/atmos3d-basemap.json';
+let synMode: SynopticMode = '2d';
+let syn3d: Scene3DSettings = defaultSettings();
+let atmos3dModule: Promise<Atmos3DModule> | null = null;
+let atmos3dView: Atmos3DView | null = null;
+let syn3dScrubTimer = 0;
 
 function currentLoadKey(): string {
   return `${synModel}|${synInit}|${synLevel}|${synHour}`;
@@ -187,6 +203,11 @@ function synopticUrlValues(): SynopticUrlValues {
     'syn.scale':   synScale,
     'syn.fronts':  synFrontsGate,
     'syn.view':    synopticMap?.currentView() ?? synViewInit,
+    'syn.mode':    synMode,
+    'syn.l3d':     formatLayerOverrides(syn3d.layers),
+    'syn.wind3d':  syn3d.wind,
+    'syn.cloud3d': syn3d.cloudMin,
+    'syn.vex':     syn3d.vex,
   };
 }
 
@@ -779,6 +800,10 @@ function reconfigureHourSlider(): void {
 }
 
 async function loadSynoptic(): Promise<void> {
+  if (synMode === '3d') {
+    await show3D();
+    return;
+  }
   if (!synopticMap) return;
   const info = $('map-info-synoptic');
   if (!synInit) {
@@ -1092,6 +1117,11 @@ function updateBasemapInfo(
 }
 
 function wireSynopticControls(): void {
+  wireButtonGroup('syn-mode-picker', 'mode', (v) => {
+    setSynopticMode(v === '3d' ? '3d' : '2d');
+    syncUrl();
+  });
+
   wireButtonGroup('syn-model-picker', 'model', (v) => {
     synModel = v;
     repopulateInitPicker();
@@ -1127,6 +1157,12 @@ function wireSynopticControls(): void {
     synHour = parseInt(hourSlider.value);
     if (hourVal) hourVal.textContent = `+${synHour} h`;
     updateSynopticDatetime();
+    // 3D follows the slider while it is dragged (steps are small and cached);
+    // 2D waits for release, as before.
+    if (synMode === '3d') {
+      window.clearTimeout(syn3dScrubTimer);
+      syn3dScrubTimer = window.setTimeout(() => { void show3D(); }, 120);
+    }
   });
   hourSlider?.addEventListener('change', () => {
     synHour = parseInt(hourSlider.value);
@@ -1232,6 +1268,14 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   synScale = init['syn.scale'];
   synFrontsGate = init['syn.fronts'];
   synViewInit = init['syn.view'];
+  synMode = init['syn.mode'];
+  syn3d = {
+    layers: parseLayerOverrides(init['syn.l3d']),
+    wind: init['syn.wind3d'],
+    cloudMin: init['syn.cloud3d'],
+    vex: init['syn.vex'],
+  };
+  applySynopticModeChrome();
 
   setActive('syn-level-picker', String(synLevel), 'level');
   setActive('syn-scale-picker', synScale, 'scale');
@@ -1243,6 +1287,68 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   if (opSlider) opSlider.value = String(init['syn.opacity']);
   const opVal = $('syn-opacity-value');
   if (opVal) opVal.textContent = `${init['syn.opacity']}%`;
+}
+
+// --- Synoptic 3D view (#1072) ---
+
+/** Show/hide the 2D map, the 3D container and the 2D-only controls. */
+function applySynopticModeChrome(): void {
+  const is3d = synMode === '3d';
+  setActive('syn-mode-picker', synMode, 'mode');
+  $('controls-synoptic')?.classList.toggle('mode-3d', is3d);
+  const map2d = $('map-container-synoptic');
+  const box3d = $('syn3d-container');
+  if (map2d) map2d.hidden = is3d;
+  if (box3d) box3d.hidden = !is3d;
+  for (const id of ['map-info-synoptic', 'syn-basemap-info']) {
+    const e = $(id);
+    if (e) e.hidden = is3d;
+  }
+}
+
+function setSynopticMode(mode: SynopticMode): void {
+  if (mode === synMode) return;
+  synMode = mode;
+  applySynopticModeChrome();
+  if (mode === '3d') {
+    track(EVENTS.SYNOPTIC_3D_OPENED);
+    void show3D();
+  } else {
+    atmos3dView?.setActive(false);
+    synopticMap?.invalidateSize();
+    void loadSynoptic();
+  }
+}
+
+/** Load the 3D chunk once and mount the view in its container. */
+async function ensureAtmos3DView(): Promise<Atmos3DView | null> {
+  if (atmos3dView) return atmos3dView;
+  const box = $('syn3d-container');
+  if (!box) return null;
+  try {
+    atmos3dModule ??= import(ATMOS3D_BUNDLE) as Promise<Atmos3DModule>;
+    const mod = await atmos3dModule;
+    atmos3dView ??= mod.createAtmos3DView(box, {
+      apiBase: API_BASE,
+      basemapUrl: ATMOS3D_BASEMAP,
+      settings: syn3d,
+      onSettingsChange: (s) => { syn3d = s; syncUrl(); },
+    });
+    return atmos3dView;
+  } catch (err) {
+    atmos3dModule = null;
+    box.textContent = `The 3D view did not load (${err instanceof Error ? err.message : err}).`;
+    return null;
+  }
+}
+
+/** Draw the 3D scene for the picker's model, init and hour. */
+async function show3D(): Promise<void> {
+  if (synMode !== '3d' || currentTab !== 'synoptic') return;
+  const view = await ensureAtmos3DView();
+  if (!view || synMode !== '3d') return;
+  view.setActive(true);
+  await view.show({ model: synModel, init: synInit, hour: synHour });
 }
 
 // --- Tab switching ---
@@ -1268,6 +1374,8 @@ function switchTab(tab: Tab): void {
 
   // The "Now" tab refreshes itself every 5 min, but only while it is shown.
   if (tab !== 'now') nowTab?.hide();
+  // The 3D scene animates only while it is on screen.
+  if (tab !== 'synoptic') atmos3dView?.setActive(false);
 
   // Load data / init maps as needed
   if (tab === 'forecast') {
