@@ -2778,13 +2778,13 @@ async def run_atmos3d_ingest_loop(app_state) -> None:
     from weatherbrief.atmos3d.build import purge_old_runs
     from weatherbrief.atmos3d.inbox import ingest_inbox, inbox_dir
 
-    rejected: set[Path] = set()
+    rejected: set[tuple[Path, int]] = set()
     while True:
         try:
             inbox = inbox_dir()
             if inbox is not None:
                 result = await asyncio.to_thread(ingest_inbox, inbox, skip=rejected)
-                rejected.update(result.rejected)
+                rejected.update(result.rejected_keys)
                 if result.ingested or result.rejected:
                     logger.info(
                         "atmos3d inbox: ingested %s, rejected %s, purged %d",

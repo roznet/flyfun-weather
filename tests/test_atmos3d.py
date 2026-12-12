@@ -682,3 +682,69 @@ def test_process_pool_build_matches_inline(ecmwf_run, built, tmp_path):
         a, _ = decode_step((run_dir(INIT, out) / step_name(h)).read_bytes())
         b, _ = decode_step((run_dir(INIT, tmp_path) / step_name(h)).read_bytes())
         assert a == b
+
+
+@pytest.mark.parametrize("bad_steps", [
+    ["f000.a3d"],                                   # entry is not an object
+    [{"hour": 0, "file": "f000.a3d", "bytes": "many"}],
+    [{"hour": "x", "file": "f000.a3d"}],
+    "nope",
+])
+def test_malformed_manifest_rejects_the_run_without_blocking_others(built, tmp_path, bad_steps):
+    import shutil
+
+    inbox, src = _mirror(built, tmp_path)
+    # A second, valid run for a later init alongside the broken one.
+    later = src.parent / "2026-12-12T12:00:00Z"
+    shutil.copytree(src, later)
+    m = json.loads((src / MANIFEST_NAME).read_text())
+    m["steps"] = bad_steps
+    (src / MANIFEST_NAME).write_text(json.dumps(m))
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.rejected[0] == src
+    # The later copy carries the wrong init in its headers: rejected too, but
+    # it was looked at, i.e. the pass went on after the broken run.
+    assert later in r.rejected
+
+
+def test_manifest_that_is_not_an_object_is_rejected(built, tmp_path):
+    inbox, src = _mirror(built, tmp_path)
+    (src / MANIFEST_NAME).write_text("[1, 2]")
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.rejected == [src]
+
+
+def test_rejected_run_is_looked_at_again_when_the_node_rebuilds_it(built, tmp_path):
+    inbox, src = _mirror(built, tmp_path)
+    good = (src / step_name(3)).read_bytes()
+    (src / step_name(3)).write_bytes(good[:-100])
+    now = INIT + timedelta(hours=8)
+    r = ingest_inbox(inbox, tmp_path / "local", now=now)
+    skip = set(r.rejected_keys)
+    assert ingest_inbox(inbox, tmp_path / "local", skip=skip, now=now).rejected == []
+    # The node rebuilds: fixed step, manifest rewritten (new mtime).
+    (src / step_name(3)).write_bytes(good)
+    manifest = (src / MANIFEST_NAME).read_bytes()
+    (src / MANIFEST_NAME).unlink()
+    (src / MANIFEST_NAME).write_bytes(manifest)
+    st = os.stat(src / MANIFEST_NAME)
+    os.utime(src / MANIFEST_NAME, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    r = ingest_inbox(inbox, tmp_path / "local", skip=skip, now=now)
+    assert r.ingested == ["2026-12-12T00:00:00Z"]
+
+
+def test_failed_step_leaves_no_half_run(ecmwf_run, tmp_path, monkeypatch):
+    from weatherbrief.atmos3d import build as build_mod
+
+    real = build_mod.build_step
+
+    def flaky(job):
+        if job.hour == 3:
+            raise RuntimeError("boom")
+        return real(job)
+
+    monkeypatch.setattr(build_mod, "build_step", flaky)
+    r = build_run(output_dir=tmp_path, ecmwf_dir=ecmwf_run, hours=_HOURS, workers=1,
+                  use_open_data=False, now=INIT)
+    assert set(r.failed) == {3}
+    assert list(run_dir(INIT, tmp_path).iterdir()) == []

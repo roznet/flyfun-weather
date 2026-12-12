@@ -323,6 +323,9 @@ def build_run(
         result.purged = purge_old_runs(output_dir, retention_hours, now=now)
         return result
     out.mkdir(parents=True, exist_ok=True)
+    # A forced rebuild drops the old manifest first, so a mirror taken mid-way
+    # never pairs a valid manifest with a mix of old and new steps.
+    (out / MANIFEST_NAME).unlink(missing_ok=True)
 
     fronts, fronts_status, hewson_name = _load_fronts(run.init, hours, hewson_dir)
     a1_hours = sorted(run.a1)
@@ -360,8 +363,12 @@ def build_run(
         if workers > 1:
             pool.shutdown()
     if result.failed:
-        # No manifest: an incomplete run is never served or shipped.
+        # No manifest: an incomplete run is never served or shipped. Its steps
+        # are removed too, so the node's mirror does not carry a half run;
+        # the next `build` (the CLI exits 1) rebuilds it from scratch.
         logger.error("atmos3d: %d steps failed, no manifest: %s", len(result.failed), result.failed)
+        for step in steps:
+            (out / step["file"]).unlink(missing_ok=True)
     else:
         manifest = {
             "format": FORMAT_VERSION,
