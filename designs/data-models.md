@@ -222,7 +222,7 @@ A saved briefing target — route + departure time specifics. ID is `{route_name
 
 ```python
 Flight(
-    id="egtk_lsgs-2026-02-21-a1b2c3",
+    id="egtk_lsgs-2026-02-21-3f9c0a7d51e2b846",  # route-date-random hex (older flights: 4-hex suffix)
     user_id="dev-user-001",
     route_name="egtk_lsgs",
     waypoints=["EGTK", "LFPB", "LSGS"],  # ICAO codes

@@ -126,12 +126,12 @@ A naive N-leg fan-out **fails outright**, not merely impolitely:
 
 | Constant | Value | Effect on a 3-leg fan-out |
 |---|---|---|
-| `_RefreshRegistry.MAX_PER_USER` | 2 | leg 3 refused with `UserQueueLimitError` |
+| `_RefreshRegistry.MAX_PER_USER` | 1 | leg 2 refused with `UserQueueLimitError` |
 | `_RefreshRegistry.MAX_QUEUE_DEPTH` | 5 | global cap across all users |
 | `_refresh_executor` | `max_workers=2` | **two refresh slots for the whole process** |
 
 So `api/trip_refresh.py` admits exactly **one leg at a time** and submits the
-next only when the previous finishes. That never approaches `MAX_PER_USER`,
+next only when the previous finishes. That stays within `MAX_PER_USER`,
 always leaves one of the two executor slots free (a trip refresh costs its owner
 latency, never anyone else's turn), makes "leg 2 of 3" the natural progress
 readout, and keeps every leg an ordinary durable job that the existing

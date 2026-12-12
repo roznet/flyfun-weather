@@ -1276,6 +1276,12 @@ def ensure_highlight(
         # #706 item 6: 34 of a flight day's 311 attempts came after the planned
         # arrival, about "ahead" cells already abeam in the past.
         return HighlightOutcome("skipped", reason="after arrival")
+
+    from weatherbrief.api.limits import llm_budget_exhausted
+
+    if llm_budget_exhausted():
+        # Service-wide daily budget reached: the glance keeps its headline.
+        return HighlightOutcome("skipped", reason="daily LLM budget reached")
     if retimed_from:
         # Not gated: the gate state stored with the new highlight is the
         # baseline from here on, as for any generation.

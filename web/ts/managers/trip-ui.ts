@@ -124,6 +124,11 @@ export function renderAiSummary(ai: TripAiSummary | null): void {
     body.innerHTML = `<p class="muted">${escapeHtml(t('trips.aiDisabled'))}</p>`;
     return;
   }
+  if (ai?.unavailable_reason === 'limit_reached') {
+    section.style.display = '';
+    body.innerHTML = `<p class="muted">${escapeHtml(t('trips.aiLimitReached'))}</p>`;
+    return;
+  }
   section.style.display = 'none';
 }
 

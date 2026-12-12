@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+import secrets
 from collections import Counter
 from datetime import date as date_t, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
@@ -332,30 +333,62 @@ def _rejected_waypoints_message(rejected: list[RejectedWaypoint]) -> str:
     return "; ".join(parts) if parts else "Route could not be resolved"
 
 
-def _compute_flight_id(
+#: Longest route slug kept in a new flight ID. The ID is also a directory
+#: name under ``packs/`` and a 256-char column, so an unbounded route name
+#: (it can be derived from a long waypoint list) must not reach it whole.
+FLIGHT_ID_ROUTE_MAX = 64
+
+#: Random bytes in a new flight ID's suffix (hex-encoded: twice as many chars).
+FLIGHT_ID_SUFFIX_BYTES = 8
+
+
+def _new_flight_id(*, route_name: str, departure_time: datetime) -> str:
+    """Build the ID for a new flight: ``{route}-{YYYY-MM-DD}-{16 hex}``.
+
+    The suffix is random, so an ID says nothing about the flight beyond its
+    route and date. IDs minted before this used a 4-hex parameter hash; they
+    are stored as-is and keep resolving, nothing parses the suffix.
+    Duplicates are detected by :func:`_find_same_flight`, not by the ID.
+    """
+    route = safe_path_component(route_name)[:FLIGHT_ID_ROUTE_MAX].rstrip("._-") or "flight"
+    suffix = secrets.token_hex(FLIGHT_ID_SUFFIX_BYTES)
+    return f"{route}-{departure_time.strftime('%Y-%m-%d')}-{suffix}"
+
+
+def _find_same_flight(
+    db: Session,
     *,
+    user_id: str,
     route_name: str,
     departure_time: datetime,
     cruise_altitude_ft: int,
     flight_ceiling_ft: int,
     flight_duration_hours: float,
-    user_id: str,
-) -> str:
-    """Build the canonical flight ID. Same params → same ID; collisions are rejected by the create endpoint."""
-    params_hash = hashlib.sha256(
-        json.dumps(
-            {
-                "time": departure_time.strftime("%H:%M"),
-                "alt": cruise_altitude_ft,
-                "ceil": flight_ceiling_ft,
-                "dur": flight_duration_hours,
-                "user": user_id,
-            },
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()[:4]
-    target_date_str = departure_time.strftime("%Y-%m-%d")
-    return f"{safe_path_component(route_name)}-{target_date_str}-{params_hash}"
+    exclude_id: str | None = None,
+) -> str | None:
+    """The ID of the caller's flight with these exact parameters, if any.
+
+    Same identity the old hashed ID encoded: route name, departure to the
+    minute, altitude, ceiling, duration, owner. Create answers 409 on a match
+    (the apps word it as "you already have a flight on that date for this
+    route"), and move refuses to land on one.
+    """
+    from weatherbrief.db.models import FlightRow
+
+    minute = ensure_utc(departure_time).replace(second=0, microsecond=0)
+    q = db.query(FlightRow.id).filter(
+        FlightRow.user_id == user_id,
+        FlightRow.route_name == route_name,
+        FlightRow.departure_time >= minute,
+        FlightRow.departure_time < minute + timedelta(minutes=1),
+        FlightRow.cruise_altitude_ft == cruise_altitude_ft,
+        FlightRow.flight_ceiling_ft == flight_ceiling_ft,
+        FlightRow.flight_duration_hours == flight_duration_hours,
+    )
+    if exclude_id is not None:
+        q = q.filter(FlightRow.id != exclude_id)
+    row = q.first()
+    return row[0] if row else None
 
 
 def _is_admin_or_dev(request: Request, db: Session) -> bool:
@@ -1018,24 +1051,34 @@ def create_flight(
     )
     flight_duration_hours = req.flight_duration_hours if req.flight_duration_hours is not None else 0.0
 
-    flight_id = _compute_flight_id(
+    # Same route, departure minute, altitude, ceiling and duration as one of
+    # the caller's flights: refuse, as when the ID was derived from them.
+    existing_id = _find_same_flight(
+        db,
+        user_id=user_id,
         route_name=route_name,
         departure_time=departure_time,
         cruise_altitude_ft=cruise_altitude_ft,
         flight_ceiling_ft=flight_ceiling_ft,
         flight_duration_hours=flight_duration_hours,
-        user_id=user_id,
     )
-
-    # Check if already exists
-    try:
-        load_flight(db, flight_id)
+    if existing_id is not None:
         raise HTTPException(
             status_code=409,
-            detail=f"Flight '{flight_id}' already exists",
+            detail=f"Flight '{existing_id}' already exists",
         )
-    except KeyError:
-        pass
+
+    from weatherbrief.api import limits
+
+    limits.check_flight_create(db, user_id, departure_time)
+    trip_id = _validated_trip_id(db, req.trip_id, user_id)
+    if trip_id is not None and departure_time >= datetime.now(timezone.utc):
+        trip_row = load_trip_row(db, trip_id, user_id)
+        if trip_row is not None and trip_row.auto_refresh:
+            # Joining an auto-refreshing trip makes the new flight one too.
+            limits.check_auto_refresh(db, user_id, new_flights=1)
+
+    flight_id = _new_flight_id(route_name=route_name, departure_time=departure_time)
 
     # Stamp the parser version only when we actually have a raw_route.
     # No raw_route → no derivation happened on the server → no version
@@ -1065,7 +1108,7 @@ def create_flight(
         raw_route=raw_route,
         parser_version=parser_version,
         flexibility=req.flexibility,
-        trip_id=_validated_trip_id(db, req.trip_id, user_id),
+        trip_id=trip_id,
         created_at=datetime.now(tz=timezone.utc),
     )
 
@@ -1708,29 +1751,43 @@ def move_flight(
         if req.waypoints is not None
         else source.route_name
     )
-    new_id = _compute_flight_id(
+    same_minute = ensure_utc(new_departure_time).replace(second=0, microsecond=0) == (
+        ensure_utc(source.departure_time).replace(second=0, microsecond=0)
+    )
+    if (
+        same_minute
+        and new_route_name == source.route_name
+        and new_alt == source.cruise_altitude_ft
+        and new_ceil == source.flight_ceiling_ft
+        and new_dur == source.flight_duration_hours
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Move requires at least one structural change (date, origin/dest, altitude, ceiling, duration).",
+        )
+    # Reject if the moved flight would duplicate another of the caller's flights.
+    clash = _find_same_flight(
+        db,
+        user_id=user_id,
         route_name=new_route_name,
         departure_time=new_departure_time,
         cruise_altitude_ft=new_alt,
         flight_ceiling_ft=new_ceil,
         flight_duration_hours=new_dur,
-        user_id=user_id,
+        exclude_id=flight_id,
     )
-
-    if new_id == flight_id:
-        raise HTTPException(
-            status_code=422,
-            detail="Move requires at least one structural change (date, origin/dest, altitude, ceiling, duration).",
-        )
-    # Reject if new ID collides with a different existing flight.
-    try:
-        load_flight(db, new_id)
+    if clash is not None:
         raise HTTPException(
             status_code=409,
-            detail=f"A flight with ID '{new_id}' already exists.",
+            detail=f"A flight with ID '{clash}' already exists.",
         )
-    except KeyError:
-        pass
+    # Moving a past flight to an upcoming date adds an upcoming flight.
+    now_utc = datetime.now(timezone.utc)
+    if ensure_utc(source.departure_time) < now_utc <= ensure_utc(new_departure_time):
+        from weatherbrief.api import limits
+
+        limits.check_future_flight_slot(db, user_id)
+    new_id = _new_flight_id(route_name=new_route_name, departure_time=new_departure_time)
 
     # raw_route on the moved flight:
     #   raw_route in body                     → store + stamp parser version
@@ -2127,6 +2184,10 @@ def update_auto_refresh(
     """Update auto-refresh settings for a flight."""
     row = _load_owned_row(db, flight_id, user_id)
     was_enabled = row.auto_refresh
+    if req.auto_refresh and not was_enabled:
+        from weatherbrief.api import limits
+
+        limits.check_auto_refresh(db, user_id, limits.upcoming_flight_ids(db, [flight_id]))
     row.auto_refresh = req.auto_refresh
     row.auto_refresh_hour = req.auto_refresh_hour
     if req.auto_refresh and not was_enabled:
@@ -2485,10 +2546,31 @@ def _load_flight_or_404(db: Session, flight_id: str, *, viewer_id: str | None = 
     try:
         flight = load_flight(db, flight_id)
     except KeyError:
-        raise HTTPException(status_code=404, detail=f"Flight '{flight_id}' not found")
-    if flight.private and viewer_id is not None and flight.user_id != viewer_id:
+        flight = None
+    visible = flight is not None and not (
+        flight.private and viewer_id is not None and flight.user_id != viewer_id
+    )
+    if viewer_id is not None:
+        # Viewer lookups that miss are counted per user; past the limit, any
+        # flight the viewer does not own answers 429 until the window clears.
+        from weatherbrief.api.throttle import flight_lookup_miss_limiter
+
+        if not visible:
+            if flight_lookup_miss_limiter.exhausted(viewer_id):
+                raise _lookup_limited()
+            flight_lookup_miss_limiter.record(viewer_id)
+        elif flight.user_id != viewer_id and flight_lookup_miss_limiter.exhausted(viewer_id):
+            raise _lookup_limited()
+    if not visible:
         raise HTTPException(status_code=404, detail=f"Flight '{flight_id}' not found")
     return flight
+
+
+def _lookup_limited() -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail="Too many requests for flights that could not be found. Try again in an hour.",
+    )
 
 
 def _load_owned_flight(db: Session, flight_id: str, user_id: str) -> Flight:

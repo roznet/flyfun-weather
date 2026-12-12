@@ -1293,6 +1293,7 @@
   "trips.headline": "Which leg decides this trip",
   "trips.aiSummary": "AI summary",
   "trips.aiDisabled": "No AI summary: at least one leg has the AI briefing turned off.",
+  "trips.aiLimitReached": "No AI summary for now: today's AI limit has been reached. It will be generated again tomorrow (UTC).",
   "trips.refreshBtn": "Refresh trip",
   "trips.refreshManaged": "Managed by the trip",
   "trips.refreshEarliest": "The trip refreshes every leg — at the earliest leg's time.",

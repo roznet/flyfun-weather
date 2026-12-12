@@ -4,15 +4,15 @@ Why this is not a fan-out
 -------------------------
 Enqueueing N legs at once is not merely impolite to other users — it fails
 outright. ``_RefreshRegistry.try_register`` **rejects** rather than queues:
-``MAX_PER_USER = 2`` refuses the third leg with ``UserQueueLimitError``, and
+``MAX_PER_USER = 1`` refuses the second leg with ``UserQueueLimitError``, and
 ``_refresh_executor`` is a ``ThreadPoolExecutor(max_workers=2)`` for the whole
-process, so the two legs that *were* admitted would occupy every refresh slot
-on the server for the duration.
+process, so every leg after the first would be refused.
 
 So: **one leg in flight at a time**. Admit exactly one into the registry,
 submit the next only when the previous finishes. That
 
-* never approaches ``MAX_PER_USER``, so no leg is ever refused;
+* stays within ``MAX_PER_USER``, so no leg is refused unless the owner
+  already has another refresh running (that leg then reports ``busy``);
 * always leaves one of the two executor slots free, so other users interleave —
   a trip refresh costs its owner latency, never anyone else's turn;
 * makes "leg 2 of 3" the natural progress readout;
@@ -387,6 +387,15 @@ def _run_leg(trip_id: str, app_state, user_id: str, run_id: str) -> None:
             outcome = "failed"
             return
 
+        from weatherbrief.api.limits import refresh_quota_message
+
+        over_quota = refresh_quota_message(db, user_id, flight_id)
+        if over_quota is not None:
+            # Same daily quota as a single-flight refresh; the leg reports as
+            # not refreshed and the chain moves on.
+            logger.info("Trip %s: leg %s not refreshed (%s)", trip_id, flight_id, over_quota)
+            outcome = "busy"
+            return
         try:
             entry = refresh_registry.try_register(
                 flight_id, triggered_by=TRIP_TRIGGER, user_id=user_id,

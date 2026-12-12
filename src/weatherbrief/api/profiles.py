@@ -150,6 +150,10 @@ def create_profile(
     if any(p.name.lower() == name.lower() for p in existing):
         raise HTTPException(status_code=409, detail=f"Profile '{name}' already exists")
 
+    from weatherbrief.api.limits import check_profile_create
+
+    check_profile_create(db, user_id)
+
     settings = req.settings.model_dump(exclude_none=True) if req.settings else {}
     # A new profile has no template: keep only what differs from the code
     # defaults (#1059), so a later default change reaches it.
@@ -275,6 +279,10 @@ def duplicate_profile(
     existing = list_profiles(db, user_id)
     if any(p.name.lower() == name.lower() for p in existing):
         raise HTTPException(status_code=409, detail=f"Profile '{name}' already exists")
+
+    from weatherbrief.api.limits import check_profile_create
+
+    check_profile_create(db, user_id)
 
     from datetime import datetime, timezone
 

@@ -57,6 +57,30 @@ class SlidingWindowRateLimiter:
                 )
             timestamps.extend([now] * count)
 
+    def exhausted(self, key: str) -> bool:
+        """True when *key* has used its whole window, without consuming a slot."""
+        cutoff = time.monotonic() - self.window_seconds
+        with self._lock:
+            timestamps = self._hits.get(key)
+            if not timestamps:
+                return False
+            timestamps[:] = [t for t in timestamps if t > cutoff]
+            return len(timestamps) >= self.max_requests
+
+    def record(self, key: str) -> None:
+        """Consume one slot for *key* without raising."""
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            timestamps = self._hits[key]
+            timestamps[:] = [t for t in timestamps if t > cutoff]
+            timestamps.append(now)
+
+    def reset(self) -> None:
+        """Forget every key (tests)."""
+        with self._lock:
+            self._hits.clear()
+
 
 # ---------------------------------------------------------------------------
 # Concurrency semaphore — caps simultaneous heavy generations server-wide
@@ -126,3 +150,23 @@ analytics_daily_limiter = SlidingWindowRateLimiter(max_requests=20_000, window_s
 """Analytics ingest — max 20,000 *events* per 24h per IP. Batch size is folded
 into the count, so this caps row inflation regardless of how the client splits
 its batches. Generous enough that no real user will hit it."""
+
+email_burst_limiter = SlidingWindowRateLimiter(max_requests=3, window_seconds=600)
+"""Emailing a briefing to yourself — max 3 per 10 minutes per user."""
+
+email_daily_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=86400)
+"""Emailing a briefing to yourself — max 20 per 24 hours per user. A pilot
+emails the briefing before a flight, not dozens of times a day."""
+
+flight_lookup_miss_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=3600)
+"""Flight lookups that end in "not found" — max 60 per hour per user. Past it,
+lookups of flights the user does not own answer 429 until the window clears;
+their own flights keep loading. A real client only misses on a flight deleted
+under it, a handful at a time."""
+
+
+def reset_all_limiters() -> None:
+    """Clear every module-level limiter (tests share one process)."""
+    for value in list(globals().values()):
+        if isinstance(value, SlidingWindowRateLimiter):
+            value.reset()

@@ -51,7 +51,7 @@ load_env(Path(__file__).resolve().parent.parent)
 from sqlalchemy import select  # noqa: E402
 
 from flyfun_common.db import UserRow  # noqa: E402
-from weatherbrief.api.flights import _compute_flight_id  # noqa: E402
+from weatherbrief.api.flights import _find_same_flight, _new_flight_id  # noqa: E402
 from weatherbrief.db import SessionLocal, init_shared_db  # noqa: E402
 from weatherbrief.db.models import FlightRow  # noqa: E402
 from weatherbrief.models import BriefingPackMeta, Flight  # noqa: E402
@@ -156,13 +156,20 @@ def seed(
     overwrite: bool,
     dry_run: bool,
 ) -> None:
-    new_id = _compute_flight_id(
+    # An earlier copy of the same flight (same route, departure, altitude,
+    # ceiling, duration) for the demo user is what --overwrite replaces.
+    earlier_id = _find_same_flight(
+        db,
+        user_id=target_user_id,
         route_name=source_flight.route_name,
         departure_time=source_flight.departure_time,
         cruise_altitude_ft=source_flight.cruise_altitude_ft,
         flight_ceiling_ft=source_flight.flight_ceiling_ft,
         flight_duration_hours=source_flight.flight_duration_hours,
-        user_id=target_user_id,
+    )
+    new_id = earlier_id or _new_flight_id(
+        route_name=source_flight.route_name,
+        departure_time=source_flight.departure_time,
     )
     packs = source_packs if which_packs == "all" else source_packs[:1]
 

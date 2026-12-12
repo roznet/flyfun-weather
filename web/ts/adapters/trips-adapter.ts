@@ -120,6 +120,7 @@ export interface TripAiSummary {
   generated_at: string | null;
   unavailable_reason:
     | 'ai_disabled' | 'no_legs' | 'generation_failed' | 'guardrail_rejected'
+    | 'limit_reached'
     | null;
 }
 

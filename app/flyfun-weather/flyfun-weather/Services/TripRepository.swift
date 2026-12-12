@@ -47,9 +47,9 @@ protocol TripRepository: Sendable {
     /// keeps going if the app is backgrounded or killed, so the client's job is
     /// only to poll ``tripRefreshStatus(tripId:)`` for progress.
     ///
-    /// Never fan out over legs instead: `MAX_PER_USER` is 2 and the refresh
-    /// executor has two workers for the whole process, so a 3-leg client-side
-    /// fan-out is refused outright and would block other users on the way.
+    /// Never fan out over legs instead: `MAX_PER_USER` is 1 and the refresh
+    /// executor has two workers for the whole process, so a client-side
+    /// fan-out is refused from the second leg on.
     func refreshTrip(tripId: String) async throws -> TripRefreshStatus
 
     func tripRefreshStatus(tripId: String) async throws -> TripRefreshStatus

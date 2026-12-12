@@ -28,28 +28,38 @@ class TestRefreshRegistry:
         registry.unregister("flight-1")
 
     def test_per_user_limit(self, registry):
+        assert registry.MAX_PER_USER == 1
         registry.try_register("flight-1", user_id="user-a")
-        registry.try_register("flight-2", user_id="user-a")
         with pytest.raises(UserQueueLimitError) as exc_info:
-            registry.try_register("flight-3", user_id="user-a")
-        assert exc_info.value.current_count == 2
+            registry.try_register("flight-2", user_id="user-a")
+        assert exc_info.value.current_count == 1
         assert exc_info.value.limit == registry.MAX_PER_USER
 
     def test_per_user_limit_independent(self, registry):
         """Different users have independent limits."""
         registry.try_register("flight-1", user_id="user-a")
-        registry.try_register("flight-2", user_id="user-a")
         # user-b should still be able to register
-        entry = registry.try_register("flight-3", user_id="user-b")
+        entry = registry.try_register("flight-2", user_id="user-b")
         assert entry is not None
 
     def test_per_user_limit_frees_on_unregister(self, registry):
         registry.try_register("flight-1", user_id="user-a")
-        registry.try_register("flight-2", user_id="user-a")
         registry.unregister("flight-1")
         # Now user-a should be able to register again
-        entry = registry.try_register("flight-3", user_id="user-a")
+        entry = registry.try_register("flight-2", user_id="user-a")
         assert entry is not None
+
+    def test_one_user_cannot_hold_every_worker_or_fill_the_queue(self, registry):
+        """The executor has two workers; one user only ever gets one of them,
+        and their refused requests never take queue slots from others."""
+        from weatherbrief.api import packs
+
+        assert registry.MAX_PER_USER < packs._refresh_executor._max_workers
+        registry.try_register("flight-1", user_id="user-a")
+        for i in range(registry.MAX_QUEUE_DEPTH):
+            with pytest.raises(UserQueueLimitError):
+                registry.try_register(f"flight-a{i}", user_id="user-a")
+        assert registry.try_register("flight-b", user_id="user-b") is not None
 
     def test_global_queue_full(self, registry):
         for i in range(registry.MAX_QUEUE_DEPTH):
