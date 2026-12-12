@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import type { AirportDot } from './airports';
 import type { Scene3DSettings } from './state';
 import {
-  OVERVIEW, bilinear, latOf, lonOf, longestFrontNear, lowestLow, px, pz, unitsPerMetre,
-  type Orbit, type StepData,
+  FOV_DEG, OVERVIEW, R_MAX, R_MIN, bilinear, latOf, lonOf, longestFrontNear, lowestLow, orbitPosition, overheadOrbit, px, pz,
+  unitsPerMetre, viewWidthKm, type Orbit, type StepData,
 } from './step-data';
 import { BG, disposeTree, makeTextures, type BuildCtx, type Textures } from './layers/common';
 import { buildCentres, buildIsobars, buildPaper, type Basemap } from './layers/paper';
@@ -21,8 +21,12 @@ import { buildAirports, buildPrecip, buildSheet } from './layers/surfaces';
 import { WindLayer } from './layers/wind';
 
 const RELIEF_UNITS_PER_HPA = 0.7;
-const R_MIN = 20;
-const R_MAX = 600;
+/** Fog of the normal view; eased out while a camera handed over from the 2D
+ *  map is far up (#1080), so the overhead frame is not greyed out. */
+const FOG_NEAR = 380;
+const FOG_FAR = 900;
+/** How long the overhead frame holds before tilting, ms. */
+const TILT_HOLD_MS = 450;
 
 export type PresetName = 'Overview' | 'Lowest low' | 'Longest front near the view centre';
 
@@ -30,7 +34,7 @@ export class Atmos3DScene {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly cam = new THREE.PerspectiveCamera(42, 1, 1, 3000);
+  private readonly cam = new THREE.PerspectiveCamera(FOV_DEG, 1, 1, 3000);
   private readonly tex: Textures;
   private readonly wind: WindLayer;
   private readonly ro: ResizeObserver;
@@ -45,6 +49,13 @@ export class Atmos3DScene {
   private settings: Scene3DSettings;
   readonly orb: Orbit = { ...OVERVIEW };
   private goal: Orbit | null = null;
+  /** Height scale of everything drawn, 0 (flat, as the 2D map) … 1; eased to
+   *  `reliefGoal` on the 2D → 3D handover. */
+  private relief = 1;
+  private reliefGoal = 1;
+  /** The handover waits for a drawn step before it tilts. */
+  private tiltPending = false;
+  private tiltTimer = 0;
   private dirty = true;
   private running = false;
   private raf = 0;
@@ -66,7 +77,7 @@ export class Atmos3DScene {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = new THREE.Color(BG);
-    this.scene.fog = new THREE.Fog(BG, 380, 900);
+    this.scene.fog = new THREE.Fog(BG, FOG_NEAR, FOG_FAR);
     this.tex = makeTextures();
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -197,7 +208,9 @@ export class Atmos3DScene {
     add('airports', ap.group);
     this.rebuildCells();
     this.resetWind();
+    this.applyRelief();
     this.applyVisibility();
+    if (this.tiltPending) this.scheduleTilt();
   }
 
   private replaceGroup(k: string, make: () => THREE.Object3D): void {
@@ -270,10 +283,75 @@ export class Atmos3DScene {
     this.kick();
   }
 
+  /** Open straight above (lat, lon) showing `widthKm` across, flat (heights
+   *  at 0), as the 2D relief map showed it; once a step is drawn, tilt to the
+   *  usual oblique angle while heights ease in (#1080). With reduced motion,
+   *  go straight to the end state. */
+  startFromAbove(lat: number, lon: number, widthKm: number): void {
+    this.resize();
+    const top = overheadOrbit(lat, lon, widthKm, this.cam.aspect || 1);
+    window.clearTimeout(this.tiltTimer);
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      Object.assign(this.orb, top, { th: OVERVIEW.th, ph: OVERVIEW.ph });
+      this.goal = null;
+      this.tiltPending = false;
+      this.relief = this.reliefGoal = 1;
+    } else {
+      Object.assign(this.orb, top);
+      this.goal = null;
+      this.relief = this.reliefGoal = 0;
+      this.tiltPending = true;
+      if (this.root) this.scheduleTilt();
+    }
+    this.applyRelief();
+    this.kick();
+  }
+
+  private scheduleTilt(): void {
+    this.tiltPending = false;
+    window.clearTimeout(this.tiltTimer);
+    this.tiltTimer = window.setTimeout(() => this.tilt(), TILT_HOLD_MS);
+  }
+
+  private tilt(): void {
+    this.tiltTimer = 0;
+    this.tiltPending = false;
+    this.reliefGoal = 1;
+    this.fly({ ...this.orb, th: OVERVIEW.th, ph: OVERVIEW.ph });
+  }
+
+  /** The user took over mid-handover: heights come in, no tilt follows. */
+  private cancelTilt(): void {
+    if (!this.tiltPending && !this.tiltTimer && this.reliefGoal === 1) return;
+    window.clearTimeout(this.tiltTimer);
+    this.tiltTimer = 0;
+    this.tiltPending = false;
+    this.reliefGoal = 1;
+    this.kick();
+  }
+
+  /** Centre and visible width at the view target, for the 2D map to show
+   *  about the same area. */
+  view(): { lat: number; lon: number; widthKm: number } {
+    const o = this.goal ?? this.orb;
+    return { lat: latOf(o.tz), lon: lonOf(o.tx), widthKm: viewWidthKm(o.r, this.cam.aspect || 1) };
+  }
+
+  private applyRelief(): void {
+    const k = Math.max(1e-4, this.relief); // a zero scale makes a singular matrix
+    if (this.root) this.root.scale.y = k;
+    this.wind.mesh.scale.y = k;
+    const fog = this.scene.fog as THREE.Fog;
+    // Far up and flat: push the fog out with the distance; it returns as the
+    // heights come in.
+    const far = Math.max(1, this.orb.r * 2.6 * (1 - this.relief));
+    fog.near = Math.max(FOG_NEAR, far / 2);
+    fog.far = Math.max(FOG_FAR, far);
+  }
+
   private place(): void {
-    const { tx, ty, tz, r, th, ph } = this.orb;
-    this.cam.position.set(tx + r * Math.sin(ph) * Math.sin(th), ty + r * Math.cos(ph), tz + r * Math.sin(ph) * Math.cos(th));
-    this.cam.lookAt(tx, ty, tz);
+    this.cam.position.set(...orbitPosition(this.orb));
+    this.cam.lookAt(this.orb.tx, this.orb.ty, this.orb.tz);
   }
 
   // --- navigation ------------------------------------------------------------
@@ -355,6 +433,7 @@ export class Atmos3DScene {
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       cv.setPointerCapture(e.pointerId);
       this.goal = null;
+      this.cancelTilt();
       pan = e.shiftKey || e.button === 2;
       downAt = ptrs.size === 1 ? [e.clientX, e.clientY] : null;
       cv.style.cursor = 'grabbing';
@@ -466,7 +545,7 @@ export class Atmos3DScene {
   }
 
   private animating(): boolean {
-    return !!this.goal || (!!this.S && this.settings.wind > 0 && this.wind.active) || !!this.lightning();
+    return !!this.goal || this.relief !== this.reliefGoal || (!!this.S && this.settings.wind > 0 && this.wind.active) || !!this.lightning();
   }
 
   private frame(now: number): void {
@@ -481,6 +560,12 @@ export class Atmos3DScene {
         if (Math.abs(d) > 1e-3) { this.orb[k] += d * 0.08; done = false; }
       }
       if (done) this.goal = null;
+      this.dirty = true;
+    }
+    if (this.relief !== this.reliefGoal) {
+      const d = this.reliefGoal - this.relief;
+      this.relief = Math.abs(d) < 1e-3 ? this.reliefGoal : this.relief + d * 0.08;
+      this.applyRelief();
       this.dirty = true;
     }
     if (this.S && this.settings.wind > 0 && this.wind.active) {
@@ -508,6 +593,7 @@ export class Atmos3DScene {
   }
 
   dispose(): void {
+    window.clearTimeout(this.tiltTimer);
     this.stop();
     this.ro.disconnect();
     if (this.root) disposeTree(this.root, new Set());

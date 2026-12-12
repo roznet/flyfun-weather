@@ -4,6 +4,9 @@
         → complete runs on disk, newest first, each with its steps
     GET /api/atmos3d/step?model=ecmwf&init=…&hour=…
         → the ``fHHH.a3d`` bytes of one step (application/octet-stream)
+    GET /api/atmos3d/terrain?model=ecmwf
+        → the model ground of the newest run on the Europe lattice, for the 2D
+          "Model relief" basemap (#1080), ~30 KB of JSON instead of a step
 
 Same auth as the Synoptic tab (``hewson_map._synoptic_auth``). A run is
 immutable once its manifest exists (ingest never replaces a run that has one),
@@ -12,19 +15,25 @@ so steps are cached ``private, immutable`` and streamed from disk.
 
 from __future__ import annotations
 
+import base64
+import threading
+
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from weatherbrief.api.hewson_map import _synoptic_auth
 from weatherbrief.atmos3d import frame
 from weatherbrief.atmos3d.build import (
     MANIFEST_NAME,
+    parse_iso_z,
     init_to_iso_z,
     list_runs,
     resolve_output_dir,
     run_dir,
     step_name,
 )
+from weatherbrief.atmos3d.encode import A3DFormatError, decode_step
 
 router = APIRouter(prefix="/atmos3d", tags=["atmos3d"])
 
@@ -76,3 +85,65 @@ def get_step(
         media_type="application/octet-stream",
         headers={"Cache-Control": "private, max-age=86400, immutable"},
     )
+
+
+# Model ground in 25 m steps (the step file's own `zs` resolution), 255 = none.
+TERRAIN_STEP_M = 25
+TERRAIN_NODATA = 255
+_terrain_lock = threading.Lock()
+_terrain_cache: dict[tuple[str, str], dict] = {}
+
+
+def terrain_payload(model: str, init: str, step_bytes: bytes) -> dict:
+    """The ``zs`` field of one step as the 2D relief basemap reads it.
+
+    Model ground is the model's fixed orography, the same in every step and
+    run, so any step of the newest run serves. Below sea level counts as 0,
+    as the 3D colour ramp does.
+    """
+    header, arrays = decode_step(step_bytes)
+    zs = arrays.get("zs")
+    if zs is None:
+        raise A3DFormatError("step has no zs")
+    europe = header["frame"]["europe"]
+    shape = (int(europe["n_lat"]), int(europe["n_lon"]))
+    if zs.shape != shape:
+        raise A3DFormatError(f"zs shape {zs.shape} is not the Europe lattice {shape}")
+    q = np.full(shape, TERRAIN_NODATA, dtype=np.uint8)
+    ok = np.isfinite(zs)
+    q[ok] = np.clip(np.rint(np.maximum(zs[ok], 0) / TERRAIN_STEP_M), 0, TERRAIN_NODATA - 1).astype(np.uint8)
+    return {
+        "model": model,
+        "init": init,
+        "lattice": {k: europe[k] for k in ("lat0", "lon0", "dlat", "dlon", "n_lat", "n_lon")},
+        "step_m": TERRAIN_STEP_M,
+        "nodata": TERRAIN_NODATA,
+        "b64": base64.b64encode(q.tobytes()).decode("ascii"),
+    }
+
+
+@router.get("/terrain")
+def get_terrain(
+    model: str = Query(frame.MODEL),
+    _user_id: str = Depends(_synoptic_auth),
+):
+    _check_model(model)
+    runs = list_runs(model=model)
+    if not runs or not runs[0].get("steps"):
+        raise HTTPException(status_code=404, detail=f"No 3D run for {model}")
+    run = runs[0]
+    key = (model, run["init"])
+    with _terrain_lock:
+        hit = _terrain_cache.get(key)
+    if hit is None:
+        path = run_dir(parse_iso_z(run["init"]), model=model) / step_name(int(run["steps"][0]["hour"]))
+        try:
+            hit = terrain_payload(model, run["init"], path.read_bytes())
+        except (OSError, A3DFormatError, KeyError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail=f"No terrain in the {model} run {run['init']}") from exc
+        with _terrain_lock:
+            # One entry per model: the newest run replaces the last one.
+            for k in [k for k in _terrain_cache if k[0] == model]:
+                del _terrain_cache[k]
+            _terrain_cache[key] = hit
+    return JSONResponse(hit, headers={"Cache-Control": "private, max-age=86400"})

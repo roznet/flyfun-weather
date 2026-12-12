@@ -16,7 +16,12 @@ import {
   AirportProfilePanel,
   type AirportSummaryInput, type ViewMode as ApViewMode,
 } from './visualization/airport-profile-panel';
-import { SynopticMap, type ChartImage } from './visualization/synoptic-map';
+import { SynopticMap, type ChartImage, type GeoView } from './visualization/synoptic-map';
+import {
+  WIDE_FRAME, decodeTerrain, frameBounds, reliefGroundPixels, reliefGroundUrl, type ReliefTerrain, type TerrainResponse,
+} from './visualization/relief-basemap';
+import { parseBasemap, type Basemap } from './visualization/atmos3d/ground';
+import { atmos3dModel } from './visualization/atmos3d/loader';
 import {
   fetchSynopticChartsManifest, synopticChartUrl, projectionKeyFor,
   pickChartForValidTime,
@@ -97,10 +102,23 @@ function currentLoadKey(): string {
   return `${synModel}|${synInit}|${synLevel}|${synHour}`;
 }
 
-// Basemap state: 'osm' (tiles, default) or a chart source slug ('dwd' /
-// 'metoffice'). The charts manifest is fetched lazily on the first switch to a
-// chart basemap and cached for the session.
-let synBasemap: 'osm' | string = 'osm';
+// Basemap state: 'osm' (tiles, default), 'relief' (the 3D view's ground,
+// #1080) or a chart source slug ('dwd' / 'metoffice'). The charts manifest is
+// fetched lazily on the first switch to a chart basemap and cached for the
+// session.
+let synBasemap: 'osm' | 'relief' | string = 'osm';
+// Relief basemap data: coast / border lines and land mask (the 3D view's
+// file), model terrain per 3D model, and the drawn ground per model + 3D
+// settings that shade it.
+let reliefLines: Promise<Basemap | null> | null = null;
+const reliefTerrain = new Map<string, Promise<ReliefTerrain | null>>();
+const reliefGrounds = new Map<string, string>();
+let reliefGroundKey = '';
+let reliefToken = 0;
+// A linked `syn.view` for the first relief build (a link naming the relief
+// basemap); whichever call builds it uses it, since a later call supersedes
+// an earlier one still waiting for data.
+let reliefLinkView = '';
 let synChartsManifest: SynopticChartsManifest | null = null;
 // The ChartProjectionKey + chart-id currently shown, so an hour change can
 // decide between a cheap image swap (same projection) and a full rebuild
@@ -204,6 +222,8 @@ function synopticUrlValues(): SynopticUrlValues {
     'syn.fronts':  synFrontsGate,
     'syn.view':    synopticMap?.currentView() ?? synViewInit,
     'syn.mode':    synMode,
+    // Charts are not linked (they depend on the viewer's access).
+    'syn.base':    synBasemap === 'relief' ? 'relief' : 'osm',
     'syn.l3d':     formatLayerOverrides(syn3d.layers),
     'syn.wind3d':  syn3d.wind,
     'syn.cloud3d': syn3d.cloudMin,
@@ -862,8 +882,10 @@ async function loadSynoptic(): Promise<void> {
   //     fetched only when a gate preset is selected.
   loadFronts(myToken);
 
-  // --- 4. Keep the chart basemap (if active) time-matched to the new hour.
-  if (synBasemap !== 'osm') applyChartBasemap(false);
+  // --- 4. Keep the chart basemap (if active) time-matched to the new hour;
+  //     the relief ground follows the model.
+  if (synBasemap === 'relief') void applyReliefBasemap();
+  else if (synBasemap !== 'osm') applyChartBasemap(false);
 }
 
 /** Fetch + render the gate-detected front axes for the current
@@ -1018,10 +1040,12 @@ function repopulateBasemapPicker(): void {
   const group = $('syn-basemap-picker');
   if (!group) return;
   const sources = synChartsManifest?.sources ?? [];
-  const buttons: { base: string; label: string }[] = [{ base: 'osm', label: 'Map' }];
+  const buttons: { base: string; label: string }[] = [
+    { base: 'osm', label: 'Map' }, { base: 'relief', label: 'Model relief' },
+  ];
   for (const s of sources) buttons.push({ base: s.slug, label: s.label });
   // If the active source vanished (e.g. cache evicted), fall back to OSM.
-  if (synBasemap !== 'osm' && !sources.some((s) => s.slug === synBasemap)) {
+  if (synBasemap !== 'osm' && synBasemap !== 'relief' && !sources.some((s) => s.slug === synBasemap)) {
     synBasemap = 'osm';
     synopticMap?.setBasemap('osm');
     updateBasemapInfo(null);
@@ -1039,14 +1063,110 @@ function repopulateBasemapPicker(): void {
 
 function onBasemapChange(value: string): void {
   synBasemap = value;
-  if (value === 'osm') {
+  syncUrl();
+  if (value === 'osm' || value === 'relief') {
     synChartKey = null;
     synChartId = null;
-    synopticMap?.setBasemap('osm');
     updateBasemapInfo(null);
+    if (value === 'osm') synopticMap?.setBasemap('osm');
+    else void applyReliefBasemap();
     return;
   }
   applyChartBasemap(true);
+}
+
+// --- Model relief basemap (#1080) ---
+
+function loadReliefLines(): Promise<Basemap | null> {
+  reliefLines ??= fetch(ATMOS3D_BASEMAP)
+    .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); })
+    .then((d) => parseBasemap(d))
+    .catch((err) => {
+      console.warn('relief basemap: coasts and land did not load', err);
+      reliefLines = null; // retried on the next switch
+      return null;
+    });
+  return reliefLines;
+}
+
+/** Model ground of the newest 3D run; null (flat ground) when there is none. */
+function loadReliefTerrain(model: string): Promise<ReliefTerrain | null> {
+  let p = reliefTerrain.get(model);
+  if (!p) {
+    p = fetch(`${API_BASE}/atmos3d/terrain?model=${encodeURIComponent(model)}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() as Promise<TerrainResponse> : null))
+      .then((d) => (d ? decodeTerrain(d) : null))
+      .catch((err) => {
+        console.warn('relief basemap: terrain did not load', err);
+        reliefTerrain.delete(model);
+        return null;
+      });
+    reliefTerrain.set(model, p);
+  }
+  return p;
+}
+
+const reliefModelLabel = (model: string): string => (model === 'icon' ? 'ICON-EU' : 'ECMWF');
+
+/** Show (or refresh) the relief basemap for the picker's model and the 3D
+ *  view's vertical factor and terrain switch. */
+async function applyReliefBasemap(): Promise<void> {
+  if (!synopticMap) return;
+  const my = ++reliefToken;
+  const model = atmos3dModel(synModel);
+  const vex = syn3d.vex;
+  const terrainOn = syn3d.layers.terrain;
+  const [lines, terrain] = await Promise.all([loadReliefLines(), loadReliefTerrain(model)]);
+  if (my !== reliefToken || synBasemap !== 'relief' || !synopticMap) return;
+  const key = `${model}|${vex}|${terrainOn}|${terrain?.init ?? ''}|${lines ? 1 : 0}`;
+  let url = reliefGrounds.get(key);
+  if (!url) {
+    url = reliefGroundUrl(reliefGroundPixels({ basemap: lines, terrain, vex, terrainOn }));
+    reliefGrounds.set(key, url);
+    while (reliefGrounds.size > 3) reliefGrounds.delete(reliefGrounds.keys().next().value as string);
+  }
+  const label = reliefModelLabel(model);
+  const attributionHtml = `Relief: ${label} model ground · <a href="https://www.naturalearthdata.com/">Natural Earth</a>`;
+  if (synopticMap.basemapMode === 'relief') {
+    if (key !== reliefGroundKey) synopticMap.updateReliefGround(url, attributionHtml);
+  } else {
+    synopticMap.setBasemap('relief', {
+      groundUrl: url, bounds: frameBounds(WIDE_FRAME), lines, attributionHtml,
+    }, reliefLinkView || undefined);
+    reliefLinkView = '';
+  }
+  reliefGroundKey = key;
+  const el = $('syn-basemap-info');
+  if (el) {
+    el.textContent = terrain
+      ? `Basemap: model relief, the 3D view's ground (${label} terrain, 0.25°) · coasts Natural Earth 50 m`
+      : `Basemap: model relief without terrain (no ${label} 3D run on the server yet) · coasts Natural Earth 50 m`;
+  }
+  scheduleWarm3D();
+}
+
+let warmQueued = false;
+
+/** While relief is shown, load the 3D chunk and the step the switch would draw
+ *  when the browser is idle, so the first switch has no pause. */
+function scheduleWarm3D(): void {
+  if (warmQueued || synBasemap !== 'relief' || synMode !== '2d') return;
+  warmQueued = true;
+  const run = (): void => {
+    warmQueued = false;
+    if (synBasemap !== 'relief' || synMode !== '2d' || currentTab !== 'synoptic') return;
+    const snap = currentSnapshot();
+    // 3D has no +0 h: the switch moves to the first step after it.
+    const hour = synHour === 0 && snap ? snap.stride_hours : synHour;
+    atmos3dModule ??= import(ATMOS3D_BUNDLE) as Promise<Atmos3DModule>;
+    atmos3dModule
+      .then((mod) => mod.warm(API_BASE, { model: synModel, init: synInit, hour }))
+      .catch((err) => console.debug('3D warm-up failed', err));
+    atmos3dModule.catch(() => { atmos3dModule = null; });
+  };
+  const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+    .requestIdleCallback;
+  if (ric) ric(run, { timeout: 5000 }); else window.setTimeout(run, 1500);
 }
 
 /** (Re)apply the chart basemap for the current source + Hewson valid time.
@@ -1224,6 +1344,11 @@ async function initSynopticTab(): Promise<void> {
       synopticMap = new SynopticMap(container);
       synopticMap.init();
       synopticMap.bindView(synViewInit, () => syncUrl());
+      // A link that names the relief basemap opens on it, at the linked view.
+      if (synBasemap === 'relief') {
+        reliefLinkView = synViewInit;
+        void applyReliefBasemap();
+      }
     }
   } else {
     synopticMap.invalidateSize();
@@ -1277,6 +1402,7 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   synFrontsGate = init['syn.fronts'];
   synViewInit = init['syn.view'];
   synMode = init['syn.mode'];
+  synBasemap = init['syn.base'];
   syn3d = {
     layers: parseLayerOverrides(init['syn.l3d']),
     wind: init['syn.wind3d'],
@@ -1316,6 +1442,10 @@ function applySynopticModeChrome(): void {
 
 function setSynopticMode(mode: SynopticMode): void {
   if (mode === synMode) return;
+  // Relief basemap: the camera follows the switch both ways (#1080). Read
+  // before the 2D map is hidden.
+  const toAbove = mode === '3d' ? synopticMap?.reliefView() ?? null : null;
+  const back = mode === '2d' && synBasemap === 'relief' ? atmos3dView?.cameraView() ?? null : null;
   synMode = mode;
   applySynopticModeChrome();
   // The slider's range depends on the mode (3D has no +0 h).
@@ -1324,11 +1454,12 @@ function setSynopticMode(mode: SynopticMode): void {
   if (synHour !== hourBefore) syncUrl();
   if (mode === '3d') {
     track(EVENTS.SYNOPTIC_3D_OPENED);
-    void show3D();
+    void show3D(toAbove);
   } else {
     window.clearTimeout(syn3dScrubTimer);
     atmos3dView?.setActive(false);
     synopticMap?.invalidateSize();
+    if (back) synopticMap?.setReliefView(back);
     void loadSynoptic();
   }
 }
@@ -1360,11 +1491,13 @@ async function ensureAtmos3DView(): Promise<Atmos3DView | null> {
   }
 }
 
-/** Draw the 3D scene for the picker's model, init and hour. */
-async function show3D(): Promise<void> {
+/** Draw the 3D scene for the picker's model, init and hour. `fromAbove`: the
+ *  2D relief map's view, to open straight above it and tilt. */
+async function show3D(fromAbove: GeoView | null = null): Promise<void> {
   if (synMode !== '3d' || currentTab !== 'synoptic') return;
   const view = await ensureAtmos3DView();
   if (!view || synMode !== '3d') return;
+  if (fromAbove) view.enterFromAbove(fromAbove);
   view.setActive(true);
   await view.show({ model: synModel, init: synInit, hour: synHour });
 }

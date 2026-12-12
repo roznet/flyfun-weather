@@ -5,8 +5,10 @@
  * (first model with data, newest init, 850 hPa or the first level, hour
  * clamped to the run), keeping the other params. Empty `syn.init` = newest.
  *
- * The basemap (OSM / DWD / Met Office chart) is not linked: chart sources
- * depend on the viewer's access, and `syn.view` records the OSM view only.
+ * `syn.base` links the map and the "Model relief" basemap (#1080) only:
+ * chart sources (DWD / Met Office) depend on the viewer's access, so a chart
+ * is written as the map. `syn.view` records the view on the map or relief
+ * (both geographic, with zoom levels that match at 47°N), not on a chart.
  *
  * 3D view (#1072): `syn.mode` picks 2D or 3D (`syn.view` was already the 2D
  * map position); `syn.l3d` holds layer overrides of the 3D defaults
@@ -21,6 +23,7 @@ import {
 } from './atmos3d/state';
 
 export type SynopticMode = '2d' | '3d';
+export type SynopticBase = 'osm' | 'relief';
 
 export const SYNOPTIC_METRICS: readonly HewsonMetric[] = [
   'theta_e', 'gradient', 'neg_laplacian', 'tfp', 'advection', 'tendency',
@@ -41,6 +44,7 @@ export const SYNOPTIC_URL_SCHEMA = {
   'syn.fronts':  { default: 'default', values: SYNOPTIC_FRONT_GATES },
   'syn.view':    mapViewField(),
   'syn.mode':    { default: '2d' as SynopticMode, values: ['2d', '3d'] as readonly SynopticMode[] },
+  'syn.base':    { default: 'osm' as SynopticBase, values: ['osm', 'relief'] as readonly SynopticBase[] },
   'syn.l3d':     { default: '' },
   'syn.wind3d':  { default: DEFAULT_WIND, values: WIND_CHOICES },
   'syn.cloud3d': { default: DEFAULT_CLOUD_MIN, values: CLOUD_CHOICES },

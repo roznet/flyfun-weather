@@ -8,8 +8,8 @@ import type { A3DHeader, A3DStep, Centre, FrontLine, Lattice } from './decode';
 // metres × vertical factor. x east, z south (north is −z), y up.
 
 export const KM_PER_UNIT = 20;
-const KM_PER_DEG = 111.2;
-const COS47 = Math.cos((47 * Math.PI) / 180);
+export const KM_PER_DEG = 111.2;
+export const COS47 = Math.cos((47 * Math.PI) / 180);
 export const LON0 = 11;
 export const LAT0 = 47;
 
@@ -183,6 +183,32 @@ export interface Orbit {
 }
 
 export const OVERVIEW: Readonly<Orbit> = Object.freeze({ tx: 2, ty: 0, tz: -14, r: 250, th: -0.3, ph: 0.9 });
+
+/** Vertical field of view of the scene camera, degrees. */
+export const FOV_DEG = 42;
+/** Polar angle of the "straight overhead" camera: a hair off vertical so
+ *  `lookAt` keeps north up (#1080). */
+export const TOP_PH = 1e-3;
+export const R_MIN = 20;
+export const R_MAX = 600;
+
+/** Camera position of an orbit (it looks at the target). */
+export function orbitPosition(o: Orbit): [number, number, number] {
+  const { tx, ty, tz, r, th, ph } = o;
+  return [tx + r * Math.sin(ph) * Math.sin(th), ty + r * Math.cos(ph), tz + r * Math.sin(ph) * Math.cos(th)];
+}
+
+/** Visible width (km) at the orbit target, for a camera at distance `r`. */
+export function viewWidthKm(r: number, aspect: number, fovDeg = FOV_DEG): number {
+  return 2 * r * Math.tan((fovDeg * Math.PI) / 360) * aspect * KM_PER_UNIT;
+}
+
+/** The camera straight above (lat, lon) that shows `widthKm` across the
+ *  canvas: what the 2D relief map showed, so the first 3D frame matches it. */
+export function overheadOrbit(lat: number, lon: number, widthKm: number, aspect: number): Orbit {
+  const r = widthKm / KM_PER_UNIT / (2 * Math.tan((FOV_DEG * Math.PI) / 360) * aspect);
+  return { tx: px(lon), ty: 0, tz: pz(lat), r: Math.min(R_MAX, Math.max(R_MIN, r)), th: 0, ph: TOP_PH };
+}
 
 /** The deepest low, closed or on the frame edge ("centre outside"). */
 export function lowestLow(centres: Centre[]): Centre | null {
