@@ -59,7 +59,9 @@ export class Atmos3DScene {
     this.settings = { ...settings, layers: { ...settings.layers } };
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'a3d-canvas';
-    this.canvas.setAttribute('aria-label', 'Rotatable 3D view of one ECMWF forecast step over Europe');
+    this.canvas.setAttribute('aria-label', 'Rotatable 3D view of one ECMWF forecast step over Europe. '
+      + 'Arrow keys move, plus and minus zoom, 0 returns to the overview.');
+    this.canvas.tabIndex = 0;
     host.appendChild(this.canvas);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -256,14 +258,82 @@ export class Atmos3DScene {
     this.cam.lookAt(tx, ty, tz);
   }
 
+  // --- navigation ------------------------------------------------------------
+
+  /** The ground under a canvas point (paper or wide frame), else the plane at the
+   *  view target's height; null when the ray misses both (pointing at the sky). */
+  private groundAt(clientX: number, clientY: number): THREE.Vector3 | null {
+    const r = this.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.cam);
+    const base = this.groups.base;
+    if (base) {
+      const hit = ray.intersectObjects(base.children.filter((o) => (o as THREE.Mesh).isMesh), false)[0];
+      if (hit) return hit.point;
+    }
+    const p = new THREE.Vector3();
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.orb.ty), p) ? p : null;
+  }
+
+  /** Move the view centre by a screen-space offset in pixels (drag the map). */
+  private panPixels(dx: number, dy: number, o: Orbit = this.orb): void {
+    const s = o.r * 0.0016;
+    const c = Math.cos(o.th); const n = Math.sin(o.th);
+    o.tx -= (dx * c - dy * n) * s;
+    o.tz -= (-dx * n - dy * c) * s;
+  }
+
+  /** Zoom by `f` keeping the ground under (clientX, clientY) where it is on screen. */
+  private zoomAt(f: number, clientX: number, clientY: number): void {
+    const p = this.groundAt(clientX, clientY);
+    const r = Math.min(R_MAX, Math.max(R_MIN, this.orb.r * f));
+    const k = r / this.orb.r;
+    if (p) {
+      this.orb.tx = p.x + (this.orb.tx - p.x) * k;
+      this.orb.tz = p.z + (this.orb.tz - p.z) * k;
+    }
+    this.orb.r = r;
+  }
+
+  /** Fly to centre the ground at a canvas point, one zoom step closer. */
+  flyToPoint(clientX: number, clientY: number): void {
+    const p = this.groundAt(clientX, clientY);
+    if (!p) return;
+    const from = this.goal ?? this.orb;
+    this.fly({ ...from, tx: p.x, tz: p.z, ty: Math.min(10, Math.max(0, p.y)), r: Math.max(R_MIN, from.r * 0.6) });
+  }
+
+  /** Arrow keys move, + / − zoom, 0 returns to the overview. */
+  private onKey(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const from = { ...(this.goal ?? this.orb) };
+    const step = 60; // pixels of drag per key press
+    switch (e.key) {
+      case 'ArrowLeft': this.panPixels(step, 0, from); break;
+      case 'ArrowRight': this.panPixels(-step, 0, from); break;
+      case 'ArrowUp': this.panPixels(0, step, from); break;
+      case 'ArrowDown': this.panPixels(0, -step, from); break;
+      case '+': case '=': this.zoomBy(0.75); e.preventDefault(); return;
+      case '-': case '_': this.zoomBy(1 / 0.75); e.preventDefault(); return;
+      case '0': this.fly({ ...OVERVIEW }); e.preventDefault(); return;
+      default: return;
+    }
+    e.preventDefault();
+    this.fly(from);
+  }
+
   private bindPointer(): void {
     const cv = this.canvas;
     const ptrs = new Map<number, [number, number]>();
     let pinch = 0;
     let pan = false;
     let downAt: [number, number] | null = null;
+    let lastTap: { t: number; x: number; y: number } | null = null;
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    cv.addEventListener('keydown', (e) => this.onKey(e));
     cv.addEventListener('pointerdown', (e) => {
+      // Keys work after a click; no focus ring for a pointer focus (Tab still shows it).
+      cv.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       cv.setPointerCapture(e.pointerId);
       this.goal = null;
@@ -274,19 +344,20 @@ export class Atmos3DScene {
     cv.addEventListener('pointermove', (e) => {
       const p = ptrs.get(e.pointerId);
       if (!p) return;
+      const before = ptrs.size === 2 ? centroid(ptrs) : null;
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       const dx = e.clientX - p[0];
       const dy = e.clientY - p[1];
       if (ptrs.size === 2) {
+        // Pinch zooms; both fingers moving together drag the map.
         const [a, b] = [...ptrs.values()];
         const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
         if (pinch) this.orb.r = Math.min(R_MAX, Math.max(R_MIN, (this.orb.r * pinch) / d));
         pinch = d;
+        const after = centroid(ptrs);
+        if (before) this.panPixels(after[0] - before[0], after[1] - before[1]);
       } else if (pan) {
-        const s = this.orb.r * 0.0016;
-        const c = Math.cos(this.orb.th); const n = Math.sin(this.orb.th);
-        this.orb.tx -= (dx * c - dy * n) * s;
-        this.orb.tz -= (-dx * n - dy * c) * s;
+        this.panPixels(dx, dy);
       } else {
         this.orb.th -= dx * 0.006;
         this.orb.ph = Math.min(1.5, Math.max(0.12, this.orb.ph - dy * 0.005));
@@ -298,7 +369,16 @@ export class Atmos3DScene {
       pinch = 0;
       cv.style.cursor = 'grab';
       if (downAt && e.type === 'pointerup' && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 5) {
-        this.tap(e.clientX, e.clientY);
+        // Two taps close in time and place: fly there. One tap: the airport tip.
+        const now = performance.now();
+        if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+          lastTap = null;
+          this.onTap?.(null, 0, 0);
+          this.flyToPoint(e.clientX, e.clientY);
+        } else {
+          lastTap = { t: now, x: e.clientX, y: e.clientY };
+          this.tap(e.clientX, e.clientY);
+        }
       }
       downAt = null;
     };
@@ -309,7 +389,8 @@ export class Atmos3DScene {
       // Proportional to the scroll (a trackpad sends many small deltas), at most 6 % per event.
       const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       const step = Math.max(-0.06, Math.min(0.06, px * 0.0006));
-      this.orb.r = Math.min(R_MAX, Math.max(R_MIN, this.orb.r * (1 + step)));
+      // Towards the cursor: the ground under it stays put.
+      this.zoomAt(1 + step, e.clientX, e.clientY);
       this.goal = null;
       this.kick();
     }, { passive: false });
@@ -418,4 +499,10 @@ export class Atmos3DScene {
     this.renderer.dispose();
     this.canvas.remove();
   }
+}
+
+function centroid(ptrs: Map<number, [number, number]>): [number, number] {
+  let x = 0; let y = 0;
+  for (const [a, b] of ptrs.values()) { x += a; y += b; }
+  return [x / ptrs.size, y / ptrs.size];
 }
