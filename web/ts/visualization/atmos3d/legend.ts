@@ -29,31 +29,49 @@ export interface StampInfo {
   fps: number | null;
 }
 
+/** The always-visible line: model, run, valid time, and any note that changes
+ *  what the scene means (another run drawn, fronts or wide frame missing). */
 export function stampHtml(i: StampInfo): string {
+  const h = i.header;
+  const notes: string[] = [];
+  if (i.otherRunNote) notes.push(esc(i.otherRunNote));
+  if (h.fronts?.status !== 'ok') notes.push('Fronts unavailable for this run.');
+  if (String(h.provenance?.wide_msl ?? '') === 'ecpds-europe+nordic') {
+    notes.push('Wide pressure frame unavailable: isobars stop at the Europe and Nordic grids.');
+  }
+  return `<b>ECMWF</b> run ${esc(fmtUtc(h.init))} · <b>Valid ${esc(fmtUtc(h.valid))}</b> (+${h.step} h)`
+    + (notes.length ? `<br><span class="a3d-note">${notes.join(' ')}</span>` : '');
+}
+
+/** The "Run details" fold-out: counts, airports, frame rate. */
+export function runDetailsHtml(i: StampInfo): string {
   const h = i.header;
   const fr = h.fronts;
   const nFronts = Object.values(fr?.levels ?? {}).reduce((a, l) => a + l.length, 0);
-  const parts = [
-    `vertical ×${i.settings.vex}`,
-    `${i.puffs.toLocaleString('en-GB')} cloud cells ≥ ${i.settings.cloudMin} %`,
-    `${h.towers.length} convective columns`,
-    fr?.status === 'ok' ? `${nFronts} front lines (${esc(fr.gate)} gate)` : 'fronts unavailable for this run',
-    i.settings.wind ? `wind ${i.settings.wind} hPa` : 'wind off',
-  ];
   const ap = i.airportNote === 'loading' ? 'Airports loading…'
     : i.airportNote
     ? `Airports: none, ${esc(i.airportNote)}.`
     : `${i.airportCount} airports${i.airportRun ? ` (forecast map ECMWF run ${esc(fmtUtc(i.airportRun))})` : ''}`;
-  const wide = String(h.provenance?.wide_msl ?? '');
-  const notes: string[] = [];
-  if (i.otherRunNote) notes.push(esc(i.otherRunNote));
-  if (wide === 'ecpds-europe+nordic') notes.push('Wide pressure frame unavailable: isobars stop at the Europe and Nordic grids.');
-  if (h.step === 0) notes.push('No precipitation rate at +0 h.');
-  return `<b>ECMWF</b> · run ${esc(fmtUtc(h.init))}<br>`
-    + `<b>Valid ${esc(fmtUtc(h.valid))}</b> (+${h.step} h)<br>`
-    + `<span class="a3d-m">${parts.join(' · ')}<br>${ap}${i.fps ? ` · ${i.fps} fps` : ''}</span>`
-    + (notes.length ? `<br><span class="a3d-note">${notes.join(' ')}</span>` : '');
+  const rows = [
+    `Vertical ×${i.settings.vex}`,
+    `${i.puffs.toLocaleString('en-GB')} cloud cells ≥ ${i.settings.cloudMin} %`,
+    `${h.towers.length} convective columns`,
+    fr?.status === 'ok' ? `${nFronts} front lines (${esc(fr.gate)} gate)` : 'Fronts unavailable for this run',
+    i.settings.wind ? `Wind ${i.settings.wind} hPa` : 'Wind off',
+    ap,
+  ];
+  if (h.step === 0) rows.push('No precipitation rate at +0 h.');
+  if (i.fps) rows.push(`${i.fps} fps`);
+  return `<ul>${rows.map((r) => `<li>${r}</li>`).join('')}</ul>`;
 }
+
+/** Convective column colour by top height (FL lower bound). Pure data, shared
+ *  with the three.js layer. */
+export const TOWER_BANDS: ReadonlyArray<{ minFl: number; colour: number; css: string }> = [
+  { minFl: 0, colour: 0xffd23f, css: '#ffd23f' },
+  { minFl: 250, colour: 0xffa630, css: '#ffa630' },
+  { minFl: 350, colour: 0xff6b1a, css: '#ff6b1a' },
+];
 
 const sw = (c: string): string => `<span class="a3d-sw" style="background:${c}"></span>`;
 
@@ -62,12 +80,12 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
   const minTop = Number(h?.rules?.column_min_top_ft ?? 18000);
   const gate = h?.fronts?.gate ?? 'default';
   return `<ul>
-<li><b>Paper:</b> ECMWF 0.25° Europe grid (35–59.5°N, 17.5°W–39.5°E) raised by the model's own ground (z at surface pressure). The grey frame around it carries pressure only (35–72°N, 45°W–40°E). Coastlines (blue) and borders (dark): Natural Earth 50 m.</li>
+<li>${sw('#34505f')}${sw('#5f6b52')}${sw('#7d7356')}<b>Ground:</b> ECMWF 0.25° Europe grid (35–59.5°N, 17.5°W–39.5°E) raised by the model's own ground (z at surface pressure); sea slate blue, land sage turning tan then grey with the model's height. The darker frame around it carries pressure only (35–72°N, 45°W–40°E). Land, coastlines and borders: Natural Earth 50 m.</li>
 <li>${sw('#2d8a4e')}${sw('#2563eb')}${sw('#c0392b')}${sw('#8e24aa')}<b>Airports:</b> our monitored airports, ECMWF flight category (VFR / MVFR / IFR / LIFR) from the forecast map at this valid time; only at the map's sample hours. Tap a dot for ceiling and visibility.</li>
-<li><b>Isobars:</b> ECMWF <code>msl</code> every 4 hPa. <b>H / L:</b> extremum of smoothed <code>msl</code> closed by a 250 km ring (≥ 1 hPa) or a 450 km ring (≥ 2 hPa); on the frame edge it says "centre outside".</li>
-<li>${sw('#2f5bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ECMWF at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band: joined where the next level's line of the same type lies within 300 km; gaps left open. Symbols only where the matched upper line gives the cold side.</li>
+<li><b>Isobars</b> (light lines): ECMWF <code>msl</code> every 4 hPa. <b>H / L:</b> extremum of smoothed <code>msl</code> closed by a 250 km ring (≥ 1 hPa) or a 450 km ring (≥ 2 hPa); on the frame edge it says "centre outside".</li>
+<li>${sw('#4d8bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ECMWF at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band: joined where the next level's line of the same type lies within 300 km; gaps left open. Symbols only where the matched upper line gives the cold side.</li>
 <li><b>Cloud puff:</b> ECMWF cloud fraction <code>cc</code> ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at the level's height; opacity from <code>cc</code>. "Show cells" draws the raw boxes.</li>
-<li><b>Convection column:</b> cells where convective rain exceeds the briefing's firing rate (0.1 mm/h), grouped; drawn only when the highest top (<code>hcct</code>) reaches FL${Math.round(minTop / 100)}; base <code>cbh</code>, anvil downwind at 300 hPa. Means "deep convection signalled", not a storm cell.</li>
+<li>${TOWER_BANDS.map((b) => sw(b.css)).join('')}<b>Convection column:</b> solid column with a ring on the ground, yellow for tops below FL${TOWER_BANDS[1].minFl}, amber to FL${TOWER_BANDS[2].minFl}, orange above; cells where convective rain exceeds the briefing's firing rate (0.1 mm/h), grouped; drawn only when the highest top (<code>hcct</code>) reaches FL${Math.round(minTop / 100)}; base <code>cbh</code>, anvil downwind at 300 hPa. Means "deep convection signalled", not a storm cell.</li>
 <li><b>Wind:</b> particles moved by ECMWF <code>u</code>/<code>v</code> at the chosen level, drawn at its height; speed scaled for display.</li>
 <li>${sw('#4fb3e8')}<b>0 °C level</b> <code>deg0l</code>, ${sw('#9a7cf0')}<b>−10 °C level</b> <code>degm10l</code>, both in metres above the sea, on the model's ground.</li>
 <li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>

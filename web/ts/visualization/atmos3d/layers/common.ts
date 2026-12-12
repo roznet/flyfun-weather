@@ -26,7 +26,9 @@ export interface Textures {
 }
 
 export const BG = 0x10191e;
-export const KIND_COLOUR: Record<string, number> = { cold: 0x2f5bff, warm: 0xe0262e };
+export const KIND_COLOUR: Record<string, number> = { cold: 0x4d8bff, warm: 0xe0262e };
+/** Pale outline behind every front line, so it reads on sea, land and cloud. */
+export const FRONT_HALO = 0xf4f6f7;
 export const OTHER_FRONT = 0x9b4dca;
 export const FRONT_FALLBACK_M: Record<number, number> = { 925: 760, 850: 1460, 700: 3000 };
 
