@@ -1,0 +1,210 @@
+/** Decoded step → the fields the scene reads, plus the pure geometry helpers
+ *  (sampling, contours, projection, presets). No three.js: unit-tested in node. */
+
+import type { A3DHeader, A3DStep, Centre, FrontLine, Lattice } from './decode';
+
+// --- Projection (P0, kept) -------------------------------------------------
+// Equirectangular about 47°N, 1 scene unit = 20 km horizontally; heights are
+// metres × vertical factor. x east, z south (north is −z), y up.
+
+export const KM_PER_UNIT = 20;
+const KM_PER_DEG = 111.2;
+const COS47 = Math.cos((47 * Math.PI) / 180);
+export const LON0 = 11;
+export const LAT0 = 47;
+
+export const px = (lon: number): number => ((lon - LON0) * COS47 * KM_PER_DEG) / KM_PER_UNIT;
+export const pz = (lat: number): number => (-(lat - LAT0) * KM_PER_DEG) / KM_PER_UNIT;
+export const lonOf = (x: number): number => (x * KM_PER_UNIT) / (COS47 * KM_PER_DEG) + LON0;
+export const latOf = (z: number): number => (-z * KM_PER_UNIT) / KM_PER_DEG + LAT0;
+/** Scene units per metre of height at vertical factor `vex`. */
+export const unitsPerMetre = (vex: number): number => vex / 1000 / KM_PER_UNIT;
+
+/** Great-circle distance, km. */
+export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * r) / 2) ** 2
+    + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// --- Step fields ------------------------------------------------------------
+
+export interface Grid {
+  lat0: number;
+  lon0: number;
+  dlat: number;
+  dlon: number;
+  nlat: number;
+  nlon: number;
+}
+
+const grid = (l: Lattice): Grid => ({
+  lat0: l.lat0, lon0: l.lon0, dlat: l.dlat, dlon: l.dlon, nlat: l.n_lat, nlon: l.n_lon,
+});
+
+export class StepData {
+  readonly header: A3DHeader;
+  readonly G: Grid;
+  readonly wideG: Grid;
+  readonly msl: Float32Array;
+  readonly wide: Float32Array | null;
+  readonly zs: Float32Array | null;
+  readonly deg0: Float32Array | null;
+  readonly degm10: Float32Array | null;
+  readonly tp: Float32Array | null;
+  readonly ptype: Float32Array | null;
+  readonly levels: number[];
+  readonly gh: Float32Array[];
+  readonly cc: Float32Array[];
+  readonly phase: (Float32Array | null)[];
+  readonly u = new Map<number, Float32Array>();
+  readonly v = new Map<number, Float32Array>();
+
+  constructor(step: A3DStep) {
+    const h = step.header;
+    const a = step.arrays;
+    this.header = h;
+    this.G = grid(h.frame.europe);
+    this.wideG = grid(h.frame.wide);
+    const msl = a.get('msl');
+    if (!msl) throw new Error('3D step has no msl');
+    this.msl = msl;
+    this.wide = a.get('wide_msl') ?? null;
+    this.zs = a.get('zs') ?? null;
+    this.deg0 = a.get('deg0l') ?? null;
+    this.degm10 = a.get('degm10l') ?? null;
+    this.tp = a.get('tp') ?? null;
+    this.ptype = a.get('ptype') ?? null;
+    // Only levels with both height and cover are drawn as cloud.
+    this.levels = h.levels.filter((L) => a.has(`gh_${L}`) && a.has(`cc_${L}`));
+    this.gh = this.levels.map((L) => a.get(`gh_${L}`)!);
+    this.cc = this.levels.map((L) => a.get(`cc_${L}`)!);
+    this.phase = this.levels.map((L) => a.get(`phase_${L}`) ?? null);
+    for (const L of h.wind_levels ?? []) {
+      const u = a.get(`u_${L}`);
+      const v = a.get(`v_${L}`);
+      if (u && v) { this.u.set(L, u); this.v.set(L, v); }
+    }
+  }
+
+  levelIndex(L: number): number {
+    return this.levels.indexOf(L);
+  }
+
+  /** msl (hPa) at a point: Europe lattice, else the wide frame, else NaN. */
+  mslAt(lat: number, lon: number): number {
+    const p = bilinear(this.msl, this.G, lat, lon);
+    if (!Number.isNaN(p) || !this.wide) return p;
+    return bilinear(this.wide, this.wideG, lat, lon);
+  }
+
+  frontLines(level: number): FrontLine[] {
+    return this.header.fronts?.levels?.[String(level)] ?? [];
+  }
+}
+
+/** Bilinear sample of a row-major lattice field (row 0 = southernmost). NaN outside. */
+export function bilinear(arr: ArrayLike<number>, g: Grid, lat: number, lon: number): number {
+  const fi = (lat - g.lat0) / g.dlat;
+  const fj = (lon - g.lon0) / g.dlon;
+  if (!(fi >= 0 && fj >= 0 && fi <= g.nlat - 1 && fj <= g.nlon - 1)) return NaN;
+  const i0 = Math.min(Math.floor(fi), g.nlat - 2);
+  const j0 = Math.min(Math.floor(fj), g.nlon - 2);
+  const ti = fi - i0;
+  const tj = fj - j0;
+  const W = g.nlon;
+  const a = arr[i0 * W + j0];
+  const b = arr[i0 * W + j0 + 1];
+  const c = arr[(i0 + 1) * W + j0];
+  const d = arr[(i0 + 1) * W + j0 + 1];
+  return (a * (1 - tj) + b * tj) * (1 - ti) + (c * (1 - tj) + d * tj) * ti;
+}
+
+/** Marching squares: flat [lat, lon, lat, lon, …] segment list per call, all
+ *  levels together. Cells with a NaN corner, or for which `skip(i, j)` is
+ *  true, draw nothing. */
+export function contourSegments(
+  F: ArrayLike<number>, g: Grid, levels: number[],
+  skip: ((i: number, j: number) => boolean) | null = null,
+): number[] {
+  const out: number[] = [];
+  const W = g.nlon;
+  const v = [0, 0, 0, 0];
+  const ci = [0, 0, 1, 1];
+  const cj = [0, 1, 1, 0];
+  for (let i = 0; i < g.nlat - 1; i++) {
+    for (let j = 0; j < W - 1; j++) {
+      if (skip && skip(i, j)) continue;
+      v[0] = F[i * W + j]; v[1] = F[i * W + j + 1]; v[2] = F[(i + 1) * W + j + 1]; v[3] = F[(i + 1) * W + j];
+      if (Number.isNaN(v[0]) || Number.isNaN(v[1]) || Number.isNaN(v[2]) || Number.isNaN(v[3])) continue;
+      const lo = Math.min(v[0], v[1], v[2], v[3]);
+      const hi = Math.max(v[0], v[1], v[2], v[3]);
+      for (const lv of levels) {
+        if (lv < lo || lv > hi) continue;
+        const pts: number[] = [];
+        for (let e = 0; e < 4; e++) {
+          const a = v[e];
+          const b = v[(e + 1) % 4];
+          if ((a < lv) !== (b < lv)) {
+            const t = (lv - a) / (b - a);
+            const ia = ci[e]; const ja = cj[e];
+            const ib = ci[(e + 1) % 4]; const jb = cj[(e + 1) % 4];
+            pts.push(g.lat0 + (i + ia + (ib - ia) * t) * g.dlat, g.lon0 + (j + ja + (jb - ja) * t) * g.dlon);
+          }
+        }
+        for (let q = 0; q + 3 < pts.length; q += 4) out.push(pts[q], pts[q + 1], pts[q + 2], pts[q + 3]);
+      }
+    }
+  }
+  return out;
+}
+
+/** True when lattice cell (i, j)..(i+1, j+1) of `outer` lies inside `inner`. */
+export function cellInside(outer: Grid, inner: Grid, i: number, j: number): boolean {
+  const la0 = outer.lat0 + i * outer.dlat;
+  const lo0 = outer.lon0 + j * outer.dlon;
+  const la1 = la0 + outer.dlat;
+  const lo1 = lo0 + outer.dlon;
+  const eps = 1e-6;
+  return la0 >= inner.lat0 - eps && la1 <= inner.lat0 + (inner.nlat - 1) * inner.dlat + eps
+    && lo0 >= inner.lon0 - eps && lo1 <= inner.lon0 + (inner.nlon - 1) * inner.dlon + eps;
+}
+
+// --- Camera presets ---------------------------------------------------------
+
+export interface Orbit {
+  tx: number;
+  ty: number;
+  tz: number;
+  r: number;
+  th: number;
+  ph: number;
+}
+
+export const OVERVIEW: Readonly<Orbit> = Object.freeze({ tx: 2, ty: 0, tz: -14, r: 250, th: -0.3, ph: 0.9 });
+
+/** The deepest low, closed or on the frame edge ("centre outside"). */
+export function lowestLow(centres: Centre[]): Centre | null {
+  let best: Centre | null = null;
+  for (const c of centres) if (c.kind === 'L' && (!best || c.msl_hpa < best.msl_hpa)) best = c;
+  return best;
+}
+
+/** The longest 925 hPa front within `radiusKm` of (lat, lon), else the longest
+ *  overall; null when the step has none. Returns the line and its middle point. */
+export function longestFrontNear(
+  lines: FrontLine[], lat: number, lon: number, radiusKm = 1200,
+): { line: FrontLine; lat: number; lon: number } | null {
+  let near: { line: FrontLine; lat: number; lon: number } | null = null;
+  let any: { line: FrontLine; lat: number; lon: number } | null = null;
+  for (const line of lines) {
+    if (line.points.length < 2) continue;
+    const [mlon, mlat] = line.points[line.points.length >> 1];
+    const cand = { line, lat: mlat, lon: mlon };
+    if (!any || line.length_km > any.line.length_km) any = cand;
+    const close = line.points.some(([lo, la]) => distanceKm(lat, lon, la, lo) <= radiusKm);
+    if (close && (!near || line.length_km > near.line.length_km)) near = cand;
+  }
+  return near ?? any;
+}

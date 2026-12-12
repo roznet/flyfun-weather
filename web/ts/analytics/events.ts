@@ -35,6 +35,7 @@ export const EVENTS = {
 
   // Standalone (maps page — no briefing context)
   CLIMATOLOGY_OPENED: 'climatology.opened',
+  SYNOPTIC_3D_OPENED: 'synoptic_3d.opened',
 
   // Help page (no briefing context)
   HELP_WHATS_NEW_OPENED: 'help.whats_new_opened',

@@ -1,0 +1,347 @@
+/** Entry of the lazy 3D chunk (`dist/atmos3d.js`, #1072).
+ *
+ * `maps-main.ts` imports this module only when the Synoptic tab switches to
+ * 3D, so 2D users never download three.js. It owns the 3D overlay DOM (layer
+ * buttons, stamp, presets, legend, airport tip) inside the container it is
+ * given, and follows the tab's picker through `show()`. */
+
+import type { DayAvailability, ForecastMapResponse } from '../../adapters/maps-adapter';
+import {
+  airportDots, airportTip, forecastMapSlot, responseMatches, slotUnavailableReason, type AirportDot,
+} from './airports';
+import { fmtUtc, legendHtml, stampHtml } from './legend';
+import {
+  StepCache, chooseStep, fetchAtmos3DManifest, fetchStep, type Atmos3DManifest, type Atmos3DRun,
+} from './loader';
+import type { Basemap } from './layers/paper';
+import { Atmos3DScene, type PresetName } from './scene';
+import {
+  CLOUD_CHOICES, LAYERS, LAYER_LABELS, VEX_CHOICES, WIND_CHOICES, type LayerKey, type Scene3DSettings,
+} from './state';
+import { StepData } from './step-data';
+
+export interface PickerState {
+  model: string;
+  init: string | null;
+  hour: number;
+}
+
+export interface Atmos3DViewOptions {
+  apiBase: string;
+  basemapUrl: string;
+  settings: Scene3DSettings;
+  onSettingsChange: (s: Scene3DSettings) => void;
+}
+
+const STYLE_ID = 'a3d-style';
+const CSS = `
+.a3d-root{position:absolute;inset:0;background:#10191e;color:#e9eef1;font:13px/1.45 system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:8px}
+.a3d-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.a3d-hud{position:absolute;left:10px;right:10px;top:8px;pointer-events:none}
+.a3d-list{display:flex;flex-wrap:wrap;gap:5px}
+.a3d-hud .a3d-toggle{display:none}
+.a3d-hud button,.a3d-views button,.a3d-hud select{pointer-events:auto;font:500 12px system-ui,sans-serif;border:1px solid #4b6070;background:rgba(16,25,30,.82);color:#e9eef1;padding:5px 10px;min-height:32px;border-radius:16px;cursor:pointer}
+.a3d-hud button[aria-pressed=true]{background:#e9eef1;color:#10191e;border-color:#e9eef1}
+.a3d-hud button:focus-visible,.a3d-views button:focus-visible,.a3d-hud select:focus-visible{outline:2px solid #ffb400;outline-offset:2px}
+.a3d-views{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:5px}
+.a3d-stamp{position:absolute;left:10px;top:86px;background:rgba(16,25,30,.84);border:1px solid #2a3a44;padding:7px 11px;border-radius:8px;pointer-events:none;max-width:min(430px,calc(100% - 20px))}
+.a3d-stamp b{font-size:14px}.a3d-m{color:#a9b6bf}.a3d-note{color:#ffc46b}
+.a3d-legend{position:absolute;right:10px;bottom:10px;width:min(390px,calc(100% - 20px));max-height:55%;overflow:auto;background:rgba(16,25,30,.9);border:1px solid #2a3a44;border-radius:8px;padding:7px 11px;font-size:12px}
+.a3d-legend summary{cursor:pointer;font-weight:600;font-size:13px}
+.a3d-legend li{margin:4px 0}.a3d-legend ul{padding-left:16px;margin:6px 0}.a3d-legend code{color:#cfe3ef}
+.a3d-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.a3d-msg{position:absolute;left:0;right:0;top:42%;text-align:center;padding:0 24px;color:#cfd8dd}
+.a3d-tip{position:absolute;display:none;background:rgba(16,25,30,.94);border:1px solid #4b6070;border-radius:6px;padding:6px 10px;pointer-events:none;max-width:270px}
+@media (max-width:700px){.a3d-stamp{top:auto;bottom:52px;font-size:12px}.a3d-stamp b{font-size:13px}.a3d-legend{display:none}
+.a3d-hud .a3d-toggle{display:inline-block}.a3d-list{display:none;margin-top:5px}.a3d-hud.open .a3d-list{display:flex}}
+`;
+
+function injectStyle(): void {
+  if (document.getElementById(STYLE_ID)) return;
+  const s = document.createElement('style');
+  s.id = STYLE_ID;
+  s.textContent = CSS;
+  document.head.appendChild(s);
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  parent.appendChild(e);
+  return e;
+}
+
+async function loadBasemap(url: string): Promise<Basemap | null> {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const d = await r.json() as { scale: number; coast: number[][]; borders: number[][] };
+    const f = (lines: number[][]): number[][] => lines.map((l) => l.map((v) => v / d.scale));
+    return { coast: f(d.coast), borders: f(d.borders) };
+  } catch {
+    return null;
+  }
+}
+
+export class Atmos3DView {
+  private readonly root: HTMLDivElement;
+  private readonly stamp: HTMLDivElement;
+  private readonly views: HTMLDivElement;
+  private readonly legend: HTMLDetailsElement;
+  private readonly legendBody: HTMLDivElement;
+  private readonly msg: HTMLDivElement;
+  private readonly tip: HTMLDivElement;
+  private readonly hud: HTMLDivElement;
+  private scene: Atmos3DScene | null = null;
+  private manifest: Atmos3DManifest | null = null;
+  private manifestAt = 0;
+  private readonly cache = new StepCache(4);
+  private days: DayAvailability[] | null = null;
+  private daysAt = 0;
+  private readonly mapCache = new Map<string, Promise<ForecastMapResponse>>();
+  private settings: Scene3DSettings;
+  private token = 0;
+  private current: { S: StepData; run: Atmos3DRun; otherRunNote: string | null } | null = null;
+  private airport: { dots: AirportDot[]; note: string | null; run: string | null } = { dots: [], note: null, run: null };
+  private basemap: Promise<Basemap | null>;
+
+  constructor(container: HTMLElement, private readonly opts: Atmos3DViewOptions) {
+    injectStyle();
+    this.settings = { ...opts.settings, layers: { ...opts.settings.layers } };
+    this.root = el('div', 'a3d-root', container);
+    const canvasHost = el('div', 'a3d-canvas-host', this.root);
+    canvasHost.style.cssText = 'position:absolute;inset:0';
+    this.hud = el('div', 'a3d-hud', this.root);
+    this.stamp = el('div', 'a3d-stamp', this.root);
+    this.stamp.textContent = 'Loading 3D…';
+    this.views = el('div', 'a3d-views', this.root);
+    this.legend = el('details', 'a3d-legend', this.root);
+    this.legend.innerHTML = '<summary>What each mark is</summary>';
+    this.legendBody = el('div', '', this.legend);
+    this.msg = el('div', 'a3d-msg', this.root);
+    this.tip = el('div', 'a3d-tip', this.root);
+    this.renderHud();
+    this.legendBody.innerHTML = legendHtml(null, this.settings);
+    try {
+      this.scene = new Atmos3DScene(canvasHost, this.settings);
+      this.scene.onFps = () => this.updateStamp();
+      this.scene.onTap = (dot, x, y) => this.showTip(dot, x, y);
+    } catch (e) {
+      console.warn('3D view: WebGL unavailable', e);
+      this.setMessage('This browser could not start the 3D view (WebGL is unavailable or disabled).');
+    }
+    this.basemap = loadBasemap(opts.basemapUrl);
+    void this.basemap.then((b) => this.scene?.setBasemap(b));
+  }
+
+  // --- controls -------------------------------------------------------------
+
+  private renderHud(): void {
+    const s = this.settings;
+    const opt = (v: number, text: string, sel: boolean): string =>
+      `<option value="${v}"${sel ? ' selected' : ''}>${text}</option>`;
+    // On a phone the controls fold behind one "Layers" button.
+    this.hud.innerHTML = '<button type="button" class="a3d-toggle" aria-expanded="false">Layers</button><div class="a3d-list">'
+      + LAYERS.map((k) =>
+      `<button type="button" data-layer="${k}" aria-pressed="${s.layers[k]}">${LAYER_LABELS[k]}</button>`).join('')
+      + `<select data-ctl="wind" aria-label="Wind level">${WIND_CHOICES.map((L) =>
+        opt(L, L ? `Wind ${L} hPa` : 'Wind off', L === s.wind)).join('')}</select>`
+      + `<select data-ctl="cloud" aria-label="Cloud threshold">${CLOUD_CHOICES.map((v) =>
+        opt(v, `Cloud ≥ ${v} %`, v === s.cloudMin)).join('')}</select>`
+      + `<select data-ctl="vex" aria-label="Vertical exaggeration">${VEX_CHOICES.map((v) =>
+        opt(v, `Vertical ×${v}`, v === s.vex)).join('')}</select></div>`;
+    this.hud.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (b?.classList.contains('a3d-toggle')) {
+        const open = this.hud.classList.toggle('open');
+        b.setAttribute('aria-expanded', String(open));
+        return;
+      }
+      if (!b?.dataset.layer) return;
+      const k = b.dataset.layer as LayerKey;
+      this.update({ ...this.settings, layers: { ...this.settings.layers, [k]: !this.settings.layers[k] } });
+      b.setAttribute('aria-pressed', String(this.settings.layers[k]));
+    };
+    this.hud.onchange = (e) => {
+      const t = e.target as HTMLSelectElement;
+      const v = Number(t.value);
+      if (t.dataset.ctl === 'wind') this.update({ ...this.settings, wind: v });
+      else if (t.dataset.ctl === 'cloud') this.update({ ...this.settings, cloudMin: v });
+      else if (t.dataset.ctl === 'vex') this.update({ ...this.settings, vex: v });
+    };
+  }
+
+  private update(next: Scene3DSettings): void {
+    this.settings = next;
+    this.scene?.setSettings(next);
+    this.legendBody.innerHTML = legendHtml(this.current?.S.header ?? null, next);
+    this.updateStamp();
+    this.opts.onSettingsChange(next);
+  }
+
+  private renderPresets(): void {
+    const p = this.scene?.presets() ?? {};
+    this.views.innerHTML = (Object.keys(p) as PresetName[])
+      .map((k) => `<button type="button" data-preset="${k}">${k}</button>`).join('');
+    this.views.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b?.dataset.preset || !this.scene) return;
+      // Recomputed on click: "near the view centre" means the centre now.
+      const fresh = this.scene.presets()[b.dataset.preset as PresetName];
+      if (fresh) this.scene.fly(fresh);
+    };
+  }
+
+  private showTip(dot: AirportDot | null, x: number, y: number): void {
+    if (!dot) { this.tip.style.display = 'none'; return; }
+    this.tip.textContent = airportTip(dot);
+    const w = this.root.clientWidth;
+    this.tip.style.left = `${Math.min(x + 12, w - 280)}px`;
+    this.tip.style.top = `${y + 12}px`;
+    this.tip.style.display = 'block';
+  }
+
+  private setMessage(text: string): void {
+    this.msg.textContent = text;
+    this.msg.style.display = text ? 'block' : 'none';
+  }
+
+  private updateStamp(): void {
+    const c = this.current;
+    if (!c) return;
+    this.stamp.innerHTML = stampHtml({
+      header: c.S.header,
+      settings: this.settings,
+      otherRunNote: c.otherRunNote,
+      airportCount: this.airport.dots.length,
+      airportNote: this.settings.layers.airports ? this.airport.note : null,
+      airportRun: this.airport.run && this.airport.run !== c.S.header.init ? this.airport.run : null,
+      puffs: this.scene?.puffCount ?? 0,
+      fps: this.scene?.fps || null,
+    });
+  }
+
+  // --- data -----------------------------------------------------------------
+
+  private async ensureManifest(): Promise<Atmos3DManifest> {
+    // Refresh every 10 min: a new run lands twice a day.
+    if (!this.manifest || Date.now() - this.manifestAt > 600_000) {
+      this.manifest = await fetchAtmos3DManifest(this.opts.apiBase);
+      this.manifestAt = Date.now();
+    }
+    return this.manifest;
+  }
+
+  private async ensureDays(): Promise<DayAvailability[] | null> {
+    if (!this.days || Date.now() - this.daysAt > 600_000) {
+      try {
+        const r = await fetch(`${this.opts.apiBase}/maps/forecast/days`, { credentials: 'include' });
+        this.days = r.ok ? (await r.json()).days : null;
+        this.daysAt = Date.now();
+      } catch {
+        this.days = null;
+      }
+    }
+    return this.days;
+  }
+
+  private async loadAirports(validMs: number): Promise<{ dots: AirportDot[]; note: string | null; run: string | null }> {
+    const days = await this.ensureDays();
+    const now = Date.now();
+    const why = slotUnavailableReason(validMs, now, days);
+    if (why) return { dots: [], note: why, run: null };
+    const { day, hour } = forecastMapSlot(validMs, now);
+    const k = `${day}|${hour}`;
+    let p = this.mapCache.get(k);
+    if (!p) {
+      p = fetch(`${this.opts.apiBase}/maps/forecast?day=${day}&hour=${hour}`, { credentials: 'include' })
+        .then((r) => { if (!r.ok) throw new Error(`Forecast map: ${r.status}`); return r.json(); });
+      p.catch(() => this.mapCache.delete(k));
+      this.mapCache.set(k, p);
+    }
+    const resp = await p;
+    if (!responseMatches(resp, validMs)) return { dots: [], note: 'the forecast map has no sample at this hour', run: null };
+    return { dots: airportDots(resp), note: null, run: resp.model_init_times?.ecmwf ?? null };
+  }
+
+  /** Draw the step the picker names (see `chooseStep`). */
+  async show(picker: PickerState): Promise<void> {
+    const my = ++this.token;
+    this.showTip(null, 0, 0);
+    let manifest: Atmos3DManifest;
+    try {
+      manifest = await this.ensureManifest();
+    } catch (e) {
+      if (my !== this.token) return;
+      this.setMessage(`Could not load the 3D snapshot list (${e instanceof Error ? e.message : e}).`);
+      return;
+    }
+    if (my !== this.token) return;
+    const choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
+    if (choice.kind === 'none') {
+      this.current = null;
+      this.stamp.textContent = '';
+      this.views.innerHTML = '';
+      this.setMessage(choice.reason);
+      return;
+    }
+    const { run, step } = choice;
+    if (!this.cache.has(run, step.hour)) this.stamp.textContent = `Loading +${step.hour} h…`;
+    let S: StepData;
+    try {
+      S = new StepData(await this.cache.get(run, step.hour, () => fetchStep(this.opts.apiBase, run, step.hour)));
+    } catch (e) {
+      if (my !== this.token) return;
+      this.setMessage(`Could not load this 3D step (${e instanceof Error ? e.message : e}).`);
+      return;
+    }
+    if (my !== this.token) return;
+    const validMs = new Date(S.header.valid).getTime();
+    const otherRunNote = choice.sameRun ? null
+      : `3D exists for ECMWF only: drawing ECMWF run ${fmtUtc(run.init)} at this valid time.`;
+    this.current = { S, run, otherRunNote };
+    this.airport = { dots: [], note: 'loading', run: null };
+    this.setMessage('');
+    this.scene?.setStep(S, []);
+    this.legendBody.innerHTML = legendHtml(S.header, this.settings);
+    this.renderPresets();
+    this.updateStamp();
+    this.prefetch(run, step.hour);
+    try {
+      const a = await this.loadAirports(validMs);
+      if (my !== this.token) return;
+      this.airport = a;
+    } catch (e) {
+      if (my !== this.token) return;
+      this.airport = { dots: [], note: `the forecast map did not load (${e instanceof Error ? e.message : e})`, run: null };
+    }
+    this.scene?.setAirports(this.airport.dots);
+    this.updateStamp();
+  }
+
+  /** Warm the cache with the neighbouring steps, so scrubbing is quick. */
+  private prefetch(run: Atmos3DRun, hour: number): void {
+    const i = run.steps.findIndex((s) => s.hour === hour);
+    for (const j of [i + 1, i - 1]) {
+      const s = run.steps[j];
+      if (s && !this.cache.has(run, s.hour)) {
+        this.cache.get(run, s.hour, () => fetchStep(this.opts.apiBase, run, s.hour)).catch(() => {});
+      }
+    }
+  }
+
+  /** Run the render loop only while the view is on screen. */
+  setActive(on: boolean): void {
+    if (on) this.scene?.start(); else this.scene?.stop();
+  }
+
+  dispose(): void {
+    this.token++;
+    this.scene?.dispose();
+    this.root.remove();
+  }
+}
+
+export function createAtmos3DView(container: HTMLElement, opts: Atmos3DViewOptions): Atmos3DView {
+  return new Atmos3DView(container, opts);
+}

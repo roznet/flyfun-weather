@@ -1,0 +1,404 @@
+/** The 3D Synoptic scene: renderer, orbit camera, layers, picking (#1072).
+ *
+ * Ported from the P0 viewer (look, camera and layers judged good there). A night
+ * scene in both site themes. Renders on demand: the loop only draws when the
+ * camera moves, a preset flies, or wind ribbons animate, and stops entirely
+ * while the view is hidden. */
+
+import * as THREE from 'three';
+import type { AirportDot } from './airports';
+import type { Scene3DSettings } from './state';
+import {
+  OVERVIEW, bilinear, latOf, lonOf, longestFrontNear, lowestLow, px, pz, unitsPerMetre,
+  type Orbit, type StepData,
+} from './step-data';
+import { BG, disposeTree, makeTextures, type BuildCtx, type Textures } from './layers/common';
+import { buildCentres, buildIsobars, buildPaper, type Basemap } from './layers/paper';
+import { buildFronts } from './layers/fronts';
+import { buildCells, buildClouds, tintIcing, type CloudLayer } from './layers/clouds';
+import { buildConvection } from './layers/convection';
+import { buildAirports, buildPrecip, buildSheet } from './layers/surfaces';
+import { WindLayer } from './layers/wind';
+
+const RELIEF_UNITS_PER_HPA = 0.13;
+const R_MIN = 20;
+const R_MAX = 600;
+
+export type PresetName = 'Overview' | 'Lowest low' | 'Longest front near the view centre';
+
+export class Atmos3DScene {
+  readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly cam = new THREE.PerspectiveCamera(42, 1, 1, 3000);
+  private readonly tex: Textures;
+  private readonly wind: WindLayer;
+  private readonly ro: ResizeObserver;
+  private root: THREE.Group | null = null;
+  private groups: Partial<Record<string, THREE.Object3D>> = {};
+  private clouds: CloudLayer | null = null;
+  private cells: THREE.Group | null = null;
+  private airportPts: THREE.Points | null = null;
+  private S: StepData | null = null;
+  private dots: AirportDot[] = [];
+  private basemap: Basemap | null = null;
+  private settings: Scene3DSettings;
+  readonly orb: Orbit = { ...OVERVIEW };
+  private goal: Orbit | null = null;
+  private dirty = true;
+  private running = false;
+  private raf = 0;
+  private last = 0;
+  private frames = 0;
+  private fpsT0 = 0;
+  fps = 0;
+  onFps: ((fps: number) => void) | null = null;
+  onTap: ((dot: AirportDot | null, x: number, y: number) => void) | null = null;
+
+  constructor(private readonly host: HTMLElement, settings: Scene3DSettings) {
+    this.settings = { ...settings, layers: { ...settings.layers } };
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'a3d-canvas';
+    this.canvas.setAttribute('aria-label', 'Rotatable 3D view of one ECMWF forecast step over Europe');
+    host.appendChild(this.canvas);
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.scene.background = new THREE.Color(BG);
+    this.scene.fog = new THREE.Fog(BG, 380, 900);
+    this.tex = makeTextures();
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.wind = new WindLayer(reduced ? 900 : coarse ? 1200 : 2000);
+    this.scene.add(this.wind.mesh);
+    this.bindPointer();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+  }
+
+  // --- data ----------------------------------------------------------------
+
+  setBasemap(b: Basemap | null): void {
+    this.basemap = b;
+    if (this.S) this.build();
+  }
+
+  setStep(S: StepData, dots: AirportDot[]): void {
+    this.S = S;
+    this.dots = dots;
+    this.build();
+  }
+
+  setAirports(dots: AirportDot[]): void {
+    this.dots = dots;
+    if (!this.root || !this.S) return;
+    this.replaceGroup('airports', () => {
+      const a = buildAirports(this.ctx(), dots);
+      this.airportPts = a.points;
+      return a.group;
+    });
+  }
+
+  get puffCount(): number {
+    return this.clouds?.count ?? 0;
+  }
+
+  /** Apply new settings, rebuilding only what they touch. */
+  setSettings(next: Scene3DSettings): void {
+    const prev = this.settings;
+    this.settings = { ...next, layers: { ...next.layers } };
+    if (!this.S) return;
+    const L = next.layers; const P = prev.layers;
+    if (prev.vex !== next.vex || L.terrain !== P.terrain || L.dip !== P.dip) {
+      this.build();
+      return;
+    }
+    if (prev.cloudMin !== next.cloudMin) {
+      this.replaceGroup('clouds', () => {
+        this.clouds = buildClouds(this.ctx());
+        return this.clouds.group;
+      });
+      this.rebuildCells();
+    }
+    if (L.icing !== P.icing && this.clouds) {
+      tintIcing(this.clouds, L.icing);
+      this.rebuildCells();
+    }
+    if (L.cells !== P.cells) this.rebuildCells();
+    if (prev.wind !== next.wind) this.resetWind();
+    this.applyVisibility();
+  }
+
+  private ctx(): BuildCtx {
+    const S = this.S!;
+    const vs = unitsPerMetre(this.settings.vex);
+    const L = this.settings.layers;
+    const sheet = (lat: number, lon: number): number => {
+      if (!L.dip) return 0;
+      const p = S.mslAt(lat, lon);
+      return Number.isNaN(p) ? 0 : (p - 1013) * RELIEF_UNITS_PER_HPA;
+    };
+    const ground = (lat: number, lon: number): number => {
+      const z = L.terrain && S.zs ? bilinear(S.zs, S.G, lat, lon) : 0;
+      return sheet(lat, lon) + (Number.isNaN(z) ? 0 : Math.max(z, 0)) * vs;
+    };
+    return {
+      S, layers: L, cloudMin: this.settings.cloudMin, vs, sheet, ground,
+      Y: (lat, lon, m) => sheet(lat, lon) + m * vs,
+      tex: this.tex,
+    };
+  }
+
+  private build(): void {
+    const S = this.S;
+    if (!S) return;
+    if (this.root) {
+      this.scene.remove(this.root);
+      disposeTree(this.root, new Set([this.tex.soft, this.tex.disc]));
+    }
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+    this.groups = {};
+    this.cells = null;
+    const ctx = this.ctx();
+    const add = (k: string, o: THREE.Object3D): void => { o.name = k; this.root!.add(o); this.groups[k] = o; };
+    add('base', buildPaper(ctx, this.basemap));
+    add('isobars', buildIsobars(ctx));
+    add('centres', buildCentres(ctx));
+    add('fronts', buildFronts(ctx));
+    this.clouds = buildClouds(ctx);
+    add('clouds', this.clouds.group);
+    add('convection', buildConvection(ctx));
+    add('freezing', buildSheet(ctx, S.deg0, 0x4fb3e8));
+    add('m10', buildSheet(ctx, S.degm10, 0x9a7cf0));
+    add('precip', buildPrecip(ctx));
+    const ap = buildAirports(ctx, this.dots);
+    this.airportPts = ap.points;
+    add('airports', ap.group);
+    this.rebuildCells();
+    this.resetWind();
+    this.applyVisibility();
+  }
+
+  private replaceGroup(k: string, make: () => THREE.Object3D): void {
+    const old = this.groups[k];
+    if (old && this.root) {
+      this.root.remove(old);
+      disposeTree(old, new Set([this.tex.soft, this.tex.disc]));
+    }
+    const o = make();
+    o.name = k;
+    this.root?.add(o);
+    this.groups[k] = o;
+    this.applyVisibility();
+  }
+
+  private rebuildCells(): void {
+    if (this.cells && this.root) {
+      this.root.remove(this.cells);
+      disposeTree(this.cells, new Set());
+      this.cells = null;
+    }
+    if (this.settings.layers.cells && this.clouds && this.root) {
+      this.cells = buildCells(this.ctx(), this.clouds);
+      this.root.add(this.cells);
+    }
+  }
+
+  private resetWind(): void {
+    if (!this.S) return;
+    const ctx = this.ctx();
+    this.wind.radius = this.orb.r;
+    this.wind.set(this.S, this.settings.wind || 850, ctx.Y);
+  }
+
+  private applyVisibility(): void {
+    const L = this.settings.layers;
+    const vis: Record<string, boolean> = {
+      base: true, isobars: L.isobars, centres: L.centres, fronts: L.fronts,
+      clouds: L.clouds && !L.cells, convection: L.convection, freezing: L.freezing, m10: L.m10,
+      precip: L.precip, airports: L.airports,
+    };
+    for (const [k, o] of Object.entries(this.groups)) if (o) o.visible = vis[k] ?? true;
+    if (this.cells) this.cells.visible = L.cells && L.clouds;
+    this.wind.mesh.visible = this.settings.wind > 0 && this.wind.active;
+    this.kick();
+  }
+
+  // --- camera ----------------------------------------------------------------
+
+  /** Presets for the current step: Overview always; the others when they exist. */
+  presets(): Partial<Record<PresetName, Orbit>> {
+    const out: Partial<Record<PresetName, Orbit>> = { Overview: { ...OVERVIEW } };
+    const S = this.S;
+    if (!S) return out;
+    const low = lowestLow(S.header.centres ?? []);
+    if (low) out['Lowest low'] = { tx: px(low.lon), ty: 4, tz: pz(low.lat), r: 90, th: 0.35, ph: 1.0 };
+    const front = longestFrontNear(S.frontLines(S.header.front_levels?.[0] ?? 925), latOf(this.orb.tz), lonOf(this.orb.tx));
+    if (front) out['Longest front near the view centre'] = { tx: px(front.lon), ty: 6, tz: pz(front.lat), r: 85, th: -0.55, ph: 1.12 };
+    return out;
+  }
+
+  fly(o: Orbit): void {
+    this.goal = { ...o };
+    this.kick();
+  }
+
+  private place(): void {
+    const { tx, ty, tz, r, th, ph } = this.orb;
+    this.cam.position.set(tx + r * Math.sin(ph) * Math.sin(th), ty + r * Math.cos(ph), tz + r * Math.sin(ph) * Math.cos(th));
+    this.cam.lookAt(tx, ty, tz);
+  }
+
+  private bindPointer(): void {
+    const cv = this.canvas;
+    const ptrs = new Map<number, [number, number]>();
+    let pinch = 0;
+    let pan = false;
+    let downAt: [number, number] | null = null;
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    cv.addEventListener('pointerdown', (e) => {
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      cv.setPointerCapture(e.pointerId);
+      this.goal = null;
+      pan = e.shiftKey || e.button === 2;
+      downAt = ptrs.size === 1 ? [e.clientX, e.clientY] : null;
+      cv.style.cursor = 'grabbing';
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const p = ptrs.get(e.pointerId);
+      if (!p) return;
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      const dx = e.clientX - p[0];
+      const dy = e.clientY - p[1];
+      if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) this.orb.r = Math.min(R_MAX, Math.max(R_MIN, (this.orb.r * pinch) / d));
+        pinch = d;
+      } else if (pan) {
+        const s = this.orb.r * 0.0016;
+        const c = Math.cos(this.orb.th); const n = Math.sin(this.orb.th);
+        this.orb.tx -= (dx * c - dy * n) * s;
+        this.orb.tz -= (-dx * n - dy * c) * s;
+      } else {
+        this.orb.th -= dx * 0.006;
+        this.orb.ph = Math.min(1.5, Math.max(0.12, this.orb.ph - dy * 0.005));
+      }
+      this.kick();
+    });
+    const up = (e: PointerEvent): void => {
+      ptrs.delete(e.pointerId);
+      pinch = 0;
+      cv.style.cursor = 'grab';
+      if (downAt && e.type === 'pointerup' && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 5) {
+        this.tap(e.clientX, e.clientY);
+      }
+      downAt = null;
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.orb.r = Math.min(R_MAX, Math.max(R_MIN, this.orb.r * (1 + Math.sign(e.deltaY) * 0.08)));
+      this.goal = null;
+      this.kick();
+    }, { passive: false });
+  }
+
+  private tap(clientX: number, clientY: number): void {
+    if (!this.onTap) return;
+    const r = this.canvas.getBoundingClientRect();
+    const x = clientX - r.left; const y = clientY - r.top;
+    if (!this.settings.layers.airports || !this.airportPts) { this.onTap(null, x, y); return; }
+    const ray = new THREE.Raycaster();
+    ray.params.Points = { threshold: 0.9 };
+    ray.setFromCamera(new THREE.Vector2((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1), this.cam);
+    const hit = ray.intersectObject(this.airportPts)[0];
+    this.onTap(hit?.index != null ? this.dots[hit.index] ?? null : null, x, y);
+  }
+
+  private resize(): void {
+    const w = this.host.clientWidth; const h = this.host.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.cam.aspect = w / h;
+    this.cam.updateProjectionMatrix();
+    this.kick();
+  }
+
+  // --- loop -----------------------------------------------------------------
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.last = performance.now();
+    this.fpsT0 = this.last;
+    this.frames = 0;
+    this.kick();
+  }
+
+  stop(): void {
+    this.running = false;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  }
+
+  /** Something changed: draw the next frame. */
+  private kick(): void {
+    this.dirty = true;
+    if (this.running && !this.raf) this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  private animating(): boolean {
+    return !!this.goal || (this.settings.wind > 0 && this.wind.active);
+  }
+
+  private frame(now: number): void {
+    this.raf = 0;
+    if (!this.running) return;
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    if (this.goal) {
+      let done = true;
+      for (const k of Object.keys(this.goal) as (keyof Orbit)[]) {
+        const d = this.goal[k] - this.orb[k];
+        if (Math.abs(d) > 1e-3) { this.orb[k] += d * 0.08; done = false; }
+      }
+      if (done) this.goal = null;
+      this.dirty = true;
+    }
+    if (this.settings.wind > 0 && this.wind.active) {
+      this.wind.radius = this.orb.r;
+      this.wind.step(dt);
+      this.dirty = true;
+    }
+    if (this.dirty) {
+      this.place();
+      this.renderer.render(this.scene, this.cam);
+      this.dirty = false;
+      this.frames++;
+    }
+    if (now - this.fpsT0 > 1000) {
+      // Only meaningful while animating; on-demand frames would read low.
+      if (this.animating()) {
+        this.fps = Math.round((this.frames * 1000) / (now - this.fpsT0));
+        this.onFps?.(this.fps);
+      }
+      this.frames = 0;
+      this.fpsT0 = now;
+    }
+    if (this.animating()) this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  dispose(): void {
+    this.stop();
+    this.ro.disconnect();
+    if (this.root) disposeTree(this.root, new Set());
+    this.wind.dispose();
+    this.tex.soft.dispose();
+    this.tex.disc.dispose();
+    this.renderer.dispose();
+    this.canvas.remove();
+  }
+}

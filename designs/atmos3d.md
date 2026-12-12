@@ -1,7 +1,7 @@
 # 3D atmosphere snapshot (server side of the 3D Synoptic view)
 
-> Status: P1 built (#1071, part of #1070). The web 3D mode that reads it is P2
-> (#1072). Build plan and P0 findings: [plans/synoptic-3d.md](./plans/synoptic-3d.md).
+> Status: P1 built (#1071, part of #1070); the web 3D mode that reads it built
+> in #1072 (§ Web 3D view). Build plan and P0 findings: [plans/synoptic-3d.md](./plans/synoptic-3d.md).
 > Meteorology rules: [meteorology-decisions.md §96](./meteorology-decisions.md).
 
 ## Purpose
@@ -112,3 +112,53 @@ raw and gzip size per step. Caddy gzips on the wire.
 - `hcct` and `cbh` are not in every cell: "no cloud" is a bitmap-missing NaN.
 - Process pool workers re-read GRIB themselves; only fronts are computed in
   the parent (one `SnapshotFieldSource` for all levels and hours).
+
+## Web 3D view (P2, #1072)
+
+The Synoptic tab's `2D | 3D` switch (`maps-main.ts`, `syn.mode`) mounts
+`web/ts/visualization/atmos3d/view.ts`, built as its own ESM bundle
+(`npm run build:atmos3d` → `dist/atmos3d.js`, ~620 KB minified with three.js)
+and loaded by `import('/dist/atmos3d.js')` on the first switch. `maps.js` only
+imports its types, so 2D users never download three.js. Bundled, so no CSP change.
+
+| File | Role |
+|---|---|
+| `decode.ts` | `.a3d` reader (`DataView`), checks every spec like `decode_header` |
+| `loader.ts` | manifest, `chooseStep`, 4-step LRU of decoded steps |
+| `state.ts` | layer defaults and the URL settings (no three.js, imported by `synoptic-url.ts`) |
+| `step-data.ts` | fields by name, bilinear, marching squares, projection, preset targets |
+| `airports.ts` | forecast-map slot and ECMWF dots |
+| `scene.ts` | renderer, orbit / pan / pinch camera, presets, picking, render-on-demand loop |
+| `layers/*.ts` | paper + coast/borders, isobars, H/L, fronts, clouds/cells, convection, sheets, precip, airports, wind |
+| `legend.ts` | stamp and one legend line per mark |
+
+Coastlines and borders: `web/geo/atmos3d-basemap.json` (Natural Earth 50 m, clipped
+to the wide frame, built by `scripts/build_atmos3d_basemap.py`).
+
+Choices:
+
+- **The scene follows the 2D picker** (model, init, hour; no own slider; drag
+  redraws after 120 ms). Step choice: the same ECMWF run at the picker hour; else the
+  newest 3D run with a step at the picker's valid time, named in the stamp (other
+  models, or an init past the 48 h retention); else a message. Never a neighbouring hour.
+- **Airports** come from `/api/maps/forecast` only when the valid hour is one the
+  day offers (`/api/maps/forecast/days`, since the endpoint snaps other hours) and
+  the answer's `forecast_time` matches; otherwise the stamp says why. Rows with
+  all-null ECMWF values are skipped. The map's ECMWF run is stamped when it is not
+  the scene's run.
+- **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
+  wind 850 hPa, pressure dip on; cells, 0 °C, −10 °C, icing, precip off. Fronts are
+  on, as in 2D, tagged experimental (#1070 open question; one line in `state.ts`).
+- **URL**: `syn.mode`, `syn.l3d` (overrides of the defaults, "precip,-fronts"),
+  `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The camera is not linked.
+- **Nothing derived on the client** beyond drawing: H/L, towers, front links and
+  symbols, icing bit, heights are the server's. The client contours `msl`
+  (4 hPa, Europe inside its lattice, wide frame outside) and places marks.
+- Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
+  900 with reduced motion). The loop draws only while something moves and stops
+  when the tab or the 2D view is shown.
+
+Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step.a3d`,
+written by the server's encoder (`scripts/export_atmos3d_fixture.py`;
+`tests/test_atmos3d_web_fixture.py` fails on drift); `web/tests/synoptic-3d.spec.ts`
+covers the switch, the lazy chunk and the links without needing WebGL.
