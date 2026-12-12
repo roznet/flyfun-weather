@@ -189,6 +189,28 @@ New accounts (never sign-ins to an existing one) go through `flyfun_common.auth.
 | PIREP submit (burst) | 1 per 2 min per user | Prevent spam |
 | PIREP submit (daily) | 50/day per user | Reasonable cap; batch sync counts items not calls |
 
+### Per-user limits
+
+Count and quota limits a user can reach, all in `api/limits.py` (env-configurable, read per call; `0` disables one). Admins (`ADMIN_EMAILS`) and dev mode are exempt. A refusal is HTTP 429 with a one-sentence `detail` — the shape the web (`errorToMessage`), iOS (`APIError.serverError(429, detail)`) and Android (`ApiError.ServerError`) clients already show as-is.
+
+| Limit | Env var | Default | Counted from / where enforced |
+|---|---|---|---|
+| Upcoming flights | `WB_LIMIT_FUTURE_FLIGHTS` | 50 | flights with a future departure; create, and move of a past flight to a future date. Past flights (history) never count |
+| Flights created per UTC day | `WB_LIMIT_FLIGHTS_PER_DAY` | 40 | `flights.created_at`; create |
+| Auto-refreshed upcoming flights | `WB_LIMIT_AUTO_REFRESH_FLIGHTS` | 15 | own flag or the trip's (same rule as `scheduler._find_due_flights`); flight/trip auto-refresh toggle, adding legs to or creating a flight in an auto-refreshing trip |
+| Profiles | `WB_LIMIT_PROFILES` | 30 | all the user's profiles, seeded ones included; create and duplicate |
+| Trips | `WB_LIMIT_TRIPS` | 50 | create |
+| Push devices | `WB_LIMIT_PUSH_DEVICES` | 10 | not refused: registering past the cap drops the least recently registered devices (`updated_at`), since the apps don't surface a failed registration and the device registering is the one in the pilot's hand |
+| Refresh runs per UTC day | `WB_LIMIT_REFRESHES_PER_DAY` | 100 | `briefing_refresh_jobs` rows (written when a run is admitted, before it runs). `skipped` (refresh gate declined, no work) doesn't count; failed/abandoned do. Checked on the manual, streaming, trip-leg and scheduler paths; resumes are not re-checked. Scheduler: the flight stays due and runs after midnight UTC; trip leg: reports `busy` |
+| Refresh runs per flight per UTC day | `WB_LIMIT_REFRESHES_PER_FLIGHT_PER_DAY` | 24 | same rows, by flight (any user). Bounds packs added per flight per day without deleting any |
+| Trip AI summaries per UTC day | `WB_LIMIT_TRIP_SUMMARIES_PER_DAY` | 20 | `cost_ledger` `trip_summary` rows; returns `unavailable_reason="limit_reached"`, nothing stored, regenerates on the next open after reset |
+| Email a briefing to yourself | — | 3 / 10 min, 20 / day | `email_burst_limiter` / `email_daily_limiter` in `api/throttle.py` |
+| Flight lookups that miss | — | 60 / hour per user | `flight_lookup_miss_limiter`: 404s from viewer lookups (`_load_flight_or_404` with `viewer_id`), private-not-owned included. Past it, lookups of flights the user doesn't own answer 429 until the window clears; their own flights keep loading |
+
+The in-memory limiters (`SlidingWindowRateLimiter`) are per-process, which is exact for the single uvicorn worker; they reset on restart. Usage counters live in rows owned by the user, so they reset on account deletion.
+
+**Daily LLM budget (service-wide).** `WB_LLM_DAILY_BUDGET_USD` (default 25; `0` disables) caps the day's (UTC) LLM spend across all users: the token part (`token_cost_usd`) of `briefing` ledger rows plus every other non-`topup`/`node` category (trip summary, live highlight, translation, triage), cached 5 min (`api/limits.py:llm_spend_today`; the ledger has no `created_at` index). Once reached, non-admin AI generation is skipped, never a 500: a refresh still produces its briefing with no AI summary (`llm_digest_requested=False`, so the clients offer "Generate"), and `POST …/digest/generate` then answers 429 with `LLM_BUDGET_MESSAGE`; trip summaries return `limit_reached`; live highlights are skipped (glance keeps its headline). One admin email per UTC day per process (`notify/admin_email.py:send_llm_budget_alert`). Observed spend at the time of writing was a few dollars a day, so the default leaves roughly an order of magnitude of headroom.
+
 Every refresh logged to `briefing_usage` with timing metrics (`elapsed_seconds`, `queue_wait_seconds`, `triggered_by`). Freshness check via `check_freshness()` in `fetch/model_status.py`.
 
 ### Refresh Queue & Concurrency
@@ -196,7 +218,7 @@ Every refresh logged to `briefing_usage` with timing metrics (`elapsed_seconds`,
 | Resource | Limit | Notes |
 |----------|-------|-------|
 | Refresh queue depth (server) | 5 | `MAX_QUEUE_DEPTH`; returns 503 when full; scheduler bypasses queue limit |
-| Concurrent refreshes (per user) | 2 | `MAX_PER_USER`; returns 429 when exceeded; prevents one user hogging the queue |
+| Concurrent refreshes (per user) | 1 | `MAX_PER_USER`; returns 429 when exceeded. Below the executor's 2 workers, so one user can never hold every worker, and their refused requests never take queue slots from anyone else |
 | Heavy generation (PDF + Skew-T) | 3 concurrent | Single combined `threading.Semaphore(3)` in `api/throttle.py`; returns 503 |
 | PDF render rate | 10/hr | `pdf_limiter` sliding window (WeasyPrint is very heavy) |
 | Skew-T / hodograph render rate | 60/hr | `plot_limiter` sliding window (combined budget) |
@@ -325,6 +347,8 @@ Config and secrets are split: plain settings in `.env`, secrets (anything that w
 | `CELLS_INBOX_DIR` | No | `/app/cells_inbox` | Container path of that inbox; set to a local path on a dev server |
 | `WB_CELLS_INGEST_ENABLED` | No | off | `1` ingests the cell overlay into `DATA_DIR/observed/cells/display` (24 h) and serves `/api/observed/cells/*`; off → endpoints say `disabled`. See [cells-overlay.md](./cells-overlay.md) |
 | `HMAC_SECRET` | Prod only | derived from JWT_SECRET | HMAC key for pack integrity + admin approval links |
+| `WB_LIMIT_FUTURE_FLIGHTS`, `WB_LIMIT_FLIGHTS_PER_DAY`, `WB_LIMIT_AUTO_REFRESH_FLIGHTS`, `WB_LIMIT_PROFILES`, `WB_LIMIT_TRIPS`, `WB_LIMIT_PUSH_DEVICES`, `WB_LIMIT_REFRESHES_PER_DAY`, `WB_LIMIT_REFRESHES_PER_FLIGHT_PER_DAY`, `WB_LIMIT_TRIP_SUMMARIES_PER_DAY` | No | 50, 40, 15, 30, 50, 10, 100, 24, 20 | Per-user limits; `0` disables one. See [Per-user limits](#per-user-limits) |
+| `WB_LLM_DAILY_BUDGET_USD` | No | `25` | Service-wide daily LLM spend before non-admin AI generation pauses until midnight UTC; `0` disables |
 | `WB_REFRESH_MAX_ATTEMPTS` | No | `2` | Total attempts per briefing refresh, counting the original run. `1` disables resume-after-restart; see [refresh-durability.md](./refresh-durability.md) |
 | `DISABLE_REFRESH_RESUME` | No | — | `1` skips the boot-time reconciliation pass entirely (rows are still written) |
 | `VERIFICATION_ARCHIVE_ENABLED` | No | `0` | #522 Phase 2. `1` runs the Parquet archive writer from the daily retention loop and makes the 10-day snapshot prune archive-gated. The `verify archive` CLI works regardless. Prod: `1`. See [verification-data-tiering.md](./plans/verification-data-tiering.md) |

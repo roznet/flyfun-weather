@@ -695,7 +695,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
         get().checkActiveRefresh();
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = errorToMessage(err);
       set({ refreshing: false, refreshStatus: null, refreshStage: null, refreshDetail: null, refreshProgress: 0, refreshElapsed: null, digestPending: false, error: msg });
     }
   },
@@ -728,7 +728,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
         get().checkActiveRefresh();
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = errorToMessage(err);
       set({ refreshing: false, refreshStatus: null, refreshStage: null, refreshDetail: null, refreshProgress: 0, refreshElapsed: null, digestPending: false, error: msg });
     }
   },
@@ -1235,7 +1235,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
       // assessment, and the digest body all refresh together.
       await get().selectPack(currentPack.fetch_timestamp);
     } catch (err) {
-      set({ error: `Failed to generate summary: ${err}` });
+      set({ error: `Failed to generate summary: ${errorToMessage(err)}` });
     } finally {
       set({ digestPending: false });
     }
@@ -1249,7 +1249,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
       await api.sendEmail(flight.id, currentPack.fetch_timestamp);
       set({ emailing: false });
     } catch (err) {
-      set({ emailing: false, error: `Email failed: ${err}` });
+      set({ emailing: false, error: `Email failed: ${errorToMessage(err)}` });
     }
   },
 

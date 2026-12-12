@@ -96,6 +96,11 @@ def register_device(
         from datetime import datetime, timezone
 
         row.updated_at = datetime.now(timezone.utc)
+    # Over the per-user device cap: the oldest registrations make way for
+    # this one (see ``limits.trim_push_devices``).
+    from weatherbrief.api.limits import trim_push_devices
+
+    trim_push_devices(db, user_id, keep_token=body.token)
     logger.info(
         "Registered %s device token for %s (%s)",
         body.platform,

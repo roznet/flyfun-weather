@@ -56,6 +56,10 @@ MAX_SUMMARY_CHARS = 900
 
 UnavailableReason = Literal[
     "ai_disabled", "no_legs", "generation_failed", "guardrail_rejected",
+    # The owner's daily trip-summary quota, or the service's daily LLM
+    # budget, is used up. Nothing is stored, so the next open after the
+    # reset generates normally.
+    "limit_reached",
 ]
 
 
@@ -440,6 +444,19 @@ def ensure_trip_ai_summary(
         # always there.
         return TripAiResult(text=row.ai_summary_text)
 
+    from weatherbrief.api.limits import llm_budget_exhausted, trip_summary_quota_left
+
+    if not trip_summary_quota_left(db, user_id) or llm_budget_exhausted(db, user_id=user_id):
+        # Not generated and nothing recorded: the stored paragraph describes
+        # older inputs so it is not shown, and the key is left as it was so
+        # the next open after the reset generates.
+        return TripAiResult(unavailable_reason="limit_reached")
+
+    # End the transaction before the model call: the session's connection
+    # goes back to the pool for the seconds the call takes, instead of being
+    # held by a request that is only waiting. ``row`` reloads on next access.
+    if db is not None:
+        db.commit()
     parsed, usage = generate(summary)
     if parsed is None:
         # A call that billed tokens and returned nothing usable still costs

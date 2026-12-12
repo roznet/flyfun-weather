@@ -723,6 +723,9 @@ def create_trip(
             status_code=422,
             detail=f"A trip can hold at most {MAX_TRIP_LEGS} legs.",
         )
+    from weatherbrief.api.limits import check_trip_create
+
+    check_trip_create(db, user_id)
 
     trip = trip_storage.create_trip(db, user_id, (req.name or "").strip())
     trip_storage.set_leg_trip(db, flight_ids, user_id, trip.id)
@@ -807,6 +810,11 @@ def update_trip(
     if req.notes is not None:
         row.notes = req.notes.strip() or None
     if req.auto_refresh is not None:
+        if req.auto_refresh and not row.auto_refresh:
+            from weatherbrief.api import limits
+
+            members = [f.id for f in trip_storage.trip_members(db, trip_id)]
+            limits.check_auto_refresh(db, user_id, limits.upcoming_flight_ids(db, members))
         row.auto_refresh = req.auto_refresh
     if req.auto_refresh_hour is not None:
         row.auto_refresh_hour = req.auto_refresh_hour
@@ -835,9 +843,17 @@ def add_legs(
     user_id: str = Depends(current_user_id),
     db: Session = Depends(get_db, scope="function"),
 ):
-    _owned_trip_row(db, trip_id, user_id)
+    trip_row = _owned_trip_row(db, trip_id, user_id)
     flight_ids = _validate_owned_flights(db, req.flight_ids, user_id)
     member_ids = {f.id for f in trip_storage.trip_members(db, trip_id)}
+    if trip_row.auto_refresh:
+        # Legs joining an auto-refreshing trip are auto-refreshed from then on.
+        from weatherbrief.api import limits
+
+        limits.check_auto_refresh(
+            db, user_id,
+            limits.upcoming_flight_ids(db, [f for f in flight_ids if f not in member_ids]),
+        )
     # Count only the legs that would actually be *added*: a client retry that
     # re-sends a leg already in the trip must not 422 a trip that isn't growing.
     incoming = [fid for fid in flight_ids if fid not in member_ids]
@@ -990,9 +1006,8 @@ def refresh_trip(
     """Refresh every remaining leg — **one at a time, server-driven**.
 
     Not a fan-out: the refresh admission path rejects rather than queues
-    (``MAX_PER_USER = 2``) and the process-wide executor has two slots, so
-    enqueueing N legs would both fail on the third and monopolise the server for
-    every other user. See :mod:`weatherbrief.api.trip_refresh`.
+    (``MAX_PER_USER = 1``) and the process-wide executor has two slots, so
+    enqueueing N legs would fail from the second leg on. See :mod:`weatherbrief.api.trip_refresh`.
     """
     from weatherbrief.api import trip_refresh
 
@@ -1029,6 +1044,7 @@ class TripAiSummaryResponse(BaseModel):
     #: gets the deterministic sentence only.
     unavailable_reason: Literal[
         "ai_disabled", "no_legs", "generation_failed", "guardrail_rejected",
+        "limit_reached",
     ] | None = None
 
 

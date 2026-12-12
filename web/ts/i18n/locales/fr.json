@@ -1100,6 +1100,7 @@
   "trips.headline": "Quelle étape détermine ce voyage",
   "trips.aiSummary": "Résumé IA",
   "trips.aiDisabled": "Pas de résumé IA : au moins une étape a le briefing IA désactivé.",
+  "trips.aiLimitReached": "Pas de résumé IA pour l'instant : la limite IA du jour est atteinte. Il sera de nouveau généré demain (UTC).",
   "trips.refreshBtn": "Actualiser le voyage",
   "trips.refreshManaged": "Géré par le voyage",
   "trips.refreshEarliest": "Le voyage actualise toutes les étapes — à l'heure de l'étape la plus précoce.",

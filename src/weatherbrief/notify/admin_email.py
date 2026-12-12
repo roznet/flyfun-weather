@@ -497,3 +497,50 @@ def send_signup_refused_alert(refusal) -> None:
     msg.attach(MIMEText(html_body, "html"))
     send_message(msg, smtp_config)
     logger.info("Signup-refused alert sent (%s)", refusal.reason)
+
+
+def send_llm_budget_alert(spent_usd: float, budget_usd: float) -> None:
+    """Tell the admins the service-wide daily LLM budget has been reached.
+
+    Sent at most once per UTC day by ``api.limits``. From then until midnight
+    UTC, non-admin AI generation (briefing summaries, trip summaries, live
+    highlights) is skipped. In dev mode, or with no admins or SMTP, logs only.
+    """
+    from flyfun_common.auth import is_dev_mode
+
+    admin_emails = get_admin_emails()
+    if is_dev_mode() or not admin_emails:
+        logger.warning("Daily LLM budget reached: $%.2f of $%.2f", spent_usd, budget_usd)
+        return
+    try:
+        smtp_config = SmtpConfig.from_env()
+    except ValueError:
+        logger.warning("SMTP not configured — cannot send LLM budget alert")
+        return
+
+    subject = f"[FlyFun Weather] Daily AI budget reached (${spent_usd:.2f} of ${budget_usd:.2f})"
+    plain_body = (
+        "Daily AI budget reached\n\n"
+        f"LLM spend today (UTC): ${spent_usd:.2f}\n"
+        f"Budget (WB_LLM_DAILY_BUDGET_USD): ${budget_usd:.2f}\n\n"
+        "Until midnight UTC, AI summaries for non-admin users are skipped; "
+        "briefings themselves still run. Raise WB_LLM_DAILY_BUDGET_USD and "
+        "restart to lift it, or check the admin cost page for who is spending.\n"
+    )
+    html_body = (
+        "<html><body style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+        "font-size:14px;color:#1a1a2e;\">"
+        "<h2 style=\"margin:0 0 12px;\">Daily AI budget reached</h2>"
+        f"<p>LLM spend today (UTC): <b>${spent_usd:.2f}</b><br>"
+        f"Budget (<code>WB_LLM_DAILY_BUDGET_USD</code>): <b>${budget_usd:.2f}</b></p>"
+        "<p>Until midnight UTC, AI summaries for non-admin users are skipped; "
+        "briefings themselves still run.</p></body></html>"
+    )
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = smtp_config.from_address
+    msg["To"] = ", ".join(admin_emails)
+    msg.attach(MIMEText(plain_body, "plain"))
+    msg.attach(MIMEText(html_body, "html"))
+    send_message(msg, smtp_config)
+    logger.info("LLM budget alert sent")

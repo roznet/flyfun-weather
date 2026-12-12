@@ -157,7 +157,10 @@ class _RefreshRegistry:
     """
 
     MAX_QUEUE_DEPTH = 5
-    MAX_PER_USER = 2
+    #: One active refresh per user. The executor has two workers, so a cap
+    #: of two let one user hold both; at one, every user's refresh can start
+    #: beside someone else's, and one user can never fill the queue alone.
+    MAX_PER_USER = 1
 
     #: Trigger classes that bypass the queue-depth and per-user caps. The
     #: scheduler is a system actor, and a resume is finishing work the user
@@ -1893,6 +1896,14 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
         if not limits["llm_digest"]:
             logger.info("LLM digest daily limit reached for %s — skipping", user_id)
             do_llm_digest = False
+        if do_llm_digest:
+            from weatherbrief.api.limits import llm_budget_exhausted
+
+            if llm_budget_exhausted(db, user_id=user_id):
+                # The briefing still runs; the pack comes out without an AI
+                # summary, and the on-demand "Generate" path says why.
+                logger.info("Daily LLM budget reached — no AI summary for %s", flight_id)
+                do_llm_digest = False
 
     # Classify by flight time. A just-departed / in-progress flight stays on the
     # live path (paid API + LLM digest + GRAMET); only a well-past flight becomes
@@ -2765,6 +2776,12 @@ async def refresh_briefing(
             ),
         )
 
+    # Daily refresh-run quota (per user and per flight), before the run is
+    # admitted: the registry's durable row is what the quota counts.
+    from weatherbrief.api.limits import check_refresh_quota
+
+    check_refresh_quota(db, user_id, flight_id)
+
     # Duplicate / queue-depth check
     try:
         entry = refresh_registry.try_register(
@@ -3057,6 +3074,11 @@ async def refresh_briefing_stream(
                 status_code=409,
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
+
+        # Daily refresh-run quota, as on the queued path.
+        from weatherbrief.api.limits import check_refresh_quota
+
+        check_refresh_quota(db, user_id, flight_id)
 
         # Duplicate / queue-depth check — return SSE error so clients
         # that already opened the stream can handle it gracefully.
@@ -4726,6 +4748,10 @@ def generate_digest(
     check_rate_limits(db, user_id)
     if not check_service_limits(db, user_id)["llm_digest"]:
         raise HTTPException(status_code=429, detail="Daily AI summary limit reached. Try again tomorrow.")
+    from weatherbrief.api.limits import LLM_BUDGET_MESSAGE, llm_budget_exhausted
+
+    if llm_budget_exhausted(db, user_id=user_id):
+        raise HTTPException(status_code=429, detail=LLM_BUDGET_MESSAGE)
 
     # Profile context drives the guidance preset, flight rules, locale, units —
     # mirror the subset of _prepare_refresh that the digest depends on.
@@ -5678,9 +5704,15 @@ def send_email(
     db: Session = Depends(get_db, scope="function"),
 ):
     """Send briefing email to the current user. Any authenticated user can send."""
+    from weatherbrief.api.limits import is_exempt
+    from weatherbrief.api.throttle import email_burst_limiter, email_daily_limiter
+
     flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
     pack_dir = _get_pack_dir(db, flight_id, timestamp, viewer_id=user_id)
     meta = _load_pack_meta_or_404(db, flight_id, timestamp)
+    if not is_exempt(db, user_id):
+        email_burst_limiter.check(user_id)
+        email_daily_limiter.check(user_id)
 
     from weatherbrief.db.models import UserRow
     from weatherbrief.notify.email import send_briefing_email

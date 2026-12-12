@@ -3,7 +3,7 @@
 import { fetchCurrentUser, deleteAccount } from './adapters/auth-adapter';
 import { fetchMyDonations } from './adapters/donations-adapter';
 import { resetMyOnboarding } from './adapters/admin-adapter';
-import { redirectToLogin, renderUserInfo, escapeHtml, STATUS_DISMISS_MS, initModelCatalog, allModelKeys, defaultModelKeys, modelLabel } from './utils';
+import { redirectToLogin, renderUserInfo, escapeHtml, errorToMessage, STATUS_DISMISS_MS, initModelCatalog, allModelKeys, defaultModelKeys, modelLabel } from './utils';
 import {
   fetchPreferences,
   savePreferences,
@@ -307,7 +307,7 @@ async function handleNewProfile(): Promise<void> {
     populateProfileForm(newProfile);
     showStatus(t('settings.profileCreated', { name: name.trim() }));
   } catch (err) {
-    showStatus(`Failed to create profile: ${err}`, true);
+    showStatus(`Failed to create profile: ${errorToMessage(err)}`, true);
   }
 }
 

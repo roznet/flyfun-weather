@@ -224,7 +224,22 @@ async def process_auto_refreshes(app_state) -> None:
         )
 
         for row in due:
+            from weatherbrief.api.limits import refresh_quota_message
             from weatherbrief.api.packs import refresh_registry
+
+            # Scheduled runs count toward the owner's daily refresh quota like
+            # any other run. Over it, the flight waits for the next UTC day
+            # (it stays due, so the first cycle after midnight picks it up).
+            try:
+                over_quota = refresh_quota_message(db, row.user_id, row.id)
+            except Exception:
+                logger.warning("Auto-refresh: quota check failed for %s", row.id, exc_info=True)
+                over_quota = None
+            if over_quota is not None:
+                logger.info("Auto-refresh: skipping %s (%s)", row.id, over_quota)
+                if row.trip_id:
+                    trip_refresh.note_leg_done(db, row.trip_id, row.id, "busy")
+                continue
 
             entry = refresh_registry.try_register(
                 row.id, triggered_by="scheduler", user_id=row.user_id,

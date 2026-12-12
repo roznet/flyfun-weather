@@ -1100,6 +1100,7 @@
   "trips.headline": "Qué tramo decide este viaje",
   "trips.aiSummary": "Resumen IA",
   "trips.aiDisabled": "Sin resumen IA: al menos un tramo tiene el briefing IA desactivado.",
+  "trips.aiLimitReached": "Sin resumen IA por ahora: se ha alcanzado el límite de IA de hoy. Se volverá a generar mañana (UTC).",
   "trips.refreshBtn": "Actualizar viaje",
   "trips.refreshManaged": "Gestionado por el viaje",
   "trips.refreshEarliest": "El viaje actualiza todas las etapas — a la hora de la etapa más temprana.",

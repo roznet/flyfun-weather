@@ -28,7 +28,7 @@ below is downstream of them:
    into a traffic light — those two ladders are mutually exclusive by design.
 
 A third, practical one: **refresh is server-driven and serial.** There are two
-executor slots for the whole process and `MAX_PER_USER = 2`, so a client-side
+executor slots for the whole process and `MAX_PER_USER = 1`, so a client-side
 fan-out over legs fails outright. iOS presses one button and polls.
 
 ## Where iOS is today

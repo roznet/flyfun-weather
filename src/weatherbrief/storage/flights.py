@@ -433,11 +433,11 @@ def _row_to_meta(row: BriefingPackRow) -> BriefingPackMeta:
 def compute_flight_params_hash(flight: Flight) -> str:
     """Fingerprint the flight parameters a briefing is computed *for*.
 
-    The same tuple ``_compute_flight_id`` hashes — route, departure time,
-    altitude, ceiling, duration — except that this one covers the *whole*
-    departure instant and the full waypoint list, not just the time-of-day and
-    the route slug. It has to: a mid-route waypoint insert and a
-    same-date time nudge both keep the flight ID and both change the forecast.
+    The same parameters that identify a flight for duplicate detection
+    (``api.flights._find_same_flight``) — route, departure time, altitude,
+    ceiling, duration — except that this one covers the full waypoint list. It
+    has to: a mid-route waypoint insert and a same-date time nudge both keep
+    the flight ID and both change the forecast.
 
     Stamped onto every pack at persist time and compared by the refresh gate, so
     an edited flight re-runs the pipeline even when no new model run has landed
@@ -1024,7 +1024,7 @@ def _backfill_system_templates(session: Session, user_id: str) -> None:
     _seed_system_profiles(session, user_id, mark_first_default=False)
 
 
-# Flight IDs are built from safe_path_component(route) + date + hash, so this
+# Flight IDs are built from safe_path_component(route) + date + a hex suffix, so this
 # is their full alphabet. One definition, so the sanitizer and the validators
 # that accept flight IDs from clients cannot drift apart.
 _FLIGHT_ID_CHARS = "A-Za-z0-9._-"

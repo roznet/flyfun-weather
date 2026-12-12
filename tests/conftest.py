@@ -97,6 +97,24 @@ def _reset_procedure_coverage_cache():
     _procedure_coverage_countries.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _reset_usage_limits():
+    """Fresh in-memory limiters and LLM-budget state for every test.
+
+    The limiters are module-level and keyed by user, and nearly every test is
+    the same dev user, so counts would otherwise carry across tests in a
+    worker and trip limits in unrelated tests depending on ordering.
+    """
+    from weatherbrief.api.limits import _reset_llm_budget_state
+    from weatherbrief.api.throttle import reset_all_limiters
+
+    reset_all_limiters()
+    _reset_llm_budget_state()
+    yield
+    reset_all_limiters()
+    _reset_llm_budget_state()
+
+
 # Env vars create_app() only copies into app.state, re-applied per hand-out, plus
 # pytest's own per-test marker — everything else is part of the cache key.
 _PER_TEST_ENV = {"DATA_DIR", "AIRPORTS_DB", "PYTEST_CURRENT_TEST"}
