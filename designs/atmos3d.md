@@ -1,8 +1,8 @@
 # 3D atmosphere snapshot (server side of the 3D Synoptic view)
 
 > Status: P1 built (#1071, part of #1070); ICON-EU added (#1077). The web 3D
-> mode that reads it built in #1072 (§ Web 3D view); it requests ECMWF only
-> until the model switch. Build plan and P0 findings:
+> mode that reads it built in #1072 (§ Web 3D view); it draws the model the
+> Synoptic picker names (ICON for `icon`, ECMWF otherwise). Build plan and P0 findings:
 > [plans/synoptic-3d.md](./plans/synoptic-3d.md). Meteorology rules:
 > [meteorology-decisions.md §96](./meteorology-decisions.md), ICON's §97.
 
@@ -179,6 +179,10 @@ The Synoptic tab's `2D | 3D` switch (`maps-main.ts`, `syn.mode`) mounts
 (`npm run build:atmos3d` → `dist/atmos3d.js`, ~620 KB minified with three.js)
 and loaded by `import('/dist/atmos3d.js')` on the first switch. `maps.js` only
 imports its types, so 2D users never download three.js. Bundled, so no CSP change.
+
+The model follows the Synoptic picker (`atmos3dModel`: `icon` → ICON-EU,
+anything else → ECMWF); one manifest is cached per model. The legend names the
+model and, for ICON, says there is no icing proxy and towers are one grey.
 
 | File | Role |
 |---|---|

@@ -11,7 +11,7 @@ import {
 } from './airports';
 import { fmtUtc, legendHtml, runDetailsHtml, stampHtml, type StampInfo } from './legend';
 import {
-  StepCache, chooseStep, fetchAtmos3DManifest, fetchStep, type Atmos3DManifest, type Atmos3DRun,
+  StepCache, atmos3dModel, chooseStep, fetchAtmos3DManifest, fetchStep, type Atmos3DManifest, type Atmos3DRun,
 } from './loader';
 import { decodeLand, type Basemap, type LandGrid } from './layers/paper';
 import { Atmos3DScene, type PresetName } from './scene';
@@ -134,8 +134,8 @@ export class Atmos3DView {
   private readonly tip: HTMLDivElement;
   private readonly hud: HTMLDivElement;
   private scene: Atmos3DScene | null = null;
-  private manifest: Atmos3DManifest | null = null;
-  private manifestAt = 0;
+  // One snapshot list per 3D model, each refreshed on its own clock.
+  private readonly manifests = new Map<string, { m: Atmos3DManifest; at: number }>();
   private readonly cache = new StepCache(4);
   private days: DayAvailability[] | null = null;
   private daysAt = 0;
@@ -275,13 +275,18 @@ export class Atmos3DView {
 
   // --- data -----------------------------------------------------------------
 
-  private async ensureManifest(force = false): Promise<Atmos3DManifest> {
+  private async ensureManifest(model: string, force = false): Promise<Atmos3DManifest> {
     // Refresh every 10 min: a new run lands twice a day.
-    if (force || !this.manifest || Date.now() - this.manifestAt > 600_000) {
-      this.manifest = await fetchAtmos3DManifest(this.opts.apiBase);
-      this.manifestAt = Date.now();
-    }
-    return this.manifest;
+    const have = this.manifests.get(model);
+    if (!force && have && Date.now() - have.at <= 600_000) return have.m;
+    const m = await fetchAtmos3DManifest(this.opts.apiBase, model);
+    this.manifests.set(model, { m, at: Date.now() });
+    return m;
+  }
+
+  private manifestAge(model: string): number {
+    const have = this.manifests.get(model);
+    return have ? Date.now() - have.at : Infinity;
   }
 
   private async ensureDays(): Promise<DayAvailability[] | null> {
@@ -335,9 +340,10 @@ export class Atmos3DView {
     const my = ++this.token;
     this.showTip(null, 0, 0);
     this.setMessage('');
+    const model = atmos3dModel(picker.model);
     let manifest: Atmos3DManifest;
     try {
-      manifest = await this.ensureManifest(retried);
+      manifest = await this.ensureManifest(model, retried);
     } catch (e) {
       if (my !== this.token) return;
       this.blank(`Could not load the 3D snapshot list (${e instanceof Error ? e.message : e}).`);
@@ -345,9 +351,9 @@ export class Atmos3DView {
     }
     if (my !== this.token) return;
     let choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
-    if (choice.kind === 'none' && !retried && Date.now() - this.manifestAt > 30_000) {
+    if (choice.kind === 'none' && !retried && this.manifestAge(model) > 30_000) {
       // A run may have landed since the list was fetched: look once more.
-      try { manifest = await this.ensureManifest(true); } catch { /* keep the old list */ }
+      try { manifest = await this.ensureManifest(model, true); } catch { /* keep the old list */ }
       if (my !== this.token) return;
       choice = chooseStep(manifest, picker.model, picker.init, picker.hour);
     }
@@ -372,7 +378,9 @@ export class Atmos3DView {
     const validMs = new Date(S.header.valid).getTime();
     // The newest run when none is picked is what the Init picker implies: no note.
     const otherRunNote = choice.sameRun || picker.init == null ? null
-      : `3D exists for ECMWF only: drawing ECMWF run ${fmtUtc(run.init)} at this valid time.`;
+      : picker.model === model
+        ? `No 3D step for this run at this hour: drawing ${modelLabel(model)} run ${fmtUtc(run.init)} at this valid time.`
+        : `3D exists for ECMWF and ICON-EU only: drawing ${modelLabel(model)} run ${fmtUtc(run.init)} at this valid time.`;
     this.current = { S, run, otherRunNote };
     this.airport = { dots: [], note: 'loading', run: null, slotMs: null };
     this.setMessage('');
@@ -419,4 +427,8 @@ export class Atmos3DView {
 
 export function createAtmos3DView(container: HTMLElement, opts: Atmos3DViewOptions): Atmos3DView {
   return new Atmos3DView(container, opts);
+}
+
+function modelLabel(model: string): string {
+  return model === 'icon' ? 'ICON-EU' : 'ECMWF';
 }

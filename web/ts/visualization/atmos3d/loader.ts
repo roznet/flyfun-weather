@@ -1,9 +1,10 @@
 /** Manifest, step choice and step cache for the 3D Synoptic view (#1072).
  *
  * The scene follows the Synoptic tab's own picker (model, init, hour): its
- * valid time is init + hour. The 3D snapshot exists for ECMWF only and is kept
- * 48 h, so the choice is, in order:
- *   1. the same ECMWF run as the picker, at the picker's hour;
+ * valid time is init + hour. The 3D snapshot exists for ECMWF and ICON-EU
+ * (`atmos3dModel`; any other picker model draws ECMWF) and is kept 48 h, so
+ * the choice is, in order:
+ *   1. the same run as the picker, at the picker's hour;
  *   2. otherwise the newest 3D run that has a step at the picker's valid time
  *      (the stamp then names the run actually drawn);
  *   3. otherwise nothing, with a reason. Never a neighbouring hour. */
@@ -30,6 +31,11 @@ export interface Atmos3DRun {
 export interface Atmos3DManifest {
   model: string;
   runs: Atmos3DRun[];
+}
+
+/** The 3D model drawn for the Synoptic picker's model: ICON for `icon`, else ECMWF. */
+export function atmos3dModel(pickerModel: string): string {
+  return pickerModel === 'icon' ? 'icon' : 'ecmwf';
 }
 
 export async function fetchAtmos3DManifest(apiBase: string, model = 'ecmwf'): Promise<Atmos3DManifest> {
@@ -72,7 +78,7 @@ export function chooseStep(
   }
   return {
     kind: 'none',
-    reason: 'No 3D snapshot covers this valid time (ECMWF only, runs of the last 48 h, every 3 h to +117 h).',
+    reason: 'No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h).',
   };
 }
 
