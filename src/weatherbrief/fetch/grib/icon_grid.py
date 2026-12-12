@@ -370,6 +370,22 @@ def gather_native(values: np.ndarray, nw: NativeWeights) -> np.ndarray:
     return out
 
 
+def lattice_nearest_cells(
+    grid: "IconNativeGrid", lat: np.ndarray, lon: np.ndarray,
+) -> np.ndarray:
+    """Nearest cell of every point of the ``lat`` × ``lon`` lattice, row-major.
+
+    ``-1`` marks a point outside the grid's footprint. The field value of
+    that cell, not an interpolation: the Hewson grid (#974) and the 3D
+    snapshot (#1077) both sample ICON this way so they show the model field.
+    """
+    la, lo = np.meshgrid(np.asarray(lat, float), np.asarray(lon, float), indexing="ij")
+    nw = grid.nearest_weights(la.ravel(), lo.ravel())
+    out = np.full(la.size, -1, dtype=np.intp)
+    out[nw.inb_idx] = nw.idx[:, 0]
+    return out
+
+
 # -- process-wide registry --------------------------------------------------
 
 _UUID_RE = re.compile(r"[0-9a-fA-F-]{8,64}")
