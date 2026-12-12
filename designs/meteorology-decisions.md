@@ -8922,3 +8922,15 @@ convective cards stay the authority.
   matched stretch is ≤ 3× longer; gaps stay open. The matched upper line is the
   cold side: cold-front triangles point away from it, warm-front semicircles
   toward it; no match, no symbol; none on quasi-stationary fronts.
+
+- **Tower strength and lightning (#1072 follow-up, 2026-12-12).** Each column
+  carries its group's max `mucape` and ECMWF lightning density
+  (`max(litoti, litota1)`), and a display `strength`: the briefing's CAPE ladder
+  (`_CAPE_THRESHOLDS`) — HIGH+ (≥ 1000 J/kg) strong, MODERATE (≥ 300) or any
+  lightning (≥ 0.005 km⁻² day⁻¹) moderate, else weak. Why not the top-based
+  `tower_risk` alone: on 12 Dec 2026 12Z the NW UK/Ireland winter showers
+  (MUCAPE 10–70 J/kg, no lightning, `cp` ≤ 1.5 mm/h) came out "high" because one
+  grid point of deep `hcct` sets the group's top, while the eastern-Med storms
+  of the same step had 270–740 J/kg and lightning. Display only: no briefing
+  grade changes. The group-max top itself (vs a percentile) is unchanged and
+  open.

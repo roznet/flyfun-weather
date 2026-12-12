@@ -59,6 +59,13 @@ export interface Tower {
   cp_max_mm_h: number;
   /** The briefing's native tier (moderate / high / extreme); absent before #1072's follow-up. */
   risk?: string;
+  /** Group max of most-unstable CAPE (J/kg) and ECMWF lightning density (km⁻² day⁻¹). */
+  mucape_max_jkg?: number | null;
+  lightning_max?: number | null;
+  /** ECMWF forecasts lightning in the column's area. */
+  lightning?: boolean | null;
+  /** weak / moderate / strong (server's, from CAPE + lightning); absent on older steps. */
+  strength?: string | null;
 }
 
 export interface FrontLine {

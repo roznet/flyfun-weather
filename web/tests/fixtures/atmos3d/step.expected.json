@@ -488,9 +488,13 @@
     "base_m": 900,
     "cp_max_mm_h": 2.4,
     "lat": 46.0,
+    "lightning": true,
+    "lightning_max": 0.31,
     "lon": 2.0,
+    "mucape_max_jkg": 640,
     "n_cells": 3,
     "risk": "high",
+    "strength": "moderate",
     "top_m": 9800
    }
   ],

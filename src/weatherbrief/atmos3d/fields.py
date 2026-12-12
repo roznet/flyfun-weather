@@ -19,6 +19,8 @@ from weatherbrief.hewson.grib_source import read_lattice_vars
 A1_VARS: tuple[str, ...] = (
     "msl", "tcc", "deg0l", "degm10l", "hcct", "cbh", "mlcape100", "cp", "tp",
     "ptype", "sp",
+    # Tower strength (optional: a step without them gets towers without strength).
+    "mucape", "litoti", "litota1",
 )
 # a2 (pressure levels). ``r`` is only for the orography column.
 A2_VARS: tuple[str, ...] = ("cc", "t", "gh", "u", "v", "w", "clwc", "ciwc", "r")

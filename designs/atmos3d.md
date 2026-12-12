@@ -165,10 +165,17 @@ Choices:
   fixed light in vertex colours, grey dark at the base to lit at the top, a flatter
   anvil downwind plus overshooting dome, soft grey puffs on the silhouette and a
   ground shadow; solid grey so they never read as the translucent white puffs.
-  Darker for a stronger `tower.risk` (low / moderate / high / extreme, the
-  briefing's ladder: top FL120/200/280/380, one step up to HIGH at most when
-  `cp_max_mm_h` > 0.5, via `convective.py`'s own helpers); a step without `risk`
-  (built before it) gets a neutral grey. Additive header field, no format bump. Wind is one mint/teal family at every level. Airports
+  Shaded by `tower.strength` (server, `tower_strength`): weak (light: group max
+  `mucape` < 300 J/kg and no lightning, cold-air winter showers), moderate
+  (300–999 J/kg or any ECMWF lightning), strong (≥ 1000 J/kg), on the briefing's
+  CAPE ladder. Where ECMWF forecasts lightning (`litoti`/`litota1` ≥ 0.005
+  flashes km⁻² day⁻¹ in the group) the column **flickers from inside**
+  (`LightningFx`: 1–3 strokes, interval shorter for a higher density, each stroke
+  held for at least one frame; steady glow with reduced motion), which keeps the
+  render loop running while the convection layer is shown. `tower.risk` (the
+  briefing's top-based tier) is carried but not drawn: alone it over-reads winter
+  showers. Steps built before these fields get a neutral grey and no flashes.
+  Additive header fields, no format bump. Wind is one mint/teal family at every level. Airports
   carry a pale ring.
 - **Stamp**: one always-visible line (run, valid time, and any note that changes
   the meaning: other run drawn, fronts or wide frame missing); counts, airports and
