@@ -1,0 +1,427 @@
+"""Build the 3D atmosphere snapshot of one ECMWF run.
+
+Runs on the compute node right after the Hewson precompute of the same init
+(it reads that NPZ for the fronts and the same a1/a2 files)::
+
+    python -m weatherbrief.atmos3d build            # newest complete run
+    python -m weatherbrief.atmos3d build --init 2026-12-12T00Z
+
+Output: ``<DATA_DIR>/atmos3d/ecmwf/<init>/fHHH.a3d`` for the 40 steps 0–117 h
+and ``manifest.json``, written last, so a run directory with a manifest is
+complete. Every file lands under a dot-prefixed temp name and is
+``os.replace``-d into place. Runs older than 48 h (by init) are purged.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import time
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+
+from weatherbrief.atmos3d import frame
+from weatherbrief.atmos3d.centres import find_centres
+from weatherbrief.atmos3d.clouds import (
+    CLOUD_MIN_PCT,
+    cloud_pct_for_scene,
+    cloud_phase,
+    icing_proxy,
+    phase_byte,
+)
+from weatherbrief.atmos3d.convection import COLUMN_MIN_TOP_FT, find_towers
+from weatherbrief.atmos3d.encode import FORMAT_VERSION, Quant, encode_step
+from weatherbrief.atmos3d.fields import read_accumulations, read_step_fields
+from weatherbrief.atmos3d.fronts import DEFAULT_GATE, fronts_payload, step_front_lines
+from weatherbrief.atmos3d.heights import agl_to_msl, model_orography_m
+from weatherbrief.atmos3d.rates import previous_step, rate_mm_h
+from weatherbrief.atmos3d.wide_msl import wide_msl
+
+logger = logging.getLogger(__name__)
+
+MANIFEST_NAME = "manifest.json"
+DEFAULT_WORKERS = 4
+
+# Quantisation of every array (designs/atmos3d.md, "Format").
+Q_MSL = Quant("int16", 0.1)          # hPa
+Q_HEIGHT = Quant("uint8", 25.0, relative=True)  # m, above the array's minimum
+Q_CLOUD = Quant("uint8", 1.0)        # %
+Q_CODE = Quant("uint8", 1.0)         # phase byte, ptype
+Q_WIND = Quant("int8", 0.5)          # m/s, clamps at ±63.5
+Q_RATE = Quant("uint8", 0.1)         # mm/h, clamps at 25.4
+Q_OMEGA = Quant("int8", 0.05)        # Pa/s
+
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+
+
+def resolve_output_dir(output_dir: Path | str | None = None) -> Path:
+    if output_dir is not None:
+        return Path(output_dir)
+    from weatherbrief.paths import data_dir
+
+    return data_dir() / "atmos3d"
+
+
+def init_to_iso_z(init: datetime) -> str:
+    return init.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso_z(text: str) -> datetime:
+    dt = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    return dt.replace(tzinfo=timezone.utc)
+
+
+def step_name(hour: int) -> str:
+    return f"f{hour:03d}.a3d"
+
+
+def run_dir(init: datetime, output_dir: Path | str | None = None, model: str = frame.MODEL) -> Path:
+    return resolve_output_dir(output_dir) / model / init_to_iso_z(init)
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# Run discovery
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class RunFiles:
+    init: datetime
+    a1: dict[int, Path] = field(default_factory=dict)
+    a2: dict[int, Path] = field(default_factory=dict)
+
+    def missing(self, hours) -> list[int]:
+        return [h for h in hours if h not in self.a1 or h not in self.a2]
+
+
+def discover_runs(data_dir: Path | None = None) -> dict[datetime, RunFiles]:
+    """Ready ECMWF runs on disk (``ECMWF_GRIB_DIR``), as the Hewson resolver sees them."""
+    from weatherbrief.fetch.grib.ecmwf_fetch import (
+        ecmwf_grib_dir,
+        filter_ready_runs,
+        scan_ecmwf_files,
+    )
+
+    data_dir = data_dir or ecmwf_grib_dir()
+    files = filter_ready_runs(scan_ecmwf_files(data_dir), data_dir)
+    runs: dict[datetime, RunFiles] = {}
+    for f in files:
+        run = runs.setdefault(f.base_time, RunFiles(f.base_time))
+        if f.is_surface:
+            run.a1[f.step_hours] = f.path
+        elif f.is_pressure_level:
+            run.a2[f.step_hours] = f.path
+    return runs
+
+
+def pick_run(
+    runs: dict[datetime, RunFiles], init: datetime | None = None,
+    hours=frame.STEP_HOURS,
+) -> RunFiles | None:
+    """The newest run holding every step in a1 and a2 (or exactly ``init``)."""
+    candidates = sorted(runs, reverse=True)
+    if init is not None:
+        candidates = [i for i in candidates if i == init]
+    for i in candidates:
+        miss = runs[i].missing(hours)
+        if not miss:
+            return runs[i]
+        logger.info("atmos3d: run %s lacks steps %s", init_to_iso_z(i), miss[:5])
+    return None
+
+
+# ---------------------------------------------------------------------------
+# One step
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class StepJob:
+    init: datetime
+    hour: int
+    a1: Path
+    a2: Path
+    prev_a1: Path | None
+    prev_hour: int | None
+    fronts: dict  # {level: [FrontPolyline]}
+    fronts_status: str
+    hewson_name: str | None
+    use_open_data: bool = True
+
+
+def build_step(job: StepJob) -> bytes:
+    """Read, derive and encode one step. Pure function of its inputs."""
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    f = read_step_fields(job.a1, job.a2)
+    s = f.surface
+    ground = model_orography_m(f)
+    hcct = agl_to_msl("hcct", s.get("hcct"), ground)
+    cbh = agl_to_msl("cbh", s.get("cbh"), ground)
+    deg0l = agl_to_msl("deg0l", s.get("deg0l"), ground)
+    degm10l = agl_to_msl("degm10l", s.get("degm10l"), ground)
+
+    nan = np.full(ground.shape, np.nan)
+    cp_rate, tp_rate, gap = nan, nan, None
+    if job.prev_a1 is not None and job.prev_hour is not None:
+        prev = read_accumulations(job.prev_a1)
+        gap = job.hour - job.prev_hour
+        if "cp" in s and "cp" in prev:
+            cp_rate = rate_mm_h(s["cp"], prev["cp"], gap)
+        if "tp" in s and "tp" in prev:
+            tp_rate = rate_mm_h(s["tp"], prev["tp"], gap)
+
+    towers = find_towers(cp_rate, hcct, cbh, lat, lon)
+    wide = wide_msl(job.init, job.hour, job.a1, use_open_data=job.use_open_data)
+    centres = find_centres(wide.msl_pa / 100.0, frame.WIDE_LAT, frame.WIDE_LON)
+    gh = {L: f.level(L, "gh") for L in frame.FRONT_LEVELS}
+    fronts = fronts_payload(job.fronts, gh, lat, lon)
+    fronts["status"] = job.fronts_status
+    fronts["gate"] = DEFAULT_GATE
+    fronts["experimental"] = True
+
+    arrays: list[tuple[str, np.ndarray, Quant]] = [
+        ("msl", s["msl"] / 100.0, Q_MSL),
+        ("wide_msl", wide.msl_pa / 100.0, Q_MSL),
+        ("zs", ground, Q_HEIGHT),
+        ("deg0l", deg0l, Q_HEIGHT),
+        ("degm10l", degm10l, Q_HEIGHT),
+        ("tp", tp_rate, Q_RATE),
+        ("cp", cp_rate, Q_RATE),
+        ("ptype", s.get("ptype", nan), Q_CODE),
+    ]
+    for L in frame.LEVELS:
+        cc = f.level(L, "cc")
+        cc_pct = cloud_pct_for_scene(cc) if cc is not None else nan
+        arrays.append((f"gh_{L}", f.levels[L]["gh"], Q_HEIGHT))
+        arrays.append((f"cc_{L}", cc_pct, Q_CLOUD))
+        clwc, ciwc = f.level(L, "clwc"), f.level(L, "ciwc")
+        if clwc is not None or ciwc is not None:
+            ph = cloud_phase(clwc, ciwc)
+            ice = icing_proxy(ph, f.levels[L]["t"], np.nan_to_num(cc_pct, nan=0.0))
+            arrays.append((f"phase_{L}", phase_byte(ph, ice), Q_CODE))
+    for L in frame.WIND_LEVELS:
+        for comp in ("u", "v"):
+            arr = f.level(L, comp)
+            if arr is not None:
+                arrays.append((f"{comp}_{L}", arr, Q_WIND))
+    w700 = f.level(700, "w")
+    if w700 is not None:
+        arrays.append(("w_700", w700, Q_OMEGA))
+
+    valid = job.init + timedelta(hours=job.hour)
+    header = {
+        "model": frame.MODEL,
+        "init": init_to_iso_z(job.init),
+        "valid": init_to_iso_z(valid),
+        "step": job.hour,
+        "frame": frame.frame_dict(),
+        "levels": list(frame.LEVELS),
+        "wind_levels": list(frame.WIND_LEVELS),
+        "front_levels": list(frame.FRONT_LEVELS),
+        "centres": [c.to_dict() for c in centres],
+        "towers": [t.to_dict() for t in towers],
+        "fronts": fronts,
+        "rules": {
+            "cloud_min_pct": CLOUD_MIN_PCT,
+            "column_min_top_ft": COLUMN_MIN_TOP_FT,
+            "heights": "m MSL on the model's own ground (z at sp)",
+            "rate_gap_h": gap,
+        },
+        "provenance": {
+            "a1": job.a1.name,
+            "a2": job.a2.name,
+            "prev_a1": job.prev_a1.name if job.prev_a1 else None,
+            "hewson": job.hewson_name,
+            "wide_msl": wide.source,
+        },
+    }
+    return encode_step(header, arrays)
+
+
+def _build_step_safe(job: StepJob) -> tuple[int, bytes | None, str | None]:
+    try:
+        return job.hour, build_step(job), None
+    except Exception as exc:  # reported per step, the run fails as a whole
+        logger.exception("atmos3d: step f%03d failed", job.hour)
+        return job.hour, None, f"{type(exc).__name__}: {exc}"
+
+
+# ---------------------------------------------------------------------------
+# One run
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class BuildResult:
+    init: datetime | None = None
+    run_dir: Path | None = None
+    written: int = 0
+    total_bytes: int = 0
+    max_step_bytes: int = 0
+    failed: dict[int, str] = field(default_factory=dict)
+    skipped_reason: str | None = None
+    purged: int = 0
+    elapsed_s: float = 0.0
+
+
+def _load_fronts(init: datetime, hours, hewson_dir: Path | None) -> tuple[dict, str, str | None]:
+    from weatherbrief.hewson.precompute import snapshot_path
+
+    path = snapshot_path(frame.MODEL, int(init.timestamp()), hewson_dir)
+    if not path.exists():
+        logger.warning("atmos3d: no Hewson snapshot %s, fronts left empty", path)
+        return {}, "no-hewson-snapshot", None
+    try:
+        return step_front_lines(path, list(hours), hewson_dir=hewson_dir), "ok", path.name
+    except Exception:
+        logger.warning("atmos3d: fronts from %s failed", path, exc_info=True)
+        return {}, "error", path.name
+
+
+def build_run(
+    *,
+    init: datetime | None = None,
+    output_dir: Path | str | None = None,
+    ecmwf_dir: Path | None = None,
+    hewson_dir: Path | None = None,
+    hours=frame.STEP_HOURS,
+    workers: int = DEFAULT_WORKERS,
+    use_open_data: bool = True,
+    force: bool = False,
+    retention_hours: int = frame.RETENTION_HOURS,
+    now: datetime | None = None,
+) -> BuildResult:
+    """Build every step of one run, then the manifest, then purge old runs."""
+    t0 = time.monotonic()
+    result = BuildResult()
+    runs = discover_runs(ecmwf_dir)
+    run = pick_run(runs, init, hours)
+    if run is None:
+        result.skipped_reason = "no-complete-run"
+        logger.warning("atmos3d: no complete ECMWF run%s", f" for {init}" if init else "")
+        return result
+    result.init = run.init
+    out = run_dir(run.init, output_dir)
+    result.run_dir = out
+    if (out / MANIFEST_NAME).exists() and not force:
+        result.skipped_reason = "exists"
+        result.purged = purge_old_runs(output_dir, retention_hours, now=now)
+        return result
+    out.mkdir(parents=True, exist_ok=True)
+
+    fronts, fronts_status, hewson_name = _load_fronts(run.init, hours, hewson_dir)
+    a1_hours = sorted(run.a1)
+    jobs = []
+    for h in hours:
+        prev = previous_step(a1_hours, h)
+        jobs.append(StepJob(
+            init=run.init, hour=h, a1=run.a1[h], a2=run.a2[h],
+            prev_a1=run.a1.get(prev) if prev is not None else None, prev_hour=prev,
+            fronts=fronts.get(h, {}), fronts_status=fronts_status,
+            hewson_name=hewson_name, use_open_data=use_open_data,
+        ))
+    if workers <= 1:
+        outcomes = map(_build_step_safe, jobs)
+    else:
+        pool = ProcessPoolExecutor(max_workers=workers)
+        outcomes = pool.map(_build_step_safe, jobs)
+    steps = []
+    try:
+        for hour, data, err in outcomes:
+            if data is None:
+                result.failed[hour] = err or "failed"
+                continue
+            _write_atomic(out / step_name(hour), data)
+            result.written += 1
+            result.total_bytes += len(data)
+            result.max_step_bytes = max(result.max_step_bytes, len(data))
+            steps.append({
+                "hour": hour,
+                "valid": init_to_iso_z(run.init + timedelta(hours=hour)),
+                "file": step_name(hour),
+                "bytes": len(data),
+            })
+    finally:
+        if workers > 1:
+            pool.shutdown()
+    if result.failed:
+        # No manifest: an incomplete run is never served or shipped.
+        logger.error("atmos3d: %d steps failed, no manifest: %s", len(result.failed), result.failed)
+    else:
+        manifest = {
+            "format": FORMAT_VERSION,
+            "model": frame.MODEL,
+            "init": init_to_iso_z(run.init),
+            "built_at": init_to_iso_z(datetime.now(timezone.utc).replace(microsecond=0)),
+            "frame": frame.frame_dict(),
+            "levels": list(frame.LEVELS),
+            "fronts": {"status": fronts_status, "hewson": hewson_name, "gate": DEFAULT_GATE},
+            "steps": steps,
+        }
+        _write_atomic(out / MANIFEST_NAME, json.dumps(manifest, indent=1).encode())
+    result.purged = purge_old_runs(output_dir, retention_hours, now=now)
+    result.elapsed_s = time.monotonic() - t0
+    logger.info(
+        "atmos3d: %s %d steps, %.1f MB, largest %.0f KB, %d failed, %.1fs",
+        init_to_iso_z(run.init), result.written, result.total_bytes / 1e6,
+        result.max_step_bytes / 1e3, len(result.failed), result.elapsed_s,
+    )
+    return result
+
+
+def purge_old_runs(
+    output_dir: Path | str | None = None, retention_hours: int = frame.RETENTION_HOURS,
+    *, now: datetime | None = None, model: str = frame.MODEL,
+) -> int:
+    """Remove run directories whose init is older than the retention window."""
+    root = resolve_output_dir(output_dir) / model
+    if not root.is_dir():
+        return 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=retention_hours)
+    n = 0
+    for d in root.iterdir():
+        if d.is_symlink() or not d.is_dir():
+            continue
+        name = d.name.lstrip(".").split(".")[0]
+        try:
+            init = parse_iso_z(name)
+        except ValueError:
+            continue
+        if init < cutoff:
+            shutil.rmtree(d, ignore_errors=True)
+            n += 1
+    return n
+
+
+def list_runs(output_dir: Path | str | None = None, model: str = frame.MODEL) -> list[dict]:
+    """Manifests of the complete runs on disk, newest first."""
+    root = resolve_output_dir(output_dir) / model
+    if not root.is_dir():
+        return []
+    out = []
+    for d in sorted(root.iterdir(), reverse=True):
+        if d.name.startswith(".") or d.is_symlink() or not d.is_dir():
+            continue
+        mf = d / MANIFEST_NAME
+        if not mf.is_file():
+            continue
+        try:
+            out.append(json.loads(mf.read_text()))
+        except (OSError, ValueError):
+            logger.warning("atmos3d: unreadable manifest %s", mf)
+    return out

@@ -8878,3 +8878,47 @@ day 8 as soon as it arrived.
 only, about 1/7 more snapshot rows per cycle, for a lead time where HRES skill is
 low. Revisit as its own change if pilots ask for it.
 
+
+## 96. 3D Synoptic snapshot: heights, H/L, towers, icing proxy, front links (#1071)
+
+**Date:** 2026-12-12 · **Code:** `src/weatherbrief/atmos3d/` · **Design:** [atmos3d.md](./atmos3d.md)
+
+The 3D view (#1070) draws only what the server derives here. It is a picture of
+the model, not a grade: nothing in it feeds an advisory, and the route icing and
+convective cards stay the authority.
+
+- **Heights.** `deg0l`, `degm10l`, `hcct`, `cbh` are metres above the MODEL's
+  ground; MSL = AGL + `z(sp)` from the `gh` column (`model_surface_height_m_grid`,
+  the vectorised twin of §21/#487's scalar), never SRTM. Sentinels: `deg0l`,
+  `degm10l`, `cbh` ≥ 9999 m are none; `hcct` only the literal 9999 (±0.5),
+  since real tops exceed it (#807). A negative `deg0l` is kept.
+- **Rates.** `cp`/`tp` are accumulated since init: the rate is the difference
+  against the previous available a1 step over the real gap (1 h to +90, 3 h to
+  +144, 6 h after). P0 assumed 1 h, which triples the rate past +90 h.
+- **H/L.** On the wide `msl` frame (35–72°N × 45°W–40°E): Gaussian σ 1.5 cells
+  (NaN-aware), extremum of a ±250 km window that is ≥ 80 % valid, closed when a
+  250 km ring rises ≥ 1 hPa everywhere or a 450 km ring ≥ 2 hPa (a ring counts
+  only when ≥ 80 % of it is on data). On the frame's outer row or column it is
+  "centre outside", kept only if the valid part (≥ 40 %) of its 450 km ring
+  rises ≥ 2 hPa, so a plain gradient along the edge is not a low. Same-kind
+  centres within 500 km: the deeper wins. The 40 % edge share and the edge
+  test itself are this PR's choices, not the plan's.
+- **Towers.** The briefing's native firing gate, `cp` rate >
+  `_FIRING_PRECIP_MM_H` (0.1 mm/h, imported), with or without `hcct`; CAPE is
+  not a firing signal. 8-connected groups; groups over 20,000 km² cut into
+  5 × 5-cell tiles. A column only when the group's highest `hcct` top reaches
+  **FL180** (`COLUMN_MIN_TOP_FT`, a starting value to tune on a summer run);
+  base = median `cbh`. `cp` without `hcct` is precipitation only. Rejected: the
+  P0 rule (`hcct` and (`cp` ≥ 0.3 or CAPE ≥ 300)), which drew 75–154 shallow
+  shower columns per step, median top FL90–110, at chance distance from cold
+  fronts.
+- **Cloud phase / icing proxy.** Phase from `clwc`/`ciwc`: none below 1e-6
+  kg/kg, liquid or ice above a 90 % share, mixed otherwise. Icing proxy = cloud
+  ≥ 30 % with 0 ≥ T ≥ −20 °C **and** liquid or mixed phase. Rejected: the
+  temperature band alone, which tinted nearly all December mid-level cloud.
+- **Front links and symbols.** Lines are the 2D overlay's (`default` gate,
+  200 km minimum, same function). A 925→850 (850→700) segment links when both
+  ends are within 300 km of one same-type line of the next level and the
+  matched stretch is ≤ 3× longer; gaps stay open. The matched upper line is the
+  cold side: cold-front triangles point away from it, warm-front semicircles
+  toward it; no match, no symbol; none on quasi-stationary fronts.

@@ -111,7 +111,7 @@ detection algorithm serves the briefing pipeline, calibration, and the 2-D map:
 Pipeline wiring lives in `tasks/fronts.py` (`run_fronts` + `run_fronts_from_pack`),
 gated by the experimental `auto_front_detection` preference (default off); the
 artifact is served at `GET .../packs/{ts}/route-fronts`. The 2-D extractor is
-served at `GET /api/hewson-map/fronts` and overlaid on the synoptic map.
+served at `GET /api/hewson-map/fronts` and overlaid on the synoptic map. The extraction lives in `hewson/fronts.py` (`snapshot_front_lines`, `front_features`), shared with the 3D snapshot ([atmos3d.md](./atmos3d.md)) so both draw the same lines.
 `extract_front_lines` closes a line at a failing TFP=0 contour point unless
 `max_gap_km > 0`, in which case it bridges failing stretches of about that length
 before the `min_length_km` check (the gap sums the contour steps up to the last

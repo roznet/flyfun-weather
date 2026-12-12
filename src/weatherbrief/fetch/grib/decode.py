@@ -5031,6 +5031,96 @@ def model_surface_height_m(
     return None
 
 
+def model_surface_height_m_grid(
+    pressures_hpa,
+    gh_m,
+    surface_pressure_hpa,
+    temperature_c=None,
+    relative_humidity_pct=None,
+):
+    """Vectorised twin of :func:`model_surface_height_m` over a whole grid.
+
+    ``gh_m`` (and ``temperature_c`` / ``relative_humidity_pct`` when given)
+    are stacks ``(n_level, ...)`` in the order of ``pressures_hpa``;
+    ``surface_pressure_hpa`` has the trailing shape. Returns the model's own
+    orography in metres MSL with NaN where the scalar function returns None.
+
+    Same rules point by point as the scalar (a parity test pins it): levels
+    with no height are skipped, ``sp`` below the surface-most valid level is
+    extended down hypsometrically with that level's virtual temperature (its
+    height as is when it has no temperature), ``sp`` at or above the top valid
+    level is none, otherwise log-linear in pressure between the bracketing
+    valid levels.
+    """
+    import numpy as np
+
+    p = np.asarray(pressures_hpa, dtype=np.float64)
+    order = np.argsort(-p, kind="stable")  # highest pressure (lowest level) first
+    p = p[order]
+    gh = np.asarray(gh_m, dtype=np.float64)[order]
+    sp = np.asarray(surface_pressure_hpa, dtype=np.float64)
+    t = None if temperature_c is None else np.asarray(temperature_c, dtype=np.float64)[order]
+    rh = (
+        None if relative_humidity_pct is None
+        else np.asarray(relative_humidity_pct, dtype=np.float64)[order]
+    )
+    shape = sp.shape
+    out = np.full(shape, np.nan)
+    sp_ok = np.isfinite(sp) & (sp > 0)
+
+    # Surface-most and top-most valid level per point.
+    p0 = np.full(shape, np.nan)
+    z0 = np.full(shape, np.nan)
+    t0 = np.full(shape, np.nan)
+    rh0 = np.full(shape, np.nan)
+    p_top = np.full(shape, np.nan)
+    for k in range(p.size):
+        if p[k] <= 0:
+            continue
+        valid = np.isfinite(gh[k])
+        first = valid & np.isnan(p0)
+        p0[first] = p[k]
+        z0[first] = gh[k][first]
+        if t is not None:
+            t0[first] = t[k][first]
+        if rh is not None:
+            rh0[first] = rh[k][first]
+        p_top[valid] = p[k]
+
+    has = sp_ok & np.isfinite(p0)
+    below = has & (sp >= p0)
+    if below.any():
+        with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+            tk = t0 + 273.15
+            rh_c = np.clip(rh0, 0.0, 100.0)
+            e_sat = 6.112 * np.exp(17.67 * t0 / (t0 + 243.5))
+            e = rh_c / 100.0 * e_sat
+            denom = 1.0 - (e / p0) * (1.0 - 0.622)
+            tv = np.where(np.isfinite(rh0) & (denom > 0), tk / denom, tk)
+            ext = z0 - (_RD_DRY_AIR * tv / _G) * np.log(sp / p0)
+        out[below] = np.where(np.isfinite(t0[below]), ext[below], z0[below])
+
+    inside = has & ~below & (sp > p_top)
+    if inside.any():
+        prev_p = np.full(shape, np.nan)
+        prev_z = np.full(shape, np.nan)
+        done = ~inside
+        for k in range(p.size):
+            if p[k] <= 0:
+                continue
+            valid = np.isfinite(gh[k])
+            hit = valid & ~done & np.isfinite(prev_p) & (sp <= prev_p) & (sp >= p[k])
+            if hit.any():
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    frac = np.log(prev_p / sp) / np.log(prev_p / p[k])
+                    val = prev_z + (gh[k] - prev_z) * frac
+                out[hit] = val[hit]
+                done |= hit
+            prev_p = np.where(valid, p[k], prev_p)
+            prev_z = np.where(valid, gh[k], prev_z)
+    return out
+
+
 def build_ecmwf_cloud_diagnostics(
     raw: dict[str, float],
     *,

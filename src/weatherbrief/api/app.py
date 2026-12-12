@@ -62,6 +62,7 @@ from weatherbrief.api.maps import router as maps_router
 from weatherbrief.api.climatology import router as climatology_router
 from weatherbrief.api.airport_profile import router as airport_profile_router
 from weatherbrief.api.hewson_map import router as hewson_map_router
+from weatherbrief.api.atmos3d import router as atmos3d_router
 from weatherbrief.api.observed import router as observed_router
 from weatherbrief.api.synoptic_charts import router as synoptic_charts_router
 from weatherbrief.api.data_sources import router as data_sources_router
@@ -312,6 +313,12 @@ async def lifespan(app: FastAPI):
             run_hewson_precompute_loop(app.state)
         )
 
+    atmos3d_ingest_task = None
+    if os.environ.get("DISABLE_ATMOS3D_INGEST", "").strip() not in ("1", "true"):
+        from weatherbrief.scheduler import run_atmos3d_ingest_loop
+
+        atmos3d_ingest_task = asyncio.create_task(run_atmos3d_ingest_loop(app.state))
+
     observed_collect_task = None
     # Opt-in: the observed-frame collector needs EUMETSAT credentials and a
     # few hundred MB of frame storage, so a deployment turns it on explicitly
@@ -386,7 +393,8 @@ async def lifespan(app: FastAPI):
                  verification_task,
                  digest_task, metar_ingest_task, forecast_fetch_task,
                  standalone_task, ecmwf_watcher_task,
-                 hewson_precompute_task, observed_collect_task,
+                 hewson_precompute_task, atmos3d_ingest_task,
+                 observed_collect_task,
                  cells_ingest_task,
                  freshness_task,
                  analytics_rollup_task, analytics_digest_task,
@@ -700,6 +708,7 @@ def create_app() -> FastAPI:
     app.include_router(climatology_router, prefix="/api")
     app.include_router(airport_profile_router, prefix="/api")
     app.include_router(hewson_map_router, prefix="/api")
+    app.include_router(atmos3d_router, prefix="/api")
     app.include_router(synoptic_charts_router, prefix="/api")
     app.include_router(observed_router, prefix="/api")
     app.include_router(tokens_router, prefix="/api")
