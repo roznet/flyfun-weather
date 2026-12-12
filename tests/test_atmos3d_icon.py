@@ -1,0 +1,403 @@
+"""3D atmosphere snapshot for ICON-EU (#1077): reader, derived fields, build, inbox, API.
+
+A synthetic native grid (jittered 0.2° centres over 34–61°N × 19°W–41°E,
+narrower than the wide frame on purpose) and one native-grid GRIB message per
+cached file, written under the exact cache names the build plans.
+"""
+
+from __future__ import annotations
+
+import shutil
+from datetime import timedelta
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+eccodes = pytest.importorskip("eccodes")
+
+from weatherbrief.atmos3d import frame  # noqa: E402
+from weatherbrief.atmos3d import icon as icon_mod  # noqa: E402
+from weatherbrief.atmos3d.build import (  # noqa: E402
+    MANIFEST_NAME,
+    build_run,
+    list_runs,
+    run_dir,
+    step_name,
+)
+from weatherbrief.atmos3d.clouds import (  # noqa: E402
+    ICING_BIT,
+    PHASE_ICE,
+    PHASE_LIQUID,
+    PHASE_MIXED,
+    PHASE_NONE,
+)
+from weatherbrief.atmos3d.encode import decode_header, decode_step  # noqa: E402
+from weatherbrief.atmos3d.inbox import ingest_inbox  # noqa: E402
+from weatherbrief.fetch.grib import icon_eu_fetch as ief  # noqa: E402
+from weatherbrief.fetch.grib import icon_grid  # noqa: E402
+from weatherbrief.fetch.grib.icon_grid import IconNativeGrid  # noqa: E402
+from weatherbrief.hewson.grib_source import read_native_field_on_lattice  # noqa: E402
+
+from test_atmos3d import INIT  # noqa: E402
+
+UUID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+_HOURS = (0, 3, 6)
+# Checked on the inner box; the fields fill a box 0.4° wider, so nearest
+# native cells (0.2° jittered spacing) never reach outside the field.
+_STORM = dict(lat=(48.0, 48.5), lon=(2.0, 2.5))
+_FZRA = dict(lat=(50.0, 50.5), lon=(10.0, 10.5))
+
+
+def _grow(box, d=0.4):
+    return dict(lat=(box["lat"][0] - d, box["lat"][1] + d), lon=(box["lon"][0] - d, box["lon"][1] + d))
+
+
+def _z_std(p_hpa: float) -> float:
+    return 44330.8 * (1.0 - (p_hpa / 1013.25) ** 0.190263)
+
+
+def _in(box, la, lo):
+    return (la >= box["lat"][0]) & (la <= box["lat"][1]) & (lo >= box["lon"][0]) & (lo <= box["lon"][1])
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch):
+    icon_grid.clear_registry()
+    icon_grid._MISSING_REPORTED.clear()
+    monkeypatch.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    yield
+    icon_grid.clear_registry()
+
+
+def _centres():
+    rng = np.random.default_rng(7)
+    la, lo = np.meshgrid(np.arange(34.0, 61.0, 0.2), np.arange(-19.0, 41.0, 0.2), indexing="ij")
+    return (
+        la.ravel() + rng.uniform(-0.05, 0.05, la.size),
+        lo.ravel() + rng.uniform(-0.05, 0.05, lo.size),
+    )
+
+
+def _native_msg(values) -> bytes:
+    gid = eccodes.codes_grib_new_from_samples("GRIB2")
+    try:
+        eccodes.codes_set_string(gid, "centre", "edzw")
+        eccodes.codes_set(gid, "gridDefinitionTemplateNumber", 101)
+        eccodes.codes_set(gid, "numberOfGridUsed", 47)
+        eccodes.codes_set(gid, "numberOfGridInReference", 1)
+        eccodes.codes_set_string(gid, "uuidOfHGrid", UUID)
+        eccodes.codes_set(gid, "numberOfDataPoints", values.size)
+        eccodes.codes_set_values(gid, np.asarray(values, dtype=np.float64))
+        return eccodes.codes_get_message(gid)
+    finally:
+        eccodes.codes_release(gid)
+
+
+def _value(key, hour, la, lo):
+    kind, var, level = key
+    if kind == "pl":
+        z = _z_std(level)
+        const = {
+            "t": 288.15 - 0.0065 * z, "relhum": 70.0, "u": 10.0, "v": -5.0,
+            "fi": z * icon_mod.G0, "clc": 60.0 if level in (850, 700, 300) else 0.0,
+            "omega": 0.1,
+        }[var]
+        return np.full(la.shape, const)
+    storm, fzra = _in(_grow(_STORM), la, lo), _in(_grow(_FZRA), la, lo)
+    if var == "pmsl":
+        d2 = ((la - 52.0) * 111.2) ** 2 + ((lo - 5.0) * 111.2 * 0.62) ** 2
+        return (1015.0 - 20.0 * np.exp(-d2 / (2 * 350.0 ** 2))) * 100.0
+    if var == "ps":
+        return np.full(la.shape, 101300.0)
+    if var == "hzerocl":
+        return np.where(lo < -10, -999.0, 1500.0)
+    if var == "tot_prec":
+        return np.where(storm, 3.0 * hour, 0.0)
+    if var == "rain_con":
+        return np.where(storm, 1.5 * hour, 0.0)
+    if var == "snow_con":
+        return np.where(storm, 0.5 * hour, 0.0)
+    if var == "htop_con":
+        return np.where(storm, 9000.0, 0.0)
+    if var == "hbas_con":
+        return np.where(storm, 800.0, 0.0)
+    if var == "ww":
+        return np.where(storm, 61.0, np.where(fzra, 66.0, 0.0))
+    raise KeyError(var)
+
+
+@pytest.fixture(scope="module")
+def icon_cache(tmp_path_factory):
+    """``DATA_DIR`` with the grid and every planned file of a 3-step run."""
+    mp = pytest.MonkeyPatch()
+    mp.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    data = tmp_path_factory.mktemp("icon-data")
+    lat, lon = _centres()
+    grid = IconNativeGrid(UUID, lat, lon)
+    grid.save(icon_grid.grid_cache_path(data / ".cache" / "grib", UUID))
+    run = icon_mod.plan_run(INIT, _HOURS, data)
+    run.cache_dir.mkdir(parents=True)
+    for hour, by_key in run.files.items():
+        for key, (_url, name) in by_key.items():
+            (run.cache_dir / name).write_bytes(_native_msg(_value(key, hour, lat, lon)))
+    mp.undo()
+    return data, run
+
+
+@pytest.fixture(scope="module")
+def icon_built(icon_cache, tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    data, _run = icon_cache
+    out = tmp_path_factory.mktemp("atmos3d-icon")
+    hewson = tmp_path_factory.mktemp("hewson-empty")
+    r = build_run(
+        model="icon", init=INIT, output_dir=out, hewson_dir=hewson, hours=_HOURS,
+        workers=1, now=INIT + timedelta(hours=8), icon_data_dir=data,
+        session=SimpleNamespace(),  # every file is cached: no request is made
+    )
+    mp.undo()
+    return r, out
+
+
+# ---------------------------------------------------------------------------
+# Pure pieces
+# ---------------------------------------------------------------------------
+
+
+def test_ww_maps_to_ecmwf_ptype_codes():
+    ww = np.array([0, 3, 45, 51, 56, 61, 66, 68, 71, 79, 81, 83, 85, 95, np.nan])
+    got = icon_mod.ww_to_ptype(ww)
+    np.testing.assert_array_equal(got[:-1], [0, 0, 0, 1, 12, 1, 3, 7, 5, 8, 1, 7, 5, 1])
+    assert np.isnan(got[-1])
+
+
+def test_isotherm_height_is_the_highest_crossing_above_ground():
+    z = np.array([100.0, 1500.0, 3000.0, 5500.0])[:, None]
+    ground = np.array([0.0])
+    # Plain lapse: crossing between 3000 (−5) and 5500 (−20) → 3833 m.
+    t = np.array([10.0, 1.0, -5.0, -20.0])[:, None]
+    assert icon_mod.isotherm_height_m(t, z, ground, -10.0)[0] == pytest.approx(3833.3, abs=0.5)
+    # Inversion: a lower crossing too; the highest one wins.
+    t2 = np.array([-12.0, -8.0, -5.0, -20.0])[:, None]
+    assert icon_mod.isotherm_height_m(t2, z, ground, -10.0)[0] == pytest.approx(3833.3, abs=0.5)
+    # Cold all through: the ground. Never that cold: none.
+    assert icon_mod.isotherm_height_m(np.full((4, 1), -15.0), z, ground, -10.0)[0] == 0.0
+    assert np.isnan(icon_mod.isotherm_height_m(np.full((4, 1), 5.0), z, ground, -10.0)[0])
+    # Levels below the model's ground do not count.
+    t3 = np.array([-30.0, 1.0, -5.0, -20.0])[:, None]
+    assert icon_mod.isotherm_height_m(t3, z, np.array([1000.0]), -10.0)[0] == pytest.approx(3833.3, abs=0.5)
+
+
+def test_temperature_phase_only_in_drawn_cloud():
+    t = np.array([280.0, 263.0, 240.0, 263.0, np.nan])
+    cc = np.array([60.0, 60.0, 60.0, 0.0, 60.0])
+    np.testing.assert_array_equal(
+        icon_mod.temperature_phase(t, cc),
+        [PHASE_LIQUID, PHASE_MIXED, PHASE_ICE, PHASE_NONE, PHASE_NONE],
+    )
+
+
+def test_icon_heights_fill_values():
+    ground = np.array([200.0, 200.0])
+    np.testing.assert_array_equal(
+        icon_mod._msl_height("hzerocl", np.array([-999.0, 1500.0]), ground), [200.0, 1500.0])
+    got = icon_mod._msl_height("htop_con", np.array([0.0, 9000.0]), ground)
+    assert np.isnan(got[0]) and got[1] == 9000.0
+
+
+def test_candidate_inits_are_main_cycles_after_publication():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+    got = icon_mod.candidate_inits(now)
+    assert [g.hour for g in got] == [0, 12, 0] and got[0] == INIT
+    early = datetime(2026, 12, 12, 4, 30, tzinfo=timezone.utc)
+    assert icon_mod.candidate_inits(early)[0] == INIT - timedelta(hours=12)
+
+
+def test_resolve_init_steps_back_until_the_last_step_is_up():
+    from datetime import datetime, timezone
+
+    seen = []
+
+    class Session:
+        def head(self, url, timeout):
+            seen.append(url)
+            return SimpleNamespace(status_code=200 if "2026-12-11T12:00" in url else 404)
+
+    now = datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+    assert icon_mod.resolve_init(now, Session(), _HOURS) == INIT - timedelta(hours=12)
+    assert "/p/T/lvt1/100/lv1/85000/" in seen[0] and seen[0].endswith("PT006H00M.grib2")
+
+
+def test_plan_reuses_the_snapshot_cache_names():
+    run = icon_mod.plan_run(INIT, (81,), icon_mod.Path("/data"))
+    names = {name for _u, name in run.all_files()}
+    assert "f081_ICON_EU_N_PL_T_850_V1.grib2" in names         # shared with #914
+    assert "f081_ICON_EU_N_SFC_PMSL_V1.grib2" in names         # shared with #912
+    assert "f081_ICON_EU_N_PL_CLC_500_V1.grib2" in names       # new for #1077
+    assert "f078_ICON_EU_N_SFC_TOT_PREC_V1.grib2" in names     # predecessor, 3-hourly past 78 h
+    assert str(run.cache_dir).endswith("icon-eu/20261212_00z")
+
+
+# ---------------------------------------------------------------------------
+# Library reader
+# ---------------------------------------------------------------------------
+
+
+def test_native_field_on_lattice_nearest_cell_and_partial(icon_cache):
+    data, run = icon_cache
+    path = run.path(0, ("sfc", "pmsl", None))
+    eu = read_native_field_on_lattice(path, frame.EUROPE_LAT, frame.EUROPE_LON)
+    assert eu.shape == (frame.EUROPE_LAT.size, frame.EUROPE_LON.size) and np.isfinite(eu).all()
+    # The wide frame reaches past the grid: None unless partial is allowed.
+    assert read_native_field_on_lattice(path, frame.WIDE_LAT, frame.WIDE_LON) is None
+    wide = read_native_field_on_lattice(
+        path, frame.WIDE_LAT, frame.WIDE_LON, require_all=False)
+    assert np.isnan(wide[:, 0]).all() and np.isnan(wide[-1]).all()
+    assert np.isfinite(wide[0, frame.WIDE_LON.size // 2])
+
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+
+
+def test_icon_build_writes_every_step_and_a_model_manifest(icon_built):
+    r, out = icon_built
+    assert not r.failed and r.written == len(_HOURS), r.failed
+    d = run_dir(INIT, out, "icon")
+    assert d == out / "icon" / "2026-12-12T00:00:00Z"
+    m = list_runs(out, model="icon")[0]
+    assert m["model"] == "icon" and [s["hour"] for s in m["steps"]] == list(_HOURS)
+    assert m["fronts"]["status"] == "no-hewson-snapshot"
+    assert list_runs(out) == []   # nothing under ecmwf/
+
+
+def test_icon_step_content(icon_built):
+    _, out = icon_built
+    header, arrays = decode_step((run_dir(INIT, out, "icon") / step_name(6)).read_bytes())
+    assert header["model"] == "icon" and header["step"] == 6
+    assert header["provenance"]["source"] == "icon-eu-dwd"
+    assert header["provenance"]["wide_msl"] == "icon-eu"
+    assert header["rules"]["icing_proxy"] is False
+    assert header["rules"]["rate_gap_h"] == 1       # hourly to 78 h: f005 → f006
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    la, lo = np.meshgrid(lat, lon, indexing="ij")
+    # Flat model ground near sea level; gh from FI / g.
+    assert np.nanmax(np.abs(arrays["zs"])) < 150.0
+    assert np.nanmean(arrays["gh_500"]) == pytest.approx(_z_std(500), abs=13.0)
+    # HZEROCL already MSL; DWD's negative fill sits on the ground.
+    assert np.nanmean(arrays["deg0l"][lo >= -9]) == pytest.approx(1500.0, abs=13.0)
+    assert np.nanmax(np.abs(arrays["deg0l"][lo < -11])) < 150.0
+    # −10 °C level from the T column: 288.15 − 0.0065 z = 263.15 → 3846 m.
+    assert np.nanmean(arrays["degm10l"]) == pytest.approx(3846.0, abs=15.0)
+    # Rates: tot_prec 3 mm/h, convective (rain + snow) 2 mm/h in the storm box.
+    storm = _in(_STORM, la, lo)
+    np.testing.assert_allclose(arrays["tp"][storm], 3.0, atol=0.05)
+    np.testing.assert_allclose(arrays["cp"][storm], 2.0, atol=0.05)
+    assert np.nanmax(arrays["cp"][~_in(_grow(_STORM, 0.6), la, lo)]) == 0.0
+    # Tower from HTOP_CON/HBAS_CON (MSL as delivered).
+    assert len(header["towers"]) == 1
+    t = header["towers"][0]
+    assert 8900 < t["top_m"] < 9100 and t["base_m"] == pytest.approx(800, abs=30)
+    # Phase from temperature, no icing bit: 850 liquid, 700 mixed, 300 ice.
+    assert set(np.unique(arrays["phase_850"])) == {float(PHASE_LIQUID)}
+    assert set(np.unique(arrays["phase_700"])) == {float(PHASE_MIXED)}
+    assert set(np.unique(arrays["phase_300"])) == {float(PHASE_ICE)}
+    assert set(np.unique(arrays["phase_500"])) == {float(PHASE_NONE)}
+    assert not any(int(v) & ICING_BIT for v in np.unique(arrays["phase_700"]))
+    assert np.nanmax(arrays["cc_850"]) == 60.0
+    # ptype from WW.
+    assert set(np.unique(arrays["ptype"][storm])) == {1.0}
+    assert set(np.unique(arrays["ptype"][_in(_FZRA, la, lo)])) == {3.0}
+    # The low, and the wide frame filled only where ICON-EU reaches.
+    lows = [c for c in header["centres"] if c["kind"] == "L" and not c["outside"]]
+    assert len(lows) == 1 and abs(lows[0]["lat"] - 52.0) < 0.5
+    wide = arrays["wide_msl"]
+    assert np.isnan(wide[:, 0]).all() and np.isfinite(wide[0, frame.WIDE_LON.size // 2])
+    assert arrays["w_700"].max() == pytest.approx(0.1, abs=0.03)
+    assert np.nanmax(arrays["u_850"]) == 10.0
+
+
+def test_icon_step0_has_no_rate(icon_built):
+    _, out = icon_built
+    header, arrays = decode_step((run_dir(INIT, out, "icon") / step_name(0)).read_bytes())
+    assert header["rules"]["rate_gap_h"] is None and np.isnan(arrays["tp"]).all()
+
+
+def test_icon_needs_the_native_feed(icon_cache, tmp_path, monkeypatch):
+    monkeypatch.setenv(ief.ICON_FEED_ENV_VAR, "legacy")
+    data, _ = icon_cache
+    r = build_run(model="icon", init=INIT, output_dir=tmp_path, hours=_HOURS, workers=1,
+                  icon_data_dir=data, session=SimpleNamespace())
+    assert r.skipped_reason == "no-complete-run"
+
+
+def test_unknown_model_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        build_run(model="gfs", output_dir=tmp_path)
+
+
+def test_missing_files_are_downloaded_then_a_gap_fails_the_run(icon_cache, tmp_path, monkeypatch):
+    from weatherbrief.tasks import standalone_grib
+
+    data, run = icon_cache
+    local = tmp_path / "data"
+    shutil.copytree(data, local)
+    gone = icon_mod.plan_run(INIT, _HOURS, local)
+    pmsl = gone.cache_dir / gone.files[3][("sfc", "pmsl", None)][1]
+    pmsl.unlink()
+    asked: list = []
+    monkeypatch.setattr(standalone_grib, "_icon_native_grid_ready", lambda *a: True)
+    monkeypatch.setattr(
+        standalone_grib, "_download_icon_files",
+        lambda run_dir, files, session, label: asked.extend(files) or 0,
+    )
+    r = build_run(model="icon", init=INIT, output_dir=tmp_path / "out",
+                  hewson_dir=tmp_path / "h", hours=_HOURS, workers=1,
+                  icon_data_dir=local, session=SimpleNamespace(), now=INIT + timedelta(hours=8))
+    assert [name for _url, name in asked] == [pmsl.name]
+    assert "/p/PMSL/r/2026-12-12T00:00/s/PT003H00M.grib2" in asked[0][0]
+    assert set(r.failed) == {3}
+    assert not (run_dir(INIT, tmp_path / "out", "icon") / MANIFEST_NAME).exists()
+
+
+# ---------------------------------------------------------------------------
+# Inbox and API
+# ---------------------------------------------------------------------------
+
+
+def test_ingest_copies_icon_runs_and_rejects_a_model_mismatch(icon_built, tmp_path):
+    _, out = icon_built
+    inbox = tmp_path / "inbox"
+    shutil.copytree(out, inbox)
+    r = ingest_inbox(inbox, tmp_path / "local", now=INIT + timedelta(hours=8))
+    assert r.ingested == ["icon/2026-12-12T00:00:00Z"] and not r.rejected
+    assert (run_dir(INIT, tmp_path / "local", "icon") / MANIFEST_NAME).is_file()
+    # An ICON run dropped under ecmwf/ is refused, never served as ECMWF.
+    bad = tmp_path / "inbox2"
+    shutil.copytree(out / "icon", bad / "ecmwf")
+    r = ingest_inbox(bad, tmp_path / "local2", now=INIT + timedelta(hours=8))
+    assert r.rejected == [bad / "ecmwf" / "2026-12-12T00:00:00Z"] and r.ingested == []
+
+
+from test_api_hewson_map import (  # noqa: E402,F401
+    app_db,
+    client,
+    hewson_data_dir,
+    hewson_env,
+)
+
+
+def test_icon_manifest_and_step_endpoints(client, icon_built, hewson_data_dir):
+    _, out = icon_built
+    shutil.copytree(out, hewson_data_dir / "atmos3d")
+    m = client.get("/api/atmos3d/manifest", params={"model": "icon"}).json()
+    assert m["model"] == "icon" and m["runs"][0]["init"] == "2026-12-12T00:00:00Z"
+    assert client.get("/api/atmos3d/manifest").json()["runs"] == []   # ecmwf default
+    r = client.get("/api/atmos3d/step", params={
+        "model": "icon", "init": "2026-12-12T00:00:00Z", "hour": 3})
+    assert r.status_code == 200 and decode_header(r.content)[0]["model"] == "icon"

@@ -252,21 +252,79 @@ def _native_lattice_cells(uuid: str, lat: np.ndarray, lon: np.ndarray) -> np.nda
     grid does not hold every lattice point, the same "skip, don't shift" rule
     as the regular grids.
     """
-    from weatherbrief.fetch.grib.icon_grid import default_cache_root, get_grid
+    from weatherbrief.fetch.grib.icon_grid import (
+        default_cache_root,
+        get_grid,
+        lattice_nearest_cells,
+    )
 
     grid = get_grid(uuid, cache_root=default_cache_root())
     if grid is None:
         logger.warning("Hewson GRIB icon: native grid %s not on disk", uuid)
         return None
-    la, lo = np.meshgrid(np.asarray(lat, float), np.asarray(lon, float), indexing="ij")
-    nw = grid.nearest_weights(la.ravel(), lo.ravel())
-    if nw.inb_idx.size != la.size:
+    cells = lattice_nearest_cells(grid, lat, lon)
+    outside = int((cells < 0).sum())
+    if outside:
         logger.warning(
             "Hewson GRIB icon: native grid %s misses %d of %d lattice points",
-            uuid, la.size - nw.inb_idx.size, la.size,
+            uuid, outside, cells.size,
         )
         return None
-    return nw.idx[:, 0]
+    return cells
+
+
+def read_native_field_on_lattice(
+    source: Path | str | bytes,
+    lat: np.ndarray,
+    lon: np.ndarray,
+    *,
+    require_all: bool = True,
+) -> np.ndarray | None:
+    """The first ICON native-grid message of a one-field file on the lattice.
+
+    For DWD's one-field-per-file products (#912, #914), which are known by
+    the file they came from, never by a decoded shortName (DWD's are not
+    reliable). Each lattice point takes its nearest native cell
+    (``icon_grid.lattice_nearest_cells``), like ``read_lattice_vars``.
+    Returns float64 ``(n_lat, n_lon)``, bitmap-masked cells NaN. A point
+    outside the grid makes the result None with ``require_all`` (the "skip,
+    don't shift" rule), else NaN there (a frame wider than the model's
+    domain). None too when the grid is not on disk or no message is native.
+    """
+    from weatherbrief.fetch.grib.grib_reader import iter_messages
+    from weatherbrief.fetch.grib.icon_grid import find_grid, lattice_nearest_cells
+
+    lat = np.asarray(lat, float)
+    lon = np.asarray(lon, float)
+    for msg in iter_messages(source):
+        if not msg.uuid:
+            continue
+        key = (msg.uuid, lat.tobytes(), lon.tobytes())
+        cells = _LATTICE_CELLS.get(key)
+        if cells is None:
+            grid = find_grid(msg.uuid, source if not isinstance(source, (bytes, bytearray)) else None)
+            if grid is None:
+                return None
+            cells = lattice_nearest_cells(grid, lat, lon)
+            _LATTICE_CELLS[key] = cells
+        inside = cells >= 0
+        if require_all and not inside.all():
+            logger.warning(
+                "ICON native field: grid %s misses %d of %d lattice points",
+                msg.uuid, int((~inside).sum()), cells.size,
+            )
+            return None
+        values = msg.native_values()
+        if values is None or (inside.any() and values.size <= cells.max()):
+            return None
+        out = np.full(cells.size, np.nan)
+        out[inside] = values[cells[inside]]
+        return out.reshape(lat.size, lon.size)
+    return None
+
+
+# (uuid, lat bytes, lon bytes) -> lattice cells; a handful of lattices per process.
+_LATTICE_CELLS: dict[tuple[str, bytes, bytes], np.ndarray] = {}
 
 
 def dewpoint_magnus_c(t_c: np.ndarray, rh_pct: np.ndarray) -> np.ndarray:
