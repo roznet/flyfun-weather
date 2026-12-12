@@ -787,11 +787,14 @@ function reconfigureHourSlider(): void {
     return;
   }
   const max = (snap.n_hours - 1) * snap.stride_hours;
-  slider.min = '0';
+  // 3D starts at the first step after +0 h: the model's start has no rain rate
+  // yet, so no CBs or precipitation, which reads as a broken view.
+  const min = synMode === '3d' && max >= snap.stride_hours ? snap.stride_hours : 0;
+  slider.min = String(min);
   slider.max = String(max);
   slider.step = String(snap.stride_hours);
   // Clamp existing hour to the new range, snapped to stride
-  let h = Math.min(synHour, max);
+  let h = Math.min(Math.max(synHour, min), max);
   h = Math.round(h / snap.stride_hours) * snap.stride_hours;
   synHour = h;
   slider.value = String(h);
@@ -1315,6 +1318,10 @@ function setSynopticMode(mode: SynopticMode): void {
   if (mode === synMode) return;
   synMode = mode;
   applySynopticModeChrome();
+  // The slider's range depends on the mode (3D has no +0 h).
+  const hourBefore = synHour;
+  reconfigureHourSlider();
+  if (synHour !== hourBefore) syncUrl();
   if (mode === '3d') {
     track(EVENTS.SYNOPTIC_3D_OPENED);
     void show3D();

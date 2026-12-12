@@ -100,6 +100,19 @@ test.describe('Synoptic 3D view', () => {
     expect(param(page.url(), 'syn.l3d')).toBe('precip');
   });
 
+  test('3D skips +0 h (no rain rate yet): the slider starts at the first step after it', async ({ page }) => {
+    await mockApis(page);
+    await page.goto('/maps.html?tab=synoptic');
+    const slider = page.locator('#syn-hour-slider');
+    await expect(slider).toHaveAttribute('min', '0');
+    await page.locator('#syn-mode-picker button[data-mode="3d"]').click();
+    await expect(slider).toHaveAttribute('min', '3');
+    await expect(slider).toHaveValue('3');
+    await expect.poll(() => param(page.url(), 'syn.hour')).toBe('3');
+    await page.locator('#syn-mode-picker button[data-mode="2d"]').click();
+    await expect(slider).toHaveAttribute('min', '0');
+  });
+
   test('a valid time with no 3D step says so instead of borrowing a neighbour', async ({ page }) => {
     await mockApis(page);
     await page.goto('/maps.html?tab=synoptic&syn.mode=3d&syn.hour=15');

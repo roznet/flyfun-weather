@@ -168,6 +168,10 @@ Choices:
   cleared (`clearStep`), as on a failed manifest or step load. Never a neighbouring
   hour. A "none" or a step 404 refetches the manifest once first (a run may have
   landed or been pruned since it was read).
+- **No +0 h in 3D**: the model's start has no rain rate (no CBs, no precipitation),
+  which reads as a broken view, so in 3D mode the shared hour slider starts at the
+  first step after it (`reconfigureHourSlider`); a 3D link or switch at +0 h moves
+  to it and the URL follows. 2D keeps +0 h.
 - **Airports** come from `/api/maps/forecast` only when the valid hour is one the
   day offers (`/api/maps/forecast/days`, since the endpoint snaps other hours) and
   the answer's `forecast_time` matches; otherwise the stamp says why. Rows with
