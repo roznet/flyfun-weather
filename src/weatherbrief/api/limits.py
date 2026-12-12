@@ -476,7 +476,11 @@ def compute_llm_spend_today(db: Session) -> float:
 
 
 def llm_spend_today(db: Session | None = None) -> float:
-    """Today's LLM spend, cached for a few minutes."""
+    """Today's LLM spend, cached for a few minutes.
+
+    The cache means the budget can be overshot by up to that much spend: a
+    call admitted on a figure just under the budget is not re-checked.
+    """
     day = utc_day_start().date().isoformat()
     now = time.monotonic()
     with _spend_lock:
