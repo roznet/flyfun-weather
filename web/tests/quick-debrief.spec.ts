@@ -19,6 +19,14 @@ const flight = (id: string, date: string, section: string) => ({
   created_at: '2026-04-20T10:00:00+00:00',
 });
 
+/** Load the list and wait for its last data-driven re-render (the debrief
+ *  stats), so a panel opened afterwards is not replaced under the test. */
+async function openList(page: Page) {
+  const stats = page.waitForResponse(/\/api\/debriefs\/stats/);
+  await page.goto('/');
+  await stats;
+}
+
 async function stubPage(page: Page, flights: ReturnType<typeof flight>[]) {
   await page.route('**/auth/me', route => route.fulfill({
     json: { id: 'u1', email: 't@e.com', name: 'T', approved: true, is_admin: false, setup_completed: true },
@@ -27,7 +35,9 @@ async function stubPage(page: Page, flights: ReturnType<typeof flight>[]) {
   await page.route('**/api/aircraft', route => route.fulfill({ json: [] }));
   await page.route('**/api/user/preferences', route => route.fulfill({ json: {} }));
   await page.route('**/api/refresh/active', route => route.fulfill({ json: [] }));
-  await page.route('**/api/debriefs/stats', route => route.fulfill({ json: null }));
+  // `?window_days=…`: the glob must allow a query, or the call reaches the dev
+  // server and its late answer re-renders the list, dropping an open panel.
+  await page.route('**/api/debriefs/stats*', route => route.fulfill({ json: null }));
   await page.route('**/api/trips', route => route.fulfill({ json: [] }));
   await stubEmptyArchive(page);
   let listCalls = 0;
@@ -50,7 +60,7 @@ async function stubPage(page: Page, flights: ReturnType<typeof flight>[]) {
 
 test('before departure: cancelled with a reason, no flown option, reloads on Done', async ({ page }) => {
   const stub = await stubPage(page, [flight('f1', FUTURE, 'future')]);
-  await page.goto('/');
+  await openList(page);
   const card = page.locator('.flight-card[data-id="f1"]');
   await card.getByTestId('flight-debrief-btn').click();
   const panel = card.getByTestId('quick-debrief');
@@ -68,7 +78,7 @@ test('before departure: cancelled with a reason, no flown option, reloads on Don
 
 test('recent flight: monitor only saves with the note field shown', async ({ page }) => {
   const stub = await stubPage(page, [flight('f2', RECENT, 'recent')]);
-  await page.goto('/');
+  await openList(page);
   const card = page.locator('.flight-card[data-id="f2"]');
   await card.getByTestId('flight-debrief-btn').click();
   const panel = card.getByTestId('quick-debrief');

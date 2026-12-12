@@ -35,7 +35,7 @@ async function stubFlights(page: Page): Promise<void> {
   await page.route('**/api/aircraft', route => route.fulfill({ json: [] }));
   await page.route('**/api/user/preferences', route => route.fulfill({ json: {} }));
   await page.route('**/api/refresh/active', route => route.fulfill({ json: [] }));
-  await page.route('**/api/debriefs/stats', route => route.fulfill({ json: null }));
+  await page.route('**/api/debriefs/stats*', route => route.fulfill({ json: null }));
   await page.route('**/api/flights/*/packs/latest', route => route.fulfill({ status: 404, body: '' }));
   await stubEmptyArchive(page);
   await page.route(/\/api\/flights(\?.*)?$/, route => route.fulfill({ json: flights }));
