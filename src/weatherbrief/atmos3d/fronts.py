@@ -132,17 +132,18 @@ def _sample_bilinear(field: np.ndarray, lat_axis: np.ndarray, lon_axis: np.ndarr
 def step_front_lines(
     hewson_path: Path, hours: list[int], *, gate: str = DEFAULT_GATE,
     min_length_km: float = DEFAULT_MIN_LENGTH_KM, hewson_dir: Path | None = None,
+    model: str = MODEL,
 ) -> dict[int, dict[int, list[FrontPolyline]]]:
     """``{hour: {level: polylines}}`` from one Hewson snapshot (no heights yet)."""
     from weatherbrief.frontal.sources import SnapshotFieldSource
 
-    source = SnapshotFieldSource(Path(hewson_path), model_name=MODEL)
+    source = SnapshotFieldSource(Path(hewson_path), model_name=model)
     out: dict[int, dict[int, list[FrontPolyline]]] = {}
     for level in FRONT_LEVELS:
         config = get_preset(gate, level_hPa=level)
         for hour in hours:
             got = snapshot_front_lines(
-                hewson_path, MODEL, level, hour, config,
+                hewson_path, model, level, hour, config,
                 min_length_km=min_length_km, output_dir=hewson_dir, source=source,
             )
             out.setdefault(hour, {})[level] = [] if got is None else got.polylines

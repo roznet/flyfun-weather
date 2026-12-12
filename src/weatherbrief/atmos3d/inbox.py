@@ -137,7 +137,9 @@ def _manifest_steps(manifest: dict, init: str) -> list[tuple[int, str, int | Non
     return out
 
 
-def validate_run(src: Path, init: str, sink: Path | None = None) -> tuple[dict, dict[str, int]]:
+def validate_run(
+    src: Path, init: str, sink: Path | None = None, model: str = frame.MODEL,
+) -> tuple[dict, dict[str, int]]:
     """``(manifest, {file name: size})`` of a complete, consistent run.
 
     Each file is read once, checked, and (with ``sink``) written there at once,
@@ -151,7 +153,7 @@ def validate_run(src: Path, init: str, sink: Path | None = None) -> tuple[dict, 
         raise RunValidationError(f"{init}: manifest is not JSON") from exc
     if not isinstance(manifest, dict):
         raise RunValidationError(f"{init}: manifest is not an object")
-    if manifest.get("init") != init or manifest.get("model") != frame.MODEL:
+    if manifest.get("init") != init or manifest.get("model") != model:
         raise RunValidationError(f"{init}: manifest names {manifest.get('model')} {manifest.get('init')}")
     files: dict[str, int] = {}
     for hour, name, expected_bytes in _manifest_steps(manifest, init):
@@ -162,7 +164,7 @@ def validate_run(src: Path, init: str, sink: Path | None = None) -> tuple[dict, 
             header, _ = decode_header(data)
         except A3DFormatError as exc:
             raise RunValidationError(f"{init}/{name}: {exc}") from exc
-        if header.get("init") != init or header.get("step") != hour or header.get("model") != frame.MODEL:
+        if header.get("init") != init or header.get("step") != hour or header.get("model") != model:
             raise RunValidationError(f"{init}/{name}: header is {header.get('init')} +{header.get('step')}")
         if expected_bytes is not None and expected_bytes != len(data):
             raise RunValidationError(f"{init}/{name}: {len(data)} bytes, manifest says {expected_bytes}")
@@ -183,17 +185,30 @@ def ingest_inbox(
     retention_hours: int = frame.RETENTION_HOURS,
     now: datetime | None = None,
 ) -> IngestResult:
-    """Copy every complete, valid inbox run the serving box does not have yet."""
+    """Copy every complete, valid inbox run the serving box does not have yet.
+
+    Each model of ``frame.MODELS`` has its own subtree (``<inbox>/<model>/``);
+    a run must name the model of the directory it sits in.
+    """
     inbox = Path(inbox)
     skip = skip or set()
     now = now or datetime.now(timezone.utc)
-    cutoff = now - timedelta(hours=retention_hours)
     result = IngestResult()
-    src_model = inbox / frame.MODEL
-    dest_model = resolve_output_dir(output_dir) / frame.MODEL
+    for model in frame.MODELS:
+        _ingest_model(inbox, model, output_dir, skip, retention_hours, now, result)
+        result.purged += purge_old_runs(output_dir, retention_hours, now=now, model=model)
+    return result
+
+
+def _ingest_model(
+    inbox: Path, model: str, output_dir, skip, retention_hours: int, now: datetime,
+    result: "IngestResult",
+) -> None:
+    cutoff = now - timedelta(hours=retention_hours)
+    src_model = inbox / model
+    dest_model = resolve_output_dir(output_dir) / model
     if src_model.is_symlink() or not src_model.is_dir():
-        result.purged = purge_old_runs(output_dir, retention_hours, now=now)
-        return result
+        return
     for src in sorted(src_model.iterdir()):
         name = src.name
         if not _INIT_RE.match(name):
@@ -217,7 +232,7 @@ def ingest_inbox(
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir()
         try:
-            _manifest, files = validate_run(src, name, sink=tmp)
+            _manifest, files = validate_run(src, name, sink=tmp, model=model)
         except RunIncomplete:
             shutil.rmtree(tmp, ignore_errors=True)
             result.waiting.append(name)
@@ -227,20 +242,18 @@ def ingest_inbox(
             # file: reject this run and go on with the others, never abort
             # the pass (one bad run would otherwise block every later one).
             shutil.rmtree(tmp, ignore_errors=True)
-            logger.warning("atmos3d inbox: rejected %s", name, exc_info=True)
+            logger.warning("atmos3d inbox: rejected %s %s", model, name, exc_info=True)
             result.rejected.append(src)
             result.rejected_keys.append(key)
             continue
         if dest.exists():
             shutil.rmtree(dest)
         os.replace(tmp, dest)
-        result.ingested.append(name)
+        result.ingested.append(name if model == frame.MODEL else f"{model}/{name}")
         logger.info(
-            "atmos3d inbox: ingested %s (%d files, %.1f MB)",
-            name, len(files), sum(files.values()) / 1e6,
+            "atmos3d inbox: ingested %s %s (%d files, %.1f MB)",
+            model, name, len(files), sum(files.values()) / 1e6,
         )
-    result.purged = purge_old_runs(output_dir, retention_hours, now=now)
-    return result
 
 
 __all__ = [

@@ -1,6 +1,6 @@
 """3D atmosphere snapshot endpoints (#1071).
 
-    GET /api/atmos3d/manifest?model=ecmwf
+    GET /api/atmos3d/manifest?model=ecmwf   (or icon, #1077)
         → complete runs on disk, newest first, each with its steps
     GET /api/atmos3d/step?model=ecmwf&init=…&hour=…
         → the ``fHHH.a3d`` bytes of one step (application/octet-stream)
@@ -28,7 +28,7 @@ from weatherbrief.atmos3d.build import (
 
 router = APIRouter(prefix="/atmos3d", tags=["atmos3d"])
 
-MODELS = (frame.MODEL,)
+MODELS = frame.MODELS
 
 
 def _check_model(model: str) -> None:

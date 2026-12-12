@@ -2791,7 +2791,10 @@ async def run_atmos3d_ingest_loop(app_state) -> None:
                         result.ingested, [p.name for p in result.rejected], result.purged,
                     )
             else:
-                await asyncio.to_thread(purge_old_runs)
+                from weatherbrief.atmos3d.frame import MODELS
+
+                for model in MODELS:
+                    await asyncio.to_thread(purge_old_runs, model=model)
         except asyncio.CancelledError:
             raise
         except Exception:

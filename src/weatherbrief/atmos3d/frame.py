@@ -20,6 +20,11 @@ import numpy as np
 from weatherbrief.hewson.grib_source import forecast_step_hours
 
 MODEL = "ecmwf"
+# ICON-EU (#1077), on DWD's native grid sampled at the nearest cell. Named
+# like the Hewson snapshots (``hewson/icon/<init>.npz``), so fronts match.
+ICON = "icon"
+# Every model the snapshot is built for; the default (``MODEL``) first.
+MODELS: tuple[str, ...] = (MODEL, ICON)
 RESOLUTION_DEG = 0.25
 
 
