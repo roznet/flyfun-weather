@@ -181,6 +181,10 @@ Choices:
   the meaning: other run drawn, fronts or wide frame missing); counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
   `localStorage`; on a phone both show when "Layers" is open).
+- **Relief**: the pressure dip is 0.7 scene units per hPa (`RELIEF_UNITS_PER_HPA`,
+  was 0.13: invisible next to ×60 towers), and both ground lattices are
+  hill-shaded in vertex colours (`hillshade`: light from the NW, level ground
+  unchanged), since an unlit mesh shows no hollow or mountain otherwise.
 - **Navigation** (also in the "How to move around" fold-out): drag rotates;
   shift/right-drag, two-finger drag on touch or arrow keys move the centre;
   double-click / double-tap flies to the ground point (raycast on the paper, else

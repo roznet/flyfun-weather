@@ -20,7 +20,7 @@ import { LightningFx, buildConvection } from './layers/convection';
 import { buildAirports, buildPrecip, buildSheet } from './layers/surfaces';
 import { WindLayer } from './layers/wind';
 
-const RELIEF_UNITS_PER_HPA = 0.13;
+const RELIEF_UNITS_PER_HPA = 0.7;
 const R_MIN = 20;
 const R_MAX = 600;
 

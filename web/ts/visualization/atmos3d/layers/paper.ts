@@ -79,6 +79,7 @@ export function buildPaper(ctx: BuildCtx, basemap: Basemap | null): THREE.Group 
       return groundColour(landAt(land, G.lat0 + i * G.dlat, G.lon0 + j * G.dlon), z);
     },
   );
+  hillshade(paper);
   g.add(new THREE.Mesh(paper, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   if (S.wide) {
     const WG = S.wideG;
@@ -88,6 +89,7 @@ export function buildPaper(ctx: BuildCtx, basemap: Basemap | null): THREE.Group 
     }, (i, j) => (land
       ? mix(PAPER.wideSea, PAPER.wideLand, landAt(land, WG.lat0 + i * WG.dlat, WG.lon0 + j * WG.dlon))
       : PAPER.unknown));
+    hillshade(wg);
     g.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   }
   // Graticule every 5° on the wide frame.
@@ -114,6 +116,29 @@ export function buildPaper(ctx: BuildCtx, basemap: Basemap | null): THREE.Group 
       new THREE.MeshBasicMaterial({ color: 0xc4ccd1, transparent: true, opacity: 0.45, side: THREE.DoubleSide })));
   }
   return g;
+}
+
+/** Light from the north-west, high (the cartographic convention); scene z points south. */
+const SUN = new THREE.Vector3(-1, 1.4, -1).normalize();
+const SUN_FLAT = SUN.y; // n·L of level ground
+const SHADE_GAIN = 2.2;
+
+/** Shade a lattice by slope so the pressure dip's hollows and the terrain read
+ *  as relief with an unlit material: level ground keeps its colour, slopes
+ *  facing the light brighten, the others darken. */
+export function hillshade(geo: THREE.BufferGeometry): void {
+  geo.computeVertexNormals();
+  const n = geo.getAttribute('normal');
+  const c = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+  if (!c) return;
+  for (let k = 0; k < n.count; k++) {
+    let ny = n.getY(k); let nx = n.getX(k); let nz = n.getZ(k);
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; } // winding may face down
+    const d = nx * SUN.x + ny * SUN.y + nz * SUN.z;
+    const f = Math.min(1.6, Math.max(0.45, 1 + SHADE_GAIN * (d - SUN_FLAT)));
+    c.setXYZ(k, c.getX(k) * f, c.getY(k) * f, c.getZ(k) * f);
+  }
+  c.needsUpdate = true;
 }
 
 export const ISOBAR_STEP_HPA = 4;
