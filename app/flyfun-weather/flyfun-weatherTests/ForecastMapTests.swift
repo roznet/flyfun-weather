@@ -273,8 +273,8 @@ struct ForecastMapTests {
             Issue.record("expected forecastMap"); return
         }
         #expect(dl.view == MapViewport(lat: 55, lon: -3, zoom: 6))
-        let now = URL(string: "https://weather.flyfun.aero/maps.html?tab=now&fc.view=48.00,10.00,4")!
-        guard case .forecastMap(let dl2) = AppState.navigationTarget(for: now) else {
+        let clim = URL(string: "https://weather.flyfun.aero/maps.html?tab=climatology&fc.view=48.00,10.00,4")!
+        guard case .forecastMap(let dl2) = AppState.navigationTarget(for: clim) else {
             Issue.record("expected forecastMap"); return
         }
         #expect(dl2.view == MapViewport(lat: 48, lon: 10, zoom: 4))

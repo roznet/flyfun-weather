@@ -227,6 +227,8 @@ class AirportMapsTest {
             historicalCalls += at to lead
             return historical[lead] ?: error("no lead $lead")
         }
+
+        override suspend fun getNowMap(): HistoricalMapResponse = historical[0] ?: error("no now map")
     }
 
     private fun fakeApi(frequent: FrequentAirportsResponse = FrequentAirportsResponse()) = FakeMapsApi(

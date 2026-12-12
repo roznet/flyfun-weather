@@ -10,8 +10,8 @@ import SwiftUI
 /// under them; one bottom panel with what is shown (metric, models or
 /// source) and its legend; locate floating above the panel.
 enum MapChrome {
-    /// Which map is on screen, for the Forecast | Past switch.
-    enum Kind: Hashable { case forecast, past }
+    /// Which map is on screen, for the Forecast | Past | Now switch (#1074).
+    enum Kind: Hashable { case forecast, past, now }
 
     /// Whether the floating controls are hidden (#996). Read when a map
     /// appears and written on every toggle, so switching Forecast | Past or
@@ -47,12 +47,13 @@ enum MapChrome {
             .background(surface(Circle()))
     }
 
-    /// Forecast | Past, labelled, the same place on both maps (Android has the
-    /// same switch in its top bar). Replaces the unlabelled clock button.
+    /// Forecast | Past | Now, labelled, the same place on every map (Android has
+    /// the same switch in its top bar). Replaces the unlabelled clock button.
     static func modeSwitch(current: Kind, onSwitch: @escaping (Kind) -> Void) -> some View {
         Picker("Map", selection: Binding(get: { current }, set: { if $0 != current { onSwitch($0) } })) {
             Text("Forecast").tag(Kind.forecast)
             Text("Past").tag(Kind.past)
+            Text("Now").tag(Kind.now)
         }
         .pickerStyle(.segmented)
         .fixedSize()

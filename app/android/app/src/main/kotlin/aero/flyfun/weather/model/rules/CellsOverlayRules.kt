@@ -54,6 +54,9 @@ object CellsOverlayRules {
     /** The tiers drawn as outlines, bottom first (core35 under core41). */
     val OUTLINE_TIERS: List<String> = listOf("core35", "core41")
 
+    /** The outlined tiers, with the rain areas underneath when the Now mode's Rain toggle is on (#1074). */
+    fun outlineTiers(showRain: Boolean): List<String> = if (showRain) listOf("rain20") + OUTLINE_TIERS else OUTLINE_TIERS
+
     fun tierLabel(tier: String): String = when (tier) {
         "rain20" -> "Rain area ≥20 dBZ"
         "core35" -> "Core ≥35 dBZ"
@@ -85,8 +88,9 @@ object CellsOverlayRules {
             .map { line -> line.mapNotNull { p -> if (p.size == 2) p[0] to p[1] else null } }
             .filter { it.size >= 2 }
 
-    /** The cells the route map draws: cores only (web parity). */
-    fun drawnCells(display: CellDisplay): List<DisplayCell> = display.cells.filter { it.isCore }
+    /** The cells the route map draws: cores only (web parity); the Now mode adds rain areas on request. */
+    fun drawnCells(display: CellDisplay, showRain: Boolean = false): List<DisplayCell> =
+        display.cells.filter { it.isCore || (showRain && it.tier == "rain20") }
 
     // ---- Which overlay to draw ----
 

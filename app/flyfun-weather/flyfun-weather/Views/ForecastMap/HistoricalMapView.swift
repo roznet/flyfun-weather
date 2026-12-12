@@ -24,16 +24,20 @@ struct HistoricalMapView: View {
     private let onToggleSidebar: (() -> Void)?
     /// Swap back to the forecast map.
     private let onShowForecast: (() -> Void)?
+    /// Swap to the Now mode (#1074).
+    private let onShowNow: (() -> Void)?
 
     init(repository: any BriefingRepository,
          deepLink: HistoricalMapDeepLink? = nil,
          onClose: (() -> Void)? = nil,
          onToggleSidebar: (() -> Void)? = nil,
-         onShowForecast: (() -> Void)? = nil) {
+         onShowForecast: (() -> Void)? = nil,
+         onShowNow: (() -> Void)? = nil) {
         _viewModel = State(initialValue: HistoricalMapViewModel(repository: repository, deepLink: deepLink))
         self.onClose = onClose
         self.onToggleSidebar = onToggleSidebar
         self.onShowForecast = onShowForecast
+        self.onShowNow = onShowNow
     }
 
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -120,7 +124,9 @@ struct HistoricalMapView: View {
                 }
                 Spacer(minLength: Theme.spacingS)
                 if !controlsHidden, let onShowForecast {
-                    MapChrome.modeSwitch(current: .past) { _ in onShowForecast() }
+                    MapChrome.modeSwitch(current: .past) { kind in
+                        if kind == .now, let onShowNow { onShowNow() } else if kind == .forecast { onShowForecast() }
+                    }
                 }
                 Spacer(minLength: Theme.spacingS)
                 if controlsHidden {

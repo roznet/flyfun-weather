@@ -8,6 +8,8 @@ enum SidebarSelection: Hashable {
     case forecastMap
     /// The historical map (#629): METAR / TAF / model runs at a past instant.
     case historicalMap
+    /// The map's Now mode (#1074): current conditions across Europe.
+    case nowMap
     case flight(FlightResponse)
     /// A trip's screen (#607). Carries only the id: the trip screen loads its own
     /// data, and holding a whole `TripResponse` in the selection would make the
@@ -15,10 +17,11 @@ enum SidebarSelection: Hashable {
     case trip(id: String)
 }
 
-/// The two pan-European maps the flight list can present.
+/// The pan-European maps the flight list can present (Forecast | Past | Now).
 private enum MapKind {
     case forecast
     case historical
+    case now
 }
 
 /// Main screen showing the user's saved flights with sidebar/detail split on iPad.
@@ -58,6 +61,7 @@ struct FlightListView: View {
     /// between them swaps its content instead of stacking a second cover.
     @State private var mapCoverKind: MapKind = .forecast
     @State private var historicalDeepLink: HistoricalMapDeepLink?
+    @State private var nowDeepLink: NowMapDeepLink?
     /// A shared flight resolved from a `/s/{code}` deep link, presented as a
     /// preview-before-subscribe cover (#446). nil when no shared link is open.
     @State private var sharedPreviewFlight: FlightResponse?
@@ -467,7 +471,8 @@ struct FlightListView: View {
                 if let repo = appState.repository {
                     ForecastMapView(repository: repo, deepLink: mapDeepLink, liveFlightId: liveOwnedFlightId,
                                     onToggleSidebar: toggleSidebar,
-                                    onShowHistorical: { openHistoricalMap(deepLink: nil) })
+                                    onShowHistorical: { openHistoricalMap(deepLink: nil) },
+                                    onShowNow: { openNowMap(deepLink: nil) })
                         .id(mapOpenToken)
                 }
             case .historicalMap:
@@ -475,7 +480,16 @@ struct FlightListView: View {
                 if let repo = appState.repository {
                     HistoricalMapView(repository: repo, deepLink: historicalDeepLink,
                                       onToggleSidebar: toggleSidebar,
-                                      onShowForecast: { openForecastMap(deepLink: nil) })
+                                      onShowForecast: { openForecastMap(deepLink: nil) },
+                                      onShowNow: { openNowMap(deepLink: nil) })
+                        .id(mapOpenToken)
+                }
+            case .nowMap:
+                // Same containers and sidebar escape hatch as the other two maps.
+                if let repo = appState.repository {
+                    NowMapView(repository: repo, deepLink: nowDeepLink,
+                               onToggleSidebar: toggleSidebar,
+                               onSwitch: { switchMap(to: $0) })
                         .id(mapOpenToken)
                 }
             case nil:
@@ -489,12 +503,19 @@ struct FlightListView: View {
                 case .forecast:
                     ForecastMapView(repository: repo, deepLink: mapDeepLink, liveFlightId: liveOwnedFlightId,
                                     onClose: { showMapCover = false },
-                                    onShowHistorical: { openHistoricalMap(deepLink: nil) })
+                                    onShowHistorical: { openHistoricalMap(deepLink: nil) },
+                                    onShowNow: { openNowMap(deepLink: nil) })
                         .id(mapOpenToken)
                 case .historical:
                     HistoricalMapView(repository: repo, deepLink: historicalDeepLink,
                                       onClose: { showMapCover = false },
-                                      onShowForecast: { openForecastMap(deepLink: nil) })
+                                      onShowForecast: { openForecastMap(deepLink: nil) },
+                                      onShowNow: { openNowMap(deepLink: nil) })
+                        .id(mapOpenToken)
+                case .now:
+                    NowMapView(repository: repo, deepLink: nowDeepLink,
+                               onClose: { showMapCover = false },
+                               onSwitch: { switchMap(to: $0) })
                         .id(mapOpenToken)
                 }
             }
@@ -669,6 +690,9 @@ struct FlightListView: View {
             appState.clearPendingNavigation()
         case .historicalMap(let deepLink):
             openHistoricalMap(deepLink: deepLink.isEmpty ? nil : deepLink)
+            appState.clearPendingNavigation()
+        case .nowMap(let deepLink):
+            openNowMap(deepLink: deepLink.isEmpty ? nil : deepLink)
             appState.clearPendingNavigation()
         case .trip(let tripId):
             // The coalesced trip push carries `trip_id` and no `flight_id` — the
@@ -887,18 +911,41 @@ struct FlightListView: View {
         presentMap(.historical)
     }
 
+    /// Open the Now mode (#1074) in the same containers, with the same token rule.
+    private func openNowMap(deepLink: NowMapDeepLink?) {
+        let alreadyOpen = selection == .nowMap || (showMapCover && mapCoverKind == .now)
+        if deepLink != nil, alreadyOpen {
+            mapOpenToken &+= 1
+        }
+        nowDeepLink = deepLink
+        presentMap(.now)
+    }
+
+    /// The Now map's Forecast | Past | Now switch.
+    private func switchMap(to kind: MapChrome.Kind) {
+        switch kind {
+        case .forecast: openForecastMap(deepLink: nil)
+        case .past: openHistoricalMap(deepLink: nil)
+        case .now: openNowMap(deepLink: nil)
+        }
+    }
+
     /// Present a map in exactly one container. If the size class flipped since a
     /// prior open (iPad Split View / Stage Manager resize), the other container
     /// could still describe "a map is open"; clear only the maps' own state (never
     /// a flight `selection`) so the two presentations can't both be live.
     private func presentMap(_ kind: MapKind) {
         if isCompact {
-            if selection == .forecastMap || selection == .historicalMap { selection = nil }
+            if selection == .forecastMap || selection == .historicalMap || selection == .nowMap { selection = nil }
             mapCoverKind = kind
             showMapCover = true
         } else {
             showMapCover = false
-            selection = kind == .forecast ? .forecastMap : .historicalMap
+            switch kind {
+            case .forecast: selection = .forecastMap
+            case .historical: selection = .historicalMap
+            case .now: selection = .nowMap
+            }
         }
     }
 

@@ -492,11 +492,15 @@ final class AppState {
             return .briefing(flightId: flight)
         case "/maps.html":
             let items = comps.queryItems ?? []
-            // `tab=historical` (#629) opens the historical map; every other tab
-            // (forecast, or one iOS doesn't have) lands on the forecast map.
+            // `tab=historical` (#629) opens the historical map, `tab=now` the
+            // Now mode (#1074); every other tab (forecast, or one iOS doesn't
+            // have) lands on the forecast map.
             let tab = items.first(where: { $0.name == "tab" })?.value
             if tab == "historical" {
                 return .historicalMap(historicalMapDeepLink(from: items))
+            }
+            if tab == "now" {
+                return .nowMap(nowMapDeepLink(from: items))
             }
             return .forecastMap(mapDeepLink(from: items, tab: tab))
         case "/trip.html":
@@ -539,7 +543,7 @@ final class AppState {
     /// Read the forecast map's `fc.*` share-state keys from a `/maps.html` query.
     /// `fc.day`/`fc.hour` stay relative integers so existing share links resolve;
     /// `fc.date` (#840), when well-formed, is the absolute date that wins over `fc.day`.
-    /// A link to a web tab iOS doesn't have (`now`, `synoptic`, `climatology`)
+    /// A link to a web tab iOS doesn't have (`synoptic`, `climatology`)
     /// still lands here, positioned on that tab's own `*.view` so the recipient
     /// sees the sender's area; `fc.view` is the fallback.
     nonisolated static func mapDeepLink(from items: [URLQueryItem], tab: String? = nil) -> MapDeepLink {
@@ -548,7 +552,6 @@ final class AppState {
             return (v?.isEmpty == false) ? v : nil
         }
         let tabViewKey: String? = switch tab {
-        case "now": "now.view"
         case "synoptic": "syn.view"
         case "climatology": "clim.view"
         default: nil
@@ -580,6 +583,20 @@ final class AppState {
             metric: value("hist.metric"),
             airport: value("hist.apt"),
             view: value("hist.view").flatMap(MapViewport.init(token:))
+        )
+    }
+
+    /// Read the Now mode's `now.*` share-state keys (#1074). A `now.layers`
+    /// naming nothing valid is dropped, so the pilot's own set applies.
+    nonisolated static func nowMapDeepLink(from items: [URLQueryItem]) -> NowMapDeepLink {
+        func value(_ name: String) -> String? {
+            let v = items.first { $0.name == name }?.value
+            return (v?.isEmpty == false) ? v : nil
+        }
+        return NowMapDeepLink(
+            layers: NowMapRules.decode(value("now.layers")),
+            view: value("now.view").flatMap(MapViewport.init(token:)),
+            airport: value("now.apt")
         )
     }
 

@@ -435,6 +435,11 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         try await online.historicalRange()
     }
 
+    /// The map's Now mode (#1074): online-only, never cached.
+    func nowMap() async throws -> HistoricalMapResponse {
+        try await online.nowMap()
+    }
+
     // Observed map imagery (#654) — online-only: live imagery has no offline
     // meaning, and the tiles are immutable per stamp, so there is nothing to add.
     func observedFrames(source: String) async throws -> ObservedFramesResponse {

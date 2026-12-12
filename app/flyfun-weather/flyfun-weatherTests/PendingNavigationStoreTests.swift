@@ -66,6 +66,11 @@ struct PendingNavigationStoreTests {
             .historicalMap(HistoricalMapDeepLink(date: "2026-09-20", time: "14:30", lead: 2,
                                                  source: "taf", metric: "ceiling_ft", airport: "EGLL",
                                                  view: MapViewport(lat: 51.5, lon: -0.12, zoom: 7))),
+            .nowMap(NowMapDeepLink(layers: NowLayerSet([.radar, .rain]),
+                                   view: MapViewport(lat: 45, lon: 6, zoom: 8), airport: "LSGG")),
+            // A linked default set stays a linked set (it must still beat the saved one).
+            .nowMap(NowMapDeepLink(layers: .defaults)),
+            .nowMap(NowMapDeepLink(layers: NowLayerSet.allOff)),
         ]
         for target in targets {
             store.set(target)

@@ -169,6 +169,13 @@ revision.  Same wording as the web: "lightning pending" / "X unavailable" in
 the badge, `lightningText` / `rateAsOfText` in the callout, "lightning
 pending" in the Observed tab list.
 
+**Maps Now mode (#1074).** A second instance on the phones' Now mode
+(iOS `NowMapViewModel`, Android `NowMapViewModel`) asks with no box, so the
+whole of Europe, as the web Now tab. Rain areas are a sub-toggle there:
+`rain20` rings are drawn dashed only when Cells and Rain are both on (iOS
+`ForecastMapKitView.updateCells`, Android `CellsOverlayRules.outlineTiers(showRain)`);
+the route map keeps cores only.
+
 ## Suspect echoes (#696)
 
 The node marks cores that do not look like weather (`observed-cells.md`,

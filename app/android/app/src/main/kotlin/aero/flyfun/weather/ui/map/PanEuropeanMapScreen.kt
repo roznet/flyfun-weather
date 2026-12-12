@@ -101,6 +101,10 @@ import aero.flyfun.weather.viewmodel.ForecastMapViewModel
 import aero.flyfun.weather.viewmodel.HistoricalMapViewModel
 import aero.flyfun.weather.viewmodel.HistoricalTime
 import aero.flyfun.weather.viewmodel.MapFocusRequest
+import aero.flyfun.weather.viewmodel.NowMapViewModel
+import aero.flyfun.weather.data.ApiClient
+import aero.flyfun.weather.model.rules.ObservedImageryRules
+import androidx.compose.ui.geometry.Offset
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -114,6 +118,8 @@ enum class PanEuropeanMapMode(val label: String) {
     FORECAST("Forecast"),
     /** The historical map (#629), shown as "Past" (#996) on every client. */
     HISTORICAL("Past"),
+    /** Current conditions across Europe (#1074), the web "Now" tab. */
+    NOW("Now"),
 }
 
 /**
@@ -123,15 +129,21 @@ enum class PanEuropeanMapMode(val label: String) {
  * 2. **Historical** (`/api/maps/historical`, #629): a past 30-min instant, coloured by its METAR, its
  *    TAF read then, or a model run from before it.
  *
- * Both share one marker layer ([AirportMarkerMap]) and the served metric catalog, as on iOS.
+ * 3. **Now** (`/api/maps/now` + observed layers, #1074): the latest METARs, radar, satellite IR,
+ *    lightning and radar cells ([NowMapBody]).
+ *
+ * All share one marker layer ([AirportMarkerMap]) and the served metric catalog, as on iOS.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PanEuropeanMapScreen(
     forecastViewModel: ForecastMapViewModel,
     historicalViewModel: HistoricalMapViewModel,
+    nowViewModel: NowMapViewModel,
     initialMode: PanEuropeanMapMode = PanEuropeanMapMode.FORECAST,
     mapCatalog: MapMetricsCatalog? = null,
+    /** Fetches the Now mode's radar and satellite tiles (bearer auth). */
+    apiClient: ApiClient? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -186,6 +198,8 @@ fun PanEuropeanMapScreen(
                 ForecastMapBody(forecastViewModel, cameraState, europeBounds, mapCatalog, controlsHidden, bodyModifier)
             PanEuropeanMapMode.HISTORICAL ->
                 HistoricalMapBody(historicalViewModel, cameraState, europeBounds, mapCatalog, controlsHidden, bodyModifier)
+            PanEuropeanMapMode.NOW ->
+                NowMapBody(nowViewModel, cameraState, europeBounds, mapCatalog, apiClient, controlsHidden, bodyModifier)
         }
     }
 }
@@ -791,7 +805,7 @@ private fun instantLabel(payload: HistoricalMapResponse?): String {
  * per-metric model agreement in a consensus mode, amber when selected. Markers grow with zoom.
  */
 @Composable
-private fun AirportMarkerMap(
+internal fun AirportMarkerMap(
     payload: ForecastMapResponse?,
     catalog: MapMetricsCatalog?,
     metric: String,
@@ -804,6 +818,15 @@ private fun AirportMarkerMap(
     onSelect: (String?) -> Unit,
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Observed tiles under the markers (the Now mode, #1074); [apiClient] fetches them. */
+    observedTileLayers: List<ObservedImageryRules.TileLayer> = emptyList(),
+    apiClient: ApiClient? = null,
+    /** Drawn over the markers (the Now mode's cells and lightning). */
+    overDraw: DrawScope.(SlippyMapProjection) -> Unit = {},
+    /** A tap that hit no airport, before the selection is cleared (the Now mode's cells). */
+    onEmptyTap: ((Offset, SlippyMapProjection) -> Unit)? = null,
+    /** The visible area after every pan or zoom (the Now mode's lightning follows it). */
+    onViewportChange: ((GeoBounds) -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
 ) {
     val density = LocalDensity.current.density
@@ -821,6 +844,16 @@ private fun AirportMarkerMap(
             cameraState.zoom = (it.toFloat() + log2Density).coerceIn(SlippyMapCameraState.MIN_ZOOM, SlippyMapCameraState.MAX_ZOOM)
         }
         onFocusApplied(req)
+    }
+
+    val currentOnViewport by rememberUpdatedState(onViewportChange)
+    LaunchedEffect(cameraState) {
+        snapshotFlow {
+            listOf(cameraState.centerLat, cameraState.centerLon, cameraState.zoom.toDouble(),
+                cameraState.viewportWidthPx.toDouble(), cameraState.viewportHeightPx.toDouble())
+        }.collect {
+            if (cameraState.viewportWidthPx > 1f) currentOnViewport?.invoke(cameraState.currentProjection().visibleBounds())
+        }
     }
 
     // Colours are a pure function of (airport, metric, mode): computed once per change, not per frame
@@ -853,6 +886,8 @@ private fun AirportMarkerMap(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("airportMarkerMap"),
+            apiClient = apiClient,
+            observedTileLayers = observedTileLayers,
             defaultBounds = defaultBounds,
             onTap = { tap, _, proj ->
                 val radiusPx = markerRadius(cameraState.zoom - log2Density).value * density
@@ -864,6 +899,7 @@ private fun AirportMarkerMap(
                     val s = proj.latLonToScreen(ap.lat, ap.lon)
                     hypot(s.x - tap.x, s.y - tap.y) <= threshold
                 }
+                if (hit == null) onEmptyTap?.invoke(tap, proj)
                 onSelect(hit?.icao)
             },
         ) { proj ->
@@ -883,6 +919,7 @@ private fun AirportMarkerMap(
                 val ap = airports[selectedIndex]
                 drawMarker(proj.latLonToScreen(ap.lat, ap.lon), radius, fills[selectedIndex], Color(0xFFFBBF24), 4.dp.toPx())
             }
+            overDraw(proj)
         }
         overlay()
     }
@@ -1154,7 +1191,7 @@ private fun InlineSpinner() {
 }
 
 @Composable
-private fun NoticeLine(text: String, action: Pair<String, () -> Unit>? = null) {
+internal fun NoticeLine(text: String, action: Pair<String, () -> Unit>? = null) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(8.dp),
@@ -1189,7 +1226,7 @@ private fun MapPlaceholder(loadingText: String, error: String?, isLoading: Boole
 }
 
 @Composable
-private fun CatalogLegend(catalog: MapMetricsCatalog?, metric: String) {
+internal fun CatalogLegend(catalog: MapMetricsCatalog?, metric: String) {
     val legend = AirportMapCatalog.legend(catalog, metric) ?: return
     MapLegendBar(
         metricTitle = legend.title,
@@ -1198,7 +1235,7 @@ private fun CatalogLegend(catalog: MapMetricsCatalog?, metric: String) {
 }
 
 @Composable
-private fun AirportCardFrame(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun AirportCardFrame(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -1225,7 +1262,7 @@ private fun AirportCardFrame(onDismiss: () -> Unit, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun CategoryBadge(text: String, color: Color) {
+internal fun CategoryBadge(text: String, color: Color) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,

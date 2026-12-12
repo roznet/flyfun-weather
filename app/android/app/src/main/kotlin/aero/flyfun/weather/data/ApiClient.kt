@@ -864,6 +864,9 @@ class ApiClient(
     override suspend fun getHistoricalMap(at: String, lead: Int): HistoricalMapResponse =
         get("/api/maps/historical", listOf("at" to at, "lead" to lead.toString()))
 
+    override suspend fun getNowMap(): HistoricalMapResponse =
+        get("/api/maps/now")
+
     override suspend fun getFrequentAirports(): FrequentAirportsResponse =
         get("/api/flights/frequent-airports")
 

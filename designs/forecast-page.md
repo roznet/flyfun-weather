@@ -113,7 +113,23 @@ these layers are a tab and not extra layers on the forecast slider.
 - **Refresh**: every 5 min while the tab and the page are visible
   (`NOW_REFRESH_MS`, a 30 s visibility-aware tick + `visibilitychange`);
   lightning also refetches on pan/zoom. Only the `tab=now` switch is
-  deep-linked. Frontend: `visualization/now-tab.ts`. Not on iOS yet.
+  deep-linked. Frontend: `visualization/now-tab.ts`.
+- **Phones (#1074)**: the map's third mode, Forecast | Past | Now, on iOS
+  (`NowMapView` + `NowMapViewModel`, MapKit tiles/cells/lightning drawn by
+  `ForecastMapKitView`'s optional observed overlays) and Android
+  (`PanEuropeanMapMode.NOW`, `NowMapBody` + `NowMapViewModel`, the shared
+  `AirportMarkerMap`). Same six layers and defaults (`DEFAULT_NOW_LAYERS`),
+  reusing the route map's observed models (`RouteObservedImageryModel`,
+  `RouteCellsModel` with no box, `RouteLightningModel` fed the visible
+  area through the web `flashBox` port). Pure rules (`NowMapRules` on both)
+  own the `now.layers` codec, share URL and flash box; the tests port
+  `now-layers-url.test.ts`. Refresh every 5 min only while the mode is on
+  screen and the app is foreground; per-layer age chips; tap an airport
+  for a METAR card (category, observed time and age, SPECI, raw). Layer set:
+  iOS remembers it (`UserDefaults` `mapNowLayers`, like the web's
+  `localStorage`), Android keeps it for the session. `tab=now` links open the
+  mode on both, honouring `now.view`, `now.layers` and `now.apt`; a linked set
+  wins but is not saved. Share produces the web URL. Online only.
 
 ### Synoptic
 - Hewson frontal-analysis overlay (`synoptic-map.ts` + hewson adapters/colormaps). Inner controls are deep-linked as `syn.*` (see URL State); the basemap is not. See [frontal-detection.md](./frontal-detection.md).

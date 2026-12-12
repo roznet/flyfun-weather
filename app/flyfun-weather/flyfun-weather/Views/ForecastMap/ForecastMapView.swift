@@ -33,6 +33,8 @@ struct ForecastMapView: View {
     /// Swap this screen for the past (historical, #629) map: the Past side of
     /// the Forecast | Past switch.
     private let onShowHistorical: (() -> Void)?
+    /// Swap to the Now mode (#1074).
+    private let onShowNow: (() -> Void)?
     /// The pilot's one flight in its live window, if any: the locate button's
     /// fix goes to it as a GPS position (#761).
     private let liveFlightId: String?
@@ -42,12 +44,14 @@ struct ForecastMapView: View {
          liveFlightId: String? = nil,
          onClose: (() -> Void)? = nil,
          onToggleSidebar: (() -> Void)? = nil,
-         onShowHistorical: (() -> Void)? = nil) {
+         onShowHistorical: (() -> Void)? = nil,
+         onShowNow: (() -> Void)? = nil) {
         _viewModel = State(initialValue: ForecastMapViewModel(repository: repository, deepLink: deepLink))
         self.liveFlightId = liveFlightId
         self.onClose = onClose
         self.onToggleSidebar = onToggleSidebar
         self.onShowHistorical = onShowHistorical
+        self.onShowNow = onShowNow
     }
 
     private var isCompact: Bool { horizontalSizeClass == .compact }
@@ -119,7 +123,9 @@ struct ForecastMapView: View {
                 leadingControl
                 Spacer(minLength: Theme.spacingS)
                 if !controlsHidden, let onShowHistorical {
-                    MapChrome.modeSwitch(current: .forecast) { _ in onShowHistorical() }
+                    MapChrome.modeSwitch(current: .forecast) { kind in
+                        if kind == .now, let onShowNow { onShowNow() } else if kind == .past { onShowHistorical() }
+                    }
                 }
                 Spacer(minLength: Theme.spacingS)
                 if controlsHidden {
