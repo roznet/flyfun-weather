@@ -340,6 +340,26 @@ def test_encode_round_trip_within_quantisation():
     assert all(spec["offset"] % 4 == 0 for spec in header["arrays"])
 
 
+def test_decoder_reads_every_listed_format_and_ignores_additions(monkeypatch):
+    """Archived runs keep their build-day format: a bump must not orphan them."""
+    from weatherbrief.atmos3d import encode as enc
+
+    v1 = encode_step({"model": "ecmwf", "future_key": {"x": 1}},
+                     [("msl", np.ones((3, 4)), Quant("int16", 0.1))])
+    # A later writer (version 2) while the reader still lists 1 and 2.
+    monkeypatch.setattr(enc, "FORMAT_VERSION", 2)
+    monkeypatch.setattr(enc, "READ_FORMATS", frozenset({1, 2}))
+    v2 = encode_step({"model": "ecmwf"}, [("msl", np.ones((3, 4)), Quant("int16", 0.1))])
+    assert decode_header(v1)[0]["format"] == 1
+    assert decode_header(v2)[0]["format"] == 2
+    # Unknown header keys are carried, not refused (additions keep the version).
+    assert decode_header(v1)[0]["future_key"] == {"x": 1}
+    # A version the reader does not list is refused with a clear message.
+    monkeypatch.setattr(enc, "READ_FORMATS", frozenset({1}))
+    with pytest.raises(A3DFormatError, match="unknown format version 2"):
+        decode_header(v2)
+
+
 def test_decode_header_rejects_torn_and_forged_files():
     data = encode_step({"a": 1}, [("x", np.ones((10, 10)), Quant("uint8"))])
     decode_header(data)

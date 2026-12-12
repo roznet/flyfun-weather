@@ -76,9 +76,31 @@ arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 | `ptype` | uint8 | WMO 4.201 code |
 | `w_700` | int8 | 0.05 Pa/s |
 
-Size: ~1.26 MB raw; on smooth synthetic fields ~220 KB gzipped. Not yet
-measured on a real run: `python -m weatherbrief.atmos3d inspect <file>` prints
-raw and gzip size per step. Caddy gzips on the wire.
+Size, measured on the first real run (ECMWF 2026-12-12 00Z, Mac mini):
+~1.3 MB raw and **308–346 KB gzipped per step** (target ≤ 300 KB), 13.3 MB
+per run gzipped; build 50–85 s, ~375 MB RSS. `python -m weatherbrief.atmos3d
+inspect <file>` prints raw and gzip size. Caddy gzips on the wire.
+
+## Format versions
+
+`format` (header and manifest) is the version the file was written in;
+`encode.FORMAT_VERSION` is what the builder writes, `encode.READ_FORMATS` every
+version the decoder still reads. Runs are archived on the NAS forever
+(`backup-atmos3d-archive.sh`, one `tar.gz` per run), each in the format of the
+day it was built, so a bump must never orphan them.
+
+- **Adding is not a new version:** a new array, level, header key or vector
+  feature; another model, area or grid (the header carries `model` and `frame`);
+  a different dtype/scale for one array (each spec carries its own).
+  **Readers** (Python and the P2 `DataView` reader) look arrays up by name,
+  ignore names and keys they do not know, and treat every array as optional.
+- **Changing is a new version:** a new meaning for an existing name (units, the
+  `phase_<p>` bit layout, the front `links`/`symbols` shape) or the container
+  (magic, alignment, endianness, per-array compression). Bump
+  `FORMAT_VERSION`, keep the old one in `READ_FORMATS` and its reading path
+  alive, in both readers.
+- Size trims that drop arrays stay version 1; repacking one (e.g. phase into
+  spare `cc` bits) is version 2.
 
 ## Choices
 

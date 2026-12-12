@@ -25,7 +25,19 @@ from dataclasses import dataclass
 import numpy as np
 
 MAGIC = b"A3D1"
+# The version this code writes, and every version it can still read.
+#
+# Versioning rule (designs/atmos3d.md "Format versions"): ADDING is not a new
+# version: a new array, header key, level or vector feature, another model or
+# frame, or a different dtype/scale for one array (each spec carries its own).
+# Readers look arrays up by name, ignore what they do not know and treat every
+# array as optional. CHANGING the meaning of an existing name (units, the
+# phase bit layout, the front link shape) or the container (magic, alignment,
+# endianness, compression) bumps FORMAT_VERSION, and the old version stays in
+# READ_FORMATS: archived runs (NAS, kept forever) are in the format of the day
+# they were built.
 FORMAT_VERSION = 1
+READ_FORMATS: frozenset[int] = frozenset({1})
 _ALIGN = 4
 
 # dtype name → (numpy dtype, nodata value). The nodata value sits at one end
@@ -131,8 +143,11 @@ def decode_header(data: bytes) -> tuple[dict, int]:
         header = json.loads(data[8:start].decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise A3DFormatError(f"header is not JSON ({exc})") from exc
-    if not isinstance(header, dict) or header.get("format") != FORMAT_VERSION:
-        raise A3DFormatError("unknown format version")
+    if not isinstance(header, dict):
+        raise A3DFormatError("header is not an object")
+    fmt = header.get("format")
+    if type(fmt) is not int or fmt not in READ_FORMATS:
+        raise A3DFormatError(f"unknown format version {fmt!r} (reads {sorted(READ_FORMATS)})")
     if start % _ALIGN:
         raise A3DFormatError("array block not aligned")
     specs = header.get("arrays")
@@ -174,6 +189,7 @@ __all__ = [
     "A3DFormatError",
     "DTYPES",
     "FORMAT_VERSION",
+    "READ_FORMATS",
     "MAGIC",
     "Quant",
     "decode_header",
