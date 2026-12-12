@@ -203,6 +203,12 @@ Choices:
   the meaning: other run drawn, fronts or wide frame missing); counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
   `localStorage`; on a phone both show when "Layers" is open).
+- **Cloud cover**: puff size and opacity by okta band (`COVER_BANDS` in
+  `clouds.ts`: FEW / SCT ≥ 38 % / BKN ≥ 63 % / OVC ≥ 88 %), per-point size via a
+  `psize` attribute patched into `PointsMaterial`, so OVC fuses into a deck and
+  SCT stays separate. **Fronts over cloud**: front meshes are drawn after the
+  puffs (which write no depth; `renderOrder` 5–7), so cloud never hides a front
+  while terrain and CBs still do; bands at 0.4 opacity with a lighter top rim.
 - **Relief**: the pressure dip is 0.7 scene units per hPa (`RELIEF_UNITS_PER_HPA`,
   was 0.13: invisible next to ×60 towers), and both ground lattices are
   hill-shaded in vertex colours (`hillshade`: light from the NW, level ground

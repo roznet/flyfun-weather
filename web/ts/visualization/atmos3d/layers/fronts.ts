@@ -10,6 +10,14 @@ import { FRONT_FALLBACK_M, FRONT_HALO, KIND_COLOUR, OTHER_FRONT, positions, type
 
 const SYMBOL_SPACING_KM = 90;
 const SYMBOL_SIZE = 0.9;
+/** Draw order: after the cloud puffs (0, no depth write), so fronts always
+ *  show on top of cloud; terrain and the solid CBs still hide them. */
+const ORDER_BAND = 5;
+const ORDER_HALO = 6;
+const ORDER_LINE = 7;
+const BAND_OPACITY = 0.4;
+
+const ordered = <T extends THREE.Object3D>(o: T, order: number): T => { o.renderOrder = order; return o; };
 
 function linePoints(ctx: BuildCtx, line: FrontLine, level: number): THREE.Vector3[] {
   return line.points.map(([lon, lat, z]) =>
@@ -31,16 +39,16 @@ export function buildFronts(ctx: BuildCtx): THREE.Group {
       const r = lowest ? 0.32 : 0.22;
       // Outline: a wider tube showing only its inside faces, so it peeks out
       // around the coloured tube as a rim (the "inverted hull").
-      g.add(new THREE.Mesh(
+      g.add(ordered(new THREE.Mesh(
         new THREE.TubeGeometry(curve, segs, r + (lowest ? 0.14 : 0.1), 6, false),
         new THREE.MeshBasicMaterial({ color: FRONT_HALO, side: THREE.BackSide, transparent: true, opacity: lowest ? 0.9 : 0.7 }),
-      ));
-      g.add(new THREE.Mesh(
+      ), ORDER_HALO));
+      g.add(ordered(new THREE.Mesh(
         new THREE.TubeGeometry(curve, segs, r, 5, false),
         new THREE.MeshBasicMaterial({
-          color: KIND_COLOUR[line.kind] ?? OTHER_FRONT, transparent: !lowest, opacity: lowest ? 1 : 0.8,
+          color: KIND_COLOUR[line.kind] ?? OTHER_FRONT, transparent: true, opacity: lowest ? 1 : 0.85,
         }),
-      ));
+      ), ORDER_LINE));
     });
   }
   // Bands between linked levels.
@@ -51,20 +59,28 @@ export function buildFronts(ctx: BuildCtx): THREE.Group {
       const lower = pts[lo][k];
       const pos: number[] = [];
       const idx: number[] = [];
+      const edge: number[] = [];
       for (const [s, m, a, b] of line.links ?? []) {
         const upper = pts[hi]?.[m];
         if (!upper || !lower[s] || !lower[s + 1] || !upper[a] || !upper[b]) continue;
         const n = pos.length / 3;
         pos.push(...lower[s].toArray(), ...lower[s + 1].toArray(), ...upper[a].toArray(), ...upper[b].toArray());
         idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+        // The band's upper rim, so the sloping surface reads from any angle.
+        edge.push(...upper[a].toArray(), ...upper[b].toArray());
       }
       if (!idx.length) return;
       const geo = positions(pos);
       geo.setIndex(idx);
-      g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-        color: KIND_COLOUR[line.kind] ?? OTHER_FRONT, transparent: true, opacity: 0.2,
-        side: THREE.DoubleSide, depthWrite: false,
-      })));
+      const colour = KIND_COLOUR[line.kind] ?? OTHER_FRONT;
+      g.add(ordered(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color: colour, transparent: true, opacity: BAND_OPACITY, side: THREE.DoubleSide, depthWrite: false,
+      })), ORDER_BAND));
+      if (edge.length) {
+        g.add(ordered(new THREE.LineSegments(positions(edge), new THREE.LineBasicMaterial({
+          color: new THREE.Color(colour).lerp(new THREE.Color(0xffffff), 0.35), transparent: true, opacity: 0.9, depthWrite: false,
+        })), ORDER_LINE));
+      }
     });
   }
   g.add(buildSymbols(ctx, levels[0], pts[levels[0]] ?? []));
@@ -117,9 +133,9 @@ function buildSymbols(ctx: BuildCtx, level: number, lines: THREE.Vector3[][]): T
   });
   for (const kind of Object.keys(byKind)) {
     if (!byKind[kind].length) continue;
-    g.add(new THREE.Mesh(positions(byKind[kind]), new THREE.MeshBasicMaterial({
-      color: KIND_COLOUR[kind], side: THREE.DoubleSide,
-    })));
+    g.add(ordered(new THREE.Mesh(positions(byKind[kind]), new THREE.MeshBasicMaterial({
+      color: KIND_COLOUR[kind], side: THREE.DoubleSide, transparent: true,
+    })), ORDER_LINE));
   }
   return g;
 }

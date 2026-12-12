@@ -6,6 +6,34 @@ import { KM_PER_UNIT, px, pz } from '../step-data';
 import { hash, type BuildCtx } from './common';
 
 export const MAX_PUFFS = 40_000;
+
+/** Cloud cover in aviation bands (ECMWF fraction → oktas): each band its own
+ *  puff size (× the base size) and opacity, so an overcast deck fuses into a
+ *  near-solid sheet, broken cloud mostly merges with gaps, and scattered cloud
+ *  stays as separate light puffs. Exported for the legend and tests. */
+export const COVER_BANDS: ReadonlyArray<{ name: string; minPct: number; size: number; alpha: number }> = [
+  { name: 'FEW', minPct: 0, size: 0.7, alpha: 0.25 },
+  { name: 'SCT', minPct: 38, size: 0.85, alpha: 0.4 },
+  { name: 'BKN', minPct: 63, size: 1.25, alpha: 0.6 },
+  { name: 'OVC', minPct: 88, size: 1.8, alpha: 0.85 },
+];
+
+export function coverBand(pct: number): { name: string; minPct: number; size: number; alpha: number } {
+  let b = COVER_BANDS[0];
+  for (const x of COVER_BANDS) if (pct >= x.minPct) b = x;
+  return b;
+}
+
+/** PointsMaterial with a per-point size factor (attribute `psize`). */
+function sizedPointsMaterial(params: THREE.PointsMaterialParameters): THREE.PointsMaterial {
+  const m = new THREE.PointsMaterial(params);
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'attribute float psize;\nvoid main() {')
+      .replace('gl_PointSize = size;', 'gl_PointSize = size * psize;');
+  };
+  return m;
+}
 const ICING_BIT = 1 << 2;
 
 export interface CloudLayer {
@@ -30,6 +58,7 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
   const cap = Math.ceil(n / keepEvery);
   const pos = new Float32Array(cap * 3);
   const col = new Float32Array(cap * 4);
+  const psize = new Float32Array(cap);
   const cells = new Float32Array(cap * 6);
   const icy = new Uint8Array(cap);
   let k = 0;
@@ -55,8 +84,9 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
         const jh = h + (hash(q, l) - 0.5) * (upB - lowB) * 0.6;
         pos[k * 3] = px(jo); pos[k * 3 + 1] = ctx.Y(jl, jo, jh); pos[k * 3 + 2] = pz(jl);
         const grey = 0.76 + 0.24 * Math.min(1, jh / 9000);
-        const alpha = 0.18 + (0.6 * (c - 30)) / 70;
-        col.set([grey, grey, grey * 1.01, alpha], k * 4);
+        const band = coverBand(c);
+        col.set([grey, grey, grey * 1.01, band.alpha], k * 4);
+        psize[k] = band.size;
         const ice = ph && !Number.isNaN(ph[q]) && ((ph[q] | 0) & ICING_BIT) ? 1 : 0;
         icy[k] = ice;
         cells.set([la, lo, lowB, upB, c, ice], k * 6);
@@ -67,7 +97,8 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, k * 3), 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, k * 4), 4));
-  const points = new THREE.Points(geo, new THREE.PointsMaterial({
+  geo.setAttribute('psize', new THREE.BufferAttribute(psize.subarray(0, k), 1));
+  const points = new THREE.Points(geo, sizedPointsMaterial({
     size: 4.2, map: ctx.tex.soft, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true,
   }));
   const group = new THREE.Group();
