@@ -178,7 +178,7 @@ Choices:
   all-null ECMWF values are skipped. The map's ECMWF run is stamped when it is not
   the scene's run.
 - **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
-  wind 850 hPa, pressure dip on; cells, 0 °C, −10 °C, icing, precip off. Fronts are
+  wind 850 hPa, precipitation, pressure dip on; cells, 0 °C, −10 °C, icing off. Fronts are
   on, as in 2D, tagged experimental (#1070 open question; one line in `state.ts`).
 - **URL**: `syn.mode`, `syn.l3d` (overrides of the defaults, "precip,-fronts"),
   `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The camera is not linked.

@@ -28,7 +28,7 @@ export const DEFAULT_LAYERS: Readonly<LayerState> = Object.freeze({
   freezing: false,
   m10: false,
   icing: false,
-  precip: false,
+  precip: true,
   airports: true,
   dip: true,
 });

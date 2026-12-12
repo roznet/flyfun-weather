@@ -78,9 +78,9 @@ test.describe('Synoptic 3D view', () => {
     await expect(page.locator('#map-container-synoptic')).toBeHidden();
     await expect.poll(() => param(page.url(), 'syn.mode')).toBe('3d');
 
-    await page.locator('.a3d-hud button[data-layer="precip"]').click();
+    await page.locator('.a3d-hud button[data-layer="icing"]').click();
     await page.locator('.a3d-hud select[data-ctl="wind"]').selectOption('300');
-    await expect.poll(() => param(page.url(), 'syn.l3d')).toBe('precip');
+    await expect.poll(() => param(page.url(), 'syn.l3d')).toBe('icing');
     expect(param(page.url(), 'syn.wind3d')).toBe('300');
 
     // A fresh context opens the same 3D view.
@@ -89,7 +89,7 @@ test.describe('Synoptic 3D view', () => {
     await mockApis(other);
     await other.goto(page.url());
     await expect(other.locator('.a3d-stamp')).toContainText('Valid Sat 12 Dec 12Z');
-    await expect(other.locator('.a3d-hud button[data-layer="precip"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(other.locator('.a3d-hud button[data-layer="icing"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(other.locator('.a3d-hud select[data-ctl="wind"]')).toHaveValue('300');
 
     // Back to 2D: the map and its controls return, the 3D settings stay linked.
@@ -97,7 +97,7 @@ test.describe('Synoptic 3D view', () => {
     await expect(page.locator('#map-container-synoptic')).toBeVisible();
     await expect(page.locator('#syn-metric-picker')).toBeVisible();
     await expect.poll(() => param(page.url(), 'syn.mode')).toBeNull();
-    expect(param(page.url(), 'syn.l3d')).toBe('precip');
+    expect(param(page.url(), 'syn.l3d')).toBe('icing');
   });
 
   test('3D skips +0 h (no rain rate yet): the slider starts at the first step after it', async ({ page }) => {
