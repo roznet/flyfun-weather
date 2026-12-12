@@ -164,17 +164,42 @@ class StepJob:
     use_open_data: bool = True
 
 
-def build_step(job: StepJob) -> bytes:
-    """Read, derive and encode one step. Pure function of its inputs."""
-    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+@dataclass
+class Scene:
+    """One step's fields on the lattices, ready to encode; model-agnostic.
+
+    Heights are m MSL on the model's own ground, rates mm/h, pressures hPa.
+    ``phase[L]`` is the stored byte (``clouds.phase_byte``), present only for
+    the levels the model gives a phase for. ``rules``/``provenance`` add to
+    the header (ECMWF's stay exactly what P1 wrote).
+    """
+
+    msl_hpa: np.ndarray
+    wide_msl_hpa: np.ndarray
+    wide_source: str
+    ground: np.ndarray
+    deg0l: np.ndarray
+    degm10l: np.ndarray
+    hcct: np.ndarray
+    cbh: np.ndarray
+    tp_rate: np.ndarray
+    cp_rate: np.ndarray
+    rate_gap: int | None
+    ptype: np.ndarray
+    gh: dict[int, np.ndarray]
+    cc_pct: dict[int, np.ndarray]
+    phase: dict[int, np.ndarray]
+    wind: dict[tuple[str, int], np.ndarray]
+    w700: np.ndarray | None
+    provenance: dict
+    rules: dict = field(default_factory=dict)
+
+
+def ecmwf_scene(job: StepJob) -> Scene:
+    """Read and derive one ECMWF step (a1/a2 + open-data wide msl)."""
     f = read_step_fields(job.a1, job.a2)
     s = f.surface
     ground = model_orography_m(f)
-    hcct = agl_to_msl("hcct", s.get("hcct"), ground)
-    cbh = agl_to_msl("cbh", s.get("cbh"), ground)
-    deg0l = agl_to_msl("deg0l", s.get("deg0l"), ground)
-    degm10l = agl_to_msl("degm10l", s.get("degm10l"), ground)
-
     nan = np.full(ground.shape, np.nan)
     cp_rate, tp_rate, gap = nan, nan, None
     if job.prev_a1 is not None and job.prev_hour is not None:
@@ -184,48 +209,101 @@ def build_step(job: StepJob) -> bytes:
             cp_rate = rate_mm_h(s["cp"], prev["cp"], gap)
         if "tp" in s and "tp" in prev:
             tp_rate = rate_mm_h(s["tp"], prev["tp"], gap)
-
-    towers = find_towers(cp_rate, hcct, cbh, lat, lon)
     wide = wide_msl(job.init, job.hour, job.a1, use_open_data=job.use_open_data)
-    centres = find_centres(wide.msl_pa / 100.0, frame.WIDE_LAT, frame.WIDE_LON)
-    gh = {L: f.level(L, "gh") for L in frame.FRONT_LEVELS}
+    cc_pct: dict[int, np.ndarray] = {}
+    phase: dict[int, np.ndarray] = {}
+    for L in frame.LEVELS:
+        cc = f.level(L, "cc")
+        cc_pct[L] = cloud_pct_for_scene(cc) if cc is not None else nan
+        clwc, ciwc = f.level(L, "clwc"), f.level(L, "ciwc")
+        if clwc is not None or ciwc is not None:
+            ph = cloud_phase(clwc, ciwc)
+            ice = icing_proxy(ph, f.levels[L]["t"], np.nan_to_num(cc_pct[L], nan=0.0))
+            phase[L] = phase_byte(ph, ice)
+    wind = {
+        (comp, L): arr
+        for L in frame.WIND_LEVELS for comp in ("u", "v")
+        if (arr := f.level(L, comp)) is not None
+    }
+    return Scene(
+        msl_hpa=s["msl"] / 100.0,
+        wide_msl_hpa=wide.msl_pa / 100.0,
+        wide_source=wide.source,
+        ground=ground,
+        deg0l=agl_to_msl("deg0l", s.get("deg0l"), ground),
+        degm10l=agl_to_msl("degm10l", s.get("degm10l"), ground),
+        hcct=agl_to_msl("hcct", s.get("hcct"), ground),
+        cbh=agl_to_msl("cbh", s.get("cbh"), ground),
+        tp_rate=tp_rate,
+        cp_rate=cp_rate,
+        rate_gap=gap,
+        ptype=s.get("ptype", nan),
+        gh={L: f.levels[L]["gh"] for L in frame.LEVELS},
+        cc_pct=cc_pct,
+        phase=phase,
+        wind=wind,
+        w700=f.level(700, "w"),
+        provenance={
+            "a1": job.a1.name,
+            "a2": job.a2.name,
+            "prev_a1": job.prev_a1.name if job.prev_a1 else None,
+        },
+    )
+
+
+def build_step(job) -> bytes:
+    """Read, derive and encode one step. Pure function of its inputs."""
+    if isinstance(job, StepJob):
+        model, scene = frame.MODEL, ecmwf_scene(job)
+    else:
+        from weatherbrief.atmos3d.icon import icon_scene
+
+        model, scene = frame.ICON, icon_scene(job)
+    return encode_scene(model, job, scene)
+
+
+def encode_scene(model: str, job, scene: Scene) -> bytes:
+    """Towers, centres, fronts and the ``.a3d`` bytes of one step.
+
+    ``job`` gives ``init``, ``hour``, ``fronts``, ``fronts_status`` and
+    ``hewson_name``. The array and header order is P1's, so an ECMWF step is
+    byte-identical to what it was before ICON was added.
+    """
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    towers = find_towers(scene.cp_rate, scene.hcct, scene.cbh, lat, lon)
+    centres = find_centres(scene.wide_msl_hpa, frame.WIDE_LAT, frame.WIDE_LON)
+    gh = {L: scene.gh[L] for L in frame.FRONT_LEVELS}
     fronts = fronts_payload(job.fronts, gh, lat, lon)
     fronts["status"] = job.fronts_status
     fronts["gate"] = DEFAULT_GATE
     fronts["experimental"] = True
 
     arrays: list[tuple[str, np.ndarray, Quant]] = [
-        ("msl", s["msl"] / 100.0, Q_MSL),
-        ("wide_msl", wide.msl_pa / 100.0, Q_MSL),
-        ("zs", ground, Q_HEIGHT),
-        ("deg0l", deg0l, Q_HEIGHT),
-        ("degm10l", degm10l, Q_HEIGHT),
-        ("tp", tp_rate, Q_RATE),
-        ("cp", cp_rate, Q_RATE),
-        ("ptype", s.get("ptype", nan), Q_CODE),
+        ("msl", scene.msl_hpa, Q_MSL),
+        ("wide_msl", scene.wide_msl_hpa, Q_MSL),
+        ("zs", scene.ground, Q_HEIGHT),
+        ("deg0l", scene.deg0l, Q_HEIGHT),
+        ("degm10l", scene.degm10l, Q_HEIGHT),
+        ("tp", scene.tp_rate, Q_RATE),
+        ("cp", scene.cp_rate, Q_RATE),
+        ("ptype", scene.ptype, Q_CODE),
     ]
     for L in frame.LEVELS:
-        cc = f.level(L, "cc")
-        cc_pct = cloud_pct_for_scene(cc) if cc is not None else nan
-        arrays.append((f"gh_{L}", f.levels[L]["gh"], Q_HEIGHT))
-        arrays.append((f"cc_{L}", cc_pct, Q_CLOUD))
-        clwc, ciwc = f.level(L, "clwc"), f.level(L, "ciwc")
-        if clwc is not None or ciwc is not None:
-            ph = cloud_phase(clwc, ciwc)
-            ice = icing_proxy(ph, f.levels[L]["t"], np.nan_to_num(cc_pct, nan=0.0))
-            arrays.append((f"phase_{L}", phase_byte(ph, ice), Q_CODE))
+        arrays.append((f"gh_{L}", scene.gh[L], Q_HEIGHT))
+        arrays.append((f"cc_{L}", scene.cc_pct[L], Q_CLOUD))
+        if L in scene.phase:
+            arrays.append((f"phase_{L}", scene.phase[L], Q_CODE))
     for L in frame.WIND_LEVELS:
         for comp in ("u", "v"):
-            arr = f.level(L, comp)
+            arr = scene.wind.get((comp, L))
             if arr is not None:
                 arrays.append((f"{comp}_{L}", arr, Q_WIND))
-    w700 = f.level(700, "w")
-    if w700 is not None:
-        arrays.append(("w_700", w700, Q_OMEGA))
+    if scene.w700 is not None:
+        arrays.append(("w_700", scene.w700, Q_OMEGA))
 
     valid = job.init + timedelta(hours=job.hour)
     header = {
-        "model": frame.MODEL,
+        "model": model,
         "init": init_to_iso_z(job.init),
         "valid": init_to_iso_z(valid),
         "step": job.hour,
@@ -240,14 +318,13 @@ def build_step(job: StepJob) -> bytes:
             "cloud_min_pct": CLOUD_MIN_PCT,
             "column_min_top_ft": COLUMN_MIN_TOP_FT,
             "heights": "m MSL on the model's own ground (z at sp)",
-            "rate_gap_h": gap,
+            "rate_gap_h": scene.rate_gap,
+            **scene.rules,
         },
         "provenance": {
-            "a1": job.a1.name,
-            "a2": job.a2.name,
-            "prev_a1": job.prev_a1.name if job.prev_a1 else None,
+            **scene.provenance,
             "hewson": job.hewson_name,
-            "wide_msl": wide.source,
+            "wide_msl": scene.wide_source,
         },
     }
     return encode_step(header, arrays)
@@ -279,15 +356,20 @@ class BuildResult:
     elapsed_s: float = 0.0
 
 
-def _load_fronts(init: datetime, hours, hewson_dir: Path | None) -> tuple[dict, str, str | None]:
+def _load_fronts(
+    init: datetime, hours, hewson_dir: Path | None, model: str = frame.MODEL,
+) -> tuple[dict, str, str | None]:
     from weatherbrief.hewson.precompute import snapshot_path
 
-    path = snapshot_path(frame.MODEL, int(init.timestamp()), hewson_dir)
+    path = snapshot_path(model, int(init.timestamp()), hewson_dir)
     if not path.exists():
         logger.warning("atmos3d: no Hewson snapshot %s, fronts left empty", path)
         return {}, "no-hewson-snapshot", None
     try:
-        return step_front_lines(path, list(hours), hewson_dir=hewson_dir), "ok", path.name
+        return (
+            step_front_lines(path, list(hours), hewson_dir=hewson_dir, model=model),
+            "ok", path.name,
+        )
     except Exception:
         logger.warning("atmos3d: fronts from %s failed", path, exc_info=True)
         return {}, "error", path.name
@@ -295,6 +377,7 @@ def _load_fronts(init: datetime, hours, hewson_dir: Path | None) -> tuple[dict, 
 
 def build_run(
     *,
+    model: str = frame.MODEL,
     init: datetime | None = None,
     output_dir: Path | str | None = None,
     ecmwf_dir: Path | None = None,
@@ -305,39 +388,78 @@ def build_run(
     force: bool = False,
     retention_hours: int = frame.RETENTION_HOURS,
     now: datetime | None = None,
+    icon_data_dir: Path | None = None,
+    session=None,
 ) -> BuildResult:
-    """Build every step of one run, then the manifest, then purge old runs."""
+    """Build every step of one run, then the manifest, then purge old runs.
+
+    ``model`` is ``ecmwf`` (local ECPDS files) or ``icon`` (ICON-EU from the
+    GRIB cache under ``icon_data_dir``, default ``DATA_DIR``, downloading
+    what it lacks; see ``atmos3d.icon``).
+    """
+    if model not in frame.MODELS:
+        raise ValueError(f"model must be one of {frame.MODELS}, got {model!r}")
+    if model == frame.ICON and session is None:
+        from weatherbrief.fetch.grib import _grib_session
+
+        with _grib_session() as own:
+            return build_run(
+                model=model, init=init, output_dir=output_dir, ecmwf_dir=ecmwf_dir,
+                hewson_dir=hewson_dir, hours=hours, workers=workers,
+                use_open_data=use_open_data, force=force,
+                retention_hours=retention_hours, now=now,
+                icon_data_dir=icon_data_dir, session=own,
+            )
     t0 = time.monotonic()
     result = BuildResult()
-    runs = discover_runs(ecmwf_dir)
-    run = pick_run(runs, init, hours)
-    if run is None:
+    icon_run = None
+    if model == frame.ICON:
+        icon_run, run_init, session = _resolve_icon(init, hours, icon_data_dir, session, now)
+    else:
+        run = pick_run(discover_runs(ecmwf_dir), init, hours)
+        run_init = run.init if run is not None else None
+    if run_init is None:
         result.skipped_reason = "no-complete-run"
-        logger.warning("atmos3d: no complete ECMWF run%s", f" for {init}" if init else "")
+        logger.warning("atmos3d: no complete %s run%s", model, f" for {init}" if init else "")
         return result
-    result.init = run.init
-    out = run_dir(run.init, output_dir)
+    result.init = run_init
+    out = run_dir(run_init, output_dir, model)
     result.run_dir = out
     if (out / MANIFEST_NAME).exists() and not force:
         result.skipped_reason = "exists"
-        result.purged = purge_old_runs(output_dir, retention_hours, now=now)
+        result.purged = purge_old_runs(output_dir, retention_hours, now=now, model=model)
         return result
+    if icon_run is not None:
+        from weatherbrief.atmos3d.icon import fetch_run
+
+        still_missing = fetch_run(icon_run, session, icon_run_data_dir(icon_data_dir))
+        if still_missing:
+            # Steps would fail one by one; say why once.
+            logger.error("atmos3d icon: %d files still missing after the download", still_missing)
     out.mkdir(parents=True, exist_ok=True)
     # A forced rebuild drops the old manifest first, so a mirror taken mid-way
     # never pairs a valid manifest with a mix of old and new steps.
     (out / MANIFEST_NAME).unlink(missing_ok=True)
 
-    fronts, fronts_status, hewson_name = _load_fronts(run.init, hours, hewson_dir)
-    a1_hours = sorted(run.a1)
+    fronts, fronts_status, hewson_name = _load_fronts(run_init, hours, hewson_dir, model)
     jobs = []
-    for h in hours:
-        prev = previous_step(a1_hours, h)
-        jobs.append(StepJob(
-            init=run.init, hour=h, a1=run.a1[h], a2=run.a2[h],
-            prev_a1=run.a1.get(prev) if prev is not None else None, prev_hour=prev,
-            fronts=fronts.get(h, {}), fronts_status=fronts_status,
-            hewson_name=hewson_name, use_open_data=use_open_data,
-        ))
+    if icon_run is not None:
+        from weatherbrief.atmos3d.icon import step_job
+
+        jobs = [
+            step_job(icon_run, h, fronts.get(h, {}), fronts_status, hewson_name)
+            for h in hours
+        ]
+    else:
+        a1_hours = sorted(run.a1)
+        for h in hours:
+            prev = previous_step(a1_hours, h)
+            jobs.append(StepJob(
+                init=run.init, hour=h, a1=run.a1[h], a2=run.a2[h],
+                prev_a1=run.a1.get(prev) if prev is not None else None, prev_hour=prev,
+                fronts=fronts.get(h, {}), fronts_status=fronts_status,
+                hewson_name=hewson_name, use_open_data=use_open_data,
+            ))
     if workers <= 1:
         outcomes = map(_build_step_safe, jobs)
     else:
@@ -355,7 +477,7 @@ def build_run(
             result.max_step_bytes = max(result.max_step_bytes, len(data))
             steps.append({
                 "hour": hour,
-                "valid": init_to_iso_z(run.init + timedelta(hours=hour)),
+                "valid": init_to_iso_z(run_init + timedelta(hours=hour)),
                 "file": step_name(hour),
                 "bytes": len(data),
             })
@@ -372,8 +494,8 @@ def build_run(
     else:
         manifest = {
             "format": FORMAT_VERSION,
-            "model": frame.MODEL,
-            "init": init_to_iso_z(run.init),
+            "model": model,
+            "init": init_to_iso_z(run_init),
             "built_at": init_to_iso_z(datetime.now(timezone.utc).replace(microsecond=0)),
             "frame": frame.frame_dict(),
             "levels": list(frame.LEVELS),
@@ -381,14 +503,42 @@ def build_run(
             "steps": steps,
         }
         _write_atomic(out / MANIFEST_NAME, json.dumps(manifest, indent=1).encode())
-    result.purged = purge_old_runs(output_dir, retention_hours, now=now)
+    result.purged = purge_old_runs(output_dir, retention_hours, now=now, model=model)
     result.elapsed_s = time.monotonic() - t0
     logger.info(
-        "atmos3d: %s %d steps, %.1f MB, largest %.0f KB, %d failed, %.1fs",
-        init_to_iso_z(run.init), result.written, result.total_bytes / 1e6,
+        "atmos3d: %s %s %d steps, %.1f MB, largest %.0f KB, %d failed, %.1fs",
+        model, init_to_iso_z(run_init), result.written, result.total_bytes / 1e6,
         result.max_step_bytes / 1e3, len(result.failed), result.elapsed_s,
     )
     return result
+
+
+def icon_run_data_dir(icon_data_dir: Path | None) -> Path:
+    if icon_data_dir is not None:
+        return Path(icon_data_dir)
+    from weatherbrief.paths import data_dir
+
+    return data_dir()
+
+
+def _resolve_icon(init, hours, icon_data_dir, session, now):
+    """``(IconRun | None, init | None, session)`` for an ICON build.
+
+    A pinned ``--init`` is used as given; otherwise the newest 00Z/12Z run
+    whose last step DWD has published. Refused unless the native-grid feed is
+    on (``WB_ICON_FEED=v1``): the legacy lat-lon feed ended 2026-11-30.
+    """
+    from weatherbrief.atmos3d.icon import plan_run, resolve_init
+    from weatherbrief.fetch.grib.icon_eu_fetch import icon_native_feed
+
+    if not icon_native_feed():
+        logger.error("atmos3d icon: needs WB_ICON_FEED=v1 (DWD native-grid feed)")
+        return None, None, session
+    if init is None:
+        init = resolve_init(now or datetime.now(timezone.utc), session, hours)
+        if init is None:
+            return None, None, session
+    return plan_run(init, hours, icon_run_data_dir(icon_data_dir)), init, session
 
 
 def purge_old_runs(

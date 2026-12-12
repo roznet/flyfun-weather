@@ -96,7 +96,7 @@ Key exports: `ChartCache`, `ChartCalibration`, `serve_chart_bytes`, `build_sourc
 → Full doc: synoptic-charts.md
 
 ### atmos3d
-Server side of the 3D Synoptic view (#1071): one binary `.a3d` file per ECMWF step (0–117 h) with msl (Europe + wide 35–72°N × 45°W–40°E frame from ECMWF open data), H/L centres, model ground, freezing levels, cloud/phase/icing proxy on 10 levels, winds, precipitation rates, towers through the native firing gate, and Hewson fronts at height with level links and symbols. Built on the compute node after the Hewson precompute, shipped through a validated inbox, served by `/api/atmos3d/manifest` and `/api/atmos3d/step`.
+Server side of the 3D Synoptic view (#1071): one binary `.a3d` file per model step (ECMWF; ICON-EU since #1077; 0–117 h) with msl (Europe + wide 35–72°N × 45°W–40°E frame from ECMWF open data), H/L centres, model ground, freezing levels, cloud/phase/icing proxy on 10 levels, winds, precipitation rates, towers through the native firing gate, and Hewson fronts at height with level links and symbols. Built on the compute node after the Hewson precompute, shipped through a validated inbox, served by `/api/atmos3d/manifest` and `/api/atmos3d/step`.
 Key exports: `build_run`, `build_step`, `encode_step`, `decode_step`, `decode_header`, `find_centres`, `find_towers`, `link_levels`, `fronts_payload`, `wide_msl`, `ingest_inbox`, `read_lattice_vars`, `model_surface_height_m_grid`, `snapshot_front_lines`
 → Full doc: atmos3d.md
 

@@ -1,13 +1,15 @@
 """CLI for the 3D atmosphere snapshot (#1071).
 
-    python -m weatherbrief.atmos3d build [--init 2026-12-12T00Z] [--workers 4]
-                                         [--force] [--no-open-data] [--output-dir DIR]
+    python -m weatherbrief.atmos3d build [--model ecmwf|icon] [--init 2026-12-12T00Z]
+                                         [--workers 4] [--force] [--no-open-data]
+                                         [--output-dir DIR]
     python -m weatherbrief.atmos3d ingest [--inbox DIR]
-    python -m weatherbrief.atmos3d list
+    python -m weatherbrief.atmos3d list [--model ecmwf|icon]
     python -m weatherbrief.atmos3d inspect PATH/fHHH.a3d
 
 ``build`` is what the compute node runs right after
-``python -m weatherbrief.hewson precompute``; it exits 1 when the run was not
+``python -m weatherbrief.hewson precompute`` (once per model: ``--model icon``
+downloads the ICON-EU files the GRIB cache lacks, #1077); it exits 1 when the run was not
 built (no complete run, a failed step), so the node withholds its deadman ping.
 """
 
@@ -35,7 +37,7 @@ def _cmd_build(args) -> int:
     from weatherbrief.atmos3d.build import build_run
 
     r = build_run(
-        init=args.init, output_dir=args.output_dir, workers=args.workers,
+        model=args.model, init=args.init, output_dir=args.output_dir, workers=args.workers,
         use_open_data=not args.no_open_data, force=args.force,
     )
     if r.skipped_reason == "exists":
@@ -71,7 +73,7 @@ def _cmd_ingest(args) -> int:
 def _cmd_list(args) -> int:
     from weatherbrief.atmos3d.build import list_runs
 
-    for m in list_runs(args.output_dir):
+    for m in list_runs(args.output_dir, model=args.model):
         sizes = [s["bytes"] for s in m["steps"]]
         print(f"{m['init']}: {len(sizes)} steps, max {max(sizes) / 1e3:.0f} KB, "
               f"fronts {m.get('fronts', {}).get('status')}")
@@ -104,10 +106,13 @@ def main(argv: list[str] | None = None) -> int:
         load_env()
     except ImportError:
         pass
+    from weatherbrief.atmos3d.frame import MODELS
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="python -m weatherbrief.atmos3d")
     sub = p.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build", help="build one ECMWF run")
+    b = sub.add_parser("build", help="build one run of one model")
+    b.add_argument("--model", choices=MODELS, default=MODELS[0])
     b.add_argument("--init", type=_parse_init, default=None)
     b.add_argument("--workers", type=int, default=4)
     b.add_argument("--force", action="store_true")
@@ -120,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     i.set_defaults(fn=_cmd_ingest)
     ls = sub.add_parser("list", help="complete runs on disk")
     ls.add_argument("--output-dir", default=None)
+    ls.add_argument("--model", choices=MODELS, default=MODELS[0])
     ls.set_defaults(fn=_cmd_list)
     ins = sub.add_parser("inspect", help="sizes and contents of a step file")
     ins.add_argument("path")

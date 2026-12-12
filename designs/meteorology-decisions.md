@@ -8922,3 +8922,36 @@ convective cards stay the authority.
   matched stretch is ≤ 3× longer; gaps stay open. The matched upper line is the
   cold side: cold-front triangles point away from it, warm-front semicircles
   toward it; no match, no symbol; none on quasi-stationary fronts.
+
+## 97. 3D Synoptic snapshot for ICON-EU (#1077)
+
+**Date:** 2026-12-12 · **Code:** `src/weatherbrief/atmos3d/icon.py` · **Design:** [atmos3d.md](./atmos3d.md)
+
+Same scene and rules as §96, from DWD's native-grid ICON-EU (00Z/12Z, 0–117 h
+every 3 h). Where ICON differs, the choice:
+
+- **Sampling.** Each lattice point takes its nearest native cell (the model's
+  own value), the rule of the ICON Hewson grid (#974), not the barycentric
+  sampling route points use. Fronts and the scene then sit on the same values.
+- **Heights.** `HZEROCL`, `HTOP_CON`, `HBAS_CON` are already m MSL. A negative
+  `HZEROCL` (DWD's "no 0 °C level above ground") is put on the model's ground,
+  as ECMWF's 0 m AGL would be. `HTOP_CON`/`HBAS_CON` ≤ 0 are none. Ground is
+  `z(sp)` from the `FI`/`T`/`RELHUM` column and `PS`, the §96 rule, not `HSURF`.
+- **−10 °C level.** ICON has no `degm10l`: the highest −10 °C crossing of the
+  `T`/`FI` column above the ground, linear in height; the ground if the lowest
+  level above it is already colder; none if the column never gets that cold.
+- **Phase, no icing proxy.** No condensate on pressure levels: phase from
+  temperature in cells drawn as cloud (`CLC` ≥ 30 %): liquid above 0 °C, ice
+  below −20 °C, mixed between. The icing bit is never set for ICON: on
+  temperature alone it would mark nearly all mid-level cloud (§96 rejected
+  that band for ECMWF), and two models side by side would differ by method,
+  not by weather. Model-level `QC`/`QI` is the upgrade path if ICON should
+  carry one.
+- **Rates.** `TOT_PREC` and `RAIN_CON + SNOW_CON` (mm accumulated) against the
+  previous published step: 1 h to +78 h, 3 h after.
+- **Precipitation type.** `WW` mapped onto ECMWF's WMO 4.201 codes: drizzle and
+  rain (incl. showers and thunderstorms) 1, freezing rain 3, snow 5, rain and
+  snow 7, ice pellets 8, freezing drizzle 12, everything else 0.
+- **Wide `msl`.** ICON's own `PMSL` wherever ICON-EU reaches, nodata outside
+  (the far north-west of the wide frame). Never ECMWF's field: the scene stays
+  one model.

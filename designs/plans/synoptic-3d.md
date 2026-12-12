@@ -248,3 +248,5 @@ frame rates on the Mac and one iPhone recorded in the PR.
 2. Fronts on by default in 3D, or off until the front review is happy? (#1070)
 3. Column depth floor: FL180 a reasonable start?
 4. Other models (ICON-EU, GFS) only after ECMWF earns it — confirm still the case.
+   ICON-EU was filed as #1077 and built server-side (`build --model icon`,
+   [atmos3d.md](../atmos3d.md), §97); the viewer's model switch is P2 work.
