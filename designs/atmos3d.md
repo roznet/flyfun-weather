@@ -181,8 +181,13 @@ Choices:
   the meaning: other run drawn, fronts or wide frame missing); counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
   `localStorage`; on a phone both show when "Layers" is open).
-- **Zoom**: +/− buttons (eased, ×0.75 per click) before the presets; the wheel is
-  proportional to the scroll, at most 6 % per event (trackpads send many).
+- **Navigation** (also in the "How to move around" fold-out): drag rotates;
+  shift/right-drag, two-finger drag on touch or arrow keys move the centre;
+  double-click / double-tap flies to the ground point (raycast on the paper, else
+  the target's plane) one zoom step closer; the wheel zooms towards the pointer
+  (the ground under it stays put), proportional to the scroll, at most 6 % per
+  event; pinch zooms; +/− buttons and keys zoom ×0.75 eased; `0` = Overview. The
+  canvas takes focus on a pointer press so keys work, without a focus ring.
 - Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
   900 with reduced motion). The loop draws only while something moves and stops
   when the tab or the 2D view is shown.

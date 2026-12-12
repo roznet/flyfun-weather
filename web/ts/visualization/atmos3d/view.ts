@@ -37,6 +37,7 @@ const STYLE_ID = 'a3d-style';
 const CSS = `
 .a3d-root{position:absolute;inset:0;background:#10191e;color:#e9eef1;font:13px/1.45 system-ui,-apple-system,sans-serif;overflow:hidden;border-radius:8px}
 .a3d-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.a3d-canvas:focus{outline:none}.a3d-canvas:focus-visible{outline:2px solid #ffb400;outline-offset:-2px}
 .a3d-hud{position:absolute;left:10px;right:10px;top:8px;pointer-events:none}
 .a3d-list{display:flex;flex-wrap:wrap;gap:5px}
 .a3d-hud .a3d-toggle{display:none}
@@ -75,6 +76,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: 
   parent.appendChild(e);
   return e;
 }
+
+const NAV_HELP = `<ul>
+<li><b>Rotate:</b> drag (one finger on touch).</li>
+<li><b>Move:</b> shift-drag or right-drag; two fingers on touch; arrow keys.</li>
+<li><b>Fly to a spot:</b> double-click or double-tap it.</li>
+<li><b>Zoom:</b> scroll (towards the pointer), pinch, the + / − buttons or keys.</li>
+<li><b>Back to the overview:</b> the Overview button or the 0 key.</li>
+<li><b>Airport:</b> tap a dot for ceiling and visibility.</li>
+</ul>`;
 
 /** A fold-out in the dock that remembers whether it was left open. */
 function foldout(dock: HTMLElement, cls: string, title: string, key: string): HTMLDivElement {
@@ -135,6 +145,7 @@ export class Atmos3DView {
     this.stamp.textContent = 'Loading 3D…';
     this.views = el('div', 'a3d-views', this.root);
     const dock = el('div', 'a3d-dock', this.root);
+    foldout(dock, 'a3d-help', 'How to move around', 'a3d.fold.help').innerHTML = NAV_HELP;
     this.runInfoBody = foldout(dock, 'a3d-runinfo', 'Run details', 'a3d.fold.run');
     this.legendBody = foldout(dock, 'a3d-legend', 'What each mark is', 'a3d.fold.legend');
     this.msg = el('div', 'a3d-msg', this.root);
