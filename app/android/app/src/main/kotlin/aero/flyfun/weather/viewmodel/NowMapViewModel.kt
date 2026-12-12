@@ -1,0 +1,335 @@
+package aero.flyfun.weather.viewmodel
+
+import aero.flyfun.weather.data.BriefingRepository
+import aero.flyfun.weather.data.MapsApi
+import aero.flyfun.weather.model.AppClock
+import aero.flyfun.weather.model.ForecastMapResponse
+import aero.flyfun.weather.model.HistoricalMapAirport
+import aero.flyfun.weather.model.HistoricalMapResponse
+import aero.flyfun.weather.model.HistoricalSource
+import aero.flyfun.weather.model.NavigationTarget
+import aero.flyfun.weather.model.rules.CellsOverlayRules
+import aero.flyfun.weather.model.rules.LatLonBox
+import aero.flyfun.weather.model.rules.NowLayer
+import aero.flyfun.weather.model.rules.NowMapRules
+import aero.flyfun.weather.model.rules.ObservedImageryRules
+import aero.flyfun.weather.model.rules.ObservedSummaryChip
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * State for the map's **Now** mode (#1074), port of iOS `NowMapViewModel` and the web "Now" tab
+ * (`now-tab.ts`, #656): the latest METAR per airport (`/maps/now`), radar over satellite IR,
+ * lightning and the experimental radar cells, each toggleable, refreshed every 5 min while the mode
+ * is on screen.
+ *
+ * The layers reuse the briefing route map's models and rules ([RouteObservedImageryModel],
+ * [RouteCellsModel], [RouteLightningModel]), driven by the viewport instead of a route box:
+ * lightning is refetched for the visible area after a pan, cells and tiles are Europe-wide and are
+ * not. The layer set lives for the session (the VM is session-scoped), so it survives switching
+ * between Forecast, Past and Now. Online only.
+ */
+class NowMapViewModel(
+    private val api: MapsApi?,
+    repository: BriefingRepository,
+    private val isMockModeProvider: () -> Boolean = { false },
+    private val scopeOverride: CoroutineScope? = null,
+    private val clock: () -> Long = AppClock::nowMs,
+) : ViewModel() {
+
+    private val scope: CoroutineScope
+        get() = scopeOverride ?: viewModelScope
+
+    val imagery = RouteObservedImageryModel(repository)
+    val cells = RouteCellsModel(repository, clock)
+    val lightning = RouteLightningModel(repository, clock)
+
+    private val _layers = MutableStateFlow(NowMapRules.DEFAULT_LAYERS)
+    val layers: StateFlow<Set<NowLayer>> = _layers.asStateFlow()
+
+    private val _payload = MutableStateFlow<HistoricalMapResponse?>(null)
+    val payload: StateFlow<HistoricalMapResponse?> = _payload.asStateFlow()
+
+    /** The METARs as the shared marker layer reads them (`Model("metar")`). */
+    private val _mapPayload = MutableStateFlow<ForecastMapResponse?>(null)
+    val mapPayload: StateFlow<ForecastMapResponse?> = _mapPayload.asStateFlow()
+
+    /** Why the METARs did not load; null when they did (or have not been asked). */
+    private val _airportsError = MutableStateFlow<String?>(null)
+    val airportsError: StateFlow<String?> = _airportsError.asStateFlow()
+
+    private val _selectedIcao = MutableStateFlow<String?>(null)
+    val selectedIcao: StateFlow<String?> = _selectedIcao.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    /** The clock the age chips read; moves on every refresh and tick. */
+    private val _nowMs = MutableStateFlow(clock())
+    val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
+
+    private val _focusRequest = MutableStateFlow<MapFocusRequest?>(null)
+    val focusRequest: StateFlow<MapFocusRequest?> = _focusRequest.asStateFlow()
+
+    /** The visible area; lightning is fetched for it. Europe until the map reports its viewport. */
+    private var viewport: LatLonBox = LatLonBox(south = 37.0, west = -3.0, north = 59.0, east = 23.0)
+    private var lastRefreshMs: Long? = null
+    private var pendingOpenIcao: String? = null
+    private val refreshMutex = Mutex()
+    private var panJob: Job? = null
+
+    // ---- Lifecycle ----
+
+    /**
+     * Refresh on appearing (unless it just did), then every 5 min, until the calling coroutine is
+     * cancelled: the mode left the screen or the app went to the background. A 30-s tick keeps the
+     * age chips moving in between.
+     */
+    suspend fun run(): Nothing {
+        if (lastRefreshMs.let { it == null || clock() - it >= NowMapRules.SHOW_REFRESH_MS }) refresh()
+        while (true) {
+            delay(TICK_MS)
+            _nowMs.value = clock()
+            if (lastRefreshMs.let { it == null || clock() - it >= NowMapRules.REFRESH_INTERVAL_MS }) refresh()
+        }
+    }
+
+    /** The Refresh button. */
+    fun refreshNow() {
+        scope.launch { refresh() }
+    }
+
+    /**
+     * Everything, in the order a pilot looks: airports and tiles, then the cells (paired with the
+     * radar frame just drawn) and lightning. One at a time: a second ask waits for the first.
+     */
+    suspend fun refresh() {
+        if (refreshMutex.isLocked) {
+            refreshMutex.withLock { }
+            return
+        }
+        refreshMutex.withLock {
+            _isRefreshing.value = true
+            try {
+                lastRefreshMs = clock()
+                _nowMs.value = clock()
+                refreshAirports()
+                refreshTiles()
+                refreshCells()
+                refreshFlashes()
+                _nowMs.value = clock()
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
+    }
+
+    // ---- Layers ----
+
+    fun setLayer(layer: NowLayer, on: Boolean) {
+        val current = _layers.value
+        if ((layer in current) == on) return
+        _layers.value = if (on) current + layer else current - layer
+        scope.launch { apply(layer) }
+    }
+
+    private suspend fun apply(layer: NowLayer) {
+        when (layer) {
+            NowLayer.AIRPORTS -> rebuildMapPayload()
+            NowLayer.RADAR, NowLayer.SATELLITE -> {
+                refreshTiles()
+                // Cells pair with the radar frame; a toggle changes (or clears) it.
+                refreshCells()
+            }
+            NowLayer.LIGHTNING -> refreshFlashes()
+            NowLayer.CELLS, NowLayer.RAIN -> refreshCells()
+        }
+    }
+
+    /** A `tab=now` link: a linked layer set wins over the pilot's own for this session. */
+    fun applyDeepLinkTarget(target: NavigationTarget.NowMap) {
+        target.layers?.let { _layers.value = it }
+        target.view?.let { _focusRequest.value = MapFocusRequest.at(it) }
+        pendingOpenIcao = target.airport
+        // Opened from a link: everything is due, whatever the last refresh.
+        lastRefreshMs = null
+        if (_payload.value?.airports?.any { it.icao == target.airport } == true) openPendingAirport()
+    }
+
+    // ---- Airports ----
+
+    private suspend fun refreshAirports() {
+        val client = api
+        if (isMockModeProvider() || client == null) {
+            _airportsError.value = MAPS_DEMO_UNAVAILABLE
+            return
+        }
+        try {
+            _payload.value = client.getNowMap()
+            _airportsError.value = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _payload.value = null
+            _airportsError.value = e.message ?: "The METARs didn't load."
+        }
+        rebuildMapPayload()
+        openPendingAirport()
+    }
+
+    private fun openPendingAirport() {
+        val icao = pendingOpenIcao ?: return
+        if (_payload.value?.airports?.any { it.icao == icao } == true) {
+            select(icao)
+            pendingOpenIcao = null
+        }
+    }
+
+    private fun rebuildMapPayload() {
+        val payload = _payload.value
+        _mapPayload.value = payload?.let {
+            ForecastMapResponse(
+                forecastTime = it.at,
+                airports = if (NowLayer.AIRPORTS in _layers.value) {
+                    it.airports.mapNotNull { apt -> apt.forecastAirport(HistoricalSource.METAR) }
+                } else {
+                    emptyList()
+                },
+            )
+        }
+        val icao = _selectedIcao.value
+        if (icao != null && _mapPayload.value?.airports?.none { it.icao == icao } != false) _selectedIcao.value = null
+    }
+
+    fun select(icao: String) {
+        _selectedIcao.value = icao
+        _payload.value?.airports?.firstOrNull { it.icao == icao }?.let { apt ->
+            _focusRequest.value = MapFocusRequest(apt.lat, apt.lon)
+        }
+    }
+
+    fun deselect() {
+        _selectedIcao.value = null
+    }
+
+    fun selectedAirport(): HistoricalMapAirport? {
+        val icao = _selectedIcao.value ?: return null
+        return _payload.value?.airports?.firstOrNull { it.icao == icao }
+    }
+
+    fun focusOn(lat: Double, lon: Double) {
+        _focusRequest.value = MapFocusRequest(lat, lon, MapFocusRequest.webZoomForLonSpan(5.0))
+    }
+
+    fun focusApplied(request: MapFocusRequest) {
+        if (_focusRequest.value == request) _focusRequest.value = null
+    }
+
+    // ---- Tiles and cells ----
+
+    private fun imagerySources(): Set<String> = buildSet {
+        if (NowLayer.RADAR in _layers.value) add(NowMapRules.RADAR_SOURCE)
+        if (NowLayer.SATELLITE in _layers.value) add(ObservedImageryRules.SATELLITE_SOURCE)
+    }
+
+    private suspend fun refreshTiles() {
+        val sources = imagerySources()
+        if (sources.isNotEmpty()) imagery.refresh(sources)
+    }
+
+    /** Tiles to draw, their badge lines and chips (radar first, then satellite). */
+    fun composition(): ObservedImageryRules.Composed {
+        val layers = _layers.value
+        val state = imagery.state.value
+        return ObservedImageryRules.compose(
+            selection = if (NowLayer.RADAR in layers) NowMapRules.RADAR_SOURCE else "",
+            showSatellite = NowLayer.SATELLITE in layers,
+            radarOpacity = ObservedImageryRules.DEFAULT_OPACITY,
+            frames = state.frames,
+            failed = state.failed,
+            nowMs = _nowMs.value,
+        )
+    }
+
+    private suspend fun refreshCells() {
+        if (NowLayer.CELLS !in _layers.value) return
+        // The whole of Europe (no box), as the web: the server hands over the stored file.
+        cells.refresh(box = null)
+    }
+
+    // ---- Lightning ----
+
+    /** The map moved: refetch lightning for the new viewport once it settles (tiles and cells don't). */
+    fun viewportChanged(box: LatLonBox) {
+        if (box == viewport) return
+        viewport = box
+        if (NowLayer.LIGHTNING !in _layers.value) return
+        panJob?.cancel()
+        panJob = scope.launch {
+            delay(NowMapRules.PAN_DEBOUNCE_MS)
+            refreshFlashes()
+        }
+    }
+
+    private suspend fun refreshFlashes() {
+        if (NowLayer.LIGHTNING !in _layers.value) {
+            lightning.reset()
+            return
+        }
+        lightning.refresh(NowMapRules.flashBox(viewport))
+    }
+
+    // ---- Label ----
+
+    /** The METAR line for the details dialog (web `badges.airports`). */
+    fun airportsBadge(): String? {
+        if (NowLayer.AIRPORTS !in _layers.value) return null
+        _airportsError.value?.let { return "METAR: failed to load ($it)" }
+        val payload = _payload.value ?: return null
+        val maxAge = payload.sources["metar"]?.maxAgeMin ?: 90
+        val count = _mapPayload.value?.airports?.size ?: 0
+        return "METAR: latest report per airport (≤$maxAge min old) · $count airports · read ${CellsOverlayRules.hhmmZ(payload.at)}"
+    }
+
+    /**
+     * One chip per drawn layer with its own age, in the web's order: radar, cells, satellite,
+     * lightning, then airports only when they failed (each marker carries its own report time).
+     */
+    fun chips(): List<ObservedSummaryChip> {
+        val layers = _layers.value
+        val tiles = composition().chips
+        return buildList {
+            addAll(tiles.filter { it.name == "Radar" })
+            if (NowLayer.CELLS in layers) cells.state.value.chip?.let(::add)
+            addAll(tiles.filter { it.name != "Radar" })
+            if (NowLayer.LIGHTNING in layers) lightning.state.value.chip?.let(::add)
+            if (NowLayer.AIRPORTS in layers && _airportsError.value != null) add(ObservedSummaryChip("METAR", "failed", true))
+        }
+    }
+
+    /** The full line per layer, for the details dialog and accessibility. */
+    fun badges(): List<String> {
+        val layers = _layers.value
+        return buildList {
+            addAll(composition().badges)
+            if (NowLayer.CELLS in layers) cells.state.value.badge?.let(::add)
+            if (NowLayer.LIGHTNING in layers) lightning.state.value.badge?.let(::add)
+            airportsBadge()?.let(::add)
+        }
+    }
+
+    companion object {
+        /** The chips' clock tick between refreshes. */
+        const val TICK_MS: Long = 30_000L
+    }
+}

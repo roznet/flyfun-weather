@@ -326,6 +326,14 @@ final class MockBriefingRepository: BriefingRepository, @unchecked Sendable {
         throw MockError.notStubbed("historicalRange")
     }
     /// Stub for the route map's observed imagery model; records each source asked for.
+    var nowMapHandler: (@Sendable () throws -> HistoricalMapResponse)?
+    private(set) var nowMapCallCount = 0
+    func nowMap() async throws -> HistoricalMapResponse {
+        nowMapCallCount += 1
+        if let h = nowMapHandler { return try h() }
+        throw MockError.notStubbed("nowMap")
+    }
+
     var observedFramesHandler: (@Sendable (String) throws -> ObservedFramesResponse)?
     private(set) var observedFramesRequests: [String] = []
     func observedFrames(source: String) async throws -> ObservedFramesResponse {

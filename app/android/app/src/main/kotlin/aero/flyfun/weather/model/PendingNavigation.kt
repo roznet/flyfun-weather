@@ -62,6 +62,17 @@ sealed interface NavigationTarget {
         val airport: String? = null,
         val view: MapViewport? = null,
     ) : NavigationTarget
+
+    /** The Now mode's `now.*` share state (#1074, iOS `NowMapDeepLink`). */
+    @Serializable
+    data class NowMap(
+        /** `now.layers`; null keeps the pilot's own set (no key, or naming nothing valid). */
+        val layers: Set<aero.flyfun.weather.model.rules.NowLayer>? = null,
+        /** `now.view`. */
+        val view: MapViewport? = null,
+        /** `now.apt`: the airport card to open once the METARs load. */
+        val airport: String? = null,
+    ) : NavigationTarget
 }
 
 /**

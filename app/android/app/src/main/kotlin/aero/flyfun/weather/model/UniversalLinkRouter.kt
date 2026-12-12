@@ -1,5 +1,6 @@
 package aero.flyfun.weather.model
 
+import aero.flyfun.weather.model.rules.NowMapRules
 import java.net.URI
 import java.net.URLDecoder
 
@@ -78,11 +79,17 @@ object UniversalLinkRouter {
                         airport = value("hist.apt"),
                         view = MapViewport.parse(value("hist.view")),
                     )
+                } else if (tab == "now") {
+                    // The Now mode (#1074, iOS `nowMapDeepLink`)
+                    NavigationTarget.NowMap(
+                        layers = NowMapRules.decode(value("now.layers")),
+                        view = MapViewport.parse(value("now.view")),
+                        airport = value("now.apt"),
+                    )
                 } else {
-                    // A link to a web tab the app doesn't have (now, synoptic, climatology) still
+                    // A link to a web tab the app doesn't have (synoptic, climatology) still
                     // lands on the forecast map, positioned on that tab's own `*.view`
                     val tabViewKey = when (tab) {
-                        "now" -> "now.view"
                         "synoptic" -> "syn.view"
                         "climatology" -> "clim.view"
                         else -> null

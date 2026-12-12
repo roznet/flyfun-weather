@@ -317,6 +317,9 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
                             facets: PastArchiveFacets(source: "forecast", tags: [:], outcomes: [:], notRecorded: 0),
                             rows: [])
     }
+    func nowMap() async throws -> HistoricalMapResponse {
+        throw FixtureError.notProvided("nowMap")
+    }
     func historicalMap(at: Date, lead: Int) async throws -> HistoricalMapResponse {
         throw FixtureError.notProvided("historicalMap")
     }

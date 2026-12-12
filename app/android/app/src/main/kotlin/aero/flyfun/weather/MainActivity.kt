@@ -64,6 +64,7 @@ import aero.flyfun.weather.viewmodel.BriefingViewModel
 import aero.flyfun.weather.viewmodel.FlightListViewModel
 import aero.flyfun.weather.viewmodel.ForecastMapViewModel
 import aero.flyfun.weather.viewmodel.HistoricalMapViewModel
+import aero.flyfun.weather.viewmodel.NowMapViewModel
 import aero.flyfun.weather.viewmodel.PastFlightsViewModel
 import aero.flyfun.weather.viewmodel.TripsViewModel
 import aero.flyfun.weather.viewmodel.SetupWizardViewModel
@@ -132,6 +133,8 @@ private enum class RootRoute {
     PAST,
     MAP_FORECAST,
     MAP_HISTORICAL,
+    /** The map's Now mode (#1074). */
+    MAP_NOW,
     AIRCRAFT,
     WHATS_NEW,
     SETTINGS,
@@ -241,6 +244,14 @@ fun FlyFunWeatherRoot(
         )
     }
 
+    val nowMapViewModel: NowMapViewModel = viewModel(viewModelStoreOwner = sessionOwner, key = "nowMap") {
+        NowMapViewModel(
+            api = if (isMockMode || isGuestBrowsing) null else appState.apiClient,
+            repository = appState.repository,
+            isMockModeProvider = { isMockMode || isGuestBrowsing },
+        )
+    }
+
     val mapCatalog by (appState.helpStore?.mapCatalog?.collectAsState() ?: remember { mutableStateOf(null) })
     val allFlights by flightListViewModel.flights.collectAsState()
 
@@ -317,6 +328,7 @@ fun FlyFunWeatherRoot(
         RootRoute.PAST -> RootScreen.PastFlights
         RootRoute.MAP_FORECAST -> RootScreen.PanEuropeanMap(PanEuropeanMapMode.FORECAST)
         RootRoute.MAP_HISTORICAL -> RootScreen.PanEuropeanMap(PanEuropeanMapMode.HISTORICAL)
+        RootRoute.MAP_NOW -> RootScreen.PanEuropeanMap(PanEuropeanMapMode.NOW)
         RootRoute.AIRCRAFT -> RootScreen.AircraftList
         RootRoute.WHATS_NEW -> RootScreen.WhatsNew
         RootRoute.SETTINGS -> RootScreen.Settings
@@ -431,6 +443,10 @@ fun FlyFunWeatherRoot(
                 historicalMapViewModel.applyDeepLinkTarget(target)
                 currentRoute = RootRoute.MAP_HISTORICAL
             }
+            is NavigationTarget.NowMap -> {
+                nowMapViewModel.applyDeepLinkTarget(target)
+                currentRoute = RootRoute.MAP_NOW
+            }
         }
     }
 
@@ -467,6 +483,8 @@ fun FlyFunWeatherRoot(
             PanEuropeanMapScreen(
                 forecastViewModel = forecastMapViewModel,
                 historicalViewModel = historicalMapViewModel,
+                nowViewModel = nowMapViewModel,
+                apiClient = if (isMockMode || isGuestBrowsing) null else appState.apiClient,
                 initialMode = screen.initialMode,
                 mapCatalog = mapCatalog,
                 onBack = {
