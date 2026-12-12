@@ -82,6 +82,6 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
 <li>${sw('#4fb3e8')}<b>0 °C level</b> <code>deg0l</code>, ${sw('#9a7cf0')}<b>−10 °C level</b> <code>degm10l</code>, both in metres above the sea, on the model's ground.</li>
 <li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>
 <li><b>Precip:</b> streaks where the rate over the last step reaches 0.5 mm/h, from the lowest cloud level to the ground; colour by <code>ptype</code>: <span style="color:#4f8fe6">rain</span>, snow (white), <span style="color:#b6d6f2">wet snow / mix</span>, <span style="color:#ff3b8a">freezing</span>, <span style="color:#c58cff">ice pellets</span>.</li>
-<li><b>Pressure dip</b> (exaggerated): the paper sinks below 1013 hPa and rises above it, so lows sit in hollows. Never a height; everything else is drawn on the dipped paper.</li>
+<li><b>Pressure dip</b> (exaggerated): the ground sinks below 1013 hPa and rises above it, so lows sit in hollows (at ×60, 1 hPa ≈ 230 m of drawn height). Never a height; everything else is drawn on the dipped ground. The ground is shaded by slope (light from the north-west), so hollows and mountains read as relief.</li>
 </ul>`;
 }
