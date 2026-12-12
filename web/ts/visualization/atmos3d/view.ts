@@ -44,6 +44,7 @@ const CSS = `
 .a3d-hud button[aria-pressed=true]{background:#e9eef1;color:#10191e;border-color:#e9eef1}
 .a3d-hud button:focus-visible,.a3d-views button:focus-visible,.a3d-hud select:focus-visible{outline:2px solid #ffb400;outline-offset:2px}
 .a3d-views{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:5px}
+.a3d-views .a3d-zoom{width:32px;padding:0;font-size:18px;line-height:1}
 .a3d-stamp{position:absolute;left:10px;top:86px;background:rgba(16,25,30,.78);border:1px solid #2a3a44;padding:4px 10px;border-radius:8px;pointer-events:none;max-width:min(520px,calc(100% - 20px));font-size:12px}
 .a3d-stamp:empty{display:none}.a3d-note{color:#ffc46b}
 .a3d-dock{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:min(390px,calc(100% - 20px));max-height:calc(100% - 140px);pointer-events:none}
@@ -200,10 +201,13 @@ export class Atmos3DView {
 
   private renderPresets(): void {
     const p = this.scene?.presets() ?? {};
-    this.views.innerHTML = (Object.keys(p) as PresetName[])
-      .map((k) => `<button type="button" data-preset="${k}">${k}</button>`).join('');
+    this.views.innerHTML = '<button type="button" class="a3d-zoom" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>'
+      + '<button type="button" class="a3d-zoom" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>'
+      + (Object.keys(p) as PresetName[])
+        .map((k) => `<button type="button" data-preset="${k}">${k}</button>`).join('');
     this.views.onclick = (e) => {
       const b = (e.target as HTMLElement).closest('button');
+      if (b?.dataset.zoom && this.scene) { this.scene.zoomBy(b.dataset.zoom === 'in' ? 0.75 : 1 / 0.75); return; }
       if (!b?.dataset.preset || !this.scene) return;
       // Recomputed on click: "near the view centre" means the centre now.
       const fresh = this.scene.presets()[b.dataset.preset as PresetName];

@@ -57,6 +57,8 @@ export interface Tower {
   n_cells: number;
   area_km2: number;
   cp_max_mm_h: number;
+  /** The briefing's native tier (moderate / high / extreme); absent before #1072's follow-up. */
+  risk?: string;
 }
 
 export interface FrontLine {

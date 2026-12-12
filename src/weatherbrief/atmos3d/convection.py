@@ -15,6 +15,11 @@ briefing's own native firing gate instead:
   (MSL) reaches :data:`COLUMN_MIN_TOP_FT` (FL180, proposal, to tune on a
   summer run). Base = median ``cbh`` (MSL) of its cells. Groups with ``cp``
   but no ``hcct`` get no column, only precipitation.
+
+Each column carries the briefing's own native strength tier (:func:`tower_risk`):
+the tower-top ladder, one level up when the convective rain corroborates (capped
+at HIGH, so only an overshooting ≥FL380 top is EXTREME). The scene shades the
+cumulonimbus by it, so the 3D view never grades convection itself.
 """
 
 from __future__ import annotations
@@ -25,7 +30,14 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
-from weatherbrief.analysis.sounding.convective import _FIRING_PRECIP_MM_H
+from weatherbrief.analysis.sounding.convective import (
+    _CORROB_PRECIP_MM_H,
+    _FIRING_PRECIP_MM_H,
+    _RISK_LEVELS,
+    _risk_from_conv_top,
+    _up_one,
+)
+from weatherbrief.models.analysis import ConvectiveRisk
 
 FT_PER_M = 3.28084
 COLUMN_MIN_TOP_FT = 18000.0
@@ -45,6 +57,10 @@ class Tower:
     area_km2: float
     cp_max_mm_h: float
 
+    @property
+    def risk(self) -> ConvectiveRisk:
+        return tower_risk(self.top_m, self.cp_max_mm_h)
+
     def to_dict(self) -> dict:
         return {
             "lat": round(self.lat, 3),
@@ -54,7 +70,19 @@ class Tower:
             "n_cells": self.n_cells,
             "area_km2": round(self.area_km2),
             "cp_max_mm_h": round(self.cp_max_mm_h, 1),
+            "risk": self.risk.value,
         }
+
+
+def tower_risk(top_m: float, cp_max_mm_h: float) -> ConvectiveRisk:
+    """The briefing's native tier for a firing tower: tower top (primary scale),
+    up one level when its convective rain exceeds the corroboration rate, never
+    past HIGH that way (``convective._nwp_risk`` rules, same constants). A
+    column always fires, so there is no hold-down here."""
+    risk = _risk_from_conv_top(top_m * FT_PER_M)
+    if cp_max_mm_h > _CORROB_PRECIP_MM_H and _RISK_LEVELS.index(risk) < _RISK_LEVELS.index(ConvectiveRisk.HIGH):
+        risk = _up_one(risk)
+    return risk
 
 
 def cell_area_km2(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:

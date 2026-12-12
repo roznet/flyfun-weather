@@ -16,11 +16,19 @@ const ANVIL_MIN_TOP_M = 7600;
 
 const LIGHT = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
 const lin = (hex: number): THREE.Color => new THREE.Color(hex);
-/** sRGB greys along the cloud's height: dark base, lit top, pale anvil. */
-const CB_BASE = lin(0x3b4148);
-const CB_MID = lin(0x7a8188);
-const CB_TOP = lin(0xc3c8cc);
-const CB_ANVIL = lin(0xb3b9be);
+/** sRGB greys along the cloud's height (dark base, lit top, anvil), darker
+ *  for a stronger tier. The tier is the server's (`tower.risk`, the briefing's
+ *  native ladder); a run built before it carries none and gets the middle grey. */
+interface CBShades { base: THREE.Color; mid: THREE.Color; top: THREE.Color; anvil: THREE.Color }
+const shades = (b: number, m: number, t: number, a: number): CBShades =>
+  ({ base: lin(b), mid: lin(m), top: lin(t), anvil: lin(a) });
+export const CB_SHADES: Record<string, CBShades> = {
+  low: shades(0x6c737a, 0xa3a9ae, 0xdde0e2, 0xcfd3d6),
+  moderate: shades(0x5c636a, 0x959ba1, 0xd5d9dc, 0xc6cbcf),
+  high: shades(0x3b4148, 0x6f767d, 0xbcc2c6, 0xa9b0b5),
+  extreme: shades(0x1f2328, 0x474e56, 0x9ea5ab, 0x878f96),
+};
+const CB_UNKNOWN = shades(0x4a5057, 0x82898f, 0xc8cdd0, 0xb6bcc1);
 
 /** Smooth lumps on a unit direction (a few sine octaves, seeded per billow). */
 function lumps(x: number, y: number, z: number, s: number): number {
@@ -100,9 +108,11 @@ export function buildConvection(ctx: BuildCtx): THREE.Group {
     const yTop = ctx.Y(t.lat, t.lon, top);
     const yNeck = anvil ? ctx.Y(t.lat, t.lon, top - ANVIL_DEPTH_M) : yTop;
     const span = Math.max(0.2, yTop - yBase);
+    const P = (t.risk && CB_SHADES[t.risk]) || CB_UNKNOWN;
+    const CB_MID = P.mid; const CB_TOP = P.top; const CB_ANVIL = P.anvil;
     const shade = (y: number): THREE.Color => {
       const f = Math.min(1, Math.max(0, (y - yBase) / span));
-      return f < 0.5 ? tmp.copy(CB_BASE).lerp(CB_MID, f / 0.5).clone() : tmp.copy(CB_MID).lerp(CB_TOP, (f - 0.5) / 0.5).clone();
+      return f < 0.5 ? tmp.copy(P.base).lerp(P.mid, f / 0.5).clone() : tmp.copy(P.mid).lerp(P.top, (f - 0.5) / 0.5).clone();
     };
     // Body: overlapping billows from base to the anvil, widening upward, with
     // cauliflower side lumps on the upper half.
@@ -177,7 +187,7 @@ export function buildConvection(ctx: BuildCtx): THREE.Group {
     }
     if (labels < MAX_LABELS) {
       labels++;
-      const s = label(`CB top FL${Math.round((top * FT_PER_M) / 100)}`, '#e9eef1', 12);
+      const s = label(`CB FL${Math.round((top * FT_PER_M) / 100)}${t.risk ? ` · ${t.risk}` : ''}`, '#e9eef1', 12);
       s.position.set(x, yTop + 3, z);
       g.add(s);
     }
