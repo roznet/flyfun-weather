@@ -17,16 +17,16 @@ const ANVIL_MIN_TOP_M = 7600;
 const LIGHT = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
 const lin = (hex: number): THREE.Color => new THREE.Color(hex);
 /** sRGB greys along the cloud's height (dark base, lit top, anvil), darker
- *  for a stronger tier. The tier is the server's (`tower.risk`, the briefing's
- *  native ladder); a run built before it carries none and gets the middle grey. */
+ *  for a stronger column. Strength is the server's (`tower.strength`: CAPE on
+ *  the briefing's ladder + ECMWF lightning); a step built before it gets a
+ *  neutral grey. */
 interface CBShades { base: THREE.Color; mid: THREE.Color; top: THREE.Color; anvil: THREE.Color }
 const shades = (b: number, m: number, t: number, a: number): CBShades =>
   ({ base: lin(b), mid: lin(m), top: lin(t), anvil: lin(a) });
 export const CB_SHADES: Record<string, CBShades> = {
-  low: shades(0x6c737a, 0xa3a9ae, 0xdde0e2, 0xcfd3d6),
-  moderate: shades(0x5c636a, 0x959ba1, 0xd5d9dc, 0xc6cbcf),
-  high: shades(0x3b4148, 0x6f767d, 0xbcc2c6, 0xa9b0b5),
-  extreme: shades(0x1f2328, 0x474e56, 0x9ea5ab, 0x878f96),
+  weak: shades(0x7b8288, 0xb0b5b9, 0xe4e6e8, 0xd8dbdd),
+  moderate: shades(0x3b4148, 0x6f767d, 0xbcc2c6, 0xa9b0b5),
+  strong: shades(0x1f2328, 0x474e56, 0x9ea5ab, 0x878f96),
 };
 const CB_UNKNOWN = shades(0x4a5057, 0x82898f, 0xc8cdd0, 0xb6bcc1);
 
@@ -81,8 +81,9 @@ function addBillow(b: Billow, pos: number[], col: number[]): void {
 export function buildConvection(ctx: BuildCtx): THREE.Group {
   const { S } = ctx;
   const g = new THREE.Group();
-  const pos: number[] = [];
-  const col: number[] = [];
+  const allPos: number[] = [];
+  const allCol: number[] = [];
+  const flashes: Flash[] = [];
   const fuzz: number[] = [];
   const fuzzCol: number[] = [];
   const shadow: number[] = [];
@@ -108,7 +109,11 @@ export function buildConvection(ctx: BuildCtx): THREE.Group {
     const yTop = ctx.Y(t.lat, t.lon, top);
     const yNeck = anvil ? ctx.Y(t.lat, t.lon, top - ANVIL_DEPTH_M) : yTop;
     const span = Math.max(0.2, yTop - yBase);
-    const P = (t.risk && CB_SHADES[t.risk]) || CB_UNKNOWN;
+    const P = (t.strength && CB_SHADES[t.strength]) || CB_UNKNOWN;
+    // A lightning column gets its own mesh, so its body can light up on a flash.
+    const own = !!t.lightning;
+    const pos = own ? [] as number[] : allPos;
+    const col = own ? [] as number[] : allCol;
     const CB_MID = P.mid; const CB_TOP = P.top; const CB_ANVIL = P.anvil;
     const shade = (y: number): THREE.Color => {
       const f = Math.min(1, Math.max(0, (y - yBase) / span));
@@ -163,6 +168,12 @@ export function buildConvection(ctx: BuildCtx): THREE.Group {
         yaw: 0, bump: 0.25, seed: x * 3, lo: shade(yNeck - step), hi: CB_TOP,
       }, pos, col);
     }
+    if (own) {
+      flashes.push({
+        mesh: solid(pos, col), x, z, yLo: yBase + (yNeck - yBase) * 0.25, yHi: yNeck,
+        size: Math.max(rCol * 4, (anvil ? r * 2.6 : rCol) * 2.2), density: t.lightning_max ?? 0.05, seed: x * 7.1 + z,
+      });
+    }
     // Soft puffs on the silhouette, so the edge reads as cloud rather than a solid.
     const N = 24 + Math.round(Math.min(48, t.area_km2 / 400));
     for (let n = 0; n < N; n++) {
@@ -187,17 +198,13 @@ export function buildConvection(ctx: BuildCtx): THREE.Group {
     }
     if (labels < MAX_LABELS) {
       labels++;
-      const s = label(`CB FL${Math.round((top * FT_PER_M) / 100)}${t.risk ? ` · ${t.risk}` : ''}`, '#e9eef1', 12);
+      const s = label(`CB FL${Math.round((top * FT_PER_M) / 100)}`, '#e9eef1', 12);
       s.position.set(x, yTop + 3, z);
       g.add(s);
     }
   }
-  if (pos.length) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true })));
-  }
+  if (allPos.length) g.add(solid(allPos, allCol));
+  if (flashes.length) g.userData.fx = new LightningFx(flashes, ctx.tex.soft, g);
   if (fuzz.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(fuzz, 3));
@@ -211,4 +218,93 @@ export function buildConvection(ctx: BuildCtx): THREE.Group {
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
   }
   return g;
+}
+
+
+function solid(pos: number[], col: number[]): THREE.Mesh {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+}
+
+interface Flash {
+  mesh: THREE.Mesh;
+  x: number; z: number; yLo: number; yHi: number;
+  size: number;
+  /** ECMWF flash density, km⁻² day⁻¹: more means more frequent flashes. */
+  density: number;
+  seed: number;
+}
+
+/** Lightning inside the CBs where ECMWF forecasts it: each column flickers
+ *  (1–3 strokes of ~70 ms) at random intervals, more often for a higher flash
+ *  density, its body lit blue-white and a halo glowing around it. With reduced
+ *  motion, a steady faint glow instead. Driven by the scene loop via `update`. */
+export class LightningFx {
+  private readonly halos: THREE.Sprite[] = [];
+  private readonly next: number[] = [];
+  private readonly strokes: number[][] = [];
+  private readonly lit: boolean[] = [];
+  private readonly reduced: boolean;
+  private rnd: number;
+  readonly active: boolean;
+
+  constructor(private readonly fl: Flash[], soft: THREE.Texture, g: THREE.Group) {
+    this.reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.active = !this.reduced;
+    this.rnd = fl.reduce((a, f) => a + f.seed, 1) % 1 || 0.37;
+    for (const f of fl) {
+      g.add(f.mesh);
+      const m = new THREE.SpriteMaterial({
+        map: soft, color: 0xcfe0ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const s = new THREE.Sprite(m);
+      s.scale.set(f.size, f.size, 1);
+      s.position.set(f.x, (f.yLo + f.yHi) / 2, f.z);
+      g.add(s);
+      this.halos.push(s);
+      this.next.push(0);
+      this.strokes.push([]);
+      this.lit.push(false);
+      if (this.reduced) { m.opacity = 0.22; (f.mesh.material as THREE.MeshBasicMaterial).color.setRGB(1.08, 1.1, 1.18); }
+    }
+  }
+
+  private rand(): number {
+    this.rnd = (this.rnd * 9301 + 49297) % 233280 / 233280;
+    return this.rnd;
+  }
+
+  /** Advance to `now` (ms). True when anything changed and needs a redraw. */
+  update(now: number): boolean {
+    if (!this.active) return false;
+    let changed = false;
+    for (let k = 0; k < this.fl.length; k++) {
+      const f = this.fl[k];
+      if (!this.next[k]) this.next[k] = now + this.rand() * 3000;
+      if (now >= this.next[k] && !this.strokes[k].length) {
+        // A flash: 1–3 strokes, each [start, end] ms, at a random height.
+        const n = 1 + Math.floor(this.rand() * 3);
+        let t = now;
+        for (let q = 0; q < n; q++) { this.strokes[k].push(t, t + 50 + this.rand() * 40); t += 120 + this.rand() * 80; }
+        this.halos[k].position.y = f.yLo + this.rand() * (f.yHi - f.yLo);
+        const mean = Math.min(5000, Math.max(700, 4500 / (1 + f.density * 10)));
+        this.next[k] = t + mean * (0.4 + this.rand() * 1.2);
+      }
+      const st = this.strokes[k];
+      // A stroke stays lit until one frame has shown it, so a slow device
+      // (a frame longer than the stroke) still sees every flash.
+      while (st.length && now > st[1] && !(this.lit[k] === false && now >= st[0])) st.splice(0, 2);
+      const on = !!st.length && now >= st[0];
+      if (on !== this.lit[k]) {
+        this.lit[k] = on;
+        changed = true;
+        const amp = 0.6 + Math.min(0.4, f.density);
+        (this.halos[k].material as THREE.SpriteMaterial).opacity = on ? 0.55 + 0.45 * amp : 0;
+        (f.mesh.material as THREE.MeshBasicMaterial).color.setRGB(on ? 1.6 : 1, on ? 1.7 : 1, on ? 2.0 : 1);
+      }
+    }
+    return changed;
+  }
 }

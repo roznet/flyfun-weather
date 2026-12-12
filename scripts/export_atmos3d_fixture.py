@@ -82,7 +82,8 @@ def build() -> tuple[bytes, str]:
             {"kind": "L", "lat": 47.0, "lon": -1.0, "msl_hpa": 989.0, "closed_by": None, "outside": True},
         ],
         "towers": [{"lat": 46.0, "lon": 2.0, "base_m": 900, "top_m": 9800, "n_cells": 3,
-                    "area_km2": 2100, "cp_max_mm_h": 2.4, "risk": "high"}],
+                    "area_km2": 2100, "cp_max_mm_h": 2.4, "risk": "high",
+                    "mucape_max_jkg": 640, "lightning_max": 0.31, "lightning": True, "strength": "moderate"}],
         "fronts": {
             "levels": {
                 "925": [{"kind": "cold", "length_km": 230.0,

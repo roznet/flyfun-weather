@@ -16,7 +16,7 @@ import { BG, disposeTree, makeTextures, type BuildCtx, type Textures } from './l
 import { buildCentres, buildIsobars, buildPaper, type Basemap } from './layers/paper';
 import { buildFronts } from './layers/fronts';
 import { buildCells, buildClouds, tintIcing, type CloudLayer } from './layers/clouds';
-import { buildConvection } from './layers/convection';
+import { LightningFx, buildConvection } from './layers/convection';
 import { buildAirports, buildPrecip, buildSheet } from './layers/surfaces';
 import { WindLayer } from './layers/wind';
 
@@ -359,8 +359,15 @@ export class Atmos3DScene {
     if (this.running && !this.raf) this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
+  /** The convection layer's lightning, when it is shown and has any. */
+  private lightning(): LightningFx | null {
+    const g = this.groups.convection;
+    const fx = g?.userData.fx as LightningFx | undefined;
+    return fx?.active && g?.visible ? fx : null;
+  }
+
   private animating(): boolean {
-    return !!this.goal || (this.settings.wind > 0 && this.wind.active);
+    return !!this.goal || (this.settings.wind > 0 && this.wind.active) || !!this.lightning();
   }
 
   private frame(now: number): void {
@@ -382,6 +389,7 @@ export class Atmos3DScene {
       this.wind.step(dt);
       this.dirty = true;
     }
+    if (this.lightning()?.update(now)) this.dirty = true;
     if (this.dirty) {
       this.place();
       this.renderer.render(this.scene, this.cam);
