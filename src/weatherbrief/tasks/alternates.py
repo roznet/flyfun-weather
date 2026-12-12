@@ -22,7 +22,12 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from weatherbrief.analysis.airport_consensus import consensus, enrich_wind, snap_to_dict
+from weatherbrief.analysis.airport_consensus import (
+    consensus,
+    enrich_wind,
+    has_forecast_data,
+    snap_to_dict,
+)
 from weatherbrief.analysis.operational_flags import cross_border_flag
 from weatherbrief.models.alternates import (
     AlternateAirport,
@@ -210,7 +215,11 @@ def _assess(
 
     Returns None when no model produced a snapshot for the airport.
     """
-    models_raw = by_icao.get(icao)
+    # A model whose row carries no values does not cover the airport: leave it
+    # out, or its empty row would vote VFR in the consensus.
+    models_raw = {
+        m: s for m, s in (by_icao.get(icao) or {}).items() if has_forecast_data(s)
+    }
     if not models_raw:
         return None
     fe = (elevations or {}).get(icao)  # AGL ceiling conversion (#441 #3)

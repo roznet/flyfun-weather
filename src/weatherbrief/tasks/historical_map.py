@@ -42,7 +42,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from weatherbrief.analysis.airport_conditions import classify_flight_category
-from weatherbrief.analysis.airport_consensus import snap_to_dict
+from weatherbrief.analysis.airport_consensus import has_forecast_data, snap_to_dict
 from weatherbrief.analysis.taf_reading import read_taf_at
 from weatherbrief.db.models import (
     AirportForecastSnapshotRow,
@@ -502,6 +502,8 @@ def get_historical_map_data(
     for model, rows in rows_by_model.items():
         meta = model_meta[model]
         for r in rows:
+            if not has_forecast_data(r):  # model does not cover this airport
+                continue
             d = snap_to_dict(r, field_elevation_ft=elevations.get(r["icao"]))
             d["valid_time"] = meta["valid_time"]
             # The row's own run: an ICON cycle holds two (#936).

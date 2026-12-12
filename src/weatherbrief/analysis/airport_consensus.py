@@ -77,6 +77,38 @@ def best_ceiling(
     return to_agl_ceiling(snap.get("cloud_base_ft"), fe, source_is_agl=nwp_is_agl)
 
 
+# Value columns of a snapshot row. A row with none of them set is a model that
+# produced nothing for the airport (e.g. ECMWF at an airport outside its
+# delivered sub-grids, such as BIAR). It must be left out, not classified:
+# ``classify_flight_category(None, visibility_m=None)`` is VFR ("no ceiling"),
+# so an empty row used to show as a clear-sky forecast and vote VFR in the
+# consensus.
+_FORECAST_VALUE_FIELDS = (
+    "sounding_ceiling_ft",
+    "nwp_ceiling_ft",
+    "cloud_base_ft",
+    "lcl_ft",
+    "visibility_m",
+    "wind_speed_10m_kt",
+    "wind_direction_10m_deg",
+    "wind_gusts_10m_kt",
+    "cloud_cover_pct",
+    "cape_jkg",
+    "temperature_2m_c",
+    "dewpoint_2m_c",
+    "freezing_level_ft",
+)
+
+
+def has_forecast_data(snap: dict[str, Any]) -> bool:
+    """True when the snapshot dict carries at least one forecast value.
+
+    Callers skip models for which this is False, so an airport the model does
+    not cover shows no entry for that model rather than a made-up VFR.
+    """
+    return any(snap.get(f) is not None for f in _FORECAST_VALUE_FIELDS)
+
+
 def flight_category(
     snap: dict[str, Any],
     *,

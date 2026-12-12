@@ -167,6 +167,31 @@ class TestGetForecastMapData:
         assert "cloud_cover_pct" in apt["consensus"]
 
     @patch("weatherbrief.tasks.map_queries._get_coords", return_value=FAKE_COORDS)
+    def test_model_with_empty_row_is_left_out(self, _mock_coords, _mock_rwy, db_session):
+        """A model row with no values (airport outside that model's grid, e.g.
+        ECMWF at BIAR) used to come out as VFR and vote in the consensus."""
+        from weatherbrief.tasks.map_queries import get_forecast_map_data
+
+        empty = {f: None for f in (
+            "temperature_2m_c", "dewpoint_2m_c", "visibility_m", "wind_speed_10m_kt",
+            "wind_direction_10m_deg", "wind_gusts_10m_kt", "cape_jkg", "cloud_cover_pct",
+            "lcl_ft", "sounding_ceiling_ft", "freezing_level_ft",
+        )}
+        # LFPG: GFS IFR, ECMWF empty. EDDF: only an empty ECMWF row.
+        _insert_snapshot(db_session, icao="LFPG", model="gfs", sounding_ceiling_ft=600.0)
+        _insert_snapshot(db_session, icao="LFPG", model="ecmwf", model_init_time=ECMWF_INIT, **empty)
+        _insert_snapshot(db_session, icao="EDDF", model="ecmwf", model_init_time=ECMWF_INIT, **empty)
+        db_session.commit()
+
+        result = get_forecast_map_data(db_session, NOW, "/fake/db")
+
+        assert [a["icao"] for a in result["airports"]] == ["LFPG"]
+        apt = result["airports"][0]
+        assert set(apt["models"]) == {"gfs"}
+        assert apt["consensus"]["flight_category"] == "IFR"
+        assert apt["consensus_majority"]["flight_category"] == "IFR"
+
+    @patch("weatherbrief.tasks.map_queries._get_coords", return_value=FAKE_COORDS)
     def test_empty_when_no_data(self, _mock_coords, _mock_rwy, db_session):
         from weatherbrief.tasks.map_queries import get_forecast_map_data
 

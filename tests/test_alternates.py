@@ -661,6 +661,17 @@ def test_assess_threads_aggregation_mode():
     assert wor["ceiling_ft"] == 800.0
 
 
+def test_assess_leaves_out_models_with_empty_rows():
+    """An empty model row (airport outside that model's grid) must not vote VFR."""
+    empty = {k: (None if k not in ("icao", "model", "model_init_time", "forecast_hour") else v)
+             for k, v in _snap("EGKB", "ecmwf").items()}
+    by_icao = {"EGKB": {"gfs": _snap("EGKB", "gfs", ceiling=800.0), "ecmwf": empty}}
+    per_model, maj = alt_mod._assess("EGKB", by_icao, {}, "majority")
+    assert set(per_model) == {"gfs"}
+    assert maj["flight_category"] == "IFR"
+    assert alt_mod._assess("EGKB", {"EGKB": {"ecmwf": empty}}, {}, "majority") is None
+
+
 # ---------------------------------------------------------------------------
 # Cross-border operational-friction flag (#344)
 # ---------------------------------------------------------------------------

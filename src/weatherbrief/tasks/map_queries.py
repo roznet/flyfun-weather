@@ -22,6 +22,7 @@ from weatherbrief.analysis.airport_consensus import (
     consensus as _shared_consensus,
     enrich_wind as _shared_enrich_wind,
     flight_category as _shared_flight_category,
+    has_forecast_data as _shared_has_forecast_data,
     snap_to_dict as _shared_snap_to_dict,
 )
 from weatherbrief.analysis.alternate_requirement import (
@@ -367,10 +368,13 @@ def get_forecast_map_data(
     elevations = _get_elevations(airports_db_path)
     by_airport: dict[str, dict[str, dict]] = {}
     for snap in snaps:
-        if snap.icao not in by_airport:
-            by_airport[snap.icao] = {}
-        by_airport[snap.icao][snap.model] = _snap_to_dict(
-            snap, field_elevation_ft=elevations.get(snap.icao),
+        row = _row_to_snapshot_dict(snap)
+        # A model with no values here does not cover the airport: leave it out
+        # rather than classify the empty row as VFR.
+        if not _shared_has_forecast_data(row):
+            continue
+        by_airport.setdefault(snap.icao, {})[snap.model] = _shared_snap_to_dict(
+            row, field_elevation_ft=elevations.get(snap.icao),
         )
 
     airports = assemble_map_airports(by_airport, airports_db_path)
