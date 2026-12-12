@@ -6,6 +6,10 @@ import { tokenExpiryLabel } from '../../ts/adapters/tokens-adapter';
 const NOW = new Date('2026-12-12T10:00:00Z');
 
 describe('tokenExpiryLabel', () => {
+  it('shows Unknown for an unreadable date, not Never', () => {
+    expect(tokenExpiryLabel('not-a-date', 'en-GB', NOW)).toBe('Unknown');
+  });
+
   it('shows Never for a token without an expiry', () => {
     expect(tokenExpiryLabel(null, 'en-GB', NOW)).toBe('Never');
   });

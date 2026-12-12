@@ -48,11 +48,11 @@ export async function revokeToken(tokenId: number): Promise<void> {
   }
 }
 
-/** "12 Dec 2027", "Expired", or "Never" for a token without an expiry. */
+/** "12 Dec 2027", "Expired", "Never" for a token without an expiry, or "Unknown" for an unreadable date. */
 export function tokenExpiryLabel(expiresAt: string | null, locale: string, now: Date = new Date()): string {
   if (!expiresAt) return 'Never';
   const expires = new Date(expiresAt);
-  if (Number.isNaN(expires.getTime())) return 'Never';
+  if (Number.isNaN(expires.getTime())) return 'Unknown';
   if (expires.getTime() <= now.getTime()) return 'Expired';
   return expires.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 }
