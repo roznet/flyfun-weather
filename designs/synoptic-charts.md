@@ -44,7 +44,7 @@ There is **no per-user "prefer DWD vs Met Office" preference**. Layered gating:
 - **Met Office basemap** → additionally requires `admin` OR
   `METOFFICE_CHARTS_PUBLIC=1`. As built the gate lives in
   `api/_chart_serving.py` (`metoffice_charts_allowed()` →
-  `metoffice_charts.public_enabled()` or `require_admin`, wrapped by
+  `metoffice_charts.public_enabled()` or `is_admin_request` (signed-in admin session), wrapped by
   `source_allowed(spec, …)` keyed off `ChartSourceSpec.admin_gated`);
   `packs.py` keeps `_metoffice_charts_allowed` as a delegating shim.
 

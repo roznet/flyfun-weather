@@ -100,13 +100,9 @@ def metoffice_charts_allowed(request: Request, db: Session) -> bool:
     """
     if metoffice_charts.public_enabled():
         return True
-    try:
-        from weatherbrief.api.admin import require_admin
+    from weatherbrief.api.admin import is_admin_request
 
-        require_admin(request, db=db)
-        return True
-    except HTTPException:
-        return False
+    return is_admin_request(request, db)
 
 
 def source_allowed(spec: ChartSourceSpec, request: Request, db: Session) -> bool:

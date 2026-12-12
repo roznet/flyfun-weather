@@ -552,9 +552,9 @@ admin_router = APIRouter(prefix="/admin/system-profiles", tags=["admin"])
 
 
 def _require_admin(request: Request, db: Session = Depends(get_db, scope="function")) -> str:
-    """Thin DI wrapper around require_admin to avoid circular import at module level."""
-    from weatherbrief.api.admin import require_admin
-    return require_admin(request, db=db)
+    """Thin DI wrapper around admin_user_id to avoid circular import at module level."""
+    from weatherbrief.api.admin import admin_user_id
+    return admin_user_id(request, db)
 
 
 class UpdateSystemTemplateRequest(BaseModel):

@@ -17,6 +17,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import RedirectResponse
 
 from flyfun_common.auth import (
+    OriginCheckMiddleware,
     SlidingSessionMiddleware,
     create_auth_router,
     get_jwt_secret,
@@ -76,6 +77,17 @@ from weatherbrief.api.usage_ingest import router as usage_ingest_router
 from flyfun_common.admin_hub import create_hub_router
 
 logger = logging.getLogger(__name__)
+
+
+# Known connector redirect hosts (subdomains included): the consent page labels other clients as unverified.
+OAUTH_TRUSTED_REDIRECT_HOSTS = (
+    "claude.ai",
+    "chatgpt.com",
+    "chat.openai.com",
+    "oauth-redirect.googleusercontent.com",
+    "oauth-redirect-sandbox.googleusercontent.com",
+    "oauth-redirect-test.googleusercontent.com",
+)
 
 
 def _on_delete_user(user_id: str, db):
@@ -472,6 +484,20 @@ def create_app() -> FastAPI:
 
     app.add_middleware(PlatformUsageMiddleware)
 
+    # Cookie-authenticated POST/PUT/PATCH/DELETE from another origin: logged
+    # only (report_only) for now; enforcement comes later, once the logs show
+    # no legitimate caller would be refused. It reads the raw Cookie header,
+    # so its position among the session middlewares doesn't change what it
+    # sees; it sits inside CORS so preflights and CORS headers are unaffected.
+    # Bearer clients (iOS, Android, MCP) send no cookie and are never checked.
+    # The OAuth provider callbacks (Apple's form_post comes from
+    # appleid.apple.com) are exempt.
+    app.add_middleware(
+        OriginCheckMiddleware,
+        report_only=True,
+        exempt_paths=("/auth/callback",),
+    )
+
     if is_dev_mode():
         app.add_middleware(
             CORSMiddleware,
@@ -652,6 +678,7 @@ def create_app() -> FastAPI:
             # ``oauth_next`` session key, so any provider the user picks resumes
             # the flow — no ``?next=`` propagation needed here.
             login_path="/login.html",
+            trusted_redirect_hosts=OAUTH_TRUSTED_REDIRECT_HOSTS,
             scopes={
                 "flights:read": [
                     "View your flight list",

@@ -25,7 +25,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
-from flyfun_common.db import current_user_id, get_db
+from flyfun_common.db import get_db
+from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import (
     ApiTokenRow,
     CostLedgerRow,
@@ -152,7 +153,7 @@ def _row_to_dict(row: Any) -> dict[str, Any]:
 
 @router.get("/export")
 def export_account_data(
-    user_id: str = Depends(current_user_id),
+    user_id: str = Depends(require_first_party_session),
     db: Session = Depends(get_db, scope="function"),
 ):
     """Return all personal data held for the authenticated user as JSON.

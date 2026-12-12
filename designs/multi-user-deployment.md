@@ -125,6 +125,19 @@ Google Sign-In and Sign in with Apple via `authlib`. JWT (HS256, 7-day expiry) i
 
 Admin identity: `ADMIN_EMAILS` env var (comma-separated). Dev user is always admin. Custom `/auth/me` adds `is_admin` and `setup_completed` fields.
 
+### Signed-in session only
+
+Some routes accept the web cookie or the apps' Bearer session JWT, never an `ff_` API token (manual, agent or a connected app's OAuth token, whatever its scope): flyfun-common's `require_first_party_session` (403 for a token). Weather uses it for:
+- **Admin**: `api/admin.py:admin_user_id(request, db)` is the plain check (session, then `ADMIN_EMAILS`); `require_admin` is its thin `Depends` wrapper for routes, and `is_admin_request(request, db)` its boolean form for the direct callers (force refresh and the rate-limit bypass in `packs._can_force_refresh`, past-dated flights in `flights._is_admin_or_dev`, Met Office charts in `_chart_serving`). So an admin's own token, or their Claude connector, gets ordinary-user treatment. Every `/api/admin/*` route resolves `require_admin` except the signed one-click approval link and the node usage upload (`usage:ingest` service token); `tests/test_session_only_routes.py` checks this over the route table.
+- **API tokens**: `POST /api/tokens` and `DELETE /api/tokens/{id}` (listing accepts any credential).
+- **Account**: `GET /api/account/export`, `DELETE /api/user/preferences/autorouter`; flyfun-common applies it to account deletion, `/auth/logout-all`, the OAuth consent screen and Autorouter link/unlink.
+
+The iOS and Android apps authenticate with a session JWT, so these routes work from them; the MCP server only calls flight, briefing and map routes.
+
+### Cross-origin check (report only)
+
+`OriginCheckMiddleware` (flyfun-common) is mounted with `report_only=True`: a cookie-authenticated POST/PUT/PATCH/DELETE whose `Origin` (or `Referer`) is neither the request's host nor `PUBLIC_BASE_URL`/`ALLOWED_ORIGINS` is logged as `Would refuse cross-origin ...` and goes through. Requests without the cookie (iOS, Android, MCP, webhooks) are never checked; `/auth/callback/*` (Apple's form_post) is exempt. Enforcement is a later change, once the logs show no legitimate caller would be refused.
+
 ### Magic-link (email) flow
 
 A third sign-in path alongside Google/Apple, for users who don't want to link their flying activity to either SSO. Mints the *same* `flyfun_auth` JWT — the only difference is identification. Implementation lives in `flyfun_common.auth.magic_link`; weather wires the email callback at `api/app.py:create_app`.
@@ -159,11 +172,15 @@ New accounts (never sign-ins to an existing one) go through `flyfun_common.auth.
 
 ### API Token Authentication (bot/agent users)
 
-**Token format**: `ff_` prefix + 48 random characters (legacy `wb_` prefix still accepted). SHA-256 hashed before storage.
+**Token format**: `ff_` prefix + random characters (legacy `wb_` prefix still accepted). SHA-256 hashed before storage.
 
 **Auth flow**: `Authorization: Bearer ff_...` header → hash lookup → user resolution. Falls through to JWT cookie if no Bearer token.
 
-**Admin endpoints**: `POST /api/admin/agents` (create agent + token), `POST /api/admin/agents/{user_id}/tokens` (add token), `DELETE .../tokens/{token_id}` (revoke). Because the fallback is in `current_user_id()`, admin endpoints accept both browser cookies and Bearer tokens with no per-route work.
+**User tokens** (`api/tokens.py`, Settings → MCP Access): created through `flyfun_common.tokens.issue_api_token` with a 365-day expiry, at most 5 live tokens (409) and 10 created per 24 h, revoked ones included (429); the web shows both messages as-is. Tokens created before expiry existed keep `expires_at = NULL` (never expire). The list includes connected apps' OAuth tokens (`connected_app: true`, shown with **Disconnect**); deleting one calls `revoke_oauth_grant`, which revokes all of that client's access and refresh tokens for the user, and deleting a manual token calls `revoke_api_token` (which also revokes a paired refresh token). "Log out everywhere" (`/auth/logout-all`, flyfun-common) also disconnects every connected app and revokes the user's `ff_` tokens.
+
+**Admin endpoints**: `POST /api/admin/agents` (create agent + token), `POST /api/admin/agents/{user_id}/tokens` (add token), `DELETE .../tokens/{token_id}` (revoke, via `revoke_api_token`), `DELETE /api/admin/agents/{user_id}` (`revoke_user_credentials`). Agent tokens are service tokens and do not expire. Admin needs a signed-in session (see above): agent tokens themselves can never reach admin routes.
+
+**Consent page**: `create_oauth_router(trusted_redirect_hosts=OAUTH_TRUSTED_REDIRECT_HOSTS)` in `api/app.py` names the known connectors' redirect hosts (Claude, ChatGPT, Google). The consent screen always shows where approving redirects to, and labels a client whose redirect host is not in that list (or a subdomain of one) as unverified. Never add a domain that hosts user content (e.g. bare `googleusercontent.com`).
 
 ### Account Deletion
 
@@ -329,6 +346,8 @@ Config and secrets are split: plain settings in `.env`, secrets (anything that w
 | `AUTOROUTER_PASSWORD` | For GRAMET | — | Fallback; per-user creds preferred |
 | `CREDENTIAL_ENCRYPTION_KEY` | Prod only | derived from JWT_SECRET in dev | Fernet key |
 | `ADMIN_EMAILS` | Prod only | — | Comma-separated admin emails |
+| `PUBLIC_BASE_URL` | Prod only | — | `https://weather.flyfun.aero`. flyfun-common builds emailed sign-in links and OAuth redirect URIs from it; email sign-in answers 503 in production without it |
+| `ALLOWED_ORIGINS` | No | — | Extra origins (comma-separated) allowed to send cookie-authenticated unsafe requests; the Origin check only logs for now |
 | `FLYFUN_SIGNUP_ALLOWED_DOMAINS` | No | — | Comma-separated email domains exempt from the per-domain signup limits (clubs, companies; subdomains included). `FLYFUN_SIGNUP_ALLOWED_DOMAINS_FILE` = same, one per line in a file |
 | `RESEND_API_KEY` | No | — | Resend email API key (falls back to SMTP if absent) |
 | `RESEND_FROM` | No | — | Resend sender address |

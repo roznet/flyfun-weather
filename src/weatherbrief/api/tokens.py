@@ -1,7 +1,15 @@
 """User-facing API token management.
 
-Authenticated users can create, list, and revoke their own API tokens.
-Tokens are used for MCP server authentication and other programmatic access.
+Signed-in users can create, list, and revoke their own API tokens. Tokens are
+used for MCP server authentication and other programmatic access.
+
+Creating and revoking need a signed-in session (web cookie or the apps'
+session JWT, ``require_first_party_session``): an ``ff_`` token cannot mint or
+revoke tokens. Creation goes through ``flyfun_common.tokens.issue_api_token``
+(365-day expiry, at most ``MAX_TOKENS_PER_USER`` live tokens: 409, at most
+``MAX_TOKENS_PER_DAY`` created per 24 h: 429). Revoking an OAuth-issued token
+(a connected app such as Claude) disconnects that app: every access and
+refresh token it holds for the user is revoked.
 """
 
 from __future__ import annotations
@@ -14,15 +22,23 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from flyfun_common.admin import generate_api_token, hash_token
 from flyfun_common.db import current_user_id, get_db
+from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import ApiTokenRow
+from flyfun_common.tokens import (
+    DEFAULT_API_TOKEN_TTL,
+    issue_api_token,
+    revoke_api_token,
+    revoke_oauth_grant,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/tokens", tags=["tokens"])
 
 MAX_TOKENS_PER_USER = 5
+MAX_TOKENS_PER_DAY = 10
+TOKEN_TTL = DEFAULT_API_TOKEN_TTL  # 365 days
 
 
 MAX_TOKEN_NAME_LENGTH = 100
@@ -54,6 +70,7 @@ class TokenResponse(BaseModel):
     name: str
     token: str
     created_at: str
+    expires_at: str | None = None
 
 
 class TokenListItem(BaseModel):
@@ -62,46 +79,44 @@ class TokenListItem(BaseModel):
     name: str
     created_at: str
     last_used_at: str | None = None
+    # None: never expires (tokens created before expiry was introduced).
+    expires_at: str | None = None
+    # True for a token issued to a connected app (OAuth), e.g. Claude.
+    connected_app: bool = False
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
 
 
 @router.post("", response_model=TokenResponse, status_code=201)
 def create_token(
     body: CreateTokenRequest,
-    user_id: str = Depends(current_user_id),
+    user_id: str = Depends(require_first_party_session),
     db: Session = Depends(get_db, scope="function"),
 ):
     """Create a new API token for the current user.
 
     The plaintext token is returned exactly once — it cannot be retrieved later.
     """
-    # Enforce per-user limit
-    active_count = (
-        db.query(ApiTokenRow)
-        .filter(ApiTokenRow.user_id == user_id, ApiTokenRow.revoked == False)  # noqa: E712
-        .count()
+    row, plaintext = issue_api_token(
+        db,
+        user_id,
+        body.name,
+        expires_in=TOKEN_TTL,
+        max_active=MAX_TOKENS_PER_USER,
+        max_per_day=MAX_TOKENS_PER_DAY,
     )
-    if active_count >= MAX_TOKENS_PER_USER:
-        raise HTTPException(
-            status_code=409,
-            detail=f"You already have {active_count} active tokens (limit {MAX_TOKENS_PER_USER}). Revoke one first.",
-        )
-
-    plaintext = generate_api_token()
-    token_row = ApiTokenRow(
-        user_id=user_id,
-        token_hash=hash_token(plaintext),
-        name=body.name,
-    )
-    db.add(token_row)
-    db.flush()
-
-    logger.info("User %s created API token id=%d name=%r", user_id, token_row.id, body.name)
-
     return TokenResponse(
-        id=token_row.id,
-        name=token_row.name,
+        id=row.id,
+        name=row.name,
         token=plaintext,
-        created_at=token_row.created_at.isoformat(),
+        created_at=_iso(row.created_at),
+        expires_at=_iso(row.expires_at),
     )
 
 
@@ -121,8 +136,10 @@ def list_tokens(
         TokenListItem(
             id=row.id,
             name=row.name,
-            created_at=row.created_at.isoformat(),
-            last_used_at=row.last_used_at.isoformat() if row.last_used_at else None,
+            created_at=_iso(row.created_at),
+            last_used_at=_iso(row.last_used_at),
+            expires_at=_iso(row.expires_at),
+            connected_app=row.oauth_client_id is not None,
         )
         for row in rows
     ]
@@ -131,10 +148,15 @@ def list_tokens(
 @router.delete("/{token_id}", status_code=204)
 def revoke_token(
     token_id: int,
-    user_id: str = Depends(current_user_id),
+    user_id: str = Depends(require_first_party_session),
     db: Session = Depends(get_db, scope="function"),
 ):
-    """Revoke one of the current user's tokens."""
+    """Revoke one of the current user's tokens.
+
+    A connected app's token disconnects the app: all its access and refresh
+    tokens for this user go, so it cannot mint a new one. Any other token is
+    revoked on its own.
+    """
     token_row = (
         db.query(ApiTokenRow)
         .filter(
@@ -147,7 +169,12 @@ def revoke_token(
     if not token_row:
         raise HTTPException(status_code=404, detail="Token not found or already revoked")
 
-    token_row.revoked = True
-    db.flush()
-
-    logger.info("User %s revoked API token id=%d", user_id, token_id)
+    if token_row.oauth_client_id:
+        revoke_oauth_grant(db, user_id, token_row.oauth_client_id)
+        logger.info(
+            "User %s disconnected OAuth client %s (token id=%d)",
+            user_id, token_row.oauth_client_id, token_id,
+        )
+    else:
+        revoke_api_token(db, token_row)
+        logger.info("User %s revoked API token id=%d", user_id, token_id)

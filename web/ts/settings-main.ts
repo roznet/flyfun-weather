@@ -56,6 +56,7 @@ import {
   fetchTokens,
   createToken,
   revokeToken,
+  tokenExpiryLabel,
   type TokenListItem,
 } from './adapters/tokens-adapter';
 import { initTheme } from './theme';
@@ -2294,7 +2295,8 @@ function initTokenSection(): void {
 
       refreshTokenList();
     } catch (err) {
-      showStatus(`${err}`, true);
+      // 409 (too many live tokens) and 429 (daily limit) carry a sentence.
+      showStatus(err instanceof Error ? err.message : `${err}`, true);
     }
   });
 
@@ -2321,6 +2323,7 @@ async function refreshTokenList(): Promise<void> {
     const created = new Date(tok.created_at).toLocaleDateString(locale, {
       day: 'numeric', month: 'short', year: 'numeric',
     });
+    const expires = tokenExpiryLabel(tok.expires_at, locale);
     const lastUsed = tok.last_used_at
       ? new Date(tok.last_used_at).toLocaleDateString(locale, {
           day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -2330,13 +2333,14 @@ async function refreshTokenList(): Promise<void> {
       <td>${escapeHtml(tok.name)}</td>
       <td class="muted">${created}</td>
       <td class="muted">${lastUsed}</td>
-      <td><button type="button" class="btn btn-danger btn-sm tok-revoke-btn" data-id="${tok.id}" data-name="${escapeHtml(tok.name)}">Revoke</button></td>
+      <td class="muted">${expires}</td>
+      <td><button type="button" class="btn btn-danger btn-sm tok-revoke-btn" data-id="${tok.id}" data-name="${escapeHtml(tok.name)}" data-app="${tok.connected_app ? '1' : ''}">${tok.connected_app ? 'Disconnect' : 'Revoke'}</button></td>
     </tr>`;
   }).join('');
 
   container.innerHTML = `
     <table class="token-table">
-      <thead><tr><th>Name</th><th>Created</th><th>Last Used</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Created</th><th>Last Used</th><th>Expires</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 
@@ -2344,16 +2348,20 @@ async function refreshTokenList(): Promise<void> {
     btn.addEventListener('click', async () => {
       const id = Number(btn.dataset.id);
       const name = btn.dataset.name || 'this token';
-      if (!await confirmDialog(`Revoke "${name}"? Any MCP client using it will stop working.`, { danger: true })) return;
+      const isApp = btn.dataset.app === '1';
+      const question = isApp
+        ? `Disconnect "${name}"? It will need to be connected again to reach your briefings.`
+        : `Revoke "${name}"? Any MCP client using it will stop working.`;
+      if (!await confirmDialog(question, { danger: true })) return;
       try {
         await revokeToken(id);
         refreshTokenList();
         // Hide the reveal box if visible (in case they just created and are revoking)
         const revealEl = document.getElementById('mcp-token-reveal');
         if (revealEl) revealEl.style.display = 'none';
-        showStatus('Token revoked');
+        showStatus(isApp ? 'App disconnected' : 'Token revoked');
       } catch (err) {
-        showStatus(`${err}`, true);
+        showStatus(err instanceof Error ? err.message : `${err}`, true);
       }
     });
   }

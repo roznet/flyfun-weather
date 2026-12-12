@@ -4,7 +4,9 @@ The flow itself lives in flyfun-common; these check it is wired up here the
 way both clients rely on: the iOS app's ticket → autorouter.aero → back to
 ``flyfunweather://``, and the web picker's ``next`` → back to the flights page.
 Runs with production settings, so the session cookie is the real https-only
-one the OAuth state rides on.
+one the OAuth state rides on. The user signs in with a real session cookie:
+linking and unlinking need a signed-in session, which an overridden
+``current_user_id`` would not exercise.
 """
 
 from __future__ import annotations
@@ -15,9 +17,16 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from sqlalchemy.orm import sessionmaker
+
 from flyfun_common import autorouter as autorouter_module
-from flyfun_common.db import DEV_USER_ID, current_user_id, optional_user_id
+from flyfun_common.auth import COOKIE_NAME, create_token
+from flyfun_common.db import get_db
+from flyfun_common.db.models import UserRow
 from weatherbrief.api.app import create_app
+
+TEST_SECRET = "test-secret-long-enough-for-hs256-signing"
+USER_ID = "pilot-autorouter-001"
 
 
 @pytest.fixture
@@ -53,18 +62,45 @@ def linked(monkeypatch):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    from conftest import make_app_engine
+
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("JWT_SECRET", "test-secret-long-enough-for-hs256-signing")
+    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
     monkeypatch.setenv("AUTOROUTER_CLIENT_ID", "flyfun_weather")
     monkeypatch.setenv("AUTOROUTER_CLIENT_SECRET", "secret")
     # The app-path link code encrypts the token, which production requires a
     # real key for; set one here rather than relying on a developer's .env.
     monkeypatch.setenv("CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+
+    engine = make_app_engine()
+    TestSession = sessionmaker(bind=engine)
+    with TestSession() as session:
+        session.add(UserRow(
+            id=USER_ID, provider="google", provider_sub="goog-ar",
+            email="pilot@example.com", display_name="Pilot", approved=True,
+        ))
+        session.commit()
+
+    def _override_get_db():
+        session = TestSession()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
     app = create_app()
-    app.dependency_overrides[current_user_id] = lambda: DEV_USER_ID
-    app.dependency_overrides[optional_user_id] = lambda: DEV_USER_ID
-    return TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    app.dependency_overrides[get_db] = _override_get_db
+    test_client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    test_client.cookies.set(
+        COOKIE_NAME, create_token(USER_ID, "pilot@example.com", "Pilot", TEST_SECRET)
+    )
+    yield test_client
+    engine.dispose()
 
 
 def _authorize_state(resp) -> str:
@@ -96,7 +132,7 @@ def test_ios_app_links_and_returns_to_the_app(client, linked):
     code = parse_qs(urlsplit(location).query)["code"][0]
     resp = client.post("/autorouter/link-complete", json={"code": code})
     assert resp.status_code == 200, resp.text
-    assert linked["user_id"] == DEV_USER_ID
+    assert linked["user_id"] == USER_ID
     assert linked["token"] == "ar-token"
 
 
@@ -119,4 +155,4 @@ def test_web_picker_links_and_returns_to_the_flights_page(client, linked):
 
     assert resp.status_code == 302
     assert resp.headers["location"] == "/?autorouter=linked"
-    assert linked["user_id"] == DEV_USER_ID
+    assert linked["user_id"] == USER_ID
