@@ -160,9 +160,11 @@ Choices:
   mid-dark, sea slate `#34505f`, land sage `#5f6b52` → tan → rock grey with model
   height, the pressure-only frame darker; isobars, coasts and borders light.
   Fronts red / blue `#4d8bff` / purple with a pale inverted-hull outline. Convective
-  columns are solid shaded meshes (column, anvil downwind, ground ring), yellow →
-  amber → orange by top (FL250 / FL350 bands, `TOWER_BANDS`), so they read as
-  neither cloud nor front. Wind is one mint/teal family at every level. Airports
+  columns are stylised cumulonimbus: one continuous mesh of noise-bumped
+  ellipsoid billows (flat bases, cauliflower lumps on the upper half), shaded by a
+  fixed light in vertex colours, grey dark at the base to lit at the top, a flatter
+  anvil downwind plus overshooting dome, soft grey puffs on the silhouette and a
+  ground shadow; solid grey so they never read as the translucent white puffs. Wind is one mint/teal family at every level. Airports
   carry a pale ring.
 - **Stamp**: one always-visible line (run, valid time, and any note that changes
   the meaning: other run drawn, fronts or wide frame missing); counts, airports and
