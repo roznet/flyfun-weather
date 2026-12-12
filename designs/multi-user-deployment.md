@@ -25,7 +25,8 @@ mcp.flyfun.aero     (Caddy) → localhost:8021 → weatherbrief-mcp  (same image
 ```
 
 Port 8020 chosen to avoid conflicts with existing services (8000=maps, 8010=boarding). Both
-services build from the same image and `.env`; `mcp-server` starts only once the app's healthcheck
+services build from the same image; only the app reads `.env`/`.env.secrets`. `mcp-server` gets
+its four variables from `environment:` in the compose file (no `env_file`, so no secrets) and starts only once the app's healthcheck
 passes. The app container has a **6G memory limit** (raised 3G→4G→6G for GRIB-decode headroom — the
 rationale is in `docker-compose.yml` comments, don't lower it) and logs to **journald** so logs
 survive a `--build` rebuild.

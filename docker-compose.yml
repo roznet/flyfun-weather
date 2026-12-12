@@ -109,12 +109,8 @@ services:
         tag: weatherbrief-mcp
     ports:
       - "127.0.0.1:8021:8021"
-    env_file:
-      - .env
-      # secrets split out of .env (sops-managed on the host). Optional until prod
-      # has been switched to the split files; then make it required.
-      - path: .env.secrets
-        required: false
+    # No env_file: the MCP server is a thin HTTP client of the app and reads
+    # only the variables below (plus optional MCP_BASE_URL). Keep secrets out.
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
       WEATHERBRIEF_API_URL: http://weatherbrief:8020
