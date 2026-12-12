@@ -65,14 +65,6 @@ export function runDetailsHtml(i: StampInfo): string {
   return `<ul>${rows.map((r) => `<li>${r}</li>`).join('')}</ul>`;
 }
 
-/** Convective column colour by top height (FL lower bound). Pure data, shared
- *  with the three.js layer. */
-export const TOWER_BANDS: ReadonlyArray<{ minFl: number; colour: number; css: string }> = [
-  { minFl: 0, colour: 0xffd23f, css: '#ffd23f' },
-  { minFl: 250, colour: 0xffa630, css: '#ffa630' },
-  { minFl: 350, colour: 0xff6b1a, css: '#ff6b1a' },
-];
-
 const sw = (c: string): string => `<span class="a3d-sw" style="background:${c}"></span>`;
 
 /** One line per mark, stating its rule. `rules` comes from the step header. */
@@ -85,7 +77,7 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
 <li><b>Isobars</b> (light lines): ECMWF <code>msl</code> every 4 hPa. <b>H / L:</b> extremum of smoothed <code>msl</code> closed by a 250 km ring (≥ 1 hPa) or a 450 km ring (≥ 2 hPa); on the frame edge it says "centre outside".</li>
 <li>${sw('#4d8bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ECMWF at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band: joined where the next level's line of the same type lies within 300 km; gaps left open. Symbols only where the matched upper line gives the cold side.</li>
 <li><b>Cloud puff:</b> ECMWF cloud fraction <code>cc</code> ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at the level's height; opacity from <code>cc</code>. "Show cells" draws the raw boxes.</li>
-<li>${TOWER_BANDS.map((b) => sw(b.css)).join('')}<b>Convection column:</b> solid column with a ring on the ground, yellow for tops below FL${TOWER_BANDS[1].minFl}, amber to FL${TOWER_BANDS[2].minFl}, orange above; cells where convective rain exceeds the briefing's firing rate (0.1 mm/h), grouped; drawn only when the highest top (<code>hcct</code>) reaches FL${Math.round(minTop / 100)}; base <code>cbh</code>, anvil downwind at 300 hPa. Means "deep convection signalled", not a storm cell.</li>
+<li>${sw('#474d54')}${sw('#c3c8cc')}<b>Convection column (CB):</b> a stylised cumulonimbus, solid grey (dark base, lit top) from cloud base to top with the anvil spread downwind at 300 hPa and its shadow on the ground; the label gives the top. Drawn for cells where convective rain exceeds the briefing's firing rate (0.1 mm/h), grouped; drawn only when the highest top (<code>hcct</code>) reaches FL${Math.round(minTop / 100)}; base <code>cbh</code>, anvil downwind at 300 hPa. Means "deep convection signalled", not a storm cell.</li>
 <li><b>Wind:</b> particles moved by ECMWF <code>u</code>/<code>v</code> at the chosen level, drawn at its height; speed scaled for display.</li>
 <li>${sw('#4fb3e8')}<b>0 °C level</b> <code>deg0l</code>, ${sw('#9a7cf0')}<b>−10 °C level</b> <code>degm10l</code>, both in metres above the sea, on the model's ground.</li>
 <li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>

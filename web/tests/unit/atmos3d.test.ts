@@ -12,7 +12,7 @@ import {
   StepData, bilinear, cellInside, contourSegments, latOf, lonOf, longestFrontNear, lowestLow, px, pz,
   type Grid,
 } from '../../ts/visualization/atmos3d/step-data';
-import { TOWER_BANDS, legendHtml, runDetailsHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
+import { legendHtml, runDetailsHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
 import type { DayAvailability, ForecastMapResponse } from '../../ts/adapters/maps-adapter';
 
 const fixture = (name: string): Buffer => readFileSync(new URL(`../fixtures/atmos3d/${name}`, import.meta.url));
@@ -257,6 +257,6 @@ describe('stamp and legend', () => {
     expect(l).toContain('≥ 70 %');
     expect(l).toContain('FL180');
     expect(l).toContain('Fronts (experimental)');
-    for (const b of TOWER_BANDS) expect(l).toContain(b.css);
+    expect(l).toContain('cumulonimbus');
   });
 });
