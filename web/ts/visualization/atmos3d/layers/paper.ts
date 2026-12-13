@@ -39,7 +39,11 @@ export function buildPaper(ctx: BuildCtx, basemap: Basemap | null): THREE.Group 
       ? mix(PAPER.wideSea, PAPER.wideLand, landAt(land, WG.lat0 + i * WG.dlat, WG.lon0 + j * WG.dlon))
       : PAPER.unknown));
     hillshade(wg);
-    g.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    // Always behind the Europe ground: flattened on the 2D → 3D handover the
+    // two sit at the same height and would z-fight into streaks (#1080).
+    g.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({
+      vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4,
+    })));
   }
   // Graticule every 5° on the wide frame.
   const wf = S.wideG;

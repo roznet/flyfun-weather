@@ -5,7 +5,8 @@
  * (first model with data, newest init, 850 hPa or the first level, hour
  * clamped to the run), keeping the other params. Empty `syn.init` = newest.
  *
- * `syn.base` links the map and the "Model relief" basemap (#1080) only:
+ * `syn.base` links the map and the "Model relief" basemap (#1080, the
+ * default, so a plain link opens on it) only:
  * chart sources (DWD / Met Office) depend on the viewer's access, so a chart
  * is written as the map. `syn.view` records the view on the map or relief
  * (both geographic, with zoom levels that match at 47°N), not on a chart.
@@ -44,7 +45,7 @@ export const SYNOPTIC_URL_SCHEMA = {
   'syn.fronts':  { default: 'default', values: SYNOPTIC_FRONT_GATES },
   'syn.view':    mapViewField(),
   'syn.mode':    { default: '2d' as SynopticMode, values: ['2d', '3d'] as readonly SynopticMode[] },
-  'syn.base':    { default: 'osm' as SynopticBase, values: ['osm', 'relief'] as readonly SynopticBase[] },
+  'syn.base':    { default: 'relief' as SynopticBase, values: ['osm', 'relief'] as readonly SynopticBase[] },
   'syn.l3d':     { default: '' },
   'syn.wind3d':  { default: DEFAULT_WIND, values: WIND_CHOICES },
   'syn.cloud3d': { default: DEFAULT_CLOUD_MIN, values: CLOUD_CHOICES },

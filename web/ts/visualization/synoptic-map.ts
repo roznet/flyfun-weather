@@ -26,11 +26,11 @@ import type { HewsonAllMetricsSlice, HewsonFront, HewsonSlice } from '../adapter
 import { COLORMAPS, gradientCss, type HewsonMetric } from './hewson-colormaps';
 import { HewsonGridLayer } from './hewson-grid-layer';
 import type { ChartProjection } from './chart-projection';
-import { bindMapView, DEFAULT_MAP_VIEW, parseMapView, type MapViewBinding } from '../utils/map-view';
+import { bindMapView, DEFAULT_MAP_VIEW, formatMapView, parseMapView, type MapViewBinding } from '../utils/map-view';
 import { SYNOPTIC_URL_SCHEMA } from './synoptic-url';
 import {
   RELIEF_BG, RELIEF_FRONT_COLOURS, RELIEF_FRONT_HALO, RELIEF_MAX_ZOOM, RELIEF_MIN_ZOOM,
-  graticuleLatLngs, lineLatLngs, makeReliefCrs, reliefPxPerKm, reliefZoomForWidth,
+  WIDE_FRAME, frameBounds, graticuleLatLngs, lineLatLngs, makeReliefCrs, reliefPxPerKm, reliefZoomForWidth,
 } from './relief-basemap';
 import {
   BORDER_HEX, BORDER_OPACITY, COAST_HEX, COAST_OPACITY, GRATICULE_HEX, GRATICULE_OPACITY, type Basemap,
@@ -63,6 +63,14 @@ export interface ReliefBasemapSpec {
   /** Coast and border lines; null draws the ground only. */
   lines: Basemap | null;
   attributionHtml: string;
+}
+
+/** Where the 3D canvas sits relative to the 2D map on the page: its centre
+ *  minus the map's centre, and its width, screen px. */
+export interface ScreenOffset {
+  dx: number;
+  dy: number;
+  width: number;
 }
 
 /** The view handed to / from the 3D scene: centre and visible width. */
@@ -136,7 +144,11 @@ export class SynopticMap {
     this.container = container;
   }
 
-  init(): void {
+  /** `relief`: open straight on the "Model relief" basemap (the default,
+   *  #1080), at `view`, on its dark ground while the ground image and lines
+   *  load; `setBasemap('relief', …)` then draws them. No tile map is built
+   *  first, so the old map never flashes and no tiles are fetched. */
+  init(initial?: { relief: true; view: string }): void {
     if (this.map) return;
     if (!this.hoverEl) {
       this.hoverEl = document.createElement('div');
@@ -145,7 +157,24 @@ export class SynopticMap {
       this.container.appendChild(this.hoverEl);
     }
     this.wireThemeOnce();
-    this.buildMap(null);
+    if (initial) {
+      this.mode = 'relief';
+      this.reliefSpec = { groundUrl: '', bounds: frameBounds(WIDE_FRAME), lines: null, attributionHtml: '' };
+    }
+    this.buildMap(null, initial?.view || undefined);
+  }
+
+  /** Relief mode with its ground drawn (not the placeholder `init` opens on). */
+  get reliefGroundShown(): boolean {
+    return this.mode === 'relief' && !!this.reliefSpec?.groundUrl;
+  }
+
+  /** The exact current view as a `syn.view` value ('' without a map), to
+   *  rebuild the map without moving it. */
+  exactView(): string {
+    if (!this.map) return '';
+    const c = this.map.getCenter();
+    return formatMapView({ lat: c.lat, lon: c.lng, zoom: this.map.getZoom() });
   }
 
   invalidateSize(): void {
@@ -174,22 +203,34 @@ export class SynopticMap {
   }
 
   /** Centre and visible width (km) in relief mode, for the 3D scene to open
-   *  on; null in any other mode or before the map has a size. */
-  reliefView(): GeoView | null {
+   *  on; null in any other mode or before the map has a size.
+   *
+   *  `target`: where the 3D canvas sits on the page relative to this map
+   *  (centre offset and width, screen px). The 3D box need not sit where the
+   *  map did (the 2D-only controls above it wrap onto more rows), so the view
+   *  is the area under the 3D canvas: each place stays where it was on screen
+   *  and only the frame edges move. */
+  reliefView(target?: ScreenOffset): GeoView | null {
     if (this.mode !== 'relief' || !this.map) return null;
-    const w = this.map.getSize().x;
-    if (!(w > 0)) return null;
-    const c = this.map.getCenter();
-    return { lat: c.lat, lon: c.lng, widthKm: w / reliefPxPerKm(this.map.getZoom()) };
+    const size = this.map.getSize();
+    if (!(size.x > 0)) return null;
+    const t = target ?? { dx: 0, dy: 0, width: size.x };
+    const c = this.map.containerPointToLatLng([size.x / 2 + t.dx, size.y / 2 + t.dy]);
+    return { lat: c.lat, lon: c.lng, widthKm: t.width / reliefPxPerKm(this.map.getZoom()) };
   }
 
-  /** Show about the area the 3D camera showed (relief mode only). */
-  setReliefView(v: GeoView): void {
+  /** Show about the area the 3D camera showed (relief mode only). `target`:
+   *  where the 3D canvas sat relative to this map, as for `reliefView`, so the
+   *  3D centre lands on the same screen spot. */
+  setReliefView(v: GeoView, target?: ScreenOffset): void {
     if (this.mode !== 'relief' || !this.map) return;
     const w = this.map.getSize().x;
     if (!(w > 0) || !(v.widthKm > 0)) return;
-    const z = Math.round(reliefZoomForWidth(w, v.widthKm));
-    this.map.setView([v.lat, v.lon], Math.min(RELIEF_MAX_ZOOM, Math.max(RELIEF_MIN_ZOOM, z)), { animate: false });
+    const z = Math.min(RELIEF_MAX_ZOOM, Math.max(RELIEF_MIN_ZOOM,
+      Math.round(reliefZoomForWidth(target?.width ?? w, v.widthKm))));
+    // The map centre is the point (dx, dy) away from the 3D centre on screen.
+    const p = this.map.project([v.lat, v.lon], z).subtract([target?.dx ?? 0, target?.dy ?? 0]);
+    this.map.setView(this.map.unproject(p, z), z, { animate: false });
   }
 
   private attachViewBinding(initial: string): void {
@@ -387,8 +428,11 @@ export class SynopticMap {
     const linePane = this.map.createPane('reliefLinePane');
     linePane.style.zIndex = '300';
     linePane.style.pointerEvents = 'none';
-    this.map.attributionControl.addAttribution(spec.attributionHtml);
-    this.reliefGround = L.imageOverlay(spec.groundUrl, bounds, { pane: 'reliefGroundPane' }).addTo(this.map);
+    // The placeholder `init` opens on has no ground and no attribution yet.
+    if (spec.attributionHtml) this.map.attributionControl.addAttribution(spec.attributionHtml);
+    if (spec.groundUrl) {
+      this.reliefGround = L.imageOverlay(spec.groundUrl, bounds, { pane: 'reliefGroundPane' }).addTo(this.map);
+    }
     const renderer = L.canvas({ pane: 'reliefLinePane', padding: 0.2 });
     const line = (lls: [number, number][][], hex: number, opacity: number, weight: number): void => {
       L.polyline(lls, {

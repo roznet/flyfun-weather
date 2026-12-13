@@ -60,11 +60,14 @@ async function mockApis(page: Page): Promise<{ steps: string[]; chunk: string[] 
 const param = (url: string, key: string): string | null => new URL(url).searchParams.get(key);
 
 test.describe('Synoptic 3D view', () => {
-  test('2D users never load the 3D chunk', async ({ page }) => {
+  // On the relief (the default) the 3D chunk is warmed when idle, so the
+  // switch has no pause (#1080); on the tile map it is never loaded.
+  test('2D users on the tile map never load the 3D chunk', async ({ page }) => {
     const seen = await mockApis(page);
-    await page.goto('/maps.html?tab=synoptic');
+    await page.goto('/maps.html?tab=synoptic&syn.base=osm');
     await expect(page.locator('#syn-model-picker button[data-model="ecmwf"]')).toBeVisible();
     await expect(page.locator('#syn-metric-picker')).toBeVisible();
+    await page.waitForTimeout(2000); // past the idle warm-up's fallback delay
     expect(seen.chunk).toEqual([]);
   });
 
@@ -128,13 +131,12 @@ test.describe('Synoptic 3D view', () => {
 
   test('model relief basemap: linked, warms 3D when idle, and hands its view to 3D and back (#1080)', async ({ page }) => {
     const seen = await mockApis(page);
+    // Relief is the default: a plain link opens on it, and the URL leaves it out.
     await page.goto('/maps.html?tab=synoptic&syn.hour=12');
-    const relief = page.locator('#syn-basemap-picker button[data-base="relief"]');
-    await expect(relief).toBeVisible();
-    await relief.click();
+    await expect(page.locator('#syn-basemap-picker button[data-base="relief"]')).toHaveClass(/active/);
     await expect(page.locator('#syn-basemap-info')).toContainText('model relief');
     await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
-    await expect.poll(() => param(page.url(), 'syn.base')).toBe('relief');
+    expect(param(page.url(), 'syn.base')).toBeNull();
     // Idle warm-up: the chunk and the step the switch will draw, before any switch.
     await expect.poll(() => seen.chunk.length).toBe(1);
     await expect.poll(() => seen.steps).toContain('12');
@@ -151,17 +153,43 @@ test.describe('Synoptic 3D view', () => {
 
     await page.locator('#syn-mode-picker button[data-mode="2d"]').click();
     await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
-    expect(param(page.url(), 'syn.base')).toBe('relief');
+    expect(param(page.url(), 'syn.base')).toBeNull();
   });
 
-  test('a link that names the relief basemap opens on it, at the linked view', async ({ page }) => {
+  test('the Synoptic tab opens on the relief, never via the tile map', async ({ page }) => {
     await mockApis(page);
-    await page.goto('/maps.html?tab=synoptic&syn.base=relief&syn.view=55.00,0.00,5');
+    // Any tile image ever added to the Synoptic map, even one torn down since
+    // (the Forecast tab's own map is built on load whatever the tab).
+    await page.addInitScript(() => {
+      const w = window as Window & { synTiles?: number };
+      w.synTiles = 0;
+      new MutationObserver((ms) => {
+        for (const m of ms) {
+          for (const n of m.addedNodes) {
+            if (n instanceof HTMLElement && n.closest('#map-container-synoptic')
+              && (n.matches('img.leaflet-tile') || n.querySelector('img.leaflet-tile'))) w.synTiles! += 1;
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/maps.html?tab=synoptic');
+    await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
+    await expect(page.locator('#syn-basemap-picker button[data-base="relief"]')).toHaveClass(/active/);
+    expect(await page.evaluate(() => (window as Window & { synTiles?: number }).synTiles)).toBe(0);
+    // The tile map is still one click away, and linked.
+    await page.locator('#syn-basemap-picker button[data-base="osm"]').click();
+    await expect.poll(() => param(page.url(), 'syn.base')).toBe('osm');
+    await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane')).toHaveCount(0);
+  });
+
+  test('a link opens the relief at the linked view', async ({ page }) => {
+    await mockApis(page);
+    await page.goto('/maps.html?tab=synoptic&syn.view=55.00,0.00,5');
     await expect(page.locator('#syn-basemap-picker button[data-base="relief"]')).toHaveClass(/active/);
     await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane img')).toHaveCount(1);
     await expect.poll(() => param(page.url(), 'syn.view')).toBe('55.00,0.00,5');
     await page.locator('#syn-basemap-picker button[data-base="osm"]').click();
-    await expect.poll(() => param(page.url(), 'syn.base')).toBeNull();
+    await expect.poll(() => param(page.url(), 'syn.base')).toBe('osm');
     await expect(page.locator('#map-container-synoptic .leaflet-reliefGround-pane')).toHaveCount(0);
   });
 });

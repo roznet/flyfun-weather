@@ -234,7 +234,7 @@ dangling pointer.
 Two items deferred from the plan, by choice:
 - **URL state `syn.base`** — charts are still not linked (they depend on the
   viewer's access). Since #1080 `syn.base` exists for the map and the "Model
-  relief" basemap only; a chart is written as the map.
+  relief" basemap only (relief is the default); a chart is written as the map.
 - **Gap-based disable of far-out charts** — instead of disabling the toggle
   when the Hewson valid time is beyond a source's horizon, we always render the
   closest chart and surface the gap in the info line (`… 36 h gap from Hewson

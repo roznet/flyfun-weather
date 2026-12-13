@@ -42,9 +42,11 @@ export const reliefZoomForWidth = (widthPx: number, widthKm: number): number =>
   Math.log2(widthPx / widthKm / RELIEF_PX_PER_KM_Z0);
 
 /** Zoom range: the whole wide frame on a small screen, down to one 0.25° cell
- *  (~19 km east-west at 47°N) ≈ 10 px. */
+ *  (~19 km east-west at 47°N) ≈ 20 px. The relief is the Synoptic default, so
+ *  it zooms as far as the 0.25° Hewson grid is worth reading; past that, the
+ *  tile map. */
 export const RELIEF_MIN_ZOOM = 3;
-export const RELIEF_MAX_ZOOM = 6;
+export const RELIEF_MAX_ZOOM = 7;
 
 /** Leaflet CRS for the relief projection. */
 export function makeReliefCrs(L: typeof Leaflet): Leaflet.CRS {
