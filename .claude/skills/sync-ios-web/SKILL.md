@@ -299,6 +299,36 @@ Tests: Android `map/AirportMapsTest.kt` replays trimmed real payloads. Known
 divergences, do not re-flag: Android has no locate-me button and shows the card
 under the map rather than in a sheet.
 
+### 5f. 3D Synoptic scene — a mirrored pure trio (#1072, #1088)
+
+Every mark is server data (`.a3d` steps, manifest, basemap); what is hand-copied
+is the **drawing rules** of `web/ts/visualization/atmos3d/`: the layer list
+(keys, labels, defaults, `syn.l3d` overrides), the wind / cloud / vertical
+choices and the FL labels, the projection and pressure dip
+(`RELIEF_UNITS_PER_HPA` 0.7), the camera (overview, FOV 42, limits, presets),
+the colours (paper ground and land ramp, coast / border / graticule, front
+kinds and halo, flight categories, CB shades by strength, freezing `#4fb3e8`
+and −10 °C `#9a7cf0`, precip types, wind ribbon colours), the thresholds (cover
+bands FEW/SCT 38/BKN 63/OVC 88 with sizes and alphas, puff size 4.2, max 40 000
+puffs, precip ≥ 0.5 mm/h, anvil above 7 600 m, 14 CB labels), the draw orders
+(fronts after puffs: bands 5, halo 6, tube 7), the legend text and the airport
+slot rule (nearest ECMWF map hour within 6 h).
+
+| Platform | Reader + loader | Layer rules | Screen |
+|---|---|---|---|
+| Web | `atmos3d/decode.ts`, `loader.ts`, `state.ts` | `step-data.ts`, `ground.ts`, `layers/*.ts`, `legend.ts`, `airports.ts` | `scene.ts`, `view.ts` |
+| iOS | `Views/Atmos3D/A3DFormat.swift`, `A3DManifest.swift`, `A3DSettings.swift` | `A3DStepData.swift`, `A3DGround.swift`, `A3DSceneBuilder.swift`, `A3DConvection.swift`, `A3DWind.swift`, `A3DLegend.swift` | `A3DMetalRenderer.swift`, `A3DSceneView.swift`, `Atmos3DView.swift` |
+| Android | `model/atmos3d/A3DFormat.kt`, `A3DManifest.kt`, `A3DSettings.kt` | `A3DStepData.kt`, `A3DGround.kt`, `A3DSceneBuilder.kt`, `A3DConvection.kt`, `A3DWind.kt`, `A3DLegend.kt` | `ui/atmos3d/A3DGlRenderer.kt`, `Atmos3DScreen.kt` |
+
+iOS and Android builders are line-for-line ports of each other: on the shared
+fixture (`web/tests/fixtures/atmos3d/step.a3d`) they produce the same batches
+(layer, primitive, vertex count, position and colour sums). Tests: iOS
+`Atmos3DTests.swift` ↔ Android `atmos3d/Atmos3DTest.kt` ↔ web
+`tests/unit/atmos3d.test.ts`, same fixture. Known divergences, do not re-flag:
+the phones have no 2D↔3D handover and no relief-map flight (web only); the
+phones open at the forecast map's valid time (newest run with that step) and
+take the model from the map (ICON stays ICON, every other mode is ECMWF).
+
 ### 6. API DTO contracts
 
 iOS `Models/API/*Response.swift` Codable types mirror backend JSON. A server

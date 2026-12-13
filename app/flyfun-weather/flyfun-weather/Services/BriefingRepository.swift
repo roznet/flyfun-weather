@@ -132,6 +132,13 @@ protocol BriefingRepository: Sendable {
     func forecastMap(day: Int, hour: Int) async throws -> ForecastMapResponse
     /// The ragged day/hour/model grid the pickers are drawn from. Never hardcode it.
     func forecastDays() async throws -> ForecastDaysResponse
+    // 3D Synoptic (#1088) — online-only, the same files the web scene reads.
+    /// The 3D runs and steps of one model (`ecmwf` / `icon`).
+    func atmos3dManifest(model: String) async throws -> Atmos3DManifest
+    /// One `.a3d` step file (decoded by `A3DDecoder`).
+    func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data
+    /// The 3D basemap JSON (coast, borders, land fraction), the same for every step.
+    func atmos3dBasemap() async throws -> Data
     /// Top-5 departure/destination airports from history — cold-open map centring (#419).
     func frequentAirports() async throws -> FrequentAirportsResponse
     /// One page of the past-flights finder (#1031): filtered, paged and counted
@@ -248,6 +255,11 @@ extension BriefingRepository {
     func grametDocument(flightId: String, timestamp: String) async throws -> Data {
         throw APIError.notFound
     }
+
+    /// The 3D Synoptic files (#1088) are only served online; fixtures and test fakes say so.
+    func atmos3dManifest(model: String) async throws -> Atmos3DManifest { throw APIError.notFound }
+    func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data { throw APIError.notFound }
+    func atmos3dBasemap() async throws -> Data { throw APIError.notFound }
 
     func chartImage(_ chart: PackChart) async throws -> Data {
         throw APIError.notFound
@@ -494,6 +506,25 @@ final class OnlineBriefingRepository: BriefingRepository {
 
     func forecastDays() async throws -> ForecastDaysResponse {
         try await client.request("/api/maps/forecast/days")
+    }
+
+    func atmos3dManifest(model: String) async throws -> Atmos3DManifest {
+        // Plain decoder: the manifest's keys (`init`, `built_at`) are mapped by CodingKeys.
+        let data = try await client.requestDataURL("/api/atmos3d/manifest?model=\(Self.queryValueEncoded(model))")
+        do {
+            return try JSONDecoder().decode(Atmos3DManifest.self, from: data)
+        } catch {
+            throw APIError.decodingError(error)
+        }
+    }
+
+    func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data {
+        try await client.requestDataURL(
+            "/api/atmos3d/step?model=\(Self.queryValueEncoded(model))&init=\(Self.queryValueEncoded(initTime))&hour=\(hour)")
+    }
+
+    func atmos3dBasemap() async throws -> Data {
+        try await client.requestDataURL("/geo/atmos3d-basemap.json")
     }
 
     func historicalMap(at: Date, lead: Int) async throws -> HistoricalMapResponse {

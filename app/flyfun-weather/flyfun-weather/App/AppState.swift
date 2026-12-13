@@ -565,7 +565,9 @@ final class AppState {
             metric: value("fc.metric"),
             airport: value("fc.apt"),
             view: view,
-            date: value("fc.date").flatMap { ForecastMapViewModel.isoDayStart($0) != nil ? $0 : nil }
+            date: value("fc.date").flatMap { ForecastMapViewModel.isoDayStart($0) != nil ? $0 : nil },
+            // A Synoptic link in 3D mode opens the 3D view over the forecast map (#1088).
+            synoptic3d: tab == "synoptic" ? Atmos3DLink.from(value) : nil
         )
     }
 

@@ -1,0 +1,256 @@
+import SwiftUI
+
+/// The 3D Synoptic view (#1088), full screen, opened from the forecast map's 3D button or a
+/// Synoptic link in 3D mode. The server's step drawn as the web's scene: ground with relief,
+/// isobars and H/L, fronts, cloud by cover band, CBs with lightning, wind ribbons, the 0 °C and
+/// −10 °C levels, precipitation and airport dots. Layers, legend, presets and the step picker
+/// mirror the web panel and the Android screen.
+struct Atmos3DView: View {
+    let open: Atmos3DOpen
+    let onClose: () -> Void
+    @State private var viewModel: Atmos3DViewModel
+    @State private var controller = A3DSceneController()
+    @State private var showLayers = false
+    @State private var showLegend = false
+
+    init(repository: any BriefingRepository, open: Atmos3DOpen, onClose: @escaping () -> Void) {
+        self.open = open
+        self.onClose = onClose
+        _viewModel = State(initialValue: Atmos3DViewModel(repository: repository))
+    }
+
+    private static let panel = Color(red: 16 / 255, green: 25 / 255, blue: 30 / 255).opacity(0.82)
+
+    var body: some View {
+        ZStack {
+            A3DSceneRepresentable(
+                controller: controller, scene: viewModel.scene, visible: viewModel.visibleLayers,
+                wind: viewModel.settings.wind > 0 ? viewModel.wind : nil, reducedMotion: viewModel.reducedMotion,
+                token: viewModel.renderToken
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 8) {
+                topBar
+                notes
+                Spacer()
+                if let tip = airportTip {
+                    Text(tip)
+                        .font(.footnote)
+                        .foregroundStyle(.white)
+                        .padding(8)
+                        .background(Self.panel, in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("atmos3dAirportTip")
+                }
+                stepPicker
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            HStack {
+                Spacer()
+                VStack(spacing: 8) {
+                    roundButton("plus", label: "Zoom in") { controller.zoomBy(0.75) }
+                    roundButton("minus", label: "Zoom out") { controller.zoomBy(1 / 0.75) }
+                }
+            }
+            .padding(.trailing, 12)
+
+            if viewModel.loading {
+                ProgressView().tint(.white).controlSize(.large)
+            }
+            if let message = viewModel.message {
+                Text(message)
+                    .foregroundStyle(.white)
+                    .padding(16)
+                    .background(Self.panel, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(24)
+                    .accessibilityIdentifier("atmos3dMessage")
+            }
+        }
+        .background(Color(red: 16 / 255, green: 25 / 255, blue: 30 / 255).ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .task { viewModel.open(open) }
+        .onDisappear { viewModel.close() }
+        .onChange(of: viewModel.step?.hour) { controller.tappedAirport = nil }
+        .sheet(isPresented: $showLayers) {
+            Atmos3DLayersSheet(settings: Binding(get: { viewModel.settings }, set: { viewModel.setSettings($0) }))
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showLegend) {
+            Atmos3DLegendSheet(viewModel: viewModel, fps: controller.fps)
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    // MARK: Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 6) {
+            roundButton("xmark", label: "Close 3D view", action: onClose)
+                .accessibilityIdentifier("atmos3dCloseButton")
+            VStack(alignment: .leading, spacing: 1) {
+                Text("3D Synoptic").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                if let h = viewModel.stepData?.header {
+                    Text("\(h.model == "icon" ? "ICON-EU" : "ECMWF") · valid \(A3DLegend.fmtUtc(h.valid))")
+                        .font(.caption2)
+                        .foregroundStyle(Color(red: 0.79, green: 0.83, blue: 0.85))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                ForEach(a3dPresets(viewModel.stepData, current: controller.orbit), id: \.0) { p in
+                    Button(p.0.rawValue) { controller.fly(p.1) }
+                }
+            } label: {
+                roundIcon("video")
+            }
+            .accessibilityLabel("Camera presets")
+            roundButton("square.3.layers.3d", label: "Layers") { showLayers = true }
+                .accessibilityIdentifier("atmos3dLayersButton")
+            roundButton("info.circle", label: "What each mark is") { showLegend = true }
+        }
+    }
+
+    @ViewBuilder private var notes: some View {
+        if let h = viewModel.stepData?.header {
+            let n = A3DLegend.notes(h, airportSlot: viewModel.airportSlot)
+            if !n.isEmpty {
+                Text(n.joined(separator: " "))
+                    .font(.caption2)
+                    .foregroundStyle(Color(red: 0.91, green: 0.93, blue: 0.95))
+                    .padding(8)
+                    .background(Self.panel, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private var airportTip: String? {
+        guard let i = controller.tappedAirport, let sc = viewModel.scene, sc.airports.indices.contains(i) else { return nil }
+        return A3DLegend.airportTip(sc.airports[i], borrowedHour: viewModel.airportBorrowedHour)
+    }
+
+    // MARK: Step picker
+
+    @ViewBuilder private var stepPicker: some View {
+        let steps = viewModel.pickerSteps
+        if !steps.isEmpty {
+            let idx = steps.firstIndex { $0.hour == viewModel.step?.hour } ?? -1
+            HStack(spacing: 4) {
+                Button { viewModel.stepBy(-1) } label: {
+                    Image(systemName: "chevron.left").frame(width: 36, height: 36)
+                }
+                .disabled(idx <= 0)
+                .accessibilityLabel("Earlier step")
+                Menu {
+                    ForEach(steps, id: \.hour) { s in
+                        Button("\(A3DLegend.fmtUtc(s.valid)) (+\(s.hour) h)") { viewModel.selectStep(s) }
+                    }
+                } label: {
+                    Text(viewModel.step.map { "\(A3DLegend.fmtUtc($0.valid)) (+\($0.hour) h)" } ?? "")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                }
+                .accessibilityIdentifier("atmos3dStepLabel")
+                Button { viewModel.stepBy(1) } label: {
+                    Image(systemName: "chevron.right").frame(width: 36, height: 36)
+                }
+                .disabled(idx < 0 || idx >= steps.count - 1)
+                .accessibilityLabel("Later step")
+            }
+            .tint(.white)
+            .padding(.horizontal, 6)
+            .background(Self.panel, in: Capsule())
+        }
+    }
+
+    // MARK: Buttons
+
+    private func roundIcon(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(width: 40, height: 40)
+            .background(Self.panel, in: Circle())
+    }
+
+    private func roundButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { roundIcon(systemImage) }
+            .accessibilityLabel(label)
+    }
+}
+
+/// Layer switches and choices (web panel): same names, same order, same defaults.
+struct Atmos3DLayersSheet: View {
+    @Binding var settings: A3DSettings
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Layers") {
+                    ForEach(A3DLayer.allCases, id: \.self) { l in
+                        Toggle(l.label, isOn: Binding(get: { settings.on(l) }, set: { _ in settings = settings.toggled(l) }))
+                    }
+                }
+                Section {
+                    Picker("Wind", selection: $settings.wind) {
+                        ForEach(A3DSettings.windChoices, id: \.self) { Text(A3DSettings.windLabel($0)).tag($0) }
+                    }
+                    Picker("Cloud from", selection: $settings.cloudMin) {
+                        ForEach(A3DSettings.cloudChoices, id: \.self) { Text("≥ \($0) %").tag($0) }
+                    }
+                    Picker("Vertical", selection: $settings.vex) {
+                        ForEach(A3DSettings.vexChoices, id: \.self) { Text("×\($0)").tag($0) }
+                    }
+                }
+            }
+            .navigationTitle("3D layers")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// Run details and one line per mark stating the rule that drew it (web legend).
+struct Atmos3DLegendSheet: View {
+    let viewModel: Atmos3DViewModel
+    let fps: Int?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let h = viewModel.stepData?.header {
+                    Section("Run details") {
+                        ForEach(A3DLegend.runDetails(
+                            h, settings: viewModel.settings, puffs: viewModel.scene?.puffCount ?? 0,
+                            airportCount: viewModel.airportCount, airportNote: viewModel.airportNote,
+                            airportSlot: viewModel.airportSlot, fps: fps
+                        ), id: \.self) { Text($0).font(.footnote) }
+                    }
+                }
+                Section("What each mark is") {
+                    ForEach(A3DLegend.items(viewModel.stepData?.header, viewModel.settings)) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                ForEach(Array(item.swatches.enumerated()), id: \.offset) { _, hex in
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
+                                                    blue: Double(hex & 255) / 255))
+                                        .frame(width: 14, height: 10)
+                                }
+                                Text(item.title).font(.subheadline.weight(.semibold))
+                            }
+                            Text(item.text).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Section("Moving around") {
+                    Text("Drag to turn, two fingers to move and pinch to zoom; double tap flies in. Tap an airport dot for its ceiling and visibility.")
+                        .font(.footnote)
+                }
+            }
+            .navigationTitle("3D Synoptic")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}

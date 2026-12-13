@@ -66,10 +66,12 @@ nonisolated struct MapDeepLink: Equatable, Sendable {
     /// Absolute UTC date `YYYY-MM-DD` (`fc.date`, #840). Wins over the relative
     /// `day` so a link opened later still shows the same calendar date.
     var date: String?
+    /// A Synoptic link in 3D mode (`tab=synoptic&syn.mode=3d`, #1088): the map opens the 3D view.
+    var synoptic3d: Atmos3DLink?
 
     var isEmpty: Bool {
         day == nil && hour == nil && model == nil && metric == nil && airport == nil && view == nil
-            && date == nil
+            && date == nil && synoptic3d == nil
     }
 }
 
@@ -243,6 +245,7 @@ struct PendingNavigationStore {
         if let a = dl.airport { parts.append("apt=\(a)") }
         if let v = dl.view { parts.append("view=\(v.token)") }
         if let dt = dl.date { parts.append("date=\(dt)") }
+        if let s3 = dl.synoptic3d { parts.append("syn3d=\(s3.token)") }
         return parts.joined(separator: "&")
     }
 
@@ -321,6 +324,7 @@ struct PendingNavigationStore {
             case "apt": dl.airport = value
             case "view": dl.view = MapViewport(token: value)
             case "date": dl.date = value
+            case "syn3d": dl.synoptic3d = Atmos3DLink(token: value)
             default: break
             }
         }
