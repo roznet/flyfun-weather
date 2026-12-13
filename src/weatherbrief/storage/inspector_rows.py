@@ -479,14 +479,77 @@ def observed_rows(observed: dict | None, distances_nm: list[float]) -> list[list
             pt[key] = ann
 
     samples = sorted(by_id.values(), key=lambda p: p["distance_nm"])
+    profile = observed.get("radar_profile")
     out: list[list[dict]] = []
     for d in distances_nm:
         best = min(samples, key=lambda p: abs(p["distance_nm"] - d), default=None)
         if best is None or abs(best["distance_nm"] - d) > _OBSERVED_MATCH_TOLERANCE_NM:
-            out.append([])
-            continue
-        out.append(_observed_point_rows(best, streams))
+            rows = []
+        else:
+            rows = _observed_point_rows(best, streams)
+        if profile:
+            rows = _ordered(rows + radar_profile_rows(profile, d))
+        out.append(rows)
     return out
+
+
+#: ``RADAR_PROFILE_MATCH_NM`` / ``RADAR_DRAW_MIN_DBZ`` in observed-radar.ts.
+_RADAR_MATCH_NM = 1.0
+_RADAR_MIN_DBZ = 10
+_RADAR_NOT_SEEN = -128
+_RADAR_GROUP = "Observed radar heights"
+
+
+def radar_profile_rows(profile: dict, distance_nm: float) -> list[dict]:
+    """Rows for the radar-volume profile (#1093) at one route distance.
+
+    Port of the ``observed-radar`` tooltip entry: three-state bands (echo
+    with its peak, no echo, not seen by radar) and one column row with the
+    echo and core tops. Empty when no profile column is within 1 NM.
+    """
+    dists = profile.get("distances_nm") or []
+    if not dists:
+        return []
+    i = min(range(len(dists)), key=lambda k: abs(dists[k] - distance_nm))
+    if abs(dists[i] - distance_nm) > _RADAR_MATCH_NM:
+        return []
+    step = profile.get("alt_step_ft") or 500
+    rows: list[dict] = []
+    # Merge the column's runs into three states, keeping each echo run's peak.
+    state_runs: list[list] = []  # [state, base_row, n_rows, peak]
+    row = 0
+    for code, count in profile["columns"][i]:
+        if code == _RADAR_NOT_SEEN:
+            state, peak = "unseen", None
+        elif code >= _RADAR_MIN_DBZ:
+            state, peak = "echo", code
+        else:
+            state, peak = "clear", None
+        last = state_runs[-1] if state_runs else None
+        if last and last[0] == state:
+            last[2] += count
+            if peak is not None:
+                last[3] = max(last[3], peak)
+        else:
+            state_runs.append([state, row, count, peak])
+        row += count
+    for state, base, n, peak in state_runs:
+        text = {"echo": f"echo, peak {peak} dBZ", "clear": "no echo",
+                "unseen": "not seen by radar"}[state]
+        rows.append(_band("observed-radar", base * step, (base + n) * step, text, group=_RADAR_GROUP))
+    parts: list[str] = []
+    for key, label in (("echo_top", "echo top"), ("core_top", "core top")):
+        top = (profile.get(f"{key}_ft") or [None] * len(dists))[i]
+        if top is None:
+            continue
+        capped = (profile.get(f"{key}_capped") or [False] * len(dists))[i]
+        parts.append(f"{label} {top:,} ft{' or higher' if capped else ''}")
+    age = (profile.get("column_age_minutes") or [None] * len(dists))[i]
+    if age is not None:
+        parts.append(f"scan {round(age)} min old")
+    if parts:
+        rows.append(_column("observed-radar", " · ".join(parts), _RADAR_GROUP))
+    return rows
 
 
 def _observed_point_rows(pt: dict, streams: dict) -> list[dict]:

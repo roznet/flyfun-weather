@@ -251,6 +251,7 @@ def build_observed_conditions(
     spacing_nm: float = DEFAULT_SPACING_NM,
     now: datetime | None = None,
     sources: tuple[str, ...] | None = None,
+    radar_profile: bool = False,
 ) -> ObservedConditions:
     """Sample every available observed source along ``route``.
 
@@ -343,6 +344,17 @@ def build_observed_conditions(
         lightning=fields.get(SOURCE_EUMETSAT_LI),
         sources=statuses,
     )
+    if radar_profile:
+        # Reflectivity by altitude from the single-site volumes (#1093): only
+        # the live layer asks, for flights in their live window. Local files
+        # only, like everything here.
+        try:
+            from .radar_profile import build_route_profile
+
+            conditions.radar_profile, conditions.radar_profile_reason = build_route_profile(route, now)
+        except Exception as exc:
+            logger.warning("Radar profile failed", exc_info=True)
+            conditions.radar_profile_reason = f"radar volumes unreadable: {exc}"
     conditions.summary_entries = build_summary_entries(conditions, locator=_route_locator(route))
     conditions.summary_lines = [e.text for e in conditions.summary_entries]
     conditions.summary = " ".join(conditions.summary_lines)

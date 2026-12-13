@@ -1145,6 +1145,45 @@ export interface ObservedSourceStatus {
   covered_fraction?: number | null;
 }
 
+/** One radar whose sweeps fed the volume profile (#1093). */
+export interface ObservedRadarSite {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  height_m: number | null;
+  newest_scan_time: string | null;
+  oldest_scan_time: string | null;
+  sweeps: number;
+  max_elevation_deg: number | null;
+}
+
+/** Observed reflectivity by altitude along the route, from the single-site
+ *  radar volumes (#1093). A distance × altitude grid; each column is
+ *  run-length encoded bottom up as `[code, count]`, `code` a whole dBZ,
+ *  `RADAR_CLEAR` (-127, looked and found nothing) or `RADAR_NOT_SEEN`
+ *  (-128, no beam there: never clear air). Built on the server; clients
+ *  decode and draw only. */
+export interface ObservedRadarProfile {
+  valid_time: string;
+  oldest_scan_time: string | null;
+  age_minutes: number;
+  alt_step_ft: number;
+  alt_top_ft: number;
+  distances_nm: number[];
+  columns: Array<Array<[number, number]>>;
+  echo_top_dbz: number;
+  core_dbz: number;
+  echo_top_ft: Array<number | null>;
+  echo_top_capped: boolean[];
+  core_top_ft: Array<number | null>;
+  core_top_capped: boolean[];
+  column_age_minutes: Array<number | null>;
+  seen_fraction: number;
+  radars: ObservedRadarSite[];
+  attribution: ObservedAttribution;
+}
+
 export interface ObservedConditions {
   computed_at: string;
   corridor_nm: number;
@@ -1167,6 +1206,9 @@ export interface ObservedConditions {
   summary_lines: string[];
   sources: ObservedSourceStatus[];
   has_any_field: boolean;
+  /** Radar volume profile (#1093): live layer only, absent elsewhere. */
+  radar_profile?: ObservedRadarProfile | null;
+  radar_profile_reason?: string | null;
 }
 
 export interface ObservedSummaryEntry {

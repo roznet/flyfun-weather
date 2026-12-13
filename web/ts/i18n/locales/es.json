@@ -1070,6 +1070,7 @@
   "observed.sources": "Fuentes",
   "viz.layer.observed-tops": "Topes nubosos",
   "viz.layer.observed-surface": "Lluvia y rayos",
+  "viz.layer.observed-radar": "Alturas de radar",
   "dataSources.role.observed": "observado",
   "donate.nudge.chip": "♥ Donar",
   "donate.nudge.contribute": "Contribuir",

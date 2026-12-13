@@ -1070,6 +1070,7 @@
   "observed.sources": "Sources",
   "viz.layer.observed-tops": "Sommets nuageux",
   "viz.layer.observed-surface": "Pluie et foudre",
+  "viz.layer.observed-radar": "Hauteurs radar",
   "dataSources.role.observed": "observé",
   "donate.nudge.chip": "♥ Faire un don",
   "donate.nudge.contribute": "Contribuer",

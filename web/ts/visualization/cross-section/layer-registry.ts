@@ -33,6 +33,7 @@ import { surfaceObscurationBandsLayer } from './layers/surface-obscuration-bands
 import { currentConditionsLayer } from './layers/current-conditions';
 import { observedTopsLayer } from './layers/observed-tops';
 import { observedSurfaceLayer } from './layers/observed-surface';
+import { observedRadarLayer } from './layers/observed-radar';
 import { frontsMarkersLayer } from './layers/fronts-markers';
 import { nightShadingLayer } from './layers/night-shading';
 import { highlightLayer } from './layers/highlight-layer';
@@ -65,6 +66,9 @@ const ALL_LAYERS: CrossSectionLayer[] = [
   catBandsLayer,
   eShearBandsLayer,
   inversionBandsLayer,
+  // Observed radar heights (#1093) over the model bands, under the terrain
+  // fill so a beam's cells below the surface are masked.
+  observedRadarLayer,
   terrainFillLayer,
   // Current conditions sits above terrain (columns rest on the surface) but
   // below the temperature/stability/reference lines so those stay readable.
@@ -404,7 +408,7 @@ export function getLayerGroups(): LayerGroupInfo[] {
  * that here keeps the z-stack free to be a z-stack.
  */
 const PANEL_ORDER: Partial<Record<LayerGroup, string[]>> = {
-  conditions: ['current-conditions', 'observed-surface', 'observed-tops'],
+  conditions: ['current-conditions', 'observed-surface', 'observed-radar', 'observed-tops'],
 };
 
 function panelOrdered(group: LayerGroup, layers: CrossSectionLayer[]): CrossSectionLayer[] {

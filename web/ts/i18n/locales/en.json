@@ -1263,6 +1263,7 @@
   "observed.sources": "Sources",
   "viz.layer.observed-tops": "Cloud tops",
   "viz.layer.observed-surface": "Rain & lightning",
+  "viz.layer.observed-radar": "Radar heights",
   "dataSources.role.observed": "observed",
   "donate.nudge.chip": "♥ Donate",
   "donate.nudge.contribute": "Contribute",

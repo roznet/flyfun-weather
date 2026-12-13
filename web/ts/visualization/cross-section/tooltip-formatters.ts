@@ -18,6 +18,9 @@ import { getActiveTheme } from './theme';
 import { icingRiskColor, catRiskColor, cloudFillFromDD, nwpCloudFill, inversionOpacity } from '../scales';
 import { coverageToPct } from './layers/cloud-bands-factory';
 import { sldRiskColor } from './layers/sld-bands';
+import { echoColor } from './layers/observed-surface';
+import { radarColumnAt, RADAR_DRAW_MIN_DBZ } from './layers/observed-radar';
+import { RADAR_NOT_SEEN } from '../data-extract';
 
 export interface LayerTooltipDef {
   /** Primary layer id (the toggle that owns the data). */
@@ -416,6 +419,54 @@ const observedSurface: LayerTooltipDef = {
   },
 };
 
+/** Observed radar heights (#1093): the three states at the hovered height
+ *  and, as a whole-column row, the echo and core tops. Mirrors
+ *  `radar_profile_rows` in `storage/inspector_rows.py` (phones' Explore). */
+interface ObservedRadarZone {
+  baseFt: number;
+  topFt: number;
+  text: string;
+  color: string | null;
+}
+
+const observedRadar: LayerTooltipDef = {
+  id: 'observed-radar',
+  header: 'Observed radar heights',
+  getZones: (p, data): ObservedRadarZone[] => {
+    const profile = data?.observed?.radarProfile;
+    if (!profile) return [];
+    const i = radarColumnAt(profile, p.distanceNm);
+    if (i < 0) return [];
+    const col = profile.cells[i];
+    const step = profile.altStepFt;
+    const zones: ObservedRadarZone[] = [];
+    const state = (code: number) =>
+      code === RADAR_NOT_SEEN ? 'unseen' : code >= RADAR_DRAW_MIN_DBZ ? 'echo' : 'clear';
+    let r = 0;
+    while (r < col.length) {
+      const kind = state(col[r]);
+      let end = r + 1;
+      let peak = col[r];
+      while (end < col.length && state(col[end]) === kind) { peak = Math.max(peak, col[end]); end++; }
+      const text = kind === 'echo' ? `echo, peak ${peak} dBZ` : kind === 'clear' ? 'no echo' : 'not seen by radar';
+      zones.push({ baseFt: r * step, topFt: end * step, text, color: kind === 'echo' ? echoColor(peak) : null });
+      r = end;
+    }
+    const parts: string[] = [];
+    const fmtTop = (label: string, top: number | null, capped: boolean) => {
+      if (top != null) parts.push(`${label} ${top.toLocaleString('en-US')} ft${capped ? ' or higher' : ''}`);
+    };
+    fmtTop('echo top', profile.echoTopFt[i], profile.echoTopCapped[i]);
+    fmtTop('core top', profile.coreTopFt[i], profile.coreTopCapped[i]);
+    const age = profile.columnAgeMinutes[i];
+    if (age != null) parts.push(`scan ${Math.round(age)} min old`);
+    if (parts.length) zones.push({ baseFt: -1e6, topFt: 1e6, text: parts.join(' · '), color: null });
+    return zones;
+  },
+  formatLine: (z: ObservedRadarZone) => z.text,
+  swatch: (z: ObservedRadarZone) => z.color,
+};
+
 /** Observed cloud tops (#574).
  *
  *  Zones are the populated FL bands plus, when the highest top is off the top
@@ -513,5 +564,6 @@ export const LAYER_TOOLTIPS: LayerTooltipDef[] = [
   surfaceObscuration,
   sunAtPoint,
   observedSurface,
+  observedRadar,
   observedTops,
 ];
