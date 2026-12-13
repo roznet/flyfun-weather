@@ -182,6 +182,42 @@ struct NowMapTests {
         #expect(vm.selectedIcao == nil)
     }
 
+    @Test func selectingLoadsTheCardOncePerMetar() async throws {
+        let repo = MockBriefingRepository()
+        let data = Data(Self.payloadJSON.utf8)
+        repo.nowMapHandler = { try HistoricalMapResponse.decode(from: data) }
+        let card = #"{"icao": "LSGG", "metar_flight_category": "MVFR", "metar_wind_short": "220/10"}"#
+        repo.nowAirportCardHandler = { _ in
+            try JSONDecoder.weatherBrief.decode(AirportObservation.self, from: Data(card.utf8))
+        }
+        let vm = NowMapViewModel(repository: repo, deepLink: NowMapDeepLink(layers: NowLayerSet([.airports])),
+                                 defaults: makeDefaults(#function))
+        await vm.refresh()
+        vm.select(icao: "LSGG", biasForSheet: false)
+        #expect(vm.selectedCard == .loading)
+        try await Task.sleep(for: .milliseconds(100))
+        guard case .card(let a) = vm.selectedCard else { Issue.record("no card"); return }
+        #expect(a.metarWindShort == "220/10")
+        // Same METAR on the next refresh and a re-tap: no refetch.
+        await vm.refresh()
+        vm.select(icao: "LSGG", biasForSheet: false)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(repo.nowAirportCardRequests == ["LSGG"])
+    }
+
+    @Test func noCardOnTheServerKeepsTheRawPanel() async throws {
+        let repo = MockBriefingRepository()
+        let data = Data(Self.payloadJSON.utf8)
+        repo.nowMapHandler = { try HistoricalMapResponse.decode(from: data) }
+        repo.nowAirportCardHandler = { _ in nil }
+        let vm = NowMapViewModel(repository: repo, deepLink: NowMapDeepLink(layers: NowLayerSet([.airports])),
+                                 defaults: makeDefaults(#function))
+        await vm.refresh()
+        vm.select(icao: "LSGG", biasForSheet: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(vm.selectedCard == NowMapViewModel.CardState.none)
+    }
+
     @Test func aFailedMetarLoadSaysSo() async {
         let repo = MockBriefingRepository()
         let vm = NowMapViewModel(repository: repo, deepLink: NowMapDeepLink(layers: NowLayerSet([.airports])),

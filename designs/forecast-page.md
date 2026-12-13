@@ -94,7 +94,30 @@ these layers are a tab and not extra layers on the forecast slider.
   instant**, not floored to the 30-min grid (which could hide a report up to
   29 min newer); METAR only (a TAF is a forecast); same airport shape, drawn
   through `WeatherMap` with METAR as the per-airport "model", as the
-  historical tab does. Click → panel with the raw METAR and its time.
+  historical tab does. Click → panel with the raw METAR and its time, then
+  the airport card below.
+- **Airport card (no flight)**: `GET /maps/now/airports/{icao}`
+  (`tasks/now_airport.build_now_airport_card`) — the briefing's airport card
+  row (`AirportObservation`, #880) with no flight, built from the stored
+  `verification_observations` rows, so no external fetch (~10 ms). The
+  METAR values (category, ceiling, visibility, wind, weather, SPECI) come
+  from **the same row the marker is coloured from**, classified with the
+  map's own `classify_flight_category`, so the card cannot disagree with the
+  dot; the raw text is parsed only for the variable-wind range. Trend: the
+  report before it within 3 h (the route fetch's window). Runway picture +
+  METAR wind advisory through the briefing's own `apply_runway_winds`. No
+  ETA: the at-ETA TAF fields stay empty, the dial carries the METAR wind
+  only, and the TAF strip is the next 8 hours from now with no hour marked
+  (`taf_reading.read_taf_hours_ahead`). 404 when the airport has no METAR
+  the map would show. Owner's call (2026-12-13): the header shows the METAR
+  box alone; the TAF appears only in the strip. Clients draw it with the
+  briefing card's own code in a `now` / `NOW` role (no role label, ETA,
+  near-field rows or map taps): web `nowAirportCardHtml`, iOS
+  `AirportCard(block: NowAirportTerminal(a), role: .now)`, Android
+  `AirportCard(role = Role.NOW)`. The panel opens at once with the raw
+  METAR, swaps in the card when it arrives (held per ICAO with the METAR time
+  it was built on, refetched only when a newer METAR lands), and keeps the
+  raw METAR / TAF in a fold under it.
 - **Layers, each toggleable** (`#controls-now`, remembered per browser in
   `localStorage` `wb.now.layers`): METAR, radar (`opera_dbzh` tiles), satellite
   IR underlay, lightning (`/api/observed/flashes` for the viewport, clamped to

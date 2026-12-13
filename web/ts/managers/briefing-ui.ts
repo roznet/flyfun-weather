@@ -63,6 +63,7 @@ import {
   sigmetChangeKey,
   sigmetPendingFrom,
   isoToMs,
+  liveAgeShort,
   clearedRows,
   trailText,
 } from '../helpers/live-layer';
@@ -2287,15 +2288,6 @@ function liveAgeText(iso: string | null | undefined, now: number = Date.now()): 
   return t('live.hAgo', { h: Math.floor(min / 60), m: String(min % 60).padStart(2, '0') });
 }
 
-/** "12 min" / "1 h 05" — {@link liveAgeText} without the "ago", for a chip. */
-function liveAgeShort(iso: string | null | undefined, now: number = Date.now()): string {
-  if (isoToMs(iso) > now) return '';
-  const min = minutesAgo(iso, now);
-  if (min == null) return '';
-  if (min < 1) return t('live.justNow');
-  if (min < 60) return t('live.minShort', { n: min });
-  return t('live.hShort', { h: Math.floor(min / 60), m: String(min % 60).padStart(2, '0') });
-}
 
 /** "Observed as of HH:MMZ (N min ago)", stale-tinted past 30 min. Carries the
  *  ISO in `data-live-asof` so {@link refreshLiveAges} can re-age it in place. */

@@ -49,9 +49,9 @@ struct AirportCardsSection: View {
     private func slot(_ slot: AirportCardRules.Slot) -> some View {
         switch slot {
         case .departure:
-            if let departure { AirportCard(viewModel: viewModel, block: departure, role: .departure) }
+            if let departure { AirportCard(block: departure, role: .departure, onFocus: viewModel.openMapFocus) }
         case .arrival:
-            if let destination { AirportCard(viewModel: viewModel, block: destination, role: .arrival) }
+            if let destination { AirportCard(block: destination, role: .arrival, onFocus: viewModel.openMapFocus) }
         case .foldedDeparture:
             if let departure {
                 FoldedDepartureCard(viewModel: viewModel, departure: departure, flightId: viewModel.flight.id)
@@ -63,9 +63,11 @@ struct AirportCardsSection: View {
 // MARK: - One card
 
 struct AirportCard: View {
-    let viewModel: BriefingViewModel
     let block: any LiveGlanceTerminal
     let role: AirportCardRules.Role
+    /// A tap on the card or a near-field row: the map on that focus. nil on
+    /// the Now mode's card, which is already on the map.
+    var onFocus: ((LiveFocus) -> Void)?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
@@ -106,7 +108,7 @@ struct AirportCard: View {
         .onTapGesture { openMap(block.focus) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(R.accessibilitySummary(block, role: role))
-        .accessibilityIdentifier("airportCard-\(role == .departure ? "dep" : "arr")")
+        .accessibilityIdentifier("airportCard-\(role.rawValue.lowercased())")
         .accessibilityAction(named: Text("Show on map")) { openMap(block.focus) }
         .accessibilityActions {
             // The cells near the field, each one its own action: the card is
@@ -127,7 +129,9 @@ struct AirportCard: View {
 
     private var dial: RunwayWindRules.Dial? {
         guard let airport = block.airport, airport.runwayWind != nil else { return nil }
-        return RunwayWindRules.dial(role: role.rawValue, icao: block.icao ?? airport.icao, airport: airport, ghost: true)
+        // No flight, no TAF-at-ETA ghost: the METAR wind alone.
+        return RunwayWindRules.dial(role: role.rawValue, icao: block.icao ?? airport.icao, airport: airport,
+                                    ghost: role != .now)
     }
 
     @ViewBuilder
@@ -267,7 +271,7 @@ struct AirportCard: View {
 
     private func openMap(_ focus: LiveFocus?) {
         guard let focus else { return }
-        viewModel.setFocusIntent(FocusIntent(target: .map, mapFocus: focus))
+        onFocus?(focus)
     }
 }
 
@@ -281,9 +285,11 @@ private struct AirportCardHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(role == .departure ? String(localized: "DEPARTURE") : String(localized: "ARRIVAL"))
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Theme.textMuted)
+            if role != .now {
+                Text(role == .departure ? String(localized: "DEPARTURE") : String(localized: "ARRIVAL"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.textMuted)
+            }
             HStack(alignment: .center, spacing: Theme.spacingS) {
                 Text(block.icao ?? "")
                     .font(.headline.weight(.bold))
@@ -498,7 +504,7 @@ private struct FoldedDepartureCard: View {
             .accessibilityIdentifier("airportCardFolded")
             .accessibilityValue(open ? "expanded" : "collapsed")
             if open {
-                AirportCard(viewModel: viewModel, block: departure, role: .departure)
+                AirportCard(block: departure, role: .departure, onFocus: viewModel.openMapFocus)
                     .transition(.opacity)
             }
         }
@@ -533,4 +539,35 @@ struct ObservedOfflineBanner: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("observedOffline")
     }
+}
+
+extension BriefingViewModel {
+    /// The airport cards' tap: the map on that focus.
+    func openMapFocus(_ focus: LiveFocus) {
+        setFocusIntent(FocusIntent(target: .map, mapFocus: focus))
+    }
+}
+
+/// The Now mode's card block: the server's `AirportObservation` alone, no
+/// flight (no ETA, cells, lightning or alert).
+nonisolated struct NowAirportTerminal: LiveGlanceTerminal {
+    let airport: AirportObservation?
+    var icao: String? { airport?.icao }
+    var name: String? { airport?.name }
+    var metarText: String? { nil }
+    var metarCategory: String? { airport?.metarFlightCategory }
+    var metarTime: String? { airport?.metarTime }
+    var proxyCaption: String? { airport?.proxyCaption }
+    var tafText: String? { nil }
+    var windText: String? { nil }
+    var cellsText: String? { nil }
+    var cellsShort: String? { nil }
+    var cells: [LiveDestinationCell]? { nil }
+    var lightningText: String? { nil }
+    var cellsAlert: Bool? { nil }
+    var lightningAlert: Bool? { nil }
+    var alert: Bool? { nil }
+    var focus: LiveFocus? { nil }
+
+    init(_ airport: AirportObservation) { self.airport = airport }
 }

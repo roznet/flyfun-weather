@@ -35,6 +35,21 @@ class AirportCardRulesTest {
     }
 
     @Test
+    fun `the Now card heads with the METAR alone and has no ETA`() {
+        val a = AirportObservation(
+            icao = "EGTF",
+            metarFlightCategory = "MVFR",
+            tafPrevailingCategoryAtEta = "VFR",
+            tafTemporaryCategoryAtEta = "IFR",
+        )
+        val block = LiveGlanceTerminal(icao = "EGTF", airport = a, eta = "2026-10-23T10:00:00Z")
+        val boxes = AirportCardRules.headerBoxes(block, Role.NOW)
+        assertEquals(listOf(AirportCardRules.CategoryBox("MVFR", "now")), boxes)
+        assertNull(AirportCardRules.timeText(block, Role.NOW))
+        assertNull(AirportCardRules.tafReason(LiveGlanceTerminal(icao = "EGTF", airport = a)))
+    }
+
+    @Test
     fun `header boxes are METAR now, TAF at ETD or ETA and a dashed TEMPO box only when the server sets one`() {
         val a = AirportObservation(
             icao = "EGTF",

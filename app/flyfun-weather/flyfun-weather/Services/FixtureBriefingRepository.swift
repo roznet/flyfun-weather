@@ -320,6 +320,7 @@ final class FixtureBriefingRepository: BriefingRepository, CacheStatusReporting 
     func nowMap() async throws -> HistoricalMapResponse {
         throw FixtureError.notProvided("nowMap")
     }
+    func nowAirportCard(icao: String) async throws -> AirportObservation? { nil }
     func historicalMap(at: Date, lead: Int) async throws -> HistoricalMapResponse {
         throw FixtureError.notProvided("historicalMap")
     }

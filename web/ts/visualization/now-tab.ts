@@ -17,6 +17,7 @@
 
 import * as L from 'leaflet';
 import {
+  fetchNowAirportCard,
   fetchNowMap,
   type ForecastAirport,
   type ForecastMapResponse,
@@ -46,6 +47,8 @@ import { CellsLayer } from './cells-overlay';
 import { FlashGlyphLayer } from './flash-glyph-layer';
 import { cellsLegendHtml, hhmmZ } from './cells-overlay-core';
 import { $, escapeHtml } from '../utils';
+import type { AirportObservation } from '../store/types';
+import { nowAirportCardHtml } from './observed/airport-card-view';
 import { bindMapView, type MapViewBinding } from '../utils/map-view';
 import type { UrlStateful } from '../utils/url-state';
 import {
@@ -97,6 +100,11 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
   private openIcao: string | null = null;
+  /** The tapped airport's card (`/maps/now/airports/{icao}`), per ICAO with
+   *  the METAR time it was built on: a newer METAR on refresh refetches it.
+   *  `null` = the server has none (404) or it failed: the raw panel stays. */
+  private cards = new Map<string, { metarTime: string; card: AirportObservation | null }>();
+  private cardLoading = new Set<string>();
   private badges: Partial<Record<NowLayer, string>> = {};
   private chips: Partial<Record<NowLayer, SummaryChip | null>> = {};
   private inFlight: Promise<void> | null = null;
@@ -422,11 +430,31 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
     const changed = this.openIcao !== icao;
     this.openIcao = icao;
     host.style.display = '';
-    host.innerHTML = this.panelHtml(apt);
+    const metarTime = apt.observed.metar?.observation_time ?? '';
+    const cached = this.cards.get(icao);
+    const fresh = cached && cached.metarTime === metarTime ? cached : null;
+    host.innerHTML = this.panelHtml(apt, fresh ? fresh.card : undefined);
     host.querySelector('.hist-panel-close')?.addEventListener('click', () => this.closePanel());
     this.map?.setHighlightedIcao(icao);
     if (changed) this.onStateChange();
     setTimeout(() => this.map?.invalidateSize(), 50);
+    if (!fresh && metarTime) void this.loadCard(icao, metarTime);
+  }
+
+  private async loadCard(icao: string, metarTime: string): Promise<void> {
+    const key = `${icao}@${metarTime}`;
+    if (this.cardLoading.has(key)) return;
+    this.cardLoading.add(key);
+    let card: AirportObservation | null = null;
+    try {
+      card = await fetchNowAirportCard(icao);
+    } catch (err) {
+      console.warn('Now airport card failed', icao, err);
+    } finally {
+      this.cardLoading.delete(key);
+    }
+    this.cards.set(icao, { metarTime, card });
+    if (this.openIcao === icao) this.openPanel(icao);
   }
 
   private closePanel(): void {
@@ -438,7 +466,9 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
     setTimeout(() => this.map?.invalidateSize(), 50);
   }
 
-  private panelHtml(apt: HistoricalAirport): string {
+  /** `card`: the airport card once loaded; `undefined` while loading, `null`
+   *  when there is none (the raw METAR alone, as before). */
+  private panelHtml(apt: HistoricalAirport, card?: AirportObservation | null): string {
     const metar = apt.observed.metar;
     const cat = metar?.flight_category;
     const color = cat ? CAT_COLORS[cat] ?? '#888' : '#888';
@@ -448,14 +478,25 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
     return `
       <div class="hist-panel">
         <div class="ap-panel-header">
-          <strong>${escapeHtml(apt.icao)}</strong>
-          <span class="hist-cat" style="background:${color}">${escapeHtml(cat ?? '—')}</span>
+          ${card ? '<strong>Current conditions</strong>' : `<strong>${escapeHtml(apt.icao)}</strong>
+          <span class="hist-cat" style="background:${color}">${escapeHtml(cat ?? '—')}</span>`}
           <button class="hist-panel-close" aria-label="Close">✕</button>
         </div>
         <div class="hist-panel-body">
-          <div class="hist-muted">Observed ${escapeHtml(when)}</div>
-          ${metar?.raw ? `<div class="hist-raw-label">METAR</div><pre class="hist-raw">${escapeHtml(metar.raw)}</pre>` : ''}
+          ${card ? this.cardHtml(card) : `
+          <div class="hist-muted">Observed ${escapeHtml(when)}${card === undefined ? ' · loading…' : ''}</div>
+          ${metar?.raw ? `<div class="hist-raw-label">METAR</div><pre class="hist-raw">${escapeHtml(metar.raw)}</pre>` : ''}`}
         </div>
       </div>`;
+  }
+
+  /** The card, then the raw reports folded below it. */
+  private cardHtml(card: AirportObservation): string {
+    const raw = [
+      card.metar_raw ? `<div class="hist-raw-label">METAR</div><pre class="hist-raw">${escapeHtml(card.metar_raw)}</pre>` : '',
+      card.taf_raw ? `<div class="hist-raw-label">TAF</div><pre class="hist-raw">${escapeHtml(card.taf_raw)}</pre>` : '',
+    ].join('');
+    return nowAirportCardHtml(card)
+      + (raw ? `<details class="now-raw" data-testid="now-raw"><summary>Raw METAR / TAF</summary>${raw}</details>` : '');
   }
 }

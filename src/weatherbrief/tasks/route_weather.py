@@ -351,39 +351,12 @@ def run_route_weather(
     # Compute runway-relative wind advisories for METAR and TAF
     try:
         from weatherbrief.airports import get_runways as _get_runways
-        from weatherbrief.analysis.runway_wind import runway_ends_of
 
         obs_icaos = list({a.icao for a in airports})
         runway_info = _get_runways(obs_icaos, airports_db_path)
 
         for obs, eta in zip(airports, etas):
-            runways = runway_info.get(obs.icao, [])
-            rwy_ends = runway_ends_of(runways)
-            if not rwy_ends:
-                continue
-            _attach_runway_wind(obs, runways, eta)
-
-            # METAR wind advisory
-            adv, rwy_id, xw, hw = compute_wind_advisory(
-                obs.metar_wind_dir, obs.metar_wind_speed_kt,
-                obs.metar_wind_gust_kt, rwy_ends,
-            )
-            if adv is not None:
-                obs.metar_wind_advisory = adv
-                obs.metar_best_runway_id = rwy_id
-                obs.metar_crosswind_kt = xw
-                obs.metar_headwind_kt = hw
-
-            # TAF wind advisory
-            adv, rwy_id, xw, hw = compute_wind_advisory(
-                obs.taf_wind_dir, obs.taf_wind_speed_kt,
-                obs.taf_wind_gust_kt, rwy_ends,
-            )
-            if adv is not None:
-                obs.taf_wind_advisory = adv
-                obs.taf_best_runway_id = rwy_id
-                obs.taf_crosswind_kt = xw
-                obs.taf_headwind_kt = hw
+            apply_runway_winds(obs, runway_info.get(obs.icao, []), eta)
     except Exception:
         logger.warning("Failed to compute observation wind advisories", exc_info=True)
 
@@ -450,6 +423,36 @@ def _apply_terminal_proxies(
             )
         except Exception:
             logger.warning("Failed to build the proxied wind picture for %s", icao, exc_info=True)
+
+
+def apply_runway_winds(obs: AirportObservation, runways, eta: datetime | None) -> None:
+    """The runway + wind picture (#758) and the METAR / TAF-at-ETA wind
+    advisories on ``obs``'s runways. Nothing without a runway end that has a
+    heading. Shared by the route briefing and the map's Now card."""
+    from weatherbrief.analysis.runway_wind import runway_ends_of
+
+    rwy_ends = runway_ends_of(runways)
+    if not rwy_ends:
+        return
+    _attach_runway_wind(obs, runways, eta)
+
+    adv, rwy_id, xw, hw = compute_wind_advisory(
+        obs.metar_wind_dir, obs.metar_wind_speed_kt, obs.metar_wind_gust_kt, rwy_ends,
+    )
+    if adv is not None:
+        obs.metar_wind_advisory = adv
+        obs.metar_best_runway_id = rwy_id
+        obs.metar_crosswind_kt = xw
+        obs.metar_headwind_kt = hw
+
+    adv, rwy_id, xw, hw = compute_wind_advisory(
+        obs.taf_wind_dir, obs.taf_wind_speed_kt, obs.taf_wind_gust_kt, rwy_ends,
+    )
+    if adv is not None:
+        obs.taf_wind_advisory = adv
+        obs.taf_best_runway_id = rwy_id
+        obs.taf_crosswind_kt = xw
+        obs.taf_headwind_kt = hw
 
 
 def _attach_runway_wind(obs: AirportObservation, runways, eta: datetime | None) -> None:

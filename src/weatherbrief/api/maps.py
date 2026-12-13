@@ -6,6 +6,7 @@ All endpoints require authentication (current_user_id).
   GET /maps/historical            — METAR/TAF/model runs at a past instant (#629)
   GET /maps/historical/range      — what the historical pickers can offer
   GET /maps/now                   — latest METAR per airport now ("Now" tab, #656)
+  GET /maps/now/airports/{icao}   — one airport's card on the Now tab (no flight)
   GET /maps/airport-weather       — forecast + observations for specific airports
 
 The legacy ``GET /maps/verification`` (per-airport accuracy map) was
@@ -16,6 +17,7 @@ removed in #154. Use the optimistic-bias leaderboard endpoint instead
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -211,6 +213,30 @@ def get_now_map(
 
     response.headers["Cache-Control"] = "private, max-age=60"
     return get_now_map_data(db, airports_db)
+
+
+@router.get("/now/airports/{icao}")
+def get_now_airport_card(
+    icao: str,
+    response: Response,
+    _user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
+    airports_db: str = Depends(_airports_db),
+):
+    """One airport's card on the "Now" tab: the briefing's airport card
+    (``AirportObservation``, #880) with no flight — the map's own METAR row,
+    the runway + wind picture, the trend, and the TAF for the next hours.
+    404 when the airport has no METAR the Now map would show.
+    """
+    from weatherbrief.tasks.now_airport import build_now_airport_card
+
+    if not re.fullmatch(r"[A-Za-z0-9]{3,4}", icao):
+        raise HTTPException(status_code=400, detail="Invalid ICAO")
+    card = build_now_airport_card(db, icao, airports_db)
+    if card is None:
+        raise HTTPException(status_code=404, detail=f"No current METAR for {icao.upper()}")
+    response.headers["Cache-Control"] = "private, max-age=60"
+    return card.model_dump(mode="json")
 
 
 @router.get("/historical/range")

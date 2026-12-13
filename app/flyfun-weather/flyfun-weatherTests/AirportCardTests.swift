@@ -95,6 +95,21 @@ private let glanceJSON = """
         #expect(a.tafHours?.first?.temporaryType == "PROB30 TEMPO")
     }
 
+    // MARK: Now mode (no flight)
+
+    @Test func theNowCardHeadsWithTheMetarAloneAndNoEta() throws {
+        let a = try JSONDecoder.weatherBrief.decode(AirportObservation.self, from: Data(airportJSON.utf8))
+        let block = NowAirportTerminal(a)
+        // The airport row still carries TAF-at-ETA fields here: .now ignores them.
+        #expect(R.boxes(block, role: .now) == [R.CategoryBox(category: "MVFR", caption: "now", dashed: false)])
+        #expect(R.etaText(block, role: .now) == nil)
+        #expect(R.tafNote(block) == nil)
+        let summary = R.accessibilitySummary(block, role: .now)
+        #expect(summary.hasPrefix("ZZDP, MVFR now, BKN 2,500 ft"))
+        #expect(!summary.contains("Arrival") && !summary.contains("Departure"))
+        #expect(block.focus == nil && block.cellsText == nil && block.lightningText == nil)
+    }
+
     @Test func anOlderServerDecodesWithoutThem() throws {
         let older = #"{"as_of": "2099-06-30T08:30:00Z", "headline": "h", "comparison": "as_briefed", "lines": [],"#
             + #" "destination": {"icao": "ZZAR", "metar_text": "ZZAR VFR", "taf_text": "t", "cells_text": "c"}}"#

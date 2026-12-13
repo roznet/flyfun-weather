@@ -286,6 +286,16 @@ export function minutesAgo(iso: string | null | undefined, now: Date | number = 
   return Math.max(0, Math.floor((t - ms) / 60_000));
 }
 
+/** "12 min" / "1 h 05": the age of a report, for a chip ("" in the future). */
+export function liveAgeShort(iso: string | null | undefined, now: number = Date.now()): string {
+  if (isoToMs(iso) > now) return '';
+  const min = minutesAgo(iso, now);
+  if (min == null) return '';
+  if (min < 1) return t('live.justNow');
+  if (min < 60) return t('live.minShort', { n: min });
+  return t('live.hShort', { h: Math.floor(min / 60), m: String(min % 60).padStart(2, '0') });
+}
+
 // --- Trails (#669) -----------------------------------------------------------
 //
 // Display only: the server computes each change's history from the flight's

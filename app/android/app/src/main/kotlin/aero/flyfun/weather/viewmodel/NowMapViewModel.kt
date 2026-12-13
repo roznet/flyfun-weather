@@ -2,6 +2,7 @@ package aero.flyfun.weather.viewmodel
 
 import aero.flyfun.weather.data.BriefingRepository
 import aero.flyfun.weather.data.MapsApi
+import aero.flyfun.weather.model.AirportObservation
 import aero.flyfun.weather.model.AppClock
 import aero.flyfun.weather.model.ForecastMapResponse
 import aero.flyfun.weather.model.HistoricalMapAirport
@@ -71,6 +72,14 @@ class NowMapViewModel(
     private val _selectedIcao = MutableStateFlow<String?>(null)
     val selectedIcao: StateFlow<String?> = _selectedIcao.asStateFlow()
 
+    /**
+     * The tapped airport's card (`/maps/now/airports/{icao}`, the briefing card with no flight), per
+     * ICAO with the METAR time it was built on: a newer METAR on refresh refetches it. A null card =
+     * none on the server (or it failed): the raw METAR panel stays.
+     */
+    private val _cards = MutableStateFlow<Map<String, NowCardEntry>>(emptyMap())
+    val cards: StateFlow<Map<String, NowCardEntry>> = _cards.asStateFlow()
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
@@ -87,6 +96,7 @@ class NowMapViewModel(
     private var pendingOpenIcao: String? = null
     private var refreshJob: Deferred<Unit>? = null
     private var panJob: Job? = null
+    private var cardJob: Job? = null
 
     // ---- Lifecycle ----
 
@@ -195,6 +205,7 @@ class NowMapViewModel(
             _airportsError.value = e.message ?: "The METARs didn't load."
         }
         rebuildMapPayload()
+        loadSelectedCard()
         openPendingAirport()
         // A linked airport absent from a loaded payload is dropped, as on iOS.
         if (_payload.value != null) pendingOpenIcao = null
@@ -229,10 +240,41 @@ class NowMapViewModel(
         _payload.value?.airports?.firstOrNull { it.icao == icao }?.let { apt ->
             _focusRequest.value = MapFocusRequest(apt.lat, apt.lon)
         }
+        loadSelectedCard()
     }
 
     fun deselect() {
         _selectedIcao.value = null
+        cardJob?.cancel()
+    }
+
+    /** The selected airport's card: [NowCardState.Loading] until it arrives. */
+    fun selectedCard(cards: Map<String, NowCardEntry> = _cards.value): NowCardState {
+        val apt = selectedAirport() ?: return NowCardState.Loading
+        val time = apt.observed?.metar?.observationTime ?: return NowCardState.Loading
+        val entry = cards[apt.icao]?.takeIf { it.metarTime == time } ?: return NowCardState.Loading
+        return entry.card?.let { NowCardState.Card(it) } ?: NowCardState.None
+    }
+
+    /** Fetch the selected airport's card unless the one held was built on the METAR now on the map. */
+    private fun loadSelectedCard() {
+        val client = api ?: return
+        if (isMockModeProvider()) return
+        val apt = selectedAirport() ?: return
+        val time = apt.observed?.metar?.observationTime ?: return
+        if (_cards.value[apt.icao]?.metarTime == time) return
+        val icao = apt.icao
+        cardJob?.cancel()
+        cardJob = scope.launch {
+            val card = try {
+                client.getNowAirportCard(icao)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            _cards.value = _cards.value + (icao to NowCardEntry(time, card))
+        }
     }
 
     fun selectedAirport(): HistoricalMapAirport? {
@@ -345,4 +387,14 @@ class NowMapViewModel(
         /** The chips' clock tick between refreshes. */
         const val TICK_MS: Long = 30_000L
     }
+}
+
+/** A Now card held for one airport: the METAR time it was built on, and the card (null = none). */
+data class NowCardEntry(val metarTime: String, val card: AirportObservation?)
+
+/** What the Now panel shows for the selected airport. */
+sealed interface NowCardState {
+    data object Loading : NowCardState
+    data object None : NowCardState
+    data class Card(val airport: AirportObservation) : NowCardState
 }

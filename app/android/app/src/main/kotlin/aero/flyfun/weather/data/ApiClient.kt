@@ -867,6 +867,15 @@ class ApiClient(
     override suspend fun getNowMap(): HistoricalMapResponse =
         get("/api/maps/now")
 
+    override suspend fun getNowAirportCard(icao: String): AirportObservation? {
+        val code = java.net.URLEncoder.encode(icao, Charsets.UTF_8)
+        return try {
+            get("/api/maps/now/airports/$code")
+        } catch (e: ApiError.NotFound) {
+            null
+        }
+    }
+
     override suspend fun getFrequentAirports(): FrequentAirportsResponse =
         get("/api/flights/frequent-airports")
 

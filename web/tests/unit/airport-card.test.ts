@@ -18,7 +18,7 @@ vi.mock('../../ts/i18n/i18n', () => ({
 
 import type { LiveGlance, LiveGlanceDeparture, LiveGlanceDestination } from '../../ts/store/types';
 import {
-  airportCardHtml, airportCardsHtml, cardFocus, tafStripHtml,
+  airportCardHtml, airportCardsHtml, cardFocus, nowAirportCardHtml, tafStripHtml,
 } from '../../ts/visualization/observed/airport-card-view';
 import { nutshellHtml, offlineBannerHtml } from '../../ts/visualization/observed/nutshell-view';
 
@@ -214,5 +214,48 @@ describe('nutshell with cards', () => {
     expect(offlineBannerHtml(FIXTURE.t0)).toContain('Offline · showing data from 09:40Z, ');
     expect(offlineBannerHtml(FIXTURE.t0)).toContain(`data-live-age="${FIXTURE.t0}"`);
     expect(nutshellHtml(glance, true)).not.toContain('observed-offline');
+  });
+});
+
+describe('now airport card (the map\'s Now tab, no flight)', () => {
+  const a = {
+    ...dep.airport!,
+    taf_hours: dep.airport!.taf_hours.map((h) => ({ ...h, is_eta: false })),
+  };
+
+  it('heads with the field and the METAR box alone: no role, no TAF box', () => {
+    const html = nowAirportCardHtml(a, NOW);
+    expect(html).toContain('data-testid="airport-card-now"');
+    expect(html).toContain(`>${a.icao}<`);
+    expect(html).toMatch(/ac-catbox ac-cat-[a-z]+"><b>[A-Z]+<\/b><i>now<\/i>/);
+    expect(html.match(/ac-catbox/g)).toHaveLength(1);
+    expect(html).not.toContain('ac-role');
+    expect(html).not.toContain('at ETA');
+    expect(html).not.toContain('at ETD');
+  });
+
+  it('draws the METAR rows, the dial and the TAF strip with no hour marked', () => {
+    const html = plain(nowAirportCardHtml(a, NOW));
+    expect(html).toContain('BKN 2,500 ft');
+    expect(html).toContain('290/15G25');
+    expect(html).toContain('RWY 24');
+    expect(html).toContain('class="ac-dial"');
+    expect(html).toContain('data-testid="card-taf-strip"');
+    expect(html).not.toContain('ac-strip-eta');
+    expect(html).toContain('TAF for the next hours');
+  });
+
+  it('fills the METAR age itself and leaves out the near-field and ETA rows', () => {
+    const html = nowAirportCardHtml(a, Date.parse(a.metar_time!) + 12 * 60_000);
+    expect(html).toMatch(/data-live-age-short="[^"]+">12 min</);
+    expect(html).not.toContain('card-cells');
+    expect(html).not.toContain('card-lightning');
+    expect(html).not.toContain('ETA ');
+  });
+
+  it('drops the dial and strip when the server sent none', () => {
+    const html = nowAirportCardHtml({ ...a, runway_wind: null, taf_hours: [] }, NOW);
+    expect(html).not.toContain('class="ac-dial"');
+    expect(html).not.toContain('card-taf-strip');
   });
 });

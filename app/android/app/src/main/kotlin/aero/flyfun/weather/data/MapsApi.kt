@@ -1,5 +1,6 @@
 package aero.flyfun.weather.data
 
+import aero.flyfun.weather.model.AirportObservation
 import aero.flyfun.weather.model.ForecastDaysResponse
 import aero.flyfun.weather.model.ForecastMapResponse
 import aero.flyfun.weather.model.FrequentAirportsResponse
@@ -23,4 +24,10 @@ interface MapsApi {
 
     /** The latest METAR per watchlist airport now (`/maps/now`, the Now mode #1074): the historical shape, unsnapped. */
     suspend fun getNowMap(): HistoricalMapResponse
+
+    /**
+     * One airport's card on the Now mode (`/maps/now/airports/{icao}`): the briefing's airport
+     * card row with no flight. Null when the server has no current METAR for it (404).
+     */
+    suspend fun getNowAirportCard(icao: String): AirportObservation? = null
 }
