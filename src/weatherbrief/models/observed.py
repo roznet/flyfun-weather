@@ -342,7 +342,7 @@ class ObservedRadarSite(BaseModel):
 class ObservedRadarProfile(BaseModel):
     """Observed reflectivity by altitude along the route, from the raw radar
     volume scans (#1093). Display only: never feeds a grade, an overfly or a
-    clearance (meteorology-decisions §99: an echo top is not a cloud top).
+    clearance (meteorology-decisions §100: an echo top is not a cloud top).
 
     A distance x altitude grid. Columns sit at ``distances_nm`` (the route's
     own along-track distance, the cross-section's X axis); rows are

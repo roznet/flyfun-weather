@@ -15,7 +15,7 @@ sample covers ``h ± r·tan(bw/2)``. Far from a radar that is thousands of feet
 (5,700 ft deep at 100 km), so a top read from it can sit up to half a beam
 above the real one: the coarse side, never the optimistic one.
 
-Rules (meteorology-decisions §99):
+Rules (meteorology-decisions §100):
 
 * **Three states per cell.** A dBZ value, *clear* (a beam looked and found
   nothing: ODIM ``undetect``), or *not seen* (no beam covers it: below the

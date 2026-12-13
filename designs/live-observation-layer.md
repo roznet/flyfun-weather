@@ -297,7 +297,10 @@ cached, and every flight then gets `SigmetSourceUnavailable`, which
 `run_realtime_refresh` skips quietly (stored SIGMETs kept). Worst case per tick: two
 METAR/TAF batches and one SIGMET fetch (9 isigmet requests with the 4 h
 lookahead, see below), whatever the flight count. Observed
-radar/lightning/tops are re-sampled from local frames (no network).
+radar/lightning/tops are re-sampled from local frames (no network). With
+`WB_RADAR_VOLUMES` on, the tick also writes the radars within 150 km of each
+live route to the volume demand file, and the refresh adds the radar-heights
+profile from volumes already on disk (#1093, `radar-volumes.md`).
 
 The verification window (dep − 1 h) was deliberately **not** widened to dep − 3 h:
 that would change what verification stores and scores. The top-up covers the gap.
@@ -344,7 +347,7 @@ times, `baseline_at` / `baseline_source`, the three counts, then:
 - `progress` — the layer's progress block (#760), redacted per the reader's
   position sharing; `LIVE_NOTE` says what `source` and the nulls mean.
 
-Deliberately not in it: observed radar/lightning/tops arrays and
+Deliberately not in it: observed radar/lightning/tops arrays, the radar-heights profile and
 `cross_section.json` (never exposed, #278). The layer outlives the live window
 (until retention T1), so an agent asked after the flight still sees the last
 tick — the timestamps say how old it is.
