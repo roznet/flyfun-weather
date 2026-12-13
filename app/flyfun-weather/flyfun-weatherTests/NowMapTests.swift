@@ -205,6 +205,29 @@ struct NowMapTests {
         #expect(repo.nowAirportCardRequests == ["LSGG"])
     }
 
+    @Test func aFailedCardFetchIsNotCachedAndRetries() async throws {
+        let repo = MockBriefingRepository()
+        let data = Data(Self.payloadJSON.utf8)
+        repo.nowMapHandler = { try HistoricalMapResponse.decode(from: data) }
+        repo.nowAirportCardHandler = { _ in throw URLError(.notConnectedToInternet) }
+        let vm = NowMapViewModel(repository: repo, deepLink: NowMapDeepLink(layers: NowLayerSet([.airports])),
+                                 defaults: makeDefaults(#function))
+        await vm.refresh()
+        vm.select(icao: "LSGG", biasForSheet: false)
+        try await Task.sleep(for: .milliseconds(100))
+        // The raw panel, not a spinner, and nothing cached.
+        #expect(vm.selectedCard == NowMapViewModel.CardState.none)
+        #expect(vm.cards["LSGG"] == nil)
+        let card = #"{"icao": "LSGG", "metar_wind_short": "220/10"}"#
+        repo.nowAirportCardHandler = { _ in
+            try JSONDecoder.weatherBrief.decode(AirportObservation.self, from: Data(card.utf8))
+        }
+        vm.select(icao: "LSGG", biasForSheet: false)
+        try await Task.sleep(for: .milliseconds(100))
+        guard case .card = vm.selectedCard else { Issue.record("no card after retry"); return }
+        #expect(repo.nowAirportCardRequests == ["LSGG", "LSGG"])
+    }
+
     @Test func noCardOnTheServerKeepsTheRawPanel() async throws {
         let repo = MockBriefingRepository()
         let data = Data(Self.payloadJSON.utf8)

@@ -107,7 +107,8 @@ internal fun NowMapBody(
     val context = LocalContext.current
     val selectedAirport = remember(payload, selectedIcao) { viewModel.selectedAirport() }
     val cards by viewModel.cards.collectAsState()
-    val selectedCard = remember(selectedAirport, cards) { viewModel.selectedCard(cards) }
+    val failedCards by viewModel.failedCards.collectAsState()
+    val selectedCard = remember(selectedAirport, cards, failedCards) { viewModel.selectedCard(cards, failedCards) }
 
     Column(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp),

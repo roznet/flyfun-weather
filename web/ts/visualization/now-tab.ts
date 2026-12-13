@@ -445,16 +445,33 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
     const key = `${icao}@${metarTime}`;
     if (this.cardLoading.has(key)) return;
     this.cardLoading.add(key);
-    let card: AirportObservation | null = null;
+    let card: AirportObservation | null;
     try {
       card = await fetchNowAirportCard(icao);
     } catch (err) {
+      // A transient failure is not "no card": cache nothing, so the next
+      // open (tap or refresh) retries. The raw METAR panel stays meanwhile.
       console.warn('Now airport card failed', icao, err);
-    } finally {
       this.cardLoading.delete(key);
+      if (this.openIcao === icao) this.renderPanelNoRetry(icao);
+      return;
     }
+    this.cardLoading.delete(key);
+    // A slow response for an older METAR must not replace a newer card.
+    const held = this.cards.get(icao);
+    if (held && held.metarTime > metarTime) return;
     this.cards.set(icao, { metarTime, card });
     if (this.openIcao === icao) this.openPanel(icao);
+  }
+
+  /** The raw panel without the loading note, after a failed card fetch
+   *  (no refetch loop: the next tap or refresh retries). */
+  private renderPanelNoRetry(icao: string): void {
+    const host = $('now-panel-host') as HTMLElement | null;
+    const apt = this.data?.airports.find((a) => a.icao === icao);
+    if (!host || !apt) return;
+    host.innerHTML = this.panelHtml(apt, null);
+    host.querySelector('.hist-panel-close')?.addEventListener('click', () => this.closePanel());
   }
 
   private closePanel(): void {
