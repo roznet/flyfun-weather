@@ -315,7 +315,7 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
   3D colours with a pale halo, so they read on the dark ground.
 - **Terrain**: `GET /api/atmos3d/terrain?model=` returns `zs` of the newest
   served run in 25 m steps (~30 KB JSON, cached per model and run in the
-  process, `max-age` a day), not a static file: building one needs model
+  process, `max-age` an hour since the URL names no run; a 404 is retried at the next relief draw), not a static file: building one needs model
   GRIB, and the served runs already carry it. No run → flat ground, said in the
   basemap line.
 - **Switch** (`setSynopticMode`): 2D hands `reliefView()` (centre, visible

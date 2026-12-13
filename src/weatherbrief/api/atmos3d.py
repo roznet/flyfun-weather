@@ -146,4 +146,5 @@ def get_terrain(
             for k in [k for k in _terrain_cache if k[0] == model]:
                 del _terrain_cache[k]
             _terrain_cache[key] = hit
-    return JSONResponse(hit, headers={"Cache-Control": "private, max-age=86400"})
+    # Short: the URL names no run, and the newest run changes twice a day.
+    return JSONResponse(hit, headers={"Cache-Control": "private, max-age=3600"})

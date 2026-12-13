@@ -1098,7 +1098,11 @@ function loadReliefTerrain(model: string): Promise<ReliefTerrain | null> {
   if (!p) {
     p = fetch(`${API_BASE}/atmos3d/terrain?model=${encodeURIComponent(model)}`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() as Promise<TerrainResponse> : null))
-      .then((d) => (d ? decodeTerrain(d) : null))
+      .then((d) => {
+        // No run yet (404): not cached, so the next relief draw asks again.
+        if (!d) reliefTerrain.delete(model);
+        return d ? decodeTerrain(d) : null;
+      })
       .catch((err) => {
         console.warn('relief basemap: terrain did not load', err);
         reliefTerrain.delete(model);
