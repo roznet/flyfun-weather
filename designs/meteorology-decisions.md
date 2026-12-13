@@ -9039,3 +9039,30 @@ feeds an advisory, and the route icing card stays the authority.
 - **ICON:** unchanged, no icing (its pressure-level files carry no
   condensate, §97). Model-level `QC`/`QI` is the upgrade path (issue #1087,
   "Deferred").
+
+## 100. Observed radar heights: an echo top is not a cloud top (#1093)
+
+**Date:** 2026-12-13 · **Code:** `src/weatherbrief/observed/radar_profile.py`, `designs/radar-volumes.md`
+
+The cross-section's `observed-radar` layer draws the single-site radar
+volumes along the route in height: echo cells, echo top (18 dBZ) and core top
+(45 dBZ). It is display only.
+
+- **Echo top, not cloud top.** Radar sees precipitation-sized particles. Cloud
+  continues above the echo top, often thousands of feet, and non-precipitating
+  cloud has no echo at all. The layer, its legend and its readout say "echo
+  top", never "cloud top", and it never replaces `observed-tops` (satellite).
+- **Three states.** Each cell is a dBZ, clear (a beam passed and saw nothing)
+  or not seen (no beam: below the lowest tilt, above the highest, or out of
+  range). Not seen is hatched, never drawn as clear; a top with not-seen air
+  above it is "or higher".
+- **Nearest radar wins.** Where several radars see a cell, the nearest one's
+  value is kept (narrowest beam, least overshoot), not the max over radars;
+  within one radar the tilts merge by max.
+- **Beam-depth fill, the coarse side.** A sample fills the full 1° beam depth
+  at that range, so far from the radar an echo looks taller than it is, by up
+  to half a beam width (~4,000 ft at 150 km). Tops therefore err high, which is
+  the conservative side for a pilot avoiding rain; the 18 dBZ threshold is the
+  usual echo-top convention.
+- **Display only.** No advisory, grade, live alert or digest sentence reads
+  these heights. A later step that wants to may only after a corpus check.

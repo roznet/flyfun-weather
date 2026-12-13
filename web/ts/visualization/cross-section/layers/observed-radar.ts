@@ -14,7 +14,7 @@
  *
  * The 18 dBZ echo top is a dashed line and the 45 dBZ core top a solid one.
  * A caret marks a top with nothing seen above it (it may reach higher). An
- * echo top is never a cloud top (meteorology-decisions §99).
+ * echo top is never a cloud top (meteorology-decisions §100).
  *
  * Columns whose oldest sweep is older than `STALE_AFTER_MIN` (French upper
  * tilts run on a 15-min cycle) are drawn fainter.

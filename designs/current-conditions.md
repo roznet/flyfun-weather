@@ -310,12 +310,15 @@ home node slept.  Grid sizes for anyone working on the full composite: DBZH is
 
 OPERA keys are fully deterministic —
 `https://s3.r1.cloud.eumetsat.int/openradar-24h/YYYY/MM/DD/OPERA/COMP/`
-`OPERA@YYYYMMDDTHHMM@0@{DBZH,RATE}.h5` — note the **EUMETSAT** endpoint
-(the primary since 8 Dec 2026; the old CloudFerro host
-`s3.waw3-1.cloudferro.com` is empty): the bucket does not exist on AWS, and a
-wrong host is invisible because a 404 reads as "not published yet"
-— so the collector computes the frame times it should have and fetches what is
-missing. No listing, no crawl, and a 404 is simply "not published yet".
+`OPERA@YYYYMMDDTHHMM@0@{DBZH,RATE}.h5`, so the collector computes the frame
+times it should have and fetches what is missing: no listing, no crawl, and a
+404 is simply "not published yet".
+
+Note the **EUMETSAT** endpoint, the primary since 8 Dec 2026 (the old
+CloudFerro host `s3.waw3-1.cloudferro.com` is empty, and the bucket does not
+exist on AWS). A wrong host is invisible: its 404s read as "not published yet".
+The single-site volumes for the cross-section's radar heights (#1093) come
+from the same bucket, listed per radar: `radar-volumes.md`.
 EUMETSAT products are discovered through `eumdac` over a time window and
 arrive zipped; only the netCDF is kept (quicklook PNGs are a quarter of the
 bytes and nothing reads them).
@@ -379,6 +382,7 @@ Discs are cumulative, not rings: "within 10 NM" is the question a pilot asks.
 | Surface | What it shows |
 |---|---|
 | Cross-section `observed-tops` (group `conditions`, **default ON**) | FL-band histogram ticks + a solid highest-top cap per route point, over the NWP cloud bands. Hatched mark where the retrieval could not answer. Age badge. |
+| Cross-section `observed-radar` (group `conditions`, default off, #1093) | Echo cells in height from the single-site radar volumes, echo top and core top lines, hatched where no beam reaches, carets for "or higher", age badge. Live layer only. See `radar-volumes.md`. |
 | Cross-section `observed-surface` (group `conditions`, default off) | Echo colour strip along the terrain + lightning ticks. Hatched strip for no coverage. |
 | Route map | Radar as Europe-wide tiles of the newest frame, satellite IR underneath (default on), cloud tops as a corridor `imageOverlay`; corridor box, lightning as small bolt glyphs age-faded (#665, one canvas `FlashGlyphLayer`, shared with the maps page's "Now" tab; since #998 a LAYERS › Observed toggle, on by default, no longer a radar-picker option), one age badge line per drawn layer, muted basemap while imagery is on. See [Map imagery](#map-imagery-652). |
 | Route graph | `observed-rain-rate` and `observed-flash-rate` metrics, with the corridor selector. Coverage holes render as a distinct baseline state. |
