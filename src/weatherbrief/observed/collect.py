@@ -46,18 +46,21 @@ from .opera import OPERA_S3_BUCKET, opera_key
 
 logger = logging.getLogger(__name__)
 
-# The ORD open cache is hosted by CloudFerro, NOT AWS.  The bucket name alone
-# does not locate it: `https://openradar-24h.s3.amazonaws.com` answers
-# `NoSuchBucket`, and since a 404 is treated below as "not published yet", an
-# AWS-shaped URL makes the radar half of this feature collect nothing at all,
-# forever, without logging a single error.  Keep the host explicit.
-OPERA_S3_ENDPOINT = "https://s3.waw3-1.cloudferro.com"
+# The ORD open cache is hosted by EUMETSAT's European Weather Cloud, NOT AWS.
+# The bucket name alone does not locate it: `https://openradar-24h.s3.amazonaws.com`
+# answers `NoSuchBucket`, and since a 404 is treated below as "not published
+# yet", a wrong host makes the radar half of this feature collect nothing at
+# all, forever, without logging a single error.  Keep the host explicit.
+#
+# The primary moved on 8 Dec 2026 (ORD documentation, "Access"): it was
+# ``https://s3.waw3-1.cloudferro.com/openradar-24h``, which stopped receiving
+# frames on 11 Nov 2026 20:10Z and is empty now.  Same bucket name, same keys.
+OPERA_S3_ENDPOINT = "https://s3.r1.cloud.eumetsat.int"
 OPERA_BASE_URL = f"{OPERA_S3_ENDPOINT}/{OPERA_S3_BUCKET}"
 
-# Override for the whole base (endpoint + bucket).  MeteoGate moves the cache
-# when its primary host is down: in Nov 2026 the CloudFerro bucket stopped at
-# 11 Nov 20:10Z and ORD published the same keys under
-# ``https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup``.
+# Override for the whole base (endpoint + bucket), for when MeteoGate moves
+# the cache to its backup, as it did between 11 Nov and 8 Dec 2026:
+# ``https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup``, same keys.
 # Unset returns to the primary, so switching back is removing the variable.
 OPERA_BASE_URL_ENV = "WB_OPERA_BASE_URL"
 

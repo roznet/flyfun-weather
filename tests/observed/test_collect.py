@@ -135,8 +135,8 @@ def test_unwrap_passes_through_a_bare_granule():
 # --- OPERA endpoint --------------------------------------------------------
 
 
-def test_opera_endpoint_is_cloudferro_not_aws():
-    """The ORD open cache is hosted by CloudFerro; the bucket name is not enough.
+def test_opera_endpoint_is_the_eumetsat_primary_not_aws():
+    """The ORD open cache is on EUMETSAT's cloud; the bucket name is not enough.
 
     `https://openradar-24h.s3.amazonaws.com` answers `NoSuchBucket`, and a 404
     is deliberately read as "not published yet" — so an AWS-shaped URL makes
@@ -144,7 +144,9 @@ def test_opera_endpoint_is_cloudferro_not_aws():
     logging anything. Every other collector test injects a fake session, so
     nothing else in the suite ever looks at the host.
     """
-    assert "cloudferro" in collect.OPERA_BASE_URL
+    assert collect.OPERA_BASE_URL == "https://s3.r1.cloud.eumetsat.int/openradar-24h"
+    # The pre-Dec-2026 primary, empty since the move: never fall back to it.
+    assert "cloudferro" not in collect.OPERA_BASE_URL
     assert "amazonaws" not in collect.OPERA_BASE_URL
     assert collect.OPERA_BASE_URL.startswith("https://")
 
@@ -170,7 +172,7 @@ def test_opera_base_url_defaults_to_the_primary(monkeypatch):
 
 
 def test_opera_base_url_override_is_used_for_fetches(monkeypatch, store, dbzh_path):
-    """MeteoGate's backup cache keeps the same keys under another base (Nov 2026)."""
+    """MeteoGate's backup cache keeps the same keys under another base (Nov-Dec 2026)."""
     backup = "https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup"
     monkeypatch.setenv("WB_OPERA_BASE_URL", backup + "/")
     session = _Session(dbzh_path.read_bytes())
