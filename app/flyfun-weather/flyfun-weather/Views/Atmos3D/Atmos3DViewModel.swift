@@ -53,7 +53,7 @@ final class Atmos3DViewModel {
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var model = "ecmwf"
     @ObservationIgnored private var basemap: A3DBasemap?
-    @ObservationIgnored private let steps = Atmos3DLru<A3DStepData>(4)
+    @ObservationIgnored private let steps = Atmos3DLru<A3DStepData>(capacity: 4)
     @ObservationIgnored private var dots: [A3DAirportDot] = []
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
