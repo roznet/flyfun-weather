@@ -38,7 +38,15 @@ class ReviewPromptStore(
     } ?: ReviewPromptState()
         private set
 
+    /**
+     * False in demo and guest sessions (set by the root composable): their flights don't count
+     * and their moments don't ask.
+     */
+    @Volatile
+    var enabled: Boolean = true
+
     fun briefingOpened(flight: FlightResponse) {
+        if (!enabled) return
         update(ReviewPromptRules.recordingBriefingOpened(state, flight.id, flight.isEditable, nowMs()))
     }
 
@@ -53,24 +61,27 @@ class ReviewPromptStore(
     /** The flight list's quick debrief closed with the flight saved as flown. */
     fun debriefedFlown() = momentReached(false)
 
-    private var handledRequests = 0
-
     /**
-     * True once per request: the presenter takes it before showing the sheet. Kept here, at
-     * process level, so a rotation that recomposes the root does not ask twice.
+     * A request waits for the presenter. The ask is recorded only when the presenter takes it, so
+     * a request that is never shown (no Activity, the effect cancelled) does not use up this
+     * version's ask. Kept here, at process level, so a rotation does not ask twice.
      */
+    private var requestPending = false
+
+    /** The presenter is about to show the sheet: true once per request, and records the ask then. */
     @Synchronized
     fun takeRequest(): Boolean {
-        if (_requests.value <= handledRequests) return false
-        handledRequests = _requests.value
+        if (!requestPending) return false
+        requestPending = false
+        update(state.copy(lastPromptMs = nowMs(), lastPromptVersion = appVersion))
         return true
     }
 
     @Synchronized
     private fun momentReached(inFlight: Boolean) {
-        val at = nowMs()
-        if (!ReviewPromptRules.shouldAsk(state, at, appVersion, inFlight)) return
-        update(state.copy(lastPromptMs = at, lastPromptVersion = appVersion))
+        if (!enabled || requestPending) return
+        if (!ReviewPromptRules.shouldAsk(state, nowMs(), appVersion, inFlight)) return
+        requestPending = true
         _requests.value += 1
     }
 

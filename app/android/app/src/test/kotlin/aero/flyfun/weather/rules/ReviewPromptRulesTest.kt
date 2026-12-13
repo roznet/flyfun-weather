@@ -106,6 +106,11 @@ class ReviewPromptStoreTest {
         store.briefingOpened(flight("c"))
         store.briefingClosed(flight("c"))
         assertEquals(1, store.requests.value)
+        // A second moment before the presenter runs does not ask twice.
+        store.thumbUp(flight("c"))
+        assertEquals(1, store.requests.value)
+        // The ask is recorded only when the presenter takes it.
+        assertEquals(null, store.state.lastPromptVersion)
         assertTrue(store.takeRequest())
         assertFalse(store.takeRequest())
         store.thumbUp(flight("c"))
@@ -142,5 +147,24 @@ class ReviewPromptStoreTest {
         store.thumbDown()
         store.debriefedFlown()
         assertEquals(0, store.requests.value)
+    }
+
+    @Test
+    fun `disabled sessions neither count nor ask`() {
+        var now = 1_800_000_000_000L
+        val store = store(Prefs(), { now })
+        store.briefingOpened(flight("a"))
+        store.briefingOpened(flight("b"))
+        now += day
+        store.briefingOpened(flight("c"))
+        store.enabled = false
+        store.briefingOpened(flight("d"))
+        store.thumbUp(flight("c"))
+        store.debriefedFlown()
+        assertEquals(0, store.requests.value)
+        assertEquals(3, store.state.flightFirstOpenDays.size)
+        store.enabled = true
+        store.debriefedFlown()
+        assertEquals(1, store.requests.value)
     }
 }

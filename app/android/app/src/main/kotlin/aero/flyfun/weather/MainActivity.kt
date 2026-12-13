@@ -205,13 +205,16 @@ fun FlyFunWeatherRoot(
     }
 
     // Rating prompt: a moment asked (ReviewPromptStore), so show Play's sheet once the screen
-    // has settled. Never in demo or guest mode.
+    // has settled. Demo and guest sessions neither count flights nor ask.
+    LaunchedEffect(isMockMode, isGuestBrowsing) {
+        ReviewPromptStore.shared?.enabled = !isMockMode && !isGuestBrowsing
+    }
     val reviewRequests by (ReviewPromptStore.shared?.requests?.collectAsState() ?: remember { mutableStateOf(0) })
     LaunchedEffect(reviewRequests) {
         val store = ReviewPromptStore.shared ?: return@LaunchedEffect
-        if (isMockMode || isGuestBrowsing || !store.takeRequest()) return@LaunchedEffect
         delay(1_500)
-        permissionContext.findActivity()?.let(ReviewPromptStore::launch)
+        val activity = permissionContext.findActivity() ?: return@LaunchedEffect
+        if (store.takeRequest()) ReviewPromptStore.launch(activity)
     }
 
     // First-run setup (#900): shown over everything until finished or skipped.
@@ -312,11 +315,11 @@ fun FlyFunWeatherRoot(
         }
     }
 
-    // Each opened flight counts toward the rating prompt's "used it for 3 flights" (not demo ones).
+    // Each opened flight counts toward the rating prompt's "used it for 3 flights".
     LaunchedEffect(selectedBriefingVm) {
         val vm = selectedBriefingVm ?: return@LaunchedEffect
         val flight = vm.flight.filterNotNull().first()
-        if (!isMockMode && !isGuestBrowsing) ReviewPromptStore.shared?.briefingOpened(flight)
+        ReviewPromptStore.shared?.briefingOpened(flight)
     }
 
     LaunchedEffect(selectedBriefingVm, activeFlightId, activePackTimestamp, activeOpenObserved) {
@@ -423,9 +426,7 @@ fun FlyFunWeatherRoot(
 
     fun closeBriefingToFlights() {
         // Back on the list from a briefing: a moment the rating prompt may ask.
-        if (!isMockMode && !isGuestBrowsing) {
-            ReviewPromptStore.shared?.briefingClosed(selectedBriefingVm?.flight?.value ?: resolvedFlightForBriefing)
-        }
+        ReviewPromptStore.shared?.briefingClosed(selectedBriefingVm?.flight?.value ?: resolvedFlightForBriefing)
         activeFlightId = null
         activePackTimestamp = null
         activeOpenObserved = false
