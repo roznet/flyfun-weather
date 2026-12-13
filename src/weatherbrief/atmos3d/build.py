@@ -35,6 +35,7 @@ from weatherbrief.atmos3d.clouds import (
     cloud_pct_for_scene,
     cloud_phase,
     icing_proxy,
+    icing_severity,
     phase_byte,
     phase_on_cover,
 )
@@ -62,6 +63,9 @@ Q_CODE = Quant("uint8", 1.0)         # phase byte, ptype
 Q_WIND = Quant("int8", 0.5)          # m/s, clamps at ±63.5
 Q_RATE = Quant("uint8", 0.1)         # mm/h, clamps at 25.4
 Q_OMEGA = Quant("int8", 0.05)        # Pa/s
+
+#: ``rules.icing`` of a step carrying ``icing_<p>`` (#1087).
+SFIP_RULE = "sfip-paper"
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +206,9 @@ class Scene:
     #: Tower shading inputs (``find_towers``); None when the model has none.
     mucape: np.ndarray | None = None
     lightning: np.ndarray | None = None
+    #: SFIP-paper severity 0–3 per level (``clouds.icing_severity``); empty
+    #: when the model has no cloud water (ICON).
+    icing: dict[int, np.ndarray] = field(default_factory=dict)
 
 
 def ecmwf_scene(job: StepJob) -> Scene:
@@ -233,6 +240,14 @@ def ecmwf_scene(job: StepJob) -> Scene:
             ph = cloud_phase(clwc, ciwc)
             ice = icing_proxy(ph, f.levels[L]["t"], np.nan_to_num(cc_pct[L], nan=0.0))
             phase[L] = phase_on_cover(phase_byte(ph, ice), cc_pct[L])
+    icing = {
+        L: icing_severity(
+            lv["t"], lv.get("r"), lv.get("clwc"), lv.get("ciwc"), lv.get("w"),
+            lv["gh"], cc_pct[L],
+        )
+        for L in frame.ICING_LEVELS
+        if "clwc" in (lv := f.levels[L])
+    }
     wind = {
         (comp, L): arr
         for L in frame.WIND_LEVELS for comp in ("u", "v")
@@ -263,6 +278,8 @@ def ecmwf_scene(job: StepJob) -> Scene:
         },
         mucape=s.get("mucape"),
         lightning=lightning,
+        icing=icing,
+        rules={"icing": SFIP_RULE} if icing else {},
     )
 
 
@@ -318,6 +335,10 @@ def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
                 arrays.append((f"{comp}_{L}", arr, Q_WIND))
     if scene.w700 is not None:
         arrays.append(("w_700", scene.w700, Q_OMEGA))
+    # Last, so the arrays before keep the layout they had before #1087.
+    for L in frame.ICING_LEVELS:
+        if L in scene.icing:
+            arrays.append((f"icing_{L}", scene.icing[L], Q_CODE))
 
     valid = job.init + timedelta(hours=job.hour)
     header = {

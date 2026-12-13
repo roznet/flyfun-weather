@@ -279,6 +279,32 @@ def glaciation_factor(
     return max(raw, floor)
 
 
+def glaciation_factor_grid(clw_g_kg, icmr_g_kg, temperature_c):
+    """:func:`glaciation_factor` with a temperature, cell by cell (NumPy).
+
+    Same floor and the same "no condensate → 0" rule; NaN in any input gives
+    NaN. Used by the whole-grid SFIP (``sfip.sfip_paper_grid``, #1087) and
+    tested against the scalar.
+    """
+    import numpy as np
+
+    clw = np.asarray(clw_g_kg, np.float64)
+    ice = np.asarray(icmr_g_kg, np.float64)
+    t = np.asarray(temperature_c, np.float64)
+    total = clw + ice
+    with np.errstate(invalid="ignore", divide="ignore"):
+        raw = np.where(total > 0, clw / np.where(total > 0, total, 1.0), 0.0)
+    # The scalar's arithmetic, operation for operation.
+    frac = (t - (-10.0)) / (-20.0 - (-10.0))
+    floor = np.where(
+        t >= -10.0, _GLAC_FLOOR_WARM,
+        np.where(t <= -20.0, _GLAC_FLOOR_COLD,
+                 _GLAC_FLOOR_WARM + frac * (_GLAC_FLOOR_COLD - _GLAC_FLOOR_WARM)),
+    )
+    out = np.where(total > 0, np.maximum(raw, floor), 0.0)
+    return np.where(np.isfinite(total) & np.isfinite(t), out, np.nan)
+
+
 # ── Icing type classification ───────────────────────────────────────
 
 

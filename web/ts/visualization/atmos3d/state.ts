@@ -43,7 +43,7 @@ export const LAYER_LABELS: Readonly<Record<LayerKey, string>> = {
   convection: 'Convection',
   freezing: '0 °C level',
   m10: '−10 °C level',
-  icing: 'Icing proxy',
+  icing: 'Icing',
   precip: 'Precip',
   airports: 'Airports',
   dip: 'Pressure dip',

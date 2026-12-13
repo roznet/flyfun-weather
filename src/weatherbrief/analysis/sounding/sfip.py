@@ -32,7 +32,10 @@ import logging
 import math
 import os
 
+import numpy as np
+
 from weatherbrief.analysis.sounding.icing_common import (
+    glaciation_factor_grid,
     group_icing_levels,
     is_in_cloud_layer,
     nwp_cloud_cover_at_altitude,
@@ -471,6 +474,103 @@ def _paper_value(
         m_clw *= glaciation_factor(clw_g_kg, icmr_g_kg, temperature_c)
     m_vv = membership_vv_paper(omega_pa_s)
     return m_t * (_P_O_RH * m_rh + _P_O_VV * m_vv + _P_O_CLW * m_clw)
+
+
+# ── Whole grid, paper SFIPO (#1087) ──────────────────────────────────
+#
+# The NumPy twin of ``compute_sfip_level(mode="paper")`` for cells that carry
+# cloud water (SFIPO), for the 3D Synoptic icing volume. Same curves, gates,
+# glaciation factor, rounding and Table 7 thresholds; parity is tested cell by
+# cell against the scalar (tests/test_sfip_grid.py). Change both together.
+
+#: Severity codes of :func:`sfip_paper_grid`, in ``IcingRisk`` order.
+SEVERITY_CODE: dict[IcingRisk, int] = {
+    IcingRisk.NONE: 0, IcingRisk.LIGHT: 1, IcingRisk.MODERATE: 2, IcingRisk.SEVERE: 3,
+}
+
+# The curves below repeat the scalar ones operation for operation (not
+# ``np.interp``, whose arithmetic differs in the last bit): a level whose
+# score lands exactly on a threshold, such as 24.95, must round the same way.
+
+
+def _paper_t_grid(t: np.ndarray, low: np.ndarray) -> np.ndarray:
+    high_branch = np.where(
+        t <= -4.5, 1.0, np.where(t <= 0.0, 0.2 + 0.8 * (-t) / 4.5, 0.2 * (0.8 - t) / 0.8),
+    )
+    low_branch = np.where(t <= 0.0, 1.0, (0.8 - t) / 0.8)
+    m = np.where(t <= -12.0, (t + 28.0) / 16.0, np.where(low, low_branch, high_branch))
+    return np.where((t >= 0.8) | (t <= -28.0), 0.0, m)
+
+
+def _paper_rh_grid(rh: np.ndarray, low: np.ndarray) -> np.ndarray:
+    def curve(pts):
+        out = np.ones(rh.shape)
+        # Last segment first, so each cell ends with its lowest matching one.
+        for (x0, y0), (x1, y1) in reversed(list(zip(pts, pts[1:]))):
+            out = np.where(rh <= x1, y0 + (y1 - y0) * (rh - x0) / (x1 - x0), out)
+        return np.where(rh <= pts[0][0], 0.0, out)
+
+    pts = list(_PAPER_RH_POINTS)
+    return np.where(low, curve(pts[:-1] + [(97.0, 1.0)]), curve(pts))
+
+
+def _paper_vv_grid(om: np.ndarray) -> np.ndarray:
+    m = np.where(
+        om <= -0.5, 1.0,
+        np.where(om <= 0.0, -om / 0.5, np.where(om <= 1.0, -0.4 * om, -0.4)),
+    )
+    return np.where(np.isfinite(om), m, 0.0)
+
+
+def sfip_paper_grid(
+    temperature_c, rh_pct, clw_g_kg, icmr_g_kg=None, omega_pa_s=None, altitude_ft=None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Paper SFIPO on whole arrays: ``(sfip_100, severity code 0–3)``.
+
+    Inputs broadcast together: temperature °C, RH %, cloud liquid and ice
+    g/kg, omega Pa/s (negative = ascent), level altitude ft MSL (the FL50
+    branch). ``None`` or NaN for ice, omega or altitude means "not known",
+    as ``None`` does in the scalar (no glaciation factor, M_ω = 0, above FL50).
+    NaN temperature, RH or cloud liquid scores 0 / NONE. The caller gates on
+    cloud: here, as in the scalar, CLW ≤ 0 is NONE and T must lie in
+    (−28, +0.8) °C.
+    """
+
+    t = np.asarray(temperature_c, np.float64)
+    rh = np.asarray(rh_pct, np.float64)
+    clw = np.asarray(clw_g_kg, np.float64)
+    nan = np.nan
+    ice = np.asarray(nan if icmr_g_kg is None else icmr_g_kg, np.float64)
+    om = np.asarray(nan if omega_pa_s is None else omega_pa_s, np.float64)
+    alt = np.asarray(nan if altitude_ft is None else altitude_ft, np.float64)
+    t, rh, clw, ice, om, alt = np.broadcast_arrays(t, rh, clw, ice, om, alt)
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        low = alt <= _PAPER_LOW_FT  # NaN → False → above FL50
+        m_t = _paper_t_grid(t, low)
+        m_rh = _paper_rh_grid(rh, low)
+        m_clw = np.where(clw <= 0.0, 0.0, np.minimum(1.0, clw / _PAPER_CLW_FULL_G_KG))
+        has_ice = np.isfinite(ice) & (ice > 0)
+        glac = glaciation_factor_grid(clw, np.where(has_ice, ice, 0.0), t)
+        m_clw = np.where(has_ice, m_clw * glac, m_clw)
+        m_vv = _paper_vv_grid(om)
+        value = m_t * (_P_O_RH * m_rh + _P_O_VV * m_vv + _P_O_CLW * m_clw)
+        raw = np.maximum(0.0, np.minimum(1.0, value))
+        scored = (
+            (t < 0.8) & (t > -28.0) & (clw > 0)
+            & np.isfinite(t) & np.isfinite(rh) & np.isfinite(clw)
+        )
+    # Python's round (correctly rounded), as the scalar does; only on the
+    # scored cells, a small share of a grid.
+    sfip_100 = np.zeros(t.shape)
+    idx = np.nonzero(scored)
+    sfip_100[idx] = [round(v * 100.0, 1) for v in raw[idx].tolist()]
+    light, moderate, severe = _PAPER_THRESHOLDS["sfipo"]
+    severity = np.zeros(sfip_100.shape, dtype=np.uint8)
+    severity[sfip_100 >= light] = SEVERITY_CODE[IcingRisk.LIGHT]
+    severity[sfip_100 >= moderate] = SEVERITY_CODE[IcingRisk.MODERATE]
+    severity[sfip_100 >= severe] = SEVERITY_CODE[IcingRisk.SEVERE]
+    return sfip_100, severity
 
 
 # ── Severity mapping ─────────────────────────────────────────────────

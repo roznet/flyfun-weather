@@ -557,7 +557,9 @@ def _write_a2(path):
     buf = io.BytesIO()
     for p, z in _STD_GH.items():
         consts = {
-            "gh": z, "t": 288.15 - 0.0065 * z, "r": 70.0, "u": 10.0, "v": -5.0,
+            # 700 hPa near saturation, so the SFIP icing volume (#1087) has a cell.
+            "gh": z, "t": 288.15 - 0.0065 * z, "r": 98.0 if p == 700 else 70.0,
+            "u": 10.0, "v": -5.0,
             "w": 0.1, "cc": 0.6 if p in (850, 700) else 0.0,
             "clwc": 1e-4 if p == 700 else 0.0, "ciwc": 1e-5 if p == 700 else 0.0,
         }
@@ -635,6 +637,13 @@ def test_build_step_content(built):
     # Cloud: 60 % at 850/700, none elsewhere; icing on the 700 hPa liquid cloud.
     assert np.nanmax(arrays["cc_850"]) == 60.0 and np.nanmax(arrays["cc_500"]) == 0.0
     assert _codes(arrays["phase_700"]) == {float(PHASE_LIQUID | ICING_BIT)}
+    # SFIP-paper (#1087): -4.6 °C, 98 %, 0.1 g/kg liquid, weak sinking at 700
+    # hPa scores 44 = MODERATE; 850 hPa has cloud but no liquid water: none.
+    assert header["rules"]["icing"] == "sfip-paper"
+    assert _codes(arrays["icing_700"]) == {2.0}
+    assert _codes(arrays["icing_850"]) == {0.0}
+    assert {f"icing_{p}" for p in frame.ICING_LEVELS} <= set(arrays)
+    assert "icing_300" not in arrays
     # The low: one closed L near 52N 5E.
     lows = [c for c in header["centres"] if c["kind"] == "L" and not c["outside"]]
     assert len(lows) == 1 and abs(lows[0]["lat"] - 52.0) < 0.5

@@ -58,6 +58,11 @@ export class StepData {
   readonly gh: Float32Array[];
   readonly cc: Float32Array[];
   readonly phase: (Float32Array | null)[];
+  /** SFIP-paper severity 0–3 per drawn level (#1087), null where the step has
+   *  none (ICON, steps built before the array, levels above the icing band). */
+  readonly icing: (Float32Array | null)[];
+  /** The step grades icing with SFIP (`rules.icing`); else only the proxy bit. */
+  readonly sfipIcing: boolean;
   readonly u = new Map<number, Float32Array>();
   readonly v = new Map<number, Float32Array>();
 
@@ -81,6 +86,8 @@ export class StepData {
     this.gh = this.levels.map((L) => a.get(`gh_${L}`)!);
     this.cc = this.levels.map((L) => a.get(`cc_${L}`)!);
     this.phase = this.levels.map((L) => a.get(`phase_${L}`) ?? null);
+    this.icing = this.levels.map((L) => a.get(`icing_${L}`) ?? null);
+    this.sfipIcing = this.icing.some((x) => x !== null);
     for (const L of h.wind_levels ?? []) {
       const u = a.get(`u_${L}`);
       const v = a.get(`v_${L}`);

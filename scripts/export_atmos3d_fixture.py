@@ -68,6 +68,13 @@ def build() -> tuple[bytes, str]:
         u[0, 1] = 80.0  # clamps to +63.5
         arrays += [(f"u_{L}", u, Q_WIND), (f"v_{L}", -u / 2, Q_WIND)]
     arrays.append(("w_700", _grid(eu, lambda i, j: 0.05 * (i - j)), Q_OMEGA))
+    # SFIP severity (#1087) on the first two levels only: the other levels
+    # read as "above the icing band" (no array). Nodata in one cell.
+    for k, L in enumerate(LEVELS[:2]):
+        sev = _grid(eu, lambda i, j, k=k: (i + j + k) % 4)
+        if k == 0:
+            sev[0, 0] = np.nan
+        arrays.append((f"icing_{L}", sev, Q_CODE))
     header = {
         "model": "ecmwf",
         "init": "2026-12-12T00:00:00Z",
@@ -96,7 +103,8 @@ def build() -> tuple[bytes, str]:
             "status": "ok", "gate": "default", "experimental": True,
         },
         "rules": {"cloud_min_pct": 30.0, "column_min_top_ft": 18000.0,
-                  "heights": "m MSL on the model's own ground (z at sp)", "rate_gap_h": 3},
+                  "heights": "m MSL on the model's own ground (z at sp)", "rate_gap_h": 3,
+                  "icing": "sfip-paper"},
         "provenance": {"a1": "fixture", "a2": "fixture", "prev_a1": "fixture",
                        "hewson": None, "wide_msl": "ecmwf-open-data"},
     }
