@@ -1080,7 +1080,9 @@ def run_realtime_refresh(
         if observed_enabled():
             from weatherbrief.observed.payload import build_observed_conditions
 
-            new_observed = build_observed_conditions(route)
+            from weatherbrief.observed.volumes import volumes_enabled
+
+            new_observed = build_observed_conditions(route, radar_profile=volumes_enabled())
     except Exception:
         logger.warning("Observed conditions refresh failed", exc_info=True)
 

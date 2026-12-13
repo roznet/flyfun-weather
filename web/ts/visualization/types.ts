@@ -393,6 +393,24 @@ export interface VizObservedSource {
   attribution: string;
 }
 
+/** Radar volume profile (#1093), decoded from the server's run-length form.
+ *  `cells[c][r]` is column `c`, row `r` (bottom up): a whole dBZ,
+ *  `RADAR_CLEAR` or `RADAR_NOT_SEEN`. */
+export interface VizRadarProfile {
+  validTime: string;
+  ageMinutes: number;
+  altStepFt: number;
+  distancesNm: number[];
+  cells: Int16Array[];
+  echoTopFt: Array<number | null>;
+  echoTopCapped: boolean[];
+  coreTopFt: Array<number | null>;
+  coreTopCapped: boolean[];
+  columnAgeMinutes: Array<number | null>;
+  radarIds: string[];
+  attribution: string;
+}
+
 export interface VizObserved {
   /** All sampled radii — switching between them is a client-side pick. */
   radiiNm: number[];
@@ -404,6 +422,8 @@ export interface VizObserved {
   cloudTops: VizObservedSource | null;
   lightning: VizObservedSource | null;
   summaryLines: string[];
+  /** Radar heights from the volume scans (#1093); null off the live layer. */
+  radarProfile?: VizRadarProfile | null;
 }
 
 export interface WaypointMarker {

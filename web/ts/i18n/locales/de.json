@@ -1070,6 +1070,7 @@
   "observed.sources": "Quellen",
   "viz.layer.observed-tops": "Wolkenobergrenzen",
   "viz.layer.observed-surface": "Regen & Blitze",
+  "viz.layer.observed-radar": "Radarhöhen",
   "dataSources.role.observed": "beobachtet",
   "donate.nudge.chip": "♥ Spenden",
   "donate.nudge.contribute": "Beitragen",

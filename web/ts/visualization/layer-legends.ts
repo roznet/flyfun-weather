@@ -281,6 +281,27 @@ function observedSurfaceLegend(theme: CrossSectionTheme): LegendEntry[] {
   ];
 }
 
+/** Observed radar heights (#1093): the VIP ramp of the surface strip, the
+ *  two top lines, and the not-seen wash. */
+function observedRadarLegend(theme: CrossSectionTheme): LegendEntry[] {
+  return [
+    { label: '10 dBZ', color: '#5aa0dc', meaning: 'weak echo, below the VIP scale' },
+    { label: '18 dBZ', color: '#3cbe5a', meaning: 'light echo (VIP 1)' },
+    { label: '30 dBZ', color: '#f0d23c', meaning: 'moderate (VIP 2)' },
+    { label: '41 dBZ', color: '#f08c28', meaning: 'heavy (VIP 3)' },
+    { label: '46 dBZ', color: '#e13c3c', meaning: 'very heavy (VIP 4)' },
+    { label: '50 dBZ', color: '#be3cbe', meaning: 'extreme (VIP 5-6)' },
+    { label: 'echo top', color: '#374151', meaning: 'dashed: highest 18 dBZ echo. NOT a cloud top; a caret means it may reach higher' },
+    { label: 'core top', color: '#9d174d', meaning: 'solid: highest 45 dBZ core' },
+    {
+      label: 'no radar',
+      color: theme.observed.noCoverageColor,
+      meaning: 'no beam sees this height (below the lowest beam, above the top tilt, out of range). NOT clear air',
+      hatchStyle: `repeating-linear-gradient(45deg, ${theme.observed.noCoverageColor} 0 1px, transparent 1px 4px)`,
+    },
+  ];
+}
+
 export function getLayerLegend(
   layerId: string,
   theme: CrossSectionTheme = getActiveTheme(),
@@ -313,6 +334,7 @@ export function getLayerLegend(
     'night-shading': () => nightShadingLegend(theme),
     'observed-tops': () => observedTopsLegend(theme),
     'observed-surface': () => observedSurfaceLegend(theme),
+    'observed-radar': () => observedRadarLegend(theme),
   };
 
   const bandBuilder = bandLegends[layerId];

@@ -406,6 +406,7 @@ class LiveTick:
         model = _load_airport_model(airports_db_path)
         plans: list[tuple[FlightRow, object, Path]] = []
         needed: set[str] = set()
+        routes: list = []
         for flight in flights:
             try:
                 packs = list_packs(db, flight.id)
@@ -426,8 +427,11 @@ class LiveTick:
                 )
                 needed |= recorder.requested
                 plans.append((flight, latest, pack_dir))
+                routes.append(route)
             except Exception:
                 logger.warning("Live tick: could not plan flight %s", flight.id, exc_info=True)
+
+        _note_radar_demand(routes)
 
         fetched = self._top_up(needed)
         source = SharedReportSource(self._reports, covered=self._covered)
@@ -623,6 +627,34 @@ class LiveTick:
                 done_at if outcome.written else None, outcome.latency_ms,
             )
         return timings
+
+
+def _note_radar_demand(routes: list) -> None:
+    """Tell the volume collector which radars the live flights need (#1093).
+
+    One shared download per radar, whatever the number of flights: the
+    collector reads the union. Never fails the tick.
+    """
+    if not routes:
+        return
+    try:
+        from weatherbrief.observed.volumes import volumes_enabled
+
+        if not volumes_enabled():
+            return
+        from weatherbrief.observed.radar_profile import route_columns
+        from weatherbrief.observed.radar_sites import load_sites, select_radars
+        from weatherbrief.observed.volumes import note_demand
+
+        sites = load_sites()
+        nodes: set[str] = set()
+        for route in routes:
+            columns = route_columns(route)
+            nodes.update(site.node for site, _ in select_radars(columns.lats, columns.lons, sites))
+        if nodes:
+            note_demand(sorted(nodes))
+    except Exception:
+        logger.warning("Live tick: radar volume demand not written", exc_info=True)
 
 
 def _cloud_source(db: Session, flight: FlightRow) -> str | None:

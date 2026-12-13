@@ -1009,5 +1009,23 @@
       { "min": 46, "max": 50, "label": "Very heavy (VIP 4)", "risk": "high", "meaning": "Very heavy echo, about 30 to 50 mm/h. Vigorous updraft, hail becomes plausible." },
       { "min": 50, "max": 75, "label": "Extreme (VIP 5-6)", "risk": "severe", "meaning": "Intense to extreme echo, 50 mm/h and up. Airborne radar paints magenta. Hail contamination makes the rate conversion unreliable up here." }
     ]
+  },
+  "observed_radar": {
+    "name": "Observed Radar Heights",
+    "unit": "dBZ",
+    "vibe": "How high the rain and the storm cores reach along your route, measured by the radars right now",
+    "primary_goal": "Show measured reflectivity by altitude along the route on flight day, from the national radars' own volume scans, next to the model layers.",
+    "best_used_for": "Seeing whether the rain the models show is shallow or towering, and how high the strong cores reach, in the live window before and during the flight.",
+    "limitations": "Radar sees precipitation, not cloud. An echo top sits below the cloud top, often by thousands of feet, so it is never a cloud top and never a height to overfly. Far from a radar the beam is thousands of feet deep (about 5,700 ft at 100 km) and starts high (8,600 ft at 150 km), so a top can read up to half a beam high and the low levels are not seen. Grey means no radar sees that height: below the lowest beam, above the highest tilt, between tilts, in the cone of silence over a radar, or outside every radar's range. It is never clear air. There are no open volumes for the UK, Italy, Austria, Portugal, Slovenia, Greece or the Balkans south of Croatia; Swiss and Spanish radars share only their lowest tilts. French upper tilts can be 15 to 20 minutes old: older columns are drawn fainter.",
+    "theory": "EUMETNET Open Radar Data single-site scans (ODIM HDF5, reflectivity DBZH), every 5 minutes, from the radars within 150 km of the route. For every route point 1 NM apart, the server finds the bin each tilt's beam crosses above that point (4/3-earth refraction), and paints its value over the altitudes the 1° beam covers, in 500 ft rows up to FL400. The nearest radar that sees a cell wins it, because its beam is narrower; within one radar overlapping tilts keep the strongest value. The lines are the 18 dBZ echo top and the 45 dBZ core top, the highest cell at or above each threshold; a small caret marks a top with nothing seen above it, so the echo may reach higher. Display only: nothing grades from it.",
+    "wikipedia": "https://en.wikipedia.org/wiki/Weather_radar",
+    "thresholds": [
+      { "min": 10, "max": 18, "label": "Below scale", "risk": "none", "meaning": "A weak detection: cloud, drizzle, snow aloft or clutter. Drawn faintly." },
+      { "min": 18, "max": 30, "label": "Light (VIP 1)", "risk": "low", "meaning": "Light echo. The 18 dBZ echo-top line is drawn at the highest cell this strong." },
+      { "min": 30, "max": 41, "label": "Moderate (VIP 2)", "risk": "moderate", "meaning": "Moderate echo." },
+      { "min": 41, "max": 46, "label": "Heavy (VIP 3)", "risk": "high", "meaning": "Heavy echo. AIM guidance is to avoid level 3 and above." },
+      { "min": 46, "max": 50, "label": "Very heavy (VIP 4)", "risk": "high", "meaning": "Very heavy echo. The 45 dBZ core-top line shows how high cores this strong reach." },
+      { "min": 50, "max": 75, "label": "Extreme (VIP 5-6)", "risk": "severe", "meaning": "Intense to extreme echo; hail is likely in the core." }
+    ]
   }
 }

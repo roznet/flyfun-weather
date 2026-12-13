@@ -274,3 +274,25 @@ def test_bundle_carries_inspector_rows(client_and_db):  # noqa: F811
     bundled = client.get(f"/api/flights/{flight.id}/packs/{ts}/bundle").json()["inspector-rows"]
     online = client.get(f"/api/flights/{flight.id}/packs/{ts}/inspector-rows").json()
     assert bundled == online
+
+
+def test_radar_profile_rows_three_states_and_tops():
+    # One column at 2 NM: not seen to 1,000 ft, clear to 3,000, 40-46 dBZ echo
+    # to 8,000, clear to 10,000, not seen above (#1093).
+    profile = {
+        "alt_step_ft": 500, "distances_nm": [0.0, 1.0, 2.0],
+        "columns": [[[-128, 80]], [[-128, 80]], [[-128, 2], [-127, 4], [40, 6], [46, 4], [-127, 4], [-128, 60]]],
+        "echo_top_ft": [None, None, 8000], "echo_top_capped": [False, False, False],
+        "core_top_ft": [None, None, 8000], "core_top_capped": [False, False, False],
+        "column_age_minutes": [None, None, 7.4],
+    }
+    obs = _observed()
+    obs["radar_profile"] = profile
+    rows = observed_rows(obs, [2.2, 9.0])
+    assert rows[1] == []
+    texts = [(r["kind"], r.get("base_ft"), r["text"]) for r in rows[0]]
+    assert ("band", 10000.0, "not seen by radar") == texts[0]
+    assert ("band", 3000.0, "echo, peak 46 dBZ") in texts
+    assert ("band", 0.0, "not seen by radar") in texts
+    assert texts[-1][2] == "echo top 8,000 ft · core top 8,000 ft · scan 7 min old"
+    assert all(r["layer"] == "observed-radar" for r in rows[0])

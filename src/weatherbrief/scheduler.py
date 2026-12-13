@@ -2447,9 +2447,11 @@ async def run_observed_collect_loop(app_state) -> None:
         ", ".join(sources), _OBSERVED_TICK_SECONDS,
     )
     await asyncio.sleep(_OBSERVED_STARTUP_DELAY_SECONDS)
+    volumes = None
 
     while True:
         try:
+            volumes = await _collect_radar_volumes(volumes)
             due = await asyncio.to_thread(due_sources, store, sources=sources)
             if due:
                 results = await asyncio.to_thread(
@@ -2471,6 +2473,31 @@ async def run_observed_collect_loop(app_state) -> None:
         except Exception:
             logger.error("Observed-frame collection cycle failed", exc_info=True)
             await asyncio.sleep(300)
+
+
+async def _collect_radar_volumes(collector):
+    """One pass of the single-site radar volume collector (#1093).
+
+    Off unless ``WB_RADAR_VOLUMES``; fetches only the radars the live tick
+    demanded, so with no live flight it is a file read. Never raises.
+    Returns the collector to reuse (it remembers when each radar was listed).
+    """
+    try:
+        from weatherbrief.observed.volumes import VolumeCollector, volumes_enabled
+
+        if not volumes_enabled():
+            return collector
+        collector = collector or VolumeCollector()
+        result = await asyncio.to_thread(collector.run)
+        if result.fetched or result.failed:
+            logger.info(
+                "Radar volumes: %d radars, %d listed, %d fetched (%.1f MB), %d failed, %d purged%s",
+                result.radars, result.listed, result.fetched, result.bytes_in / 1_000_000,
+                result.failed, result.purged, f" — {result.errors[0]}" if result.errors else "",
+            )
+    except Exception:
+        logger.error("Radar volume collection failed", exc_info=True)
+    return collector
 
 
 # ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 /** Extract visualization-ready data from a RouteAnalysesManifest for a given model. */
 
-import type { ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
+import type { ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedRadarProfile, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
 import type { RouteWindOverlay } from '../adapters/api-adapter';
-import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedSource, VizObservedTopBin } from './types';
+import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedSource, VizObservedTopBin, VizRadarProfile } from './types';
 import type { FrontCrossing, FrontProximity, RouteFrontsManifest } from '../types/fronts';
 import { computeSurfaceObscurationFromCloudLayers } from './surface-obscuration';
 import { randomOverlapPct } from './scales';
@@ -452,8 +452,43 @@ function buildObserved(
     cloudTops: observedSource(observed.cloud_tops, 'Satellite cloud tops'),
     lightning: observedSource(observed.lightning, 'Lightning'),
     summaryLines: observed.summary_lines ?? [],
+    radarProfile: decodeRadarProfile(observed.radar_profile),
   };
 }
+
+/** Expand the radar profile's run-length columns (#1093). Decoding only:
+ *  every value was computed on the server. */
+export function decodeRadarProfile(profile: ObservedRadarProfile | null | undefined): VizRadarProfile | null {
+  if (!profile || !profile.columns?.length) return null;
+  const rows = Math.round(profile.alt_top_ft / profile.alt_step_ft);
+  const cells = profile.columns.map((runs) => {
+    const col = new Int16Array(rows).fill(RADAR_NOT_SEEN);
+    let r = 0;
+    for (const [code, count] of runs) {
+      col.fill(code, r, Math.min(rows, r + count));
+      r += count;
+    }
+    return col;
+  });
+  return {
+    validTime: profile.valid_time,
+    ageMinutes: profile.age_minutes,
+    altStepFt: profile.alt_step_ft,
+    distancesNm: profile.distances_nm,
+    cells,
+    echoTopFt: profile.echo_top_ft,
+    echoTopCapped: profile.echo_top_capped,
+    coreTopFt: profile.core_top_ft,
+    coreTopCapped: profile.core_top_capped,
+    columnAgeMinutes: profile.column_age_minutes,
+    radarIds: profile.radars.map((r) => r.id),
+    attribution: profile.attribution?.text ?? '',
+  };
+}
+
+/** Run codes besides a whole dBZ (`models/observed.py`). */
+export const RADAR_NOT_SEEN = -128;
+export const RADAR_CLEAR = -127;
 
 /** Largest gap (nm) between an analysis point and an observed station that
  *  still counts as the same place. The observed sampler walks the same route
@@ -771,6 +806,8 @@ export function getUnavailableLayers(data: VizRouteData): Set<string> {
   if (!data.observed?.reflectivity && !data.observed?.lightning) {
     unavailable.add('observed-surface');
   }
+  // Radar heights (#1093): only on the live layer, and only with volumes.
+  if (!data.observed?.radarProfile) unavailable.add('observed-radar');
 
   return unavailable;
 }

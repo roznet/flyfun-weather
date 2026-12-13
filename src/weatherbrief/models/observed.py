@@ -315,6 +315,70 @@ class ObservedSourceStatus(BaseModel):
     covered_fraction: float | None = None
 
 
+# Codes in ``ObservedRadarProfile.columns`` besides a whole-dBZ value.
+RADAR_NOT_SEEN = -128
+"""No radar beam covers the cell (below the lowest beam, above the highest
+tilt, between tilts, out of range, or a ``nodata`` bin). Never clear air."""
+RADAR_CLEAR = -127
+"""A beam covers the cell and detected nothing (ODIM ``undetect``)."""
+
+
+class ObservedRadarSite(BaseModel):
+    """One single-site radar whose sweeps fed the profile (#1093)."""
+
+    id: str
+    name: str = ""
+    lat: float
+    lon: float
+    height_m: float | None = None
+    # Newest and oldest sweep used: a French radar spreads its tilts over a
+    # 15-min cycle, so its upper levels can be older than its lowest.
+    newest_scan_time: datetime | None = None
+    oldest_scan_time: datetime | None = None
+    sweeps: int = 0
+    max_elevation_deg: float | None = None
+
+
+class ObservedRadarProfile(BaseModel):
+    """Observed reflectivity by altitude along the route, from the raw radar
+    volume scans (#1093). Display only: never feeds a grade, an overfly or a
+    clearance (meteorology-decisions §99: an echo top is not a cloud top).
+
+    A distance x altitude grid. Columns sit at ``distances_nm`` (the route's
+    own along-track distance, the cross-section's X axis); rows are
+    ``alt_step_ft`` thick from 0 ft MSL up to ``alt_top_ft``. Each column is
+    run-length encoded bottom up as ``[code, count]`` pairs whose counts add
+    up to the row count; ``code`` is a whole dBZ, :data:`RADAR_CLEAR` or
+    :data:`RADAR_NOT_SEEN`. Clients decode and draw; nothing is computed on
+    the phone.
+    """
+
+    valid_time: datetime
+    """Newest sweep used (the badge time)."""
+    oldest_scan_time: datetime | None = None
+    age_minutes: float
+    alt_step_ft: int = 500
+    alt_top_ft: int = 40000
+    distances_nm: list[float] = Field(default_factory=list)
+    columns: list[list[list[int]]] = Field(default_factory=list)
+    # Highest cell at or above the threshold, as the top edge of that cell
+    # (ft MSL); None when no seen cell reaches it. ``*_capped`` marks a top
+    # whose cell above is not seen: the echo may reach higher.
+    echo_top_dbz: float = 18.0
+    core_dbz: float = 45.0
+    echo_top_ft: list[int | None] = Field(default_factory=list)
+    echo_top_capped: list[bool] = Field(default_factory=list)
+    core_top_ft: list[int | None] = Field(default_factory=list)
+    core_top_capped: list[bool] = Field(default_factory=list)
+    # Age of the oldest sweep sampled in each column, None where no beam
+    # reached the column at all.
+    column_age_minutes: list[float | None] = Field(default_factory=list)
+    # Share of route columns with at least one seen cell.
+    seen_fraction: float = 0.0
+    radars: list[ObservedRadarSite] = Field(default_factory=list)
+    attribution: ObservedAttribution = Field(default_factory=ObservedAttribution)
+
+
 class ObservedConditions(BaseModel):
     """Observed conditions along the route corridor (D-0).
 
@@ -332,6 +396,12 @@ class ObservedConditions(BaseModel):
     rain_rate: ObservedField | None = None
     cloud_tops: ObservedTopsField | None = None
     lightning: ObservedFlashField | None = None
+    # Reflectivity by altitude from the single-site volumes (#1093). Only on
+    # the live layer (flights in their live window, ``WB_RADAR_VOLUMES``).
+    radar_profile: ObservedRadarProfile | None = None
+    # Why there is no profile when one was asked for (no radar near the
+    # route, no recent volumes on disk, ...). None when not asked for.
+    radar_profile_reason: str | None = None
 
     # Deterministic "Observed now" readout — no LLM.  ``summary_entries`` is
     # the structured form: one clause per source, tagged with which source it
