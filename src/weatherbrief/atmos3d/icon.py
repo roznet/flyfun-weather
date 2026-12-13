@@ -62,6 +62,11 @@ logger = logging.getLogger(__name__)
 G0 = 9.80665
 SOURCE = "icon-eu-dwd"
 WIDE_SOURCE = "icon-eu"
+# ICON-EU reaches 70.5°N; the Europe lattice 71.5°N (#1086). Rows up to here
+# must be inside the grid (else the field is refused); the rows above may be
+# NaN. One row short of 70.5 so a lattice row on the edge, which the native
+# footprint test may or may not count as inside, never refuses a real file.
+ICON_REQUIRED_LAT_MAX = 70.0
 # ICON-EU main runs reaching 117 h that the snapshot is built from; the same
 # cycles as ECMWF and as the ICON Hewson snapshots (08Z/20Z precompute).
 CYCLES: tuple[int, ...] = (0, 12)
@@ -368,19 +373,25 @@ def step_job(run: IconRun, hour: int, fronts: dict, status: str, hewson: str | N
     )
 
 
-def _read(path: Path | None, lat=frame.EUROPE_LAT, lon=frame.EUROPE_LON, *, require_all=False):
-    """A one-field file on the lattice; NaN where ICON-EU has no cell.
+def _read(path: Path | None, lat=frame.EUROPE_LAT, lon=frame.EUROPE_LON, *, partial_top=True):
+    """A one-field file on the lattice; NaN north of ICON-EU's top.
 
-    Not ``require_all`` (#1086): the Europe lattice reaches 71.5°N, ICON-EU
-    70.5°N, so the top rows are NaN rather than the whole field dropped.
-    None still means the file (or its grid) is missing, which is what the
-    required-field checks of ``read_icon_fields`` test.
+    The Europe lattice reaches 71.5°N, ICON-EU 70.5°N (#1086), so the rows
+    above :data:`ICON_REQUIRED_LAT_MAX` may be NaN rather than the whole field dropped;
+    a point missing south of it still drops the field with a warning ("skip,
+    don't shift": a wrong or truncated grid is refused). ``partial_top=False``
+    allows any point to be outside (the wide frame, wider than the model).
+    None means the file or its grid is missing, or the grid is refused,
+    which is what the required-field checks of ``read_icon_fields`` test.
     """
     from weatherbrief.hewson.grib_source import read_native_field_on_lattice
 
     if path is None:
         return None
-    return read_native_field_on_lattice(path, lat, lon, require_all=require_all)
+    return read_native_field_on_lattice(
+        path, lat, lon, require_all=False,
+        require_lat_max=ICON_REQUIRED_LAT_MAX if partial_top else None,
+    )
 
 
 def read_icon_fields(job: IconStepJob) -> StepFields:
@@ -446,7 +457,7 @@ def icon_scene(job: IconStepJob):
     gh = np.stack([f.levels[L]["gh"] for L in order])
     degm10l = isotherm_height_m(t_c, gh, ground, DEGM10_C)
 
-    wide = _read(job.files.get(("sfc", "pmsl", None)), frame.WIDE_LAT, frame.WIDE_LON)
+    wide = _read(job.files.get(("sfc", "pmsl", None)), frame.WIDE_LAT, frame.WIDE_LON, partial_top=False)
     wide_hpa = wide / 100.0 if wide is not None else np.full(
         (frame.WIDE_LAT.size, frame.WIDE_LON.size), np.nan,
     )

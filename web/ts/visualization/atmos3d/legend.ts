@@ -82,9 +82,13 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
   // From the step (runs built before #1086 stop at 59.5°N).
   const eu = h?.frame?.europe;
   const latTop = eu ? eu.lat0 + (eu.n_lat - 1) * eu.dlat : 59.5;
-  const extent = latTop > 60
-    ? `35–${latTop}°N, 17.5°W–39.5°E; north of 60°N only from 2.5°E${icon ? ', and ICON-EU stops at 70.5°N' : ''}`
-    : `35–${latTop}°N, 17.5°W–39.5°E`;
+  // The 2.5°E corner is ECMWF's (no Nordic grid west of it); ICON-EU covers
+  // it but stops at 70.5°N.
+  const extent = latTop <= 60
+    ? `35–${latTop}°N, 17.5°W–39.5°E`
+    : icon
+      ? `35–${latTop}°N, 17.5°W–39.5°E; ICON-EU stops at 70.5°N`
+      : `35–${latTop}°N, 17.5°W–39.5°E; north of 60°N only from 2.5°E`;
   const icing = icon
     ? `<li>${sw('#8cc7f8')}<b>Icing proxy:</b> not available for ICON-EU. Cloud phase there comes from temperature alone (liquid above 0 °C, ice below −20 °C, mixed between), which would mark nearly all mid-level cloud, so no cell is tinted. Switch to ECMWF for the proxy; the graded icing card on the route stays the authority.</li>`
     : `<li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>`;

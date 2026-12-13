@@ -271,6 +271,17 @@ def test_native_field_on_lattice_nearest_cell_and_partial(icon_cache):
     assert eu.shape == (frame.EUROPE_LAT.size, frame.EUROPE_LON.size)
     assert np.isfinite(eu[frame.EUROPE_LAT <= 70.0]).all()
     assert np.isnan(eu[frame.EUROPE_LAT >= 71.0]).all()
+    # The guard south of the top (#1086 review): rows up to 70°N must be in the
+    # grid. Allowed here; a lattice reaching 71°N required is refused.
+    top = read_native_field_on_lattice(
+        path, frame.EUROPE_LAT, frame.EUROPE_LON, require_all=False, require_lat_max=70.0)
+    np.testing.assert_array_equal(top, eu)
+    assert read_native_field_on_lattice(
+        path, frame.EUROPE_LAT, frame.EUROPE_LON, require_all=False, require_lat_max=71.0) is None
+    # icon._read uses that guard on the Europe lattice, and none on the wide frame.
+    np.testing.assert_array_equal(icon_mod._read(path), eu)
+    assert icon_mod._read(path, frame.WIDE_LAT, frame.WIDE_LON) is None
+    assert icon_mod._read(path, frame.WIDE_LAT, frame.WIDE_LON, partial_top=False) is not None
     # The wide frame reaches past the grid: None unless partial is allowed.
     assert read_native_field_on_lattice(path, frame.WIDE_LAT, frame.WIDE_LON) is None
     wide = read_native_field_on_lattice(

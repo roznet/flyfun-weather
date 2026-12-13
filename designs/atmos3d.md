@@ -125,9 +125,12 @@ day it was built, so a bump must never orphan them.
   Norwegian Sea, Faroes, Shetland) is in no ECMWF grid and is **nodata in
   every Europe array**; not filled from open data (no `clwc`/`ciwc`/`cc`,
   it would mix sources). `phase_<p>` is nodata where `cc` is (not "no
-  cloud"). ICON-EU stops at 70.5°N: NaN above (`_read` is not
-  `require_all`; a missing file is still None, so the required-field check
-  still means "file missing"). A Europe grid back at 59.5°N would leave the
+  cloud"). ICON-EU stops at 70.5°N: NaN above. `icon._read` passes
+  `require_lat_max=70.0` (`ICON_REQUIRED_LAT_MAX`, one row of margin), so
+  only the top rows may fall outside the grid; a grid missing anything
+  further south is still refused with a warning ("skip, don't shift"), and
+  None still means the file is missing or refused for the required-field
+  check. The wide frame alone reads ICON fully partial. A Europe grid back at 59.5°N would leave the
   59.75°N row empty: `fields._warn_gaps` logs any nodata outside the corner.
   **No format bump**: readers take the shape from `frame.europe`, so the
   archived 99-row runs read as they are.
