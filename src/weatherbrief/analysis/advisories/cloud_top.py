@@ -20,10 +20,14 @@ from weatherbrief.models import (
     AdvisoryCatalogEntry,
     AdvisoryParameterDef,
     AdvisoryStatus,
+    CloudCoverage,
     HighlightSeverity,
     ModelAdvisoryResult,
     RouteAdvisoryResult,
 )
+
+# The coverages VMC at Cruise treats as IMC; the same set blocks getting on top.
+_BLOCKING_COVERAGES = (CloudCoverage.BKN, CloudCoverage.OVC)
 
 
 @register
@@ -37,8 +41,10 @@ class CloudTopEvaluator:
             name="Cloud Tops",
             short_description="Can fly above cloud tops",
             description=(
-                "Checks cloud tops for layers near cruise altitude "
-                "(base within clearance margin of cruise). Layers well "
+                "Checks cloud tops for BKN or OVC layers near cruise altitude "
+                "(base within clearance margin of cruise). FEW and SCT "
+                "layers are ignored, as in VMC at Cruise — the pilot can "
+                "stay clear of them visually. Layers well "
                 "above cruise are ignored — the pilot flies clear below "
                 "them. When the flight path is live, a climb or descent "
                 "cell only meets layers within the margin of the highest "
@@ -129,9 +135,13 @@ def _evaluate(ctx: RouteContext, params: dict[str, float]) -> RouteAdvisoryResul
             # layers its own band reaches, not those near cruise.
             flown = flown_band(ctx, idx)
             cruise = flown[1] if flown is not None else ctx.cruise_altitude_ft
+            # Coverage follows VMC at Cruise: only BKN / OVC decks block.
+            # FEW / SCT can be avoided visually, so their tops do not stop the
+            # pilot getting on top (meteorology-decisions: cloud-top coverage).
             reachable = [
                 cl for cl in sounding.cloud_layers
-                if cl.base_ft <= cruise + margin_ft and cl.base_ft <= ceiling
+                if cl.coverage in _BLOCKING_COVERAGES
+                and cl.base_ft <= cruise + margin_ft and cl.base_ft <= ceiling
             ]
             if not reachable:
                 samples.append(EvidenceSample(

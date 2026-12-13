@@ -8975,3 +8975,24 @@ every 3 h). Where ICON differs, the choice:
 - **Wide `msl`.** ICON's own `PMSL` wherever ICON-EU reaches, nodata outside
   (the far north-west of the wide frame). Never ECMWF's field: the scene stays
   one model.
+
+## 98. Cloud Tops: only BKN / OVC decks block getting on top
+
+**Date:** 2026-12-13 · **Code:** `src/weatherbrief/analysis/advisories/cloud_top.py`
+
+Cloud Tops now counts a layer only when its coverage is BKN or OVC, the same
+set VMC at Cruise treats as IMC. FEW and SCT layers never flag a point,
+whatever their tops.
+
+- **Why.** The advisory asks "could the pilot get on top if needed?". A FEW/SCT
+  field is not a deck to climb over: the pilot stays clear of it visually.
+  Before this, any layer counted, so a scattered cumulus field with tops above
+  a 5,000 ft ceiling graded RED while VMC at Cruise on the same route said
+  "mostly clear" (EGJA→EGHO 2026-12-17, GFS tops to 18,873 ft over 80 %).
+- **Same rule as VMC at Cruise.** One coverage gate for the cloud axis, so the
+  two advisories cannot disagree about which layers matter.
+- **Not changed.** Scattered convective cloud building above cruise is still
+  graded, by the convective advisories and VFR Feasibility, not by Cloud Tops.
+  Margin, extent thresholds and the reachable-layer filter (base ≤ cruise +
+  margin and ≤ ceiling) are unchanged.
+- **Effect.** Cloud Tops can only move down (fewer flagged points), never up.

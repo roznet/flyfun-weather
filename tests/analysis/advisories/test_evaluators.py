@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from weatherbrief.analysis.advisories import RouteContext
 from weatherbrief.analysis.advisories.fiki_icing import FIKIIcingEvaluator
 from weatherbrief.analysis.advisories.icing_escape import IcingEscapeEvaluator
@@ -16,8 +18,10 @@ from weatherbrief.analysis.advisories.vfr_feasibility import VFRFeasibilityEvalu
 from weatherbrief.analysis.advisories.ifr_feasibility import IFRFeasibilityEvaluator
 from weatherbrief.models import (
     AdvisoryStatus,
+    CloudCoverage,
     ConvectiveAssessment,
     ConvectiveRisk,
+    EnhancedCloudLayer,
     RoutePointAnalysis,
     SoundingAnalysis,
     ThermodynamicIndices,
@@ -1176,6 +1180,38 @@ class TestCloudTop:
         )
         result = CloudTopEvaluator.evaluate(ctx, {"margin_ft": 1000, "extent_pct_amber": 25})
         assert result.aggregate_status == AdvisoryStatus.UNAVAILABLE
+
+    @staticmethod
+    def _deck_context(coverage: CloudCoverage) -> RouteContext:
+        """Every point: one deck 4000-12000 ft at ``coverage``; cruise = ceiling = 5000 ft."""
+        layer = EnhancedCloudLayer(base_ft=4000, top_ft=12000, coverage=coverage)
+        analyses = [
+            RoutePointAnalysis(
+                point_index=i, lat=48.0, lon=2.0, distance_from_origin_nm=i * 20.0,
+                interpolated_time=datetime(2026, 3, 1, 10, 0),
+                forecast_hour=datetime(2026, 3, 1, 9, 0), track_deg=135.0,
+                sounding={"gfs": SoundingAnalysis(
+                    indices=ThermodynamicIndices(freezing_level_ft=5000),
+                    cloud_layers=[layer],
+                )},
+            )
+            for i in range(6)
+        ]
+        return RouteContext(
+            analyses=analyses, cross_sections=[], elevation=None, models=["gfs"],
+            cruise_altitude_ft=5000, flight_ceiling_ft=5000, total_distance_nm=100,
+        )
+
+    @pytest.mark.parametrize("coverage", [CloudCoverage.FEW, CloudCoverage.SCT])
+    def test_few_sct_tops_do_not_block(self, coverage):
+        """FEW/SCT tops above the ceiling are ignored, as in VMC at Cruise."""
+        result = CloudTopEvaluator.evaluate(self._deck_context(coverage), {"margin_ft": 1000})
+        assert result.aggregate_status == AdvisoryStatus.GREEN
+
+    @pytest.mark.parametrize("coverage", [CloudCoverage.BKN, CloudCoverage.OVC])
+    def test_bkn_ovc_tops_block(self, coverage):
+        result = CloudTopEvaluator.evaluate(self._deck_context(coverage), {"margin_ft": 1000})
+        assert result.aggregate_status == AdvisoryStatus.RED
 
 
 _FIKI_DEFAULTS = {
