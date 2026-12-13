@@ -8,11 +8,21 @@
   mid-level cloud. Still a proxy: the route icing card stays the authority.
 
 Stored per level as one byte: bits 0–1 phase, bit 2 icing proxy.
+
+* **SFIP icing** (#1087, §99): the paper SFIPO severity (0 none, 1 light,
+  2 moderate, 3 severe) of ``sfip.sfip_paper_grid``, the route's own
+  formulation pinned to ``paper`` whatever ``WB_SFIP`` says, in cells with
+  ``cc`` ≥ :data:`CLOUD_MIN_PCT`. Stored as ``icing_<p>`` next to the proxy
+  bit, which stays for older readers.
 """
 
 from __future__ import annotations
 
 import numpy as np
+
+from weatherbrief.analysis.sounding.sfip import sfip_paper_grid
+
+_FT_PER_M = 3.28084
 
 PHASE_NONE, PHASE_LIQUID, PHASE_ICE, PHASE_MIXED = 0, 1, 2, 3
 CONDENSATE_MIN_KGKG = 1e-6
@@ -71,3 +81,34 @@ def cloud_pct_for_scene(cc_frac: np.ndarray) -> np.ndarray:
     pct = np.asarray(cc_frac, np.float64) * 100.0
     with np.errstate(invalid="ignore"):
         return np.where(pct >= CLOUD_MIN_PCT, pct, np.where(np.isfinite(pct), 0.0, np.nan))
+
+
+def icing_severity(
+    t_k: np.ndarray,
+    rh_pct: np.ndarray | None,
+    clwc_kgkg: np.ndarray | None,
+    ciwc_kgkg: np.ndarray | None,
+    omega_pa_s: np.ndarray | None,
+    gh_m: np.ndarray,
+    cc_pct: np.ndarray,
+) -> np.ndarray:
+    """SFIP-paper severity code per cell, NaN where the cover is unknown.
+
+    The cloud gate is the cell's own cover (≥ :data:`CLOUD_MIN_PCT`), not the
+    route's model cloud layers, which a grid does not have. Without ``r`` or
+    ``clwc`` the level scores nothing (SFIPO needs both).
+    """
+    cc = np.asarray(cc_pct, np.float64)
+    if rh_pct is None or clwc_kgkg is None:
+        return np.where(np.isfinite(cc), 0.0, np.nan)
+    _, sev = sfip_paper_grid(
+        np.asarray(t_k, np.float64) - 273.15,
+        rh_pct,
+        np.asarray(clwc_kgkg, np.float64) * 1000.0,
+        None if ciwc_kgkg is None else np.asarray(ciwc_kgkg, np.float64) * 1000.0,
+        omega_pa_s,
+        np.asarray(gh_m, np.float64) * _FT_PER_M,
+    )
+    with np.errstate(invalid="ignore"):
+        in_cloud = cc >= CLOUD_MIN_PCT
+    return np.where(np.isfinite(cc), np.where(in_cloud, sev, 0).astype(np.float64), np.nan)

@@ -8996,3 +8996,46 @@ whatever their tops.
   Margin, extent thresholds and the reachable-layer filter (base ≤ cruise +
   margin and ≤ ceiling) are unchanged.
 - **Effect.** Cloud Tops can only move down (fewer flagged points), never up.
+
+## 99. 3D Synoptic icing: SFIP-paper severity volume for ECMWF (#1087)
+
+**Date:** 2026-12-13 · **Code:** `analysis/sounding/sfip.py` (`sfip_paper_grid`), `atmos3d/clouds.py` (`icing_severity`) · **Design:** [atmos3d.md](./atmos3d.md)
+
+The 3D view's yes/no icing proxy (§96) becomes a graded volume, `icing_<p>`
+0–3 (none / light / moderate / severe), for ECMWF. Display only: nothing
+feeds an advisory, and the route icing card stays the authority.
+
+- **One definition of SFIP.** `sfip_paper_grid` is the NumPy twin of
+  `compute_sfip_level(mode="paper")`: same curves (written operation for
+  operation, not `np.interp`, so a score that lands on a threshold such as
+  24.95 rounds the same way), gates (+0.8 > T > −28 °C, CLW ≤ 0 → none),
+  glaciation factor (`glaciation_factor_grid`, same floor) and Table 7
+  thresholds 25 / 35 / 55. Tested equal to the scalar on 380k combinations
+  spanning every gate and on 20k random cells.
+- **`paper` pinned for 3D**, without reading `WB_SFIP`. `legacy` calls nearly
+  every saturated supercooled level SEVERE (§93), so the volume would be solid
+  red. The route keeps following `WB_SFIP`, so until the droplet flips to
+  `paper` a route band and the 3D volume can differ in severity on the same
+  level; they share inputs and formulation family, not the switch.
+- **In-cloud gate: the cell's own cover ≥ 30 %** (`CLOUD_MIN_PCT`, the proxy's
+  and the puffs' threshold). The route gates with `is_in_cloud_layer` (the
+  model's cloud layers along a profile), which a grid cell does not have.
+  Expect the 3D volume to show icing at a few levels the route skips (thin or
+  broken cover the layer builder merges away) and the reverse at layer edges.
+- **Inputs per level:** ECMWF `t`, `r` (used as the route uses it: the route's
+  RH comes from `r` through a Magnus dewpoint and back), `clwc`/`ciwc` in
+  g/kg, `w` as ω, and `gh` in ft for the FL50 branch (the route uses the
+  level's altitude MSL too).
+- **Levels: 1000–400 hPa** (the issue said 925–400). 1000 hPa added for
+  winter freezing stratus and fog over the lowlands, where GA meets
+  supercooled cloud right after take-off; an all-zero array costs ~100 bytes
+  gzipped. 300 hPa and above are always colder than −28 °C. **900 / 800 hPa
+  not added as drawn levels** (issue step 6): they would add cloud puffs
+  and heights to every layer, not just icing, and the look and size need a
+  real run to judge. Left for after Brice has seen the volume.
+- **Kept:** the phase byte's proxy bit is still written, so phones (PR 1091,
+  reading the proxy) and older readers keep working; the web draws the proxy
+  only for steps without any `icing_<p>`.
+- **ICON:** unchanged, no icing (its pressure-level files carry no
+  condensate, §97). Model-level `QC`/`QI` is the upgrade path (issue #1087,
+  "Deferred").

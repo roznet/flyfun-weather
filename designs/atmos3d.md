@@ -4,7 +4,8 @@
 > mode that reads it built in #1072 (§ Web 3D view); it draws the model the
 > Synoptic picker names (ICON for `icon`, ECMWF otherwise). Build plan and P0 findings:
 > [plans/synoptic-3d.md](./plans/synoptic-3d.md). Meteorology rules:
-> [meteorology-decisions.md §96](./meteorology-decisions.md), ICON's §97.
+> [meteorology-decisions.md §96](./meteorology-decisions.md), ICON's §97,
+> the SFIP icing volume §99 (#1087).
 
 ## Purpose
 
@@ -12,7 +13,7 @@ One compact binary file per model step (0–117 h every 3 h, the Hewson steps;
 models `ecmwf` and `icon`, `frame.MODELS`)
 holding everything the 3D scene draws: pressure (Europe and a wide frame), H/L
 centres, model ground, freezing and −10 °C levels, cloud cover / phase / icing
-proxy on 10 levels, wind on 6, precipitation rates and type, 700 hPa omega,
+proxy on 10 levels, SFIP icing severity on 7 (ECMWF), wind on 6, precipitation rates and type, 700 hPa omega,
 convective towers and Hewson fronts placed at height with level links and
 symbols. Nothing is derived on the client (architecture principle: phones and
 web draw server-built data only).
@@ -46,7 +47,7 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 | `icon.py` | ICON-EU: run choice, file plan + download into the GRIB cache, native fields on the lattices, `degm10l`, temperature phase, `WW` → ptype |
 | `heights.py` | model ground (`decode.model_surface_height_m_grid`), sentinels, AGL→MSL |
 | `rates.py` | `cp`/`tp` rates over the real step gap |
-| `clouds.py` | phase, icing proxy, the stored phase byte |
+| `clouds.py` | phase, icing proxy, the stored phase byte, `icing_severity` (SFIP-paper on the grid, cell-cover gate) |
 | `centres.py` | H/L finder |
 | `convection.py` | towers through the native firing gate; `tower_risk` = the briefing's native tier |
 | `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
@@ -86,6 +87,17 @@ arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 | `tp`, `cp` | uint8 | 0.1 mm/h, clamps 25.4; nodata at step 0 |
 | `ptype` | uint8 | WMO 4.201 code |
 | `w_700` | int8 | 0.05 Pa/s |
+| `icing_<p>` (1000–400 hPa, `frame.ICING_LEVELS`; ECMWF only) | uint8 | SFIP-paper severity 0 none, 1 light, 2 moderate, 3 severe; written last |
+
+`icing_<p>` (#1087) comes from `sfip.sfip_paper_grid`, the NumPy twin of the
+route's `compute_sfip_level(mode="paper")` (parity-tested cell by cell in
+`tests/test_sfip_grid.py`): `t`, `r`, `clwc`/`ciwc` (×1000 → g/kg), `w` and
+`gh` (the FL50 branch) on the level, in cells with `cc` ≥ 30 %. Pinned to
+`paper` whatever `WB_SFIP` says; the header says `rules.icing: "sfip-paper"`.
+The phase byte's proxy bit is still written, so older readers (and phones
+until they read the array) keep drawing the proxy. Size not yet measured on a
+real run; a smooth synthetic field with 16 % icing cells gzips to ~13 KB for
+the 7 arrays, ~3 % of a step. **To record from the first mini run.**
 
 Size, measured on the first real run (ECMWF 2026-12-12 00Z, Mac mini, 99-row
 lattice): ~1.3 MB raw and **308–346 KB gzipped per step** (target ≤ 300 KB),
@@ -251,6 +263,12 @@ Choices:
 - **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
   wind 850 hPa, precipitation, pressure dip on; cells, 0 °C, −10 °C, icing off. Fronts are
   on, as in 2D, tagged experimental (#1070 open question; one line in `state.ts`).
+- **Icing tint** (`layers/clouds.ts`, `ICING_TINTS`): with `icing_<p>` in the
+  step, puffs and cells take one blue scale by SFIP severity (light pale blue,
+  moderate mid blue, severe deep indigo, each with a minimum opacity rising
+  with severity); a level without the array (300 hPa up) stays untinted. A step
+  without any `icing_<p>` (archived runs) falls back to the proxy bit's single
+  pale blue. The legend follows `rules.icing`; ICON says it has none.
 - **URL**: `syn.mode`, `syn.l3d` (overrides of the defaults, "precip,-fronts"),
   `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The 3D camera is not in the
   URL; it is linked to the 2D map only on the relief basemap (next section).

@@ -46,6 +46,9 @@ LEVELS: tuple[int, ...] = (1000, 925, 850, 700, 600, 500, 400, 300, 250, 200)
 # Extra levels read only to locate the model's ground on the gh column.
 COLUMN_EXTRA_LEVELS: tuple[int, ...] = (950, 900, 800)
 COLUMN_LEVELS: tuple[int, ...] = tuple(sorted(LEVELS + COLUMN_EXTRA_LEVELS, reverse=True))
+# Levels carrying the SFIP icing severity (#1087): the drawn levels that can
+# be in the icing band (+0.8 to −28 °C). 300 hPa and above are colder.
+ICING_LEVELS: tuple[int, ...] = (1000, 925, 850, 700, 600, 500, 400)
 # Wind ribbons: low levels, mid level and the jet.
 WIND_LEVELS: tuple[int, ...] = (925, 850, 700, 500, 300, 250)
 # Hewson front levels.

@@ -13,6 +13,7 @@ import {
   type Grid,
 } from '../../ts/visualization/atmos3d/step-data';
 import { legendHtml, runDetailsHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
+import { ICING_PROXY, icingCode, icingTint } from '../../ts/visualization/atmos3d/layers/clouds';
 import type { DayAvailability, ForecastMapResponse } from '../../ts/adapters/maps-adapter';
 
 const fixture = (name: string): Buffer => readFileSync(new URL(`../fixtures/atmos3d/${name}`, import.meta.url));
@@ -79,6 +80,24 @@ describe('StepData and geometry helpers', () => {
     expect(S.G).toEqual({ lat0: 45, lon0: 0, dlat: 1, dlon: 1, nlat: 3, nlon: 4 });
     expect(S.frontLines(925)).toHaveLength(1);
     expect(S.frontLines(500)).toEqual([]);
+  });
+
+  it('reads the SFIP icing severity where the step carries it (#1087)', () => {
+    expect(S.sfipIcing).toBe(true);
+    expect(S.icing.map((x) => x !== null)).toEqual([true, true, false]);
+    const sev = S.icing[0]!;
+    expect(icingCode(sev, S.phase[0], true, 0)).toBe(0);   // nodata: none
+    expect(icingCode(sev, S.phase[0], true, 3)).toBe(3);   // (0 + 3) % 4
+    // An SFIP step leaves its levels without the array untinted, whatever the proxy bit.
+    expect(icingCode(null, Float32Array.of(1 | 4), true, 0)).toBe(0);
+    // Older steps: the proxy bit alone.
+    expect(icingCode(null, Float32Array.of(1 | 4), false, 0)).toBe(ICING_PROXY);
+    expect(icingCode(null, Float32Array.of(1), false, 0)).toBe(0);
+    expect(icingCode(null, Float32Array.of(NaN), false, 0)).toBe(0);
+    // One scale: deeper and more opaque with severity.
+    const [l, m, sv] = [1, 2, 3].map((c) => icingTint(c)!);
+    expect(l.alpha < m.alpha && m.alpha < sv.alpha).toBe(true);
+    expect(icingTint(0)).toBeNull();
   });
 
   it('falls back to the wide frame outside the Europe lattice', () => {
@@ -314,5 +333,16 @@ describe('stamp and legend', () => {
     expect(l).toContain('FL180');
     expect(l).toContain('Fronts (experimental)');
     expect(l).toContain('cumulonimbus');
+    expect(l).toContain('SFIP (Belo-Pereira 2015)');
+    expect(l).not.toContain('Icing proxy');
+  });
+
+  it('legend falls back to the proxy for older steps and says ICON has none', () => {
+    const { icing: _drop, ...rules } = S.header.rules;
+    const old = legendHtml({ ...S.header, rules }, defaultSettings());
+    expect(old).toContain('Icing proxy');
+    expect(old).not.toContain('Belo-Pereira');
+    const icon = legendHtml({ ...S.header, model: 'icon', rules: { ...rules, icing_proxy: false } }, defaultSettings());
+    expect(icon).toContain('not available for ICON-EU');
   });
 });

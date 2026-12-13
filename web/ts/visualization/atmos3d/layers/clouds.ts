@@ -1,5 +1,7 @@
 /** Cloud puffs (one per cell and level with cover ≥ the threshold), the raw
- *  voxel view, and the icing-proxy tint (phase bit 2, set by the server). */
+ *  voxel view, and the icing tint: the SFIP-paper severity (`icing_<p>`,
+ *  #1087) when the step carries it, else the older proxy (phase bit 2). Both
+ *  set by the server. */
 
 import * as THREE from 'three';
 import { KM_PER_UNIT, px, pz } from '../step-data';
@@ -36,10 +38,43 @@ function sizedPointsMaterial(params: THREE.PointsMaterialParameters): THREE.Poin
 }
 const ICING_BIT = 1 << 2;
 
+/** Per-puff icing code: 0 none, 1–3 SFIP light / moderate / severe, 4 the
+ *  yes/no proxy of steps without the SFIP array. */
+export const ICING_PROXY = 4;
+
+/** Icing tint per code: one blue scale, deeper and more opaque with severity;
+ *  the proxy keeps its old pale blue. RGB 0–1, `alpha` the minimum opacity.
+ *  Exported for the legend and tests. */
+export const ICING_TINTS: ReadonlyArray<{ code: number; name: string; rgb: [number, number, number]; alpha: number; css: string }> = [
+  { code: 1, name: 'Light', rgb: [0.66, 0.86, 0.99], alpha: 0.45, css: '#a8dbfc' },
+  { code: 2, name: 'Moderate', rgb: [0.27, 0.6, 0.96], alpha: 0.6, css: '#4599f5' },
+  { code: 3, name: 'Severe', rgb: [0.33, 0.25, 0.86], alpha: 0.78, css: '#5440db' },
+  { code: ICING_PROXY, name: 'Proxy', rgb: [0.5, 0.78, 0.98], alpha: 0.45, css: '#80c7fa' },
+];
+
+export function icingTint(code: number): { rgb: [number, number, number]; alpha: number } | null {
+  return ICING_TINTS.find((t) => t.code === code) ?? null;
+}
+
+/** The icing code of one cell: the SFIP severity where the level has the
+ *  array, the proxy bit only on steps that have no SFIP array at all (a step
+ *  with SFIP leaves its levels above the band untinted). */
+export function icingCode(
+  sev: Float32Array | null, phase: Float32Array | null, sfipStep: boolean, q: number,
+): number {
+  if (sev) {
+    const v = sev[q];
+    return Number.isNaN(v) ? 0 : Math.max(0, Math.min(3, v | 0));
+  }
+  if (sfipStep || !phase) return 0;
+  const p = phase[q];
+  return !Number.isNaN(p) && ((p | 0) & ICING_BIT) ? ICING_PROXY : 0;
+}
+
 export interface CloudLayer {
   group: THREE.Group;
   points: THREE.Points;
-  /** Per puff: lat, lon, lower bound m, upper bound m, cover %, icing 0/1. */
+  /** Per puff: lat, lon, lower bound m, upper bound m, cover %, icing code. */
   cells: Float32Array;
   count: number;
   base: Float32Array;
@@ -64,7 +99,7 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
   let k = 0;
   let seen = 0;
   for (let l = 0; l < L; l++) {
-    const gh = S.gh[l]; const cc = S.cc[l]; const ph = S.phase[l];
+    const gh = S.gh[l]; const cc = S.cc[l]; const ph = S.phase[l]; const sev = S.icing[l];
     const below = l > 0 ? S.gh[l - 1] : null;
     const above = l < L - 1 ? S.gh[l + 1] : null;
     for (let i = 0; i < G.nlat; i++) {
@@ -87,7 +122,7 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
         const band = coverBand(c);
         col.set([grey, grey, grey * 1.01, band.alpha], k * 4);
         psize[k] = band.size;
-        const ice = ph && !Number.isNaN(ph[q]) && ((ph[q] | 0) & ICING_BIT) ? 1 : 0;
+        const ice = icingCode(sev, ph, S.sfipIcing, q);
         icy[k] = ice;
         cells.set([la, lo, lowB, upB, c, ice], k * 6);
         k++;
@@ -110,12 +145,13 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
   return layer;
 }
 
-/** Icing-proxy cells turn pale blue (and at least half opaque) when on. */
+/** Icing cells take their severity's tint (and its minimum opacity) when on. */
 export function tintIcing(layer: CloudLayer, on: boolean): void {
   const c = layer.points.geometry.getAttribute('color') as THREE.BufferAttribute;
   const { base, icy } = layer;
   for (let i = 0; i < layer.count; i++) {
-    if (on && icy[i]) c.setXYZW(i, 0.5, 0.78, 0.98, Math.max(base[i * 4 + 3], 0.45));
+    const t = on && icy[i] ? icingTint(icy[i]) : null;
+    if (t) c.setXYZW(i, t.rgb[0], t.rgb[1], t.rgb[2], Math.max(base[i * 4 + 3], t.alpha));
     else c.setXYZW(i, base[i * 4], base[i * 4 + 1], base[i * 4 + 2], base[i * 4 + 3]);
   }
   c.needsUpdate = true;
@@ -141,7 +177,9 @@ export function buildCells(ctx: BuildCtx, layer: CloudLayer): THREE.Group {
     m.setPosition(px(lo), (y0 + y1) / 2, pz(la));
     im.setMatrixAt(q, m);
     const g = 0.45 + (0.55 * (cc - 30)) / 70;
-    if (ctx.layers.icing && icy) c.setRGB(0.55 * g, 0.8 * g, 0.97 * g); else c.setRGB(g, g, g);
+    const t = ctx.layers.icing && icy ? icingTint(icy) : null;
+    if (t) c.setRGB(t.rgb[0] * (0.6 + 0.4 * g), t.rgb[1] * (0.6 + 0.4 * g), t.rgb[2] * (0.6 + 0.4 * g));
+    else c.setRGB(g, g, g);
     im.setColorAt(q, c);
   }
   const grp = new THREE.Group();
