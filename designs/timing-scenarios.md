@@ -193,6 +193,11 @@ surface exists on either client. This is the main open piece.
   corrupts precip/snow.
 - Enrichment windows are **per model and asymmetric** — ECMWF brackets the flight,
   GFS/ICON run forward. Never assume one model's coverage implies another's.
+- Editing Flexibility after a briefing re-scans the **same pack** on the next
+  poll: `GET …/time-options` re-schedules (owner only) when the pack's terminal
+  status was written for a different mode (`status_mode_is_stale`). Without it a
+  pack briefed under `none` returns its `skipped` status until a new briefing,
+  which a gated refresh may never build (feedback #234).
 - The client must gate polling on `pack?.flexibility ?? flight.flexibility`: the
   pack meta carries it, and the client's flight object goes stale if Flexibility
   was edited after the briefing was opened.

@@ -909,6 +909,54 @@ class TestStaleScanReconcile:
         assert load_time_scan_status(tmp_path).status == "done"
 
 
+class TestStatusModeIsStale:
+    """Flexibility edited after the pack's scan finished → the poll re-scans."""
+
+    @staticmethod
+    def _status(tmp_path, status: str, mode: str, reason: str = ""):
+        import weatherbrief.tasks.time_scan_runner as runner
+        from weatherbrief.tasks.artifacts import load_time_scan_status
+
+        runner._write_status(tmp_path, status, mode, reason=reason)
+        return load_time_scan_status(tmp_path)
+
+    def test_skipped_under_none_then_switched_to_day_scan(self, tmp_path):
+        # Feedback #234: briefed under "none", pilot then picked Same day.
+        from weatherbrief.tasks.time_scan_runner import status_mode_is_stale
+
+        st = self._status(tmp_path, "skipped", "none", reason="flexibility_none")
+        assert status_mode_is_stale(st, "same_day") is True
+
+    def test_switch_between_scan_modes(self, tmp_path):
+        from weatherbrief.tasks.time_scan_runner import status_mode_is_stale
+
+        st = self._status(tmp_path, "done", "same_day")
+        assert status_mode_is_stale(st, "next_day") is True
+
+    def test_same_mode_is_not_stale(self, tmp_path):
+        from weatherbrief.tasks.time_scan_runner import status_mode_is_stale
+
+        assert status_mode_is_stale(self._status(tmp_path, "done", "same_day"), "same_day") is False
+        st = self._status(tmp_path, "skipped", "none", reason="flexibility_none")
+        assert status_mode_is_stale(st, "none") is False
+
+    def test_switch_to_none_does_not_rescan(self, tmp_path):
+        from weatherbrief.tasks.time_scan_runner import status_mode_is_stale
+
+        assert status_mode_is_stale(self._status(tmp_path, "done", "same_day"), "none") is False
+
+    def test_in_flight_status_left_to_the_worker(self, tmp_path):
+        from weatherbrief.tasks.time_scan_runner import status_mode_is_stale
+
+        for s in ("pending", "running"):
+            assert status_mode_is_stale(self._status(tmp_path, s, "same_day"), "next_day") is False
+
+    def test_no_status(self):
+        from weatherbrief.tasks.time_scan_runner import status_mode_is_stale
+
+        assert status_mode_is_stale(None, "same_day") is False
+
+
 class TestMergeConfirmed:
     def _cand(self, hours: float, confirmed: bool = False) -> TimeCandidate:
         from weatherbrief.models import TimeConfirmation

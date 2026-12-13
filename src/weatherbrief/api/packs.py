@@ -4048,6 +4048,7 @@ def get_time_options(
         reconcile_stale_confirms,
         reconcile_stale_scan,
         schedule_time_scan,
+        status_mode_is_stale,
     )
 
     flight = _load_flight_or_404(db, flight_id, viewer_id=user_id)
@@ -4066,7 +4067,12 @@ def get_time_options(
     # is owner-gated; a shared-flight viewer must not spend the owner's quota.
     is_owner = flight.user_id == user_id
     never_scanned = status is None and scan is None
-    if never_scanned or scan_was_stale:
+    # Flexibility edited after this pack's scan finished (e.g. briefed under
+    # "none" → terminal "skipped", then switched to a day scan): re-scan the
+    # same pack rather than waiting for a new briefing, which a gated refresh
+    # may never build.
+    mode_changed = status_mode_is_stale(status, flight.flexibility)
+    if never_scanned or scan_was_stale or mode_changed:
         if is_owner and flight.flexibility != "none":
             try:
                 fetch_ts = datetime.fromisoformat(timestamp)

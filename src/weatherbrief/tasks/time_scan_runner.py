@@ -439,6 +439,28 @@ def reconcile_stale_scan(pack_dir: Path) -> bool:
     return True
 
 
+def status_mode_is_stale(status: TimeScanStatus | None, flexibility: str) -> bool:
+    """True when a finished scan status was written for a different Flexibility.
+
+    A pack briefed under ``none`` carries a terminal ``skipped`` status, so a
+    pilot who switches the flight to a day scan afterwards would otherwise get
+    that ``skipped`` back on every poll until a new briefing is built — and on
+    a gated refresh (no new model run) none ever is. The same applies to a
+    switch between scan modes (same_day → next_day). The polling GET
+    re-schedules for the owner when this is True; the runner's reuse check
+    keeps it cheap when nothing material changed.
+
+    Only terminal statuses count — a pending/running job re-reads the mode
+    itself, and the next poll catches it if the mode changed mid-run. A switch
+    *to* ``none`` is not stale: the clients stop polling on ``none``.
+    """
+    if status is None or flexibility == "none":
+        return False
+    if status.status not in ("done", "failed", "skipped"):
+        return False
+    return status.flexibility != flexibility
+
+
 def merge_confirmed(old: "TimeWindowScan | None", new: "TimeWindowScan") -> None:
     """Carry confirmed verdicts from a previous scan onto a fresh one.
 
