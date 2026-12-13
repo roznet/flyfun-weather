@@ -3,10 +3,13 @@
 Two lattices, both exact 0.25° multiples so every field is a slice of the
 model grid, never an interpolation:
 
-* **Europe** (volumes, surface fields, towers): 35–59.5°N × 17.5°W–39.5°E,
-  99 × 229. The ECMWF Europe delivery sub-grid. P0 saw that grid reach 60°N on
-  the 2026-12-12 run, but #911 found it stopping at 59.5°N; 59.5 is inside
-  both, so the reader never misses a row whichever it is.
+* **Europe** (volumes, surface fields, towers): 35–71.5°N × 17.5°W–39.5°E,
+  147 × 229 (#1086). The name stays (it is the step header's ``frame.europe``
+  key) but it is now the ECMWF Europe delivery sub-grid (35–60°N) stitched with
+  the Nordic one (60–71.5°N, 2.5–40°E), which share the 60°N row. The
+  north-west corner (60–71.5°N west of 2.5°E) is in no ECMWF grid and stays
+  nodata; ICON-EU stops at 70.5°N, NaN above. Readers take the shape from
+  the header, so older 59.5°N runs read as they are.
 * **Wide** (``msl`` only, isobars and H/L): 35–72°N × 45°W–40°E, 149 × 341,
   so the parent low near Iceland shows its centre (P0 finding 1).
 
@@ -33,7 +36,7 @@ def _axis(first: float, last: float) -> np.ndarray:
     return np.round(first + RESOLUTION_DEG * np.arange(n), 4)
 
 
-EUROPE_LAT = _axis(35.0, 59.5)
+EUROPE_LAT = _axis(35.0, 71.5)
 EUROPE_LON = _axis(-17.5, 39.5)
 WIDE_LAT = _axis(35.0, 72.0)
 WIDE_LON = _axis(-45.0, 40.0)

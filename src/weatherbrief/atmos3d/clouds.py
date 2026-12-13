@@ -57,6 +57,15 @@ def phase_byte(phase: np.ndarray, icing: np.ndarray) -> np.ndarray:
     return (phase.astype(np.uint8) & 0b11) | np.where(icing, ICING_BIT, 0).astype(np.uint8)
 
 
+def phase_on_cover(byte: np.ndarray, cc_pct: np.ndarray) -> np.ndarray:
+    """The stored phase byte, nodata (NaN) where the cover is unknown.
+
+    A cell with no model data (the Europe lattice's north-west corner, #1086,
+    or ICON above 70.5°N) must read as nodata, not as "no cloud".
+    """
+    return np.where(np.isfinite(cc_pct), byte.astype(np.float64), np.nan)
+
+
 def cloud_pct_for_scene(cc_frac: np.ndarray) -> np.ndarray:
     """Cover in %, 0 below the scene threshold (so it compresses away)."""
     pct = np.asarray(cc_frac, np.float64) * 100.0

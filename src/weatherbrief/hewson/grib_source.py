@@ -140,12 +140,44 @@ def lattice_indices(
     return rows, cols
 
 
+def _axis_indices_partial(axis: np.ndarray, targets: np.ndarray) -> np.ndarray:
+    """Index into ``axis`` of every target, -1 where the target is absent."""
+    if axis.size == 0:
+        return np.full(targets.size, -1, dtype=np.intp)
+    dist = np.abs(axis[None, :] - targets[:, None])
+    idx = dist.argmin(axis=1)
+    ok = dist[np.arange(targets.size), idx] <= _COORD_TOL_DEG
+    return np.where(ok, idx, -1).astype(np.intp)
+
+
+def lattice_indices_partial(
+    grid_lats: np.ndarray, grid_lons: np.ndarray,
+    lat: np.ndarray, lon: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Like ``lattice_indices`` but per axis point: -1 where the grid lacks it.
+
+    None when the grid holds no lattice point at all. Exact-coordinate match,
+    never nearest, as for the whole-lattice form (#1086).
+    """
+    from weatherbrief.fetch.grib.decode import _align_lons_to_axis
+
+    rows = _axis_indices_partial(
+        np.asarray(grid_lats, dtype=np.float64), np.asarray(lat, dtype=np.float64))
+    aligned = _align_lons_to_axis(grid_lons, lon)
+    cols = _axis_indices_partial(np.asarray(grid_lons, dtype=np.float64), aligned)
+    if not (rows >= 0).any() or not (cols >= 0).any():
+        return None
+    return rows, cols
+
+
 def read_lattice_vars(
     sources: Path | bytes | Sequence[Path | bytes],
     variables: Sequence[str],
     levels: Sequence[int] | None,
     lat: np.ndarray,
     lon: np.ndarray,
+    *,
+    partial: bool = False,
 ) -> dict[int, dict[str, np.ndarray]]:
     """Read any set of variables on the target lattice from one step's GRIB.
 
@@ -160,8 +192,19 @@ def read_lattice_vars(
     wins (the ECMWF files also carry Nordic and US sub-grids, which never do,
     and the US one twice). Coordinates are matched exactly
     (``lattice_indices``), never by nearest neighbour.
+
+    ``partial=True`` (#1086, the atmos3d Europe + Nordic stitch): when no single
+    grid holds the whole lattice, every regular grid fills the lattice points
+    it holds (exact match still), the first grid to supply a point wins, and
+    points no grid covers stay NaN. A whole-lattice grid behaves as without
+    the flag. A (var, level) is returned once any grid supplied any point.
+    ICON native grids are unaffected (they still need the whole lattice).
+    The default is unchanged, so the Hewson reads are byte-identical.
     """
     from weatherbrief.fetch.grib.grib_reader import iter_messages
+
+    if partial:
+        return _read_lattice_vars_partial(sources, variables, levels, lat, lon)
 
     if isinstance(sources, (Path, str, bytes, bytearray)):
         sources = [sources]
@@ -220,6 +263,97 @@ def read_lattice_vars(
             if values is None:
                 continue
             out[level][var] = values[np.ix_(rows, cols)]
+    return out
+
+
+def _read_lattice_vars_partial(
+    sources: Path | bytes | Sequence[Path | bytes],
+    variables: Sequence[str],
+    levels: Sequence[int] | None,
+    lat: np.ndarray,
+    lon: np.ndarray,
+) -> dict[int, dict[str, np.ndarray]]:
+    """``read_lattice_vars(partial=True)``: stitch regular sub-grids."""
+    from weatherbrief.fetch.grib.grib_reader import iter_messages
+
+    if isinstance(sources, (Path, str, bytes, bytearray)):
+        sources = [sources]
+    wanted_vars = {v.lower(): v for v in variables}
+    if levels is None:
+        wanted_levels: dict[float, int] | None = None
+        out: dict[int, dict[str, np.ndarray]] = {0: {}}
+    else:
+        wanted_levels = {float(L): int(L) for L in levels}
+        out = {int(L): {} for L in levels}
+    shape = (lat.size, lon.size)
+    # (level, var) -> lattice points already supplied by a grid
+    covered: dict[tuple[int, str], np.ndarray] = {}
+    # grid_key -> (grid, lattice (r, c) it fills, grid (r, c) it reads), or None
+    index_cache: dict[str, tuple[object, tuple[np.ndarray, np.ndarray],
+                                 tuple[np.ndarray, np.ndarray]] | None] = {}
+    native_cache: dict[str, np.ndarray | None] = {}
+
+    for source in sources:
+        for msg in iter_messages(source):
+            var = wanted_vars.get(msg.var.lower())
+            if var is None:
+                continue
+            if wanted_levels is None:
+                if msg.type_of_level == "isobaricInhPa":
+                    continue
+                level = 0
+            else:
+                if msg.type_of_level != "isobaricInhPa":
+                    continue
+                level = wanted_levels.get(msg.level)
+                if level is None:
+                    continue
+            key = (level, var)
+            have = covered.get(key)
+            if have is not None and have.all():
+                continue
+            if msg.uuid:
+                if have is not None:
+                    continue
+                if msg.uuid not in native_cache:
+                    native_cache[msg.uuid] = _native_lattice_cells(msg.uuid, lat, lon)
+                cells = native_cache[msg.uuid]
+                values = msg.native_values() if cells is not None else None
+                if values is None:
+                    continue
+                out[level][var] = values[cells].reshape(shape).astype(np.float32)
+                covered[key] = np.ones(shape, dtype=bool)
+                continue
+            if msg.grid_key not in index_cache:
+                grid = msg.grid()
+                idx = (
+                    None if grid is None
+                    else lattice_indices_partial(grid.lats, grid.lons, lat, lon)
+                )
+                if idx is None:
+                    index_cache[msg.grid_key] = None
+                else:
+                    rows, cols = idx
+                    lr, lc = np.nonzero(rows >= 0)[0], np.nonzero(cols >= 0)[0]
+                    index_cache[msg.grid_key] = (grid, (lr, lc), (rows[lr], cols[lc]))
+            cached = index_cache[msg.grid_key]
+            if cached is None:
+                continue
+            grid, (lr, lc), (gr, gc) = cached
+            values = msg.values(grid)
+            if values is None:
+                continue
+            if have is None:
+                have = np.zeros(shape, dtype=bool)
+                covered[key] = have
+                out[level][var] = np.full(shape, np.nan, dtype=np.float32)
+            dest = out[level][var]
+            block = np.ix_(lr, lc)
+            fill = ~have[block]
+            sub = dest[block]
+            sub[fill] = values[np.ix_(gr, gc)][fill]
+            dest[block] = sub
+            have[block] = True
     return out
 
 
@@ -655,6 +789,7 @@ __all__ = [
     "lattice_indices",
     "level_inputs",
     "read_lattice_fields",
+    "lattice_indices_partial",
     "read_lattice_vars",
     "read_step",
     "resolve_run",

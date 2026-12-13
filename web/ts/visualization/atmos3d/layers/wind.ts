@@ -12,6 +12,8 @@ const WIDTH = 0.65;
 const SPEED = 0.06;
 const PREWARM_STEPS = 60;
 const PREWARM_DT = 0.025;
+/** Random draws to find a seed point with wind before giving up on one. */
+const SEED_TRIES = 8;
 
 /** One mint / teal family for every level (one level shows at a time): no
  *  front (red / blue / purple), tower (yellow / orange) or cloud (white) hue. */
@@ -76,11 +78,18 @@ export class WindLayer {
   }
 
   private seed(i: number): void {
-    const G = this.S!.G;
+    const S = this.S!;
+    const G = S.G;
     const laSpan = (G.nlat - 1) * G.dlat;
     const loSpan = (G.nlon - 1) * G.dlon;
-    this.pl[i * 2] = G.lat0 + 0.2 + Math.random() * (laSpan - 0.4);
-    this.pl[i * 2 + 1] = G.lon0 + 0.2 + Math.random() * (loSpan - 0.4);
+    const U = S.u.get(this.level);
+    // Seed where there is wind: not in the lattice's empty corner (#1086), so
+    // the ribbons keep their density over the rest of the map.
+    for (let t = 0; t < SEED_TRIES; t++) {
+      this.pl[i * 2] = G.lat0 + 0.2 + Math.random() * (laSpan - 0.4);
+      this.pl[i * 2 + 1] = G.lon0 + 0.2 + Math.random() * (loSpan - 0.4);
+      if (!U || !Number.isNaN(bilinear(U, G, this.pl[i * 2], this.pl[i * 2 + 1]))) break;
+    }
     this.age[i] = 3 + Math.random() * 5;
     this.hc[i] = 0;
   }

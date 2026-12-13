@@ -9,7 +9,7 @@ import {
   DEFAULT_LAYERS, defaultSettings, formatLayerOverrides, parseLayerOverrides, WIND_CHOICES, windLabel,
 } from '../../ts/visualization/atmos3d/state';
 import {
-  StepData, bilinear, cellInside, contourSegments, latOf, lonOf, longestFrontNear, lowestLow, px, pz,
+  StepData, bilinear, cellDrawnByInner, cellInside, contourSegments, latOf, lonOf, longestFrontNear, lowestLow, px, pz,
   type Grid,
 } from '../../ts/visualization/atmos3d/step-data';
 import { legendHtml, runDetailsHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
@@ -110,6 +110,15 @@ describe('StepData and geometry helpers', () => {
   it('cellInside tells Europe cells inside the wide frame', () => {
     expect(cellInside(S.wideG, S.G, 1, 1)).toBe(true);
     expect(cellInside(S.wideG, S.G, 0, 0)).toBe(false);
+  });
+
+  it('cellDrawnByInner hands Europe cells without data back to the wide frame (#1086)', () => {
+    // Fixture msl[0, 0] is NaN: the Europe cell (0, 0) has no data, so the
+    // wide cell over it (1, 1) draws; the next one (1, 2) is Europe's.
+    expect(Number.isNaN(S.msl[0])).toBe(true);
+    expect(cellDrawnByInner(S.wideG, S.G, S.msl, 1, 1)).toBe(false);
+    expect(cellDrawnByInner(S.wideG, S.G, S.msl, 1, 2)).toBe(true);
+    expect(cellDrawnByInner(S.wideG, S.G, S.msl, 0, 0)).toBe(false);
   });
 
   it('projection round-trips', () => {

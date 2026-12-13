@@ -46,11 +46,6 @@ SOURCE_ECPDS = "ecpds-europe+nordic"
 _ATTEMPTS = 2  # per mirror: a throttling mirror is left for the next one
 _RETRY_S = 2.0
 _TIMEOUT_S = 30
-# The Nordic delivery box (35–60 Europe is read on the main lattice).
-_NORDIC_LAT = (60.0, 71.5)
-_NORDIC_LON = (2.5, 40.0)
-_EUROPE_LAT = (35.0, 59.5)
-_EUROPE_LON = (-17.5, 39.5)
 
 
 @dataclass
@@ -144,21 +139,16 @@ def fetch_open_data_msl(
     return None
 
 
-def _box(axis: np.ndarray, lo: float, hi: float) -> np.ndarray:
-    return np.nonzero((axis >= lo - 1e-6) & (axis <= hi + 1e-6))[0]
-
-
 def ecpds_msl(a1: Path | bytes) -> np.ndarray:
-    """Wide-frame ``msl`` (Pa) from the a1 Europe + Nordic sub-grids, NaN elsewhere."""
-    out = np.full((WIDE_LAT.size, WIDE_LON.size), np.nan)
-    for (la0, la1), (lo0, lo1) in ((_EUROPE_LAT, _EUROPE_LON), (_NORDIC_LAT, _NORDIC_LON)):
-        ri, ci = _box(WIDE_LAT, la0, la1), _box(WIDE_LON, lo0, lo1)
-        if ri.size == 0 or ci.size == 0:
-            continue
-        got = read_lattice_vars(a1, ("msl",), None, WIDE_LAT[ri], WIDE_LON[ci])[0].get("msl")
-        if got is not None:
-            out[np.ix_(ri, ci)] = got
-    return out
+    """Wide-frame ``msl`` (Pa) from the a1 Europe + Nordic sub-grids, NaN elsewhere.
+
+    The library reader stitches whatever regular sub-grids the file carries
+    (``partial=True``, #1086); the US ones hold no wide-frame point.
+    """
+    got = read_lattice_vars(a1, ("msl",), None, WIDE_LAT, WIDE_LON, partial=True)[0].get("msl")
+    if got is None:
+        return np.full((WIDE_LAT.size, WIDE_LON.size), np.nan)
+    return got.astype(np.float64)
 
 
 def wide_msl(

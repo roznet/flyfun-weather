@@ -19,7 +19,7 @@ import pytest
 
 pytest.importorskip("eccodes")
 
-from grib_synth import EUROPE, NORDIC, US_G1, linear_field, write  # noqa: E402
+from grib_synth import EUROPE, EUROPE_60, NORDIC, US_G1, linear_field, write  # noqa: E402
 from weatherbrief.atmos3d import frame  # noqa: E402
 from weatherbrief.atmos3d.build import (  # noqa: E402
     MANIFEST_NAME,
@@ -79,7 +79,8 @@ def test_read_lattice_vars_matches_hewson_reader_and_reads_surface():
         write(buf, sample="regular_ll_sfc_grib2", short="msl", type_of_level="surface",
               level=0, area=area, values=lambda la, lo: linear_field(la, lo, offset=1000.0))
     data = buf.getvalue()
-    lat, lon = frame.EUROPE_LAT[::7], frame.EUROPE_LON[::11]
+    # The Hewson-style read: a lattice the Europe grid holds whole.
+    lat, lon = frame.EUROPE_LAT[frame.EUROPE_LAT <= 59.5][::7], frame.EUROPE_LON[::11]
     hewson = read_lattice_fields(data, [850], lat, lon)
     generic = read_lattice_vars(data, ("t", "r", "u", "v", "gh"), [850], lat, lon)
     for var in ("t", "r", "u", "v"):
@@ -90,6 +91,85 @@ def test_read_lattice_vars_matches_hewson_reader_and_reads_surface():
     # Pressure-level vars are not read as surface ones and vice versa.
     assert "t" not in read_lattice_vars(data, ("t",), None, lat, lon)[0]
     assert read_lattice_vars(data, ("msl",), [850], lat, lon) == {850: {}}
+
+
+def _stacked_grids_file(europe=EUROPE_60, offset_nordic=0.0):
+    """A US, a Europe and a Nordic grid of ``t`` 850 and ``msl``, linear values."""
+    buf = io.BytesIO()
+    for area, off in ((US_G1, 0.0), (europe, 0.0), (NORDIC, offset_nordic)):
+        write(buf, sample="regular_ll_pl_grib2", short="t", type_of_level="isobaricInhPa",
+              level=850, area=area, values=lambda la, lo, _o=off: linear_field(la, lo, offset=_o))
+        write(buf, sample="regular_ll_sfc_grib2", short="msl", type_of_level="meanSea",
+              level=0, area=area,
+              values=lambda la, lo, _o=off: linear_field(la, lo, offset=1000.0 + _o))
+    return buf.getvalue()
+
+
+def test_partial_read_stitches_sub_grids_and_leaves_the_gap_nan():
+    """#1086: Europe + Nordic on one lattice, exact cells, NaN where neither is."""
+    data = _stacked_grids_file(offset_nordic=500.0)
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    la, lo = np.meshgrid(lat, lon, indexing="ij")
+    got = read_lattice_vars(data, ("t",), [850], lat, lon, partial=True)[850]["t"]
+    assert got.shape == (lat.size, lon.size)
+    europe = la <= 60.0                   # the 60°N row is in both: Europe, first, wins
+    nordic = (la > 60.0) & (lo >= 2.5)
+    gap = (la > 60.0) & (lo < 2.5)
+    np.testing.assert_allclose(got[europe], linear_field(lat, lon, offset=0.0)[europe], atol=1e-3)
+    np.testing.assert_allclose(got[nordic], linear_field(lat, lon, offset=500.0)[nordic], atol=1e-3)
+    assert np.isnan(got[gap]).all() and gap.sum() == (lat > 60.0).sum() * (lon < 2.5).sum()
+    # Single-level fields the same way; a whole-lattice grid reads as without the flag.
+    msl = read_lattice_vars(data, ("msl",), None, lat, lon, partial=True)[0]["msl"]
+    assert np.isnan(msl[gap]).all() and np.isfinite(msl[~gap]).all()
+    sub_lat = lat[lat <= 60.0][::5]
+    np.testing.assert_array_equal(
+        read_lattice_vars(data, ("t",), [850], sub_lat, lon, partial=True)[850]["t"],
+        read_lattice_vars(data, ("t",), [850], sub_lat, lon)[850]["t"],
+    )
+    # Nothing found: nothing returned.
+    assert read_lattice_vars(data, ("cc",), [850], lat, lon, partial=True) == {850: {}}
+
+
+def test_a_59_5_europe_grid_leaves_a_seam_row_and_says_so(caplog):
+    """An old 35–59.5°N Europe grid leaves 59.75°N empty: logged, not hidden."""
+    from weatherbrief.atmos3d.fields import _warn_gaps, corner_mask
+
+    data = _stacked_grids_file(europe=EUROPE)
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    msl = read_lattice_vars(data, ("msl",), None, lat, lon, partial=True)[0]["msl"]
+    seam = lat == 59.75
+    assert np.isnan(msl[seam]).all()
+    with caplog.at_level("WARNING"):
+        _warn_gaps(msl, lat, lon)
+    assert "59.75" in caplog.text
+    caplog.clear()
+    good = read_lattice_vars(_stacked_grids_file(), ("msl",), None, lat, lon, partial=True)[0]["msl"]
+    assert np.array_equal(np.isnan(good), corner_mask(lat, lon))
+    with caplog.at_level("WARNING"):
+        _warn_gaps(good, lat, lon)
+    assert caplog.text == ""
+
+
+def test_whole_lattice_read_without_the_flag_is_unchanged():
+    """The Hewson path: no flag, a lattice no single grid holds is refused."""
+    data = _stacked_grids_file()
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    assert read_lattice_vars(data, ("t",), [850], lat, lon) == {850: {}}
+    assert read_lattice_fields(data, [850], lat, lon) == {850: {}}
+    hlat = lat[lat <= 59.5]
+    t = read_lattice_fields(data, [850], hlat, lon)[850]["t"]
+    assert t.dtype == np.float64
+    np.testing.assert_allclose(t, linear_field(hlat, lon, offset=0.0), atol=1e-3)
+
+
+def test_ecpds_wide_msl_stitches_europe_and_nordic():
+    data = _stacked_grids_file(offset_nordic=500.0)
+    wide = wide_msl_mod.ecpds_msl(data)
+    la, lo = np.meshgrid(frame.WIDE_LAT, frame.WIDE_LON, indexing="ij")
+    covered = ((la <= 60.0) & (lo >= -17.5) & (lo <= 39.5)) | (
+        (la >= 60.0) & (la <= 71.5) & (lo >= 2.5) & (lo <= 40.0))
+    assert np.isfinite(wide[covered]).all() and np.isnan(wide[~covered]).all()
+    assert wide[covered].max() > 1500.0        # the Nordic part is the Nordic grid's
 
 
 def test_vectorised_orography_matches_scalar_on_random_columns():
@@ -418,11 +498,25 @@ _STD_GH = {1000: 110, 950: 540, 925: 760, 900: 990, 850: 1460, 800: 1950, 700: 3
            600: 4200, 500: 5570, 400: 7180, 300: 9160, 250: 10360, 200: 11780}
 _MOUNTAIN = dict(lat=(46.0, 47.0), lon=(7.0, 9.0))   # sp 850 hPa → ground ≈ 1460 m
 _STORM = dict(lat=(48.0, 48.5), lon=(2.0, 2.5))
+# A second storm on the Nordic grid (#1086): Stockholm–Helsinki.
+_NORDIC_STORM = dict(lat=(60.5, 61.0), lon=(20.0, 20.5))
 _HOURS = (0, 3, 6)
+# The ECPDS delivery: Europe (35–60°N) then Nordic (60–71.5°N from 2.5°E),
+# sharing the 60°N row. Europe first, so it wins on that row.
+_AREAS = (EUROPE_60, NORDIC)
+
+
+def _storm(la, lo):
+    return _in(_STORM, la, lo) | _in(_NORDIC_STORM, la, lo)
 
 
 def _in(box, la, lo):
     return (la >= box["lat"][0]) & (la <= box["lat"][1]) & (lo >= box["lon"][0]) & (lo <= box["lon"][1])
+
+
+def _codes(a):
+    """The stored codes of a byte array; nodata cells (outside the model) left out."""
+    return set(np.unique(a[np.isfinite(a)]))
 
 
 def _ecpds_name(feed, init, step):
@@ -434,8 +528,9 @@ def _write_a1(path, step):
     buf = io.BytesIO()
 
     def sfc(short, tol, fn):
-        write(buf, sample="regular_ll_sfc_grib2", short=short, type_of_level=tol, level=0,
-              area=EUROPE, values=lambda la, lo: fn(*np.meshgrid(la, lo, indexing="ij")))
+        for area in _AREAS:
+            write(buf, sample="regular_ll_sfc_grib2", short=short, type_of_level=tol, level=0,
+                  area=area, values=lambda la, lo: fn(*np.meshgrid(la, lo, indexing="ij")))
 
     def low(la, lo):
         d2 = ((la - 52.0) * 111.2) ** 2 + ((lo - 5.0) * 111.2 * 0.62) ** 2
@@ -446,16 +541,13 @@ def _write_a1(path, step):
     sfc("tcc", "entireAtmosphere", lambda la, lo: np.full(la.shape, 0.5))
     sfc("deg0l", "isothermal", lambda la, lo: np.where(lo < -10, 9999.0, 1500.0))
     sfc("degm10l", "isothermal", lambda la, lo: np.full(la.shape, 3000.0))
-    sfc("hcct", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 9000.0, 9999.0))
+    sfc("hcct", "surface", lambda la, lo: np.where(_storm(la, lo), 9000.0, 9999.0))
     sfc("cbh", "cloudBase", lambda la, lo: np.full(la.shape, 800.0))
     sfc("mlcape100", "mixedLayerParcel", lambda la, lo: np.zeros(la.shape))
     # Accumulated since init: 2 mm/h in the storm box, nothing else.
-    sfc("cp", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 0.002 * step, 0.0))
+    sfc("cp", "surface", lambda la, lo: np.where(_storm(la, lo), 0.002 * step, 0.0))
     sfc("tp", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 0.003 * step, 0.0))
     sfc("ptype", "surface", lambda la, lo: np.where(_in(_STORM, la, lo), 1.0, 0.0))
-    # A Nordic msl too, for the wide-frame fallback.
-    write(buf, sample="regular_ll_sfc_grib2", short="msl", type_of_level="meanSea", level=0,
-          area=NORDIC, values=lambda la, lo: np.full((la.size, lo.size), 101000.0))
     path.write_bytes(buf.getvalue())
 
 
@@ -468,9 +560,10 @@ def _write_a2(path):
             "clwc": 1e-4 if p == 700 else 0.0, "ciwc": 1e-5 if p == 700 else 0.0,
         }
         for var, val in consts.items():
-            write(buf, sample="regular_ll_pl_grib2", short=var, type_of_level="isobaricInhPa",
-                  level=p, area=EUROPE,
-                  values=lambda la, lo, _v=val: np.full((la.size, lo.size), float(_v)))
+            for area in _AREAS:
+                write(buf, sample="regular_ll_pl_grib2", short=var, type_of_level="isobaricInhPa",
+                      level=p, area=area,
+                      values=lambda la, lo, _v=val: np.full((la.size, lo.size), float(_v)))
     path.write_bytes(buf.getvalue())
 
 
@@ -527,17 +620,19 @@ def test_build_step_content(built):
     # deg0l: AGL + ground; 9999 sentinel west of 10°W is nodata.
     assert np.isnan(arrays["deg0l"][lo < -10]).all()
     assert np.nanmean(arrays["deg0l"][mountain]) == pytest.approx(2960.0, abs=13.0)
-    # Rates: 2 mm/h convective in the storm box, 0 elsewhere.
-    storm = _in(_STORM, la, lo)
+    # Rates: 2 mm/h convective in the storm boxes, 0 elsewhere.
+    storm = _storm(la, lo)
     np.testing.assert_allclose(arrays["cp"][storm], 2.0, atol=0.05)
     assert np.nanmax(arrays["cp"][~storm]) == 0.0
-    # One tower: top hcct 9000 m AGL over sea-level ground.
-    assert len(header["towers"]) == 1
-    t = header["towers"][0]
-    assert 8900 < t["top_m"] < 9150 and t["base_m"] == pytest.approx(800, abs=150)
+    # Two towers, one per storm box (the second on the Nordic grid): top hcct
+    # 9000 m AGL over sea-level ground.
+    towers = sorted(header["towers"], key=lambda t: t["lat"])
+    assert len(towers) == 2 and towers[1]["lat"] > 60.0
+    for t in towers:
+        assert 8900 < t["top_m"] < 9150 and t["base_m"] == pytest.approx(800, abs=150)
     # Cloud: 60 % at 850/700, none elsewhere; icing on the 700 hPa liquid cloud.
     assert np.nanmax(arrays["cc_850"]) == 60.0 and np.nanmax(arrays["cc_500"]) == 0.0
-    assert set(np.unique(arrays["phase_700"])) == {float(PHASE_LIQUID | ICING_BIT)}
+    assert _codes(arrays["phase_700"]) == {float(PHASE_LIQUID | ICING_BIT)}
     # The low: one closed L near 52N 5E.
     lows = [c for c in header["centres"] if c["kind"] == "L" and not c["outside"]]
     assert len(lows) == 1 and abs(lows[0]["lat"] - 52.0) < 0.5
@@ -552,7 +647,34 @@ def test_step0_has_no_rate_and_the_file_stays_small(built):
     data = (run_dir(INIT, out) / step_name(0)).read_bytes()
     _, arrays = decode_step(data)
     assert np.isnan(arrays["cp"]).all()
-    assert len(data) < 1_500_000
+    # ~1.8 MB raw on the 147 × 229 lattice (#1086; 1.3 MB at 99 rows).
+    assert len(data) < 2_200_000
+
+
+def test_build_stitches_nordic_and_leaves_the_north_west_corner_empty(built):
+    """#1086: Europe + Nordic on one lattice; nodata only where no grid is."""
+    _, out = built
+    header, arrays = decode_step((run_dir(INIT, out) / step_name(6)).read_bytes())
+    assert header["frame"]["europe"]["n_lat"] == frame.EUROPE_LAT.size == 147
+    la, lo = np.meshgrid(frame.EUROPE_LAT, frame.EUROPE_LON, indexing="ij")
+    corner = (la > 60.0) & (lo < 2.5)
+    assert corner.any()
+    europe = [s["name"] for s in header["arrays"] if s["shape"][0] == frame.EUROPE_LAT.size]
+    assert {"zs", "msl", "gh_500", "cc_850", "phase_700", "u_850", "cp", "w_700"} <= set(europe)
+    for name in europe:
+        assert np.isnan(arrays[name][corner]).all(), name
+    # Everywhere else every always-defined field is finite, the 60°N row included.
+    for name in ("msl", "zs", "gh_850", "gh_200", "cc_850", "phase_700", "u_250", "tp", "cp"):
+        assert np.isfinite(arrays[name][~corner]).all(), name
+    # Values on the Nordic part are its own (cloud, wind, ground).
+    nordic = (la > 60.0) & (lo >= 2.5)
+    assert np.nanmax(arrays["cc_850"][nordic]) == 60.0 and np.nanmin(arrays["u_850"][nordic]) == 10.0
+    # Centres from the wide frame and towers are finite and off the corner.
+    for c in header["centres"]:
+        assert np.isfinite([c["lat"], c["lon"]]).all()
+    for t in header["towers"]:
+        assert np.isfinite([t["lat"], t["lon"], t["top_m"]]).all()
+        assert not (t["lat"] > 60.0 and t["lon"] < 2.5)
 
 
 def test_rebuild_is_skipped_and_old_runs_purged(ecmwf_run, built):
@@ -738,8 +860,8 @@ def test_terrain_endpoint_serves_the_newest_runs_ground(client, served):
     body = r.json()
     assert body["model"] == "ecmwf" and body["init"] == "2026-12-12T00:00:00Z"
     lat = body["lattice"]
-    assert (lat["n_lat"], lat["n_lon"]) == (99, 229)
-    q = np.frombuffer(base64.b64decode(body["b64"]), dtype=np.uint8).reshape(99, 229)
+    assert (lat["n_lat"], lat["n_lon"]) == (147, 229)
+    q = np.frombuffer(base64.b64decode(body["b64"]), dtype=np.uint8).reshape(147, 229)
     _, arrays = decode_step((run_dir(INIT, served) / step_name(0)).read_bytes())
     zs = arrays["zs"]
     ok = np.isfinite(zs)
@@ -756,7 +878,8 @@ def test_terrain_endpoint_errors(client, served, client_anon):
 
 def test_frame_matches_the_hewson_steps():
     assert len(frame.STEP_HOURS) == 40 and frame.STEP_HOURS[-1] == 117
-    assert (frame.EUROPE_LAT.size, frame.EUROPE_LON.size) == (99, 229)
+    assert (frame.EUROPE_LAT.size, frame.EUROPE_LON.size) == (147, 229)
+    assert (frame.EUROPE_LAT[0], frame.EUROPE_LAT[-1]) == (35.0, 71.5)
     assert (frame.WIDE_LAT.size, frame.WIDE_LON.size) == (149, 341)
 
 

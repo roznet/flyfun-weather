@@ -2,7 +2,7 @@
  *  coastlines and borders; isobars; H/L centres. */
 
 import * as THREE from 'three';
-import { cellInside, contourSegments, px, pz } from '../step-data';
+import { cellDrawnByInner, contourSegments, px, pz } from '../step-data';
 import { label, latticeMesh, lineMat, positions, strips, type BuildCtx } from './common';
 import {
   BORDER_HEX, BORDER_OPACITY, COAST_HEX, COAST_OPACITY, GRATICULE_HEX, GRATICULE_OPACITY,
@@ -19,9 +19,12 @@ export function buildPaper(ctx: BuildCtx, basemap: Basemap | null): THREE.Group 
   const W = G.nlon;
   const land = basemap?.land ?? null;
   const g = new THREE.Group();
+  // No ground where the Europe lattice has no model data (its empty north-west
+  // corner since #1086, ICON above 70.5°N): the darker pressure-only wide frame
+  // shows there instead, as everywhere outside the model's grid.
   const paper = latticeMesh(
     G,
-    (_i, _j, la, lo) => ctx.ground(la, lo) - 0.02,
+    (i, j, la, lo) => (Number.isNaN(S.msl[i * W + j]) ? NaN : ctx.ground(la, lo) - 0.02),
     (i, j) => {
       const z = ctx.layers.terrain && S.zs ? Math.max(0, S.zs[i * W + j] || 0) : 0;
       if (!land) return PAPER.unknown;
@@ -89,13 +92,14 @@ export function hillshade(geo: THREE.BufferGeometry): void {
 
 export const ISOBAR_STEP_HPA = 4;
 
-/** Isobars every 4 hPa: Europe msl inside its lattice, the wide frame outside. */
+/** Isobars every 4 hPa: Europe msl where it has data, the wide frame elsewhere
+ *  (outside the lattice and in its empty corner). */
 export function buildIsobars(ctx: BuildCtx): THREE.Group {
   const { S } = ctx;
   const lv: number[] = [];
   for (let p = 920; p <= 1068; p += ISOBAR_STEP_HPA) lv.push(p);
   const segs = contourSegments(S.msl, S.G, lv);
-  if (S.wide) segs.push(...contourSegments(S.wide, S.wideG, lv, (i, j) => cellInside(S.wideG, S.G, i, j)));
+  if (S.wide) segs.push(...contourSegments(S.wide, S.wideG, lv, (i, j) => cellDrawnByInner(S.wideG, S.G, S.msl, i, j)));
   const pos = new Float32Array((segs.length / 2) * 3);
   for (let q = 0, k = 0; q < segs.length; q += 2, k += 3) {
     const la = segs[q]; const lo = segs[q + 1];
