@@ -309,9 +309,10 @@ home node slept.  Grid sizes for anyone working on the full composite: DBZH is
 ### Collection
 
 OPERA keys are fully deterministic —
-`https://s3.waw3-1.cloudferro.com/openradar-24h/YYYY/MM/DD/OPERA/COMP/`
-`OPERA@YYYYMMDDTHHMM@0@{DBZH,RATE}.h5` — note the **CloudFerro** endpoint:
-the bucket does not exist on AWS, and a wrong host is invisible because a
+`https://s3.r1.cloud.eumetsat.int/openradar-24h/YYYY/MM/DD/OPERA/COMP/`
+`OPERA@YYYYMMDDTHHMM@0@{DBZH,RATE}.h5` — note the **EUMETSAT** endpoint
+(the primary since 8 Dec 2026; the old CloudFerro host
+`s3.waw3-1.cloudferro.com` is empty): the bucket does not exist on AWS, and a wrong host is invisible because a
 404 reads as "not published yet"
 — so the collector computes the frame times it should have and fetches what is
 missing. No listing, no crawl, and a 404 is simply "not published yet".
@@ -549,7 +550,7 @@ back in through the digest.
 |---|---|
 | `WB_OBSERVED_ENABLED` | Master gate. Off by default — the collector needs EUMETSAT credentials and ~440 MB of disk, so a deployment opts in. Gates the scheduler loop, the API router, the registry rows and the pipeline stage. |
 | `WB_OBSERVED_SOURCES` | Comma-separated subset. Radar without EUMETSAT credentials is half the feature working, not a broken one. |
-| `WB_OPERA_BASE_URL` | Override for the OPERA cache base (endpoint + bucket, no trailing slash). Unset = the ORD primary on CloudFerro. Used when MeteoGate moves to its backup (`https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`, same key layout); remove it to switch back. Like any env var, it takes a container recreate to apply. |
+| `WB_OPERA_BASE_URL` | Override for the OPERA cache base (endpoint + bucket, no trailing slash). Unset = the ORD primary on EUMETSAT's cloud (`https://s3.r1.cloud.eumetsat.int/openradar-24h`, moved from CloudFerro on 8 Dec 2026). Used when MeteoGate moves to its backup (`https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`, same key layout); remove it to switch back. Like any env var, it takes a container recreate to apply. |
 | `EUMETSAT_CONSUMER_KEY` / `_SECRET` | Data Store OAuth credentials. |
 | `WB_OBSERVED_ARCHIVE_ENABLED` | Verification collection (#575): archive the watchlist samples on every METAR ingest tick. Needs `WB_OBSERVED_ENABLED` as well. |
 | `WB_CELLS_INGEST_ENABLED` | Cell overlay pushed by the home node (#656) — its own gate, independent of this one; see `cells-overlay.md`. |
