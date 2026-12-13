@@ -18,7 +18,8 @@ import {
 } from './visualization/airport-profile-panel';
 import { SynopticMap, type ChartImage, type GeoView, type ScreenOffset } from './visualization/synoptic-map';
 import {
-  WIDE_FRAME, decodeTerrain, frameBounds, reliefGroundPixels, reliefGroundUrl, type ReliefTerrain, type TerrainResponse,
+  WIDE_FRAME, decodeTerrain, frameBounds, reliefGroundPixels, reliefGroundUrl, snapReliefWidthKm,
+  type ReliefTerrain, type TerrainResponse,
 } from './visualization/relief-basemap';
 import { parseBasemap, type Basemap } from './visualization/atmos3d/ground';
 import { atmos3dModel } from './visualization/atmos3d/loader';
@@ -1466,14 +1467,42 @@ function screenOffset(a: DOMRect | null, b: DOMRect | null): ScreenOffset | unde
 
 const rectOf = (id: string): DOMRect | null => $(id)?.getBoundingClientRect() ?? null;
 
+// The 3D → 2D return flight is running (#1080): mode clicks wait for it.
+let synModeReturning = false;
+
 function setSynopticMode(mode: SynopticMode): void {
-  if (mode === synMode) return;
+  if (mode === synMode || synModeReturning) return;
+  const relief = synBasemap === 'relief' && synopticMap?.basemapMode === 'relief';
+  // Relief, 3D → 2D: the reverse of the tilt first. Layers fade out but the
+  // 2D map's fronts, the ground flattens and the camera flies straight over
+  // its target at the 2D map's zoom; then the 2D map takes over.
+  if (mode === '2d' && relief && atmos3dView) {
+    const box = rectOf('syn3d-container');
+    const flight = atmos3dView.returnToAbove(
+      synFrontsGate === 'off' ? null : synLevel,
+      box && box.width > 0 ? (w) => snapReliefWidthKm(box.width, w) : undefined,
+    );
+    if (flight) {
+      synModeReturning = true;
+      setActive('syn-mode-picker', '2d', 'mode'); // feedback while it flies
+      void flight.then((v) => {
+        synModeReturning = false;
+        if (synMode === '3d') switchSynopticMode('2d', relief, v);
+      });
+      return;
+    }
+  }
+  switchSynopticMode(mode, relief, null);
+}
+
+/** Swap the 2D map and the 3D view. `back`: the view the 3D camera ended on
+ *  (the return flight's), else read from the camera now. */
+function switchSynopticMode(mode: SynopticMode, relief: boolean, back: GeoView | null): void {
   // Relief basemap: the camera follows the switch both ways (#1080). Each
   // side is measured while it is shown: the leaving one before the chrome
   // switch, the arriving one after.
-  const relief = synBasemap === 'relief' && synopticMap?.basemapMode === 'relief';
   const leaving = relief ? rectOf(mode === '3d' ? 'map-container-synoptic' : 'syn3d-container') : null;
-  const back = mode === '2d' && relief ? atmos3dView?.cameraView() ?? null : null;
+  if (mode === '2d' && relief) back ??= atmos3dView?.cameraView() ?? null;
   synMode = mode;
   applySynopticModeChrome();
   // The slider's range depends on the mode (3D has no +0 h).
@@ -1529,6 +1558,7 @@ async function show3D(fromAbove: GeoView | null = null): Promise<void> {
   // The 2D map's fronts (its level, unless fronts are off) stay through the
   // hold; the other levels come in with the tilt.
   if (fromAbove) view.enterFromAbove(fromAbove, synFrontsGate === 'off' ? null : synLevel);
+  else view.restoreHeights(); // a return flight may have left the scene flat
   view.setActive(true);
   await view.show({ model: synModel, init: synInit, hour: synHour });
 }

@@ -325,8 +325,17 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
   flies to the overview's angle while the scale eases to 1, so heights and the
   dip rise in one movement. Fog is pushed out while flat and far up. A pointer
   press cancels the tilt (heights still come in). Reduced motion: straight to
-  the end state. 3D → 2D hands back `cameraView()` (target, width at the
-  target; whole zoom levels). Tiles and charts keep the old behaviour.
+  the end state. Tiles and charts keep the old behaviour.
+- **Return flight, 3D → 2D** (`returnToAbove`): the reverse of the tilt. The
+  layers fade out in the reverse order of the reveal (the 2D map's front level
+  stays), the heights ease flat and the camera flies straight over its target,
+  north up by the shortest turn, at the width of the 2D map's nearest whole
+  zoom level (`snapReliefWidthKm`), so the 2D map then opens on exactly that
+  picture (no jump in scale). The switch waits for it (`synModeReturning`;
+  mode clicks and camera input ignored meanwhile); at most `RETURN_MAX_MS`
+  (4 s: the easing is per frame, ~1.4 s at 60 fps), at once with reduced
+  motion or without WebGL. A 3D view opened later other than from above
+  (`restoreHeights`) brings the heights and layers back.
 - **Screen position, not box position**: the 3D box sits ~53 px higher on the
   page than the 2D map (the 2D-only controls wrap onto a second row), so the
   view is handed over in screen coordinates (`ScreenOffset`: centre offset
@@ -341,9 +350,12 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
 - **Flat-frame z-fighting**: flattened, the Europe ground and the wide frame
   under it share a height; the wide frame's material has a polygon offset so it
   always draws behind (no streaks in the overhead frame).
-- **Fronts differ at the handover**: 2D draws one level's gated fronts, 3D
-  every level with the bands between them, which flatten into wide ribbons;
-  and at +0 h 3D shows +3 h (no +0 h in 3D).
+- **Fronts at the handover**: 2D draws one level's gated fronts, 3D every
+  level with the bands between them (which flatten into wide ribbons), so the
+  flat frames keep only the 2D map's level (`frontKeep`; none when fronts are
+  off) and the other levels and bands come in with the heights
+  (`frontsOther` in `REVEAL`). Still different: the gate (2D's picker, 3D's
+  server one), and at +0 h 3D shows +3 h (no +0 h in 3D).
 - **Linked view on open**: a link naming relief builds the map at the linked
   view (set afterwards, Leaflet pans by whole pixels and the centre drifts).
 - **Warm-up**: on relief, an idle callback imports `dist/atmos3d.js` and calls

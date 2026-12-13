@@ -435,6 +435,21 @@ export class Atmos3DView {
     this.scene?.startFromAbove(v.lat, v.lon, v.widthKm, frontLevel);
   }
 
+  /** Fly back to straight above the 2D relief map's picture before the switch
+   *  to 2D (#1080): see `Atmos3DScene.returnToAbove`. Null without WebGL (the
+   *  caller switches at once). */
+  returnToAbove(
+    frontLevel: number | null, snapWidth?: (widthKm: number) => number,
+  ): Promise<{ lat: number; lon: number; widthKm: number }> | null {
+    return this.scene?.returnToAbove(frontLevel, snapWidth) ?? null;
+  }
+
+  /** Heights and layers back in full after a return flight, for a 3D view
+   *  opened any other way than from above (e.g. from the tile map). */
+  restoreHeights(): void {
+    this.scene?.restoreAfterReturn();
+  }
+
   /** Centre and visible width of the camera, for the 2D map; null without
    *  WebGL. */
   cameraView(): { lat: number; lon: number; widthKm: number } | null {

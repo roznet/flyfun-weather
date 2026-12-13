@@ -48,6 +48,18 @@ export const reliefZoomForWidth = (widthPx: number, widthKm: number): number =>
 export const RELIEF_MIN_ZOOM = 3;
 export const RELIEF_MAX_ZOOM = 7;
 
+/** The relief map's whole zoom level that shows about `widthKm` across
+ *  `widthPx`, within the zoom range. */
+export function reliefZoomFor(widthPx: number, widthKm: number): number {
+  const z = Math.round(reliefZoomForWidth(widthPx, widthKm));
+  return Math.min(RELIEF_MAX_ZOOM, Math.max(RELIEF_MIN_ZOOM, z));
+}
+
+/** `widthKm` snapped to what `widthPx` shows at that whole zoom level: the
+ *  3D → 2D return flight lands on it, so the swap has no jump in scale. */
+export const snapReliefWidthKm = (widthPx: number, widthKm: number): number =>
+  widthPx / reliefPxPerKm(reliefZoomFor(widthPx, widthKm));
+
 /** Leaflet CRS for the relief projection. */
 export function makeReliefCrs(L: typeof Leaflet): Leaflet.CRS {
   const projection: Leaflet.Projection = {
