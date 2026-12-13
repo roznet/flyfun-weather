@@ -417,6 +417,19 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         try await online.forecastDays()
     }
 
+    // 3D Synoptic (#1088): online-only; the 3D view keeps its own small step cache.
+    func atmos3dManifest(model: String) async throws -> Atmos3DManifest {
+        try await online.atmos3dManifest(model: model)
+    }
+
+    func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data {
+        try await online.atmos3dStep(model: model, initTime: initTime, hour: hour)
+    }
+
+    func atmos3dBasemap() async throws -> Data {
+        try await online.atmos3dBasemap()
+    }
+
     func frequentAirports() async throws -> FrequentAirportsResponse {
         try await online.frequentAirports()
     }

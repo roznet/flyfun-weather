@@ -255,11 +255,19 @@ nonisolated enum A3DDecoder {
     // Tolerant JSON readers: a missing or mistyped value reads as nil. JSONSerialization gives
     // NSNumber for numbers and booleans; a boolean is not a number here.
     static func number(_ v: Any?) -> Double? {
-        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        guard let n = v as? NSNumber, !isBool(n) else { return nil }
         return n.doubleValue
     }
 
     static func int(_ v: Any?) -> Int? { number(v).map { Int($0) } }
+
+    private static func isBool(_ n: NSNumber) -> Bool {
+        #if canImport(Darwin)
+        return CFGetTypeID(n) == CFBooleanGetTypeID()
+        #else
+        return type(of: n) == type(of: NSNumber(value: true))
+        #endif
+    }
 
     private static func ints(_ v: Any?) -> [Int] { (v as? [Any] ?? []).compactMap(int) }
 }

@@ -326,8 +326,53 @@ Choices:
 
 Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step.a3d`,
 written by the server's encoder (`scripts/export_atmos3d_fixture.py`;
-`tests/test_atmos3d_web_fixture.py` fails on drift); `web/tests/synoptic-3d.spec.ts`
+`tests/test_atmos3d_web_fixture.py` fails on drift; the iOS and Android readers
+read the same file); `web/tests/synoptic-3d.spec.ts`
 covers the switch, the lazy chunk and the links without needing WebGL.
+
+## Phone 3D view (#1088)
+
+iOS and Android draw the same scene natively from the same files
+(`/api/atmos3d/manifest`, `/api/atmos3d/step`, `/geo/atmos3d-basemap.json`).
+Nothing is computed on the phone: the clients port the web's drawing rules only.
+
+**Engine: Metal (iOS) and OpenGL ES 3 (Android)**, not the RealityKit / Filament
+named in the issue. The scene is unlit vertex colours, 1 px lines and
+size-attenuated textured points with fog, alpha blending in a fixed draw order and
+a linear -> sRGB step at output. Both scene-graph engines light and tone-map PBR
+materials and have no size-attenuated point sprites, so matching the web there
+means fighting the engine; a thin renderer over engine-neutral batches matches it
+directly, adds no dependency (Filament is ~5 MB) and keeps one drawing model for
+both phones.
+
+Layout, the same on both platforms:
+
+- Reader + loader (`A3DFormat`, `A3DManifest`, `A3DSettings`): arrays by name,
+  unknown names ignored, every array optional, every spec checked; step choice by
+  valid time (newest run with that step, never a neighbouring hour) or by link;
+  4-step LRU; settings and `syn.l3d` overrides as the web.
+- Layer rules (`A3DStepData`, `A3DGround`, `A3DGeometry`, `A3DSceneBuilder`,
+  `A3DConvection`, `A3DWind`, `A3DLegend`): step -> engine-neutral `A3DBatch`es
+  (positions, linear colours, indices or point sizes, blend / depth / cull, draw
+  order) and 2D labels. iOS and Android are line-for-line ports: on the fixture
+  they produce identical batches.
+- Renderer (`A3DMetalRenderer` / `A3DGlRenderer`): uploads batches, draws opaque
+  first then transparent by order, steps wind and lightning, renders on demand
+  (loops only while a flight, the wind or lightning moves).
+- Screen (`Atmos3DView` / `Atmos3DScreen`): labels as a 2D overlay projected each
+  frame; one finger rotates, two pan and pinch, tap picks an airport (24 pt), double
+  tap flies in; presets, layers sheet, legend with run details and fps, step picker
+  over the run's steps after +0 h.
+
+Entry: a 3D button on the forecast map opens the view at the map's valid time,
+with ICON when the map shows ICON and ECMWF otherwise. A Synoptic link in 3D mode
+(`maps.html?tab=synoptic&syn.mode=3d&syn.*`) opens the forecast map with the 3D
+view over it, at the link's run, hour and settings. No 2D↔3D handover on phones.
+
+Tests: iOS `flyfun-weatherTests/Atmos3DTests.swift` and Android
+`app/src/test/.../atmos3d/Atmos3DTest.kt` decode the shared fixture, reject a torn
+or forged file, and build every layer. The renderers and screens need a device:
+frame rate, gestures and screenshot parity with the web are checked by hand.
 
 ## 2D "Model relief" basemap and the linked switch (#1080)
 

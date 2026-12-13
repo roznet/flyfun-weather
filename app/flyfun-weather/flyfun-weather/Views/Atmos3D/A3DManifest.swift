@@ -165,6 +165,28 @@ nonisolated struct Atmos3DLink: Hashable, Sendable {
     let hour: Int
     let settings: A3DSettings
 
+    /// Compact form for the pending-navigation store: `model|init|hour|l3d|wind|cloud|vex`.
+    var token: String {
+        [model, initTime ?? "", String(hour), settings.layerOverrides, String(settings.wind), String(settings.cloudMin),
+         String(settings.vex)].joined(separator: "|")
+    }
+
+    init(model: String, initTime: String?, hour: Int, settings: A3DSettings) {
+        self.model = model
+        self.initTime = initTime
+        self.hour = hour
+        self.settings = settings
+    }
+
+    init?(token: String) {
+        let p = token.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard p.count == 7, !p[0].isEmpty, let hour = Int(p[2]) else { return nil }
+        self.init(
+            model: atmos3dModel(p[0]), initTime: p[1].isEmpty ? nil : p[1], hour: hour,
+            settings: A3DSettings.fromLink(l3d: p[3], wind: Int(p[4]), cloud: Int(p[5]), vex: Int(p[6]))
+        )
+    }
+
     /// From the link's query; nil unless it asks for the 3D mode.
     static func from(_ value: (String) -> String?) -> Atmos3DLink? {
         guard value("syn.mode") == "3d" else { return nil }

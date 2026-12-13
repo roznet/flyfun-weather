@@ -38,6 +38,10 @@ struct ForecastMapView: View {
     /// The pilot's one flight in its live window, if any: the locate button's
     /// fix goes to it as a GPS position (#761).
     private let liveFlightId: String?
+    private let repository: any BriefingRepository
+    /// The 3D Synoptic view over the map (#1088): from the 3D button at the
+    /// map's valid time, or from a Synoptic link in 3D mode.
+    @State private var open3D: Atmos3DOpen?
 
     init(repository: any BriefingRepository,
          deepLink: MapDeepLink? = nil,
@@ -47,6 +51,8 @@ struct ForecastMapView: View {
          onShowHistorical: (() -> Void)? = nil,
          onShowNow: (() -> Void)? = nil) {
         _viewModel = State(initialValue: ForecastMapViewModel(repository: repository, deepLink: deepLink))
+        _open3D = State(initialValue: deepLink?.synoptic3d.map { .fromLink($0) })
+        self.repository = repository
         self.liveFlightId = liveFlightId
         self.onClose = onClose
         self.onToggleSidebar = onToggleSidebar
@@ -86,6 +92,9 @@ struct ForecastMapView: View {
                 span: MKCoordinateSpan(latitudeDelta: 4, longitudeDelta: 5), biasForSheet: false)
         }
         .modifier(AirportCardPresenter(viewModel: viewModel, catalog: catalog, isCompact: isCompact))
+        .fullScreenCover(item: $open3D) { o in
+            Atmos3DView(repository: repository, open: o) { open3D = nil }
+        }
         .alert("No \(unavailableModel ?? "") data", isPresented: Binding(
             get: { unavailableModel != nil },
             set: { if !$0 { unavailableModel = nil } }
@@ -115,6 +124,19 @@ struct ForecastMapView: View {
         .ignoresSafeArea(edges: isCompact ? .all : [])
     }
 
+    /// The 3D view at the map's valid time, with the map's model when it is ICON
+    /// (ECMWF otherwise: the consensus modes and GFS have no 3D snapshot).
+    private var open3DAtMapTime: Atmos3DOpen {
+        var modelName: String?
+        if case .model(let m) = viewModel.mode { modelName = m }
+        let dayStart = viewModel.days.first { $0.day == viewModel.selectedDay }
+            .flatMap { ForecastMapViewModel.isoDayStart($0.date) }
+            ?? Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+                + Double(viewModel.selectedDay) * 86_400)
+        let validMs = Int64((dayStart.timeIntervalSince1970 + Double(viewModel.selectedHour) * 3600) * 1000)
+        return .atValid(model: atmos3dModel(modelName), validMs: validMs)
+    }
+
     // MARK: - Top controls ("when")
 
     private var topControls: some View {
@@ -128,6 +150,11 @@ struct ForecastMapView: View {
                     }
                 }
                 Spacer(minLength: Theme.spacingS)
+                if !controlsHidden {
+                    MapChrome.circleButton(systemImage: "cube") { open3D = open3DAtMapTime }
+                        .accessibilityLabel("3D Synoptic view")
+                        .accessibilityIdentifier("mapOpen3DButton")
+                }
                 if controlsHidden {
                     MapChrome.showControlsPill(time: compactTimeLabel) { controlsHidden = false }
                 } else {
