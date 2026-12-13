@@ -71,7 +71,7 @@ also readable without credentials:
 
 ```bash
 aws s3 ls s3://openradar-24h/YYYY/MM/DD/OPERA/COMP/ \
-  --endpoint-url https://s3.waw3-1.cloudferro.com/ --no-sign-request
+  --endpoint-url https://s3.r1.cloud.eumetsat.int/ --no-sign-request
 ```
 
 For the steady-state collector, subscribe to `ORD/eu.eumetnet/#` at

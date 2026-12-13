@@ -312,8 +312,8 @@ OPERA keys are fully deterministic —
 `https://s3.r1.cloud.eumetsat.int/openradar-24h/YYYY/MM/DD/OPERA/COMP/`
 `OPERA@YYYYMMDDTHHMM@0@{DBZH,RATE}.h5` — note the **EUMETSAT** endpoint
 (the primary since 8 Dec 2026; the old CloudFerro host
-`s3.waw3-1.cloudferro.com` is empty): the bucket does not exist on AWS, and a wrong host is invisible because a
-404 reads as "not published yet"
+`s3.waw3-1.cloudferro.com` is empty): the bucket does not exist on AWS, and a
+wrong host is invisible because a 404 reads as "not published yet"
 — so the collector computes the frame times it should have and fetches what is
 missing. No listing, no crawl, and a 404 is simply "not published yet".
 EUMETSAT products are discovered through `eumdac` over a time window and
