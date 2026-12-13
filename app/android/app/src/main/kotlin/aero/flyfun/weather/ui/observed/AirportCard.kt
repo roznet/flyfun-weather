@@ -269,12 +269,14 @@ private fun CardHeader(block: LiveGlanceTerminal, role: Role) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = if (role == Role.DEPARTURE) "DEPARTURE" else "ARRIVAL",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (role != Role.NOW) {
+            Text(
+                text = if (role == Role.DEPARTURE) "DEPARTURE" else "ARRIVAL",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             text = block.icao,
             style = MaterialTheme.typography.titleMedium,

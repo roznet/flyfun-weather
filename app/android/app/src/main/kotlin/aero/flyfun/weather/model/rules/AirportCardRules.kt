@@ -25,7 +25,12 @@ object AirportCardRules {
     /** METAR age past which the provenance line turns amber (web `OBSERVED_STALE_MIN`). */
     const val STALE_AFTER_MIN: Long = 30
 
-    enum class Role { DEPARTURE, ARRIVAL }
+    /**
+     * [NOW]: no flight, the map's Now mode (`/maps/now/airports/{icao}`). The
+     * METAR box alone in the header, the TAF only in the strip, no role, ETA
+     * or near-field rows (web `nowAirportCardHtml`).
+     */
+    enum class Role { DEPARTURE, ARRIVAL, NOW }
 
     /** A header box: filled = prevailing, dashed = a worse TEMPO/PROB group. */
     data class CategoryBox(val category: String, val caption: String, val dashed: Boolean = false)
@@ -48,7 +53,7 @@ object AirportCardRules {
     fun headerBoxes(block: LiveGlanceTerminal, role: Role): List<CategoryBox> {
         val a = block.airport
         val now = a?.metarFlightCategory ?: block.metarCategory
-        val at = a?.tafPrevailingCategoryAtEta
+        val at = a?.tafPrevailingCategoryAtEta?.takeIf { role != Role.NOW }
         val temp = a?.tafTemporaryCategoryAtEta
         return buildList {
             if (now != null) add(CategoryBox(now, "now"))
@@ -114,6 +119,7 @@ object AirportCardRules {
 
     /** "ETD 10:00Z" / "ETA 11:35Z", or null when the server has no time. */
     fun timeText(block: LiveGlanceTerminal, role: Role): String? {
+        if (role == Role.NOW) return null
         val time = if (role == Role.DEPARTURE) block.etd else block.eta
         val hhmm = hhmmZ(time).ifEmpty { return null }
         return if (role == Role.DEPARTURE) "ETD $hhmm" else "ETA $hhmm"

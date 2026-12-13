@@ -1058,6 +1058,7 @@
   "observed.card.crosswindFrom.left": "Seitenwind von links",
   "observed.card.crosswindFrom.right": "Seitenwind von rechts",
   "observed.card.stripTitle": "TAF stundenweise: schraffiert = schlechtere TEMPO/PROB-Gruppe, umrandete Stunde = {mark}",
+  "observed.card.stripTitleAhead": "TAF der nächsten Stunden: schraffiert = schlechtere TEMPO/PROB-Gruppe",
   "observed.details": "Details",
   "observed.offline": "Offline · Daten von {time}, {age}",
   "observed.ribbon.plannedPositionNow": "Geplante Position jetzt",

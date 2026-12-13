@@ -30,6 +30,11 @@ final class NowMapViewModel {
     /// Why the METARs did not load, nil when they did (or have not been asked).
     private(set) var airportsError: String?
     private(set) var selectedIcao: String?
+    /// The tapped airport's card (`/maps/now/airports/{icao}`, the briefing
+    /// card with no flight), per ICAO with the METAR time it was built on: a
+    /// newer METAR on refresh refetches it. A nil card = none on the server
+    /// (or it failed): the raw METAR panel stays.
+    private(set) var cards: [String: (metarTime: String, card: AirportObservation?)] = [:]
     private(set) var isRefreshing = false
     /// The clock the age chips read; moves on every refresh and tick.
     private(set) var now: Date
@@ -52,6 +57,7 @@ final class NowMapViewModel {
     private var pendingOpenIcao: String?
     private var refreshTask: Task<Void, Never>?
     private var panTask: Task<Void, Never>?
+    private var cardTask: Task<Void, Never>?
 
     /// `deepLink` is the parsed `/maps.html?tab=now&now.*` state. A linked layer
     /// set wins over the pilot's saved one but is not saved until they toggle
@@ -165,6 +171,7 @@ final class NowMapViewModel {
             airportsError = error.localizedDescription
         }
         rebuildMapPayload()
+        loadSelectedCard()
         if let apt = pendingOpenIcao, payload?.airports.contains(where: { $0.icao == apt }) == true {
             select(icao: apt, biasForSheet: false)
         }
@@ -197,9 +204,47 @@ final class NowMapViewModel {
                 center: CLLocationCoordinate2D(latitude: apt.lat, longitude: apt.lon),
                 span: nil, biasForSheet: biasForSheet)
         }
+        loadSelectedCard()
     }
 
-    func deselect() { selectedIcao = nil }
+    func deselect() {
+        selectedIcao = nil
+        cardTask?.cancel()
+    }
+
+    /// The selected airport's card: `.loading` until it arrives, `.none` when
+    /// the server has none (the raw METAR panel then stays).
+    enum CardState: Equatable {
+        case loading
+        case none
+        case card(AirportObservation)
+    }
+
+    var selectedCard: CardState {
+        guard let apt = selectedAirport, let time = apt.metar?.observationTime,
+              let entry = cards[apt.icao], entry.metarTime == time else { return .loading }
+        return entry.card.map { .card($0) } ?? .none
+    }
+
+    /// Fetch the selected airport's card unless the one held was built on
+    /// the METAR now on the map.
+    private func loadSelectedCard() {
+        guard let apt = selectedAirport, let time = apt.metar?.observationTime else { return }
+        if cards[apt.icao]?.metarTime == time { return }
+        let icao = apt.icao
+        cardTask?.cancel()
+        cardTask = Task { [weak self, repository] in
+            var card: AirportObservation?
+            do {
+                card = try await repository.nowAirportCard(icao: icao)
+            } catch {
+                if Task.isCancelled || (error as? APIError)?.isCancellation == true { return }
+                Self.logger.warning("now airport card failed for \(icao): \(error.localizedDescription)")
+            }
+            guard !Task.isCancelled else { return }
+            self?.cards[icao] = (time, card)
+        }
+    }
 
     // MARK: - Tiles and cells
 

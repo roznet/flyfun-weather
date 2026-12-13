@@ -68,7 +68,7 @@ struct NowMapView: View {
             isCompact: isCompact
         ) {
             if let airport = viewModel.selectedAirport {
-                NowAirportCard(airport: airport, catalog: catalog)
+                NowAirportCard(airport: airport, catalog: catalog, card: viewModel.selectedCard)
             } else {
                 Color.clear
             }
@@ -297,15 +297,61 @@ struct NowMapView: View {
     }
 }
 
-/// The Now mode's tapped airport (web Now panel): the flight category, when
-/// the report was observed and how old it is, and the raw METAR. Zero network:
-/// it reads the payload the map already holds.
+/// The Now mode's tapped airport (web Now panel): the briefing's airport card
+/// with no flight (`/maps/now/airports/{icao}`) once it has loaded, the raw
+/// reports folded below it. Until then, or when the server has none, the
+/// flight category, when the report was observed and the raw METAR, from the
+/// payload the map already holds.
 struct NowAirportCard: View {
     let airport: HistoricalAirport
     let catalog: ForecastMapCatalog?
+    var card: NowMapViewModel.CardState = .none
 
     var body: some View {
         ScrollView {
+            if case .card(let observation) = card {
+                cardBody(observation)
+            } else {
+                rawBody
+            }
+        }
+        .background(Theme.bg)
+        .accessibilityIdentifier("nowAirportCard")
+    }
+
+    private func cardBody(_ a: AirportObservation) -> some View {
+        VStack(alignment: .leading, spacing: Theme.spacingM) {
+            AirportCard(block: NowAirportTerminal(a), role: .now)
+            if a.metarRaw != nil || a.tafRaw != nil {
+                DisclosureGroup("Raw METAR / TAF") {
+                    VStack(alignment: .leading, spacing: Theme.spacingS) {
+                        if let raw = a.metarRaw { rawReport("METAR", raw) }
+                        if let raw = a.tafRaw { rawReport("TAF", raw) }
+                    }
+                    .padding(.top, 4)
+                }
+                .font(.caption)
+                .tint(Theme.textMuted)
+                .accessibilityIdentifier("nowAirportRaw")
+            }
+        }
+        .padding(Theme.cardPadding)
+    }
+
+    private func rawReport(_ label: String, _ raw: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(Theme.textMuted)
+            Text(raw)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Theme.text)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var rawBody: some View {
             VStack(alignment: .leading, spacing: Theme.spacingM) {
                 HStack(alignment: .center, spacing: Theme.spacingM) {
                     categoryBadge
@@ -315,23 +361,12 @@ struct NowAirportCard: View {
                     }
                     Spacer()
                 }
-                if let raw = airport.metar?.raw {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("METAR").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textMuted)
-                        Text(raw)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(Theme.text)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-                    }
+                if let raw = airport.metar?.raw { rawReport("METAR", raw) }
+                if card == .loading {
+                    ProgressView().frame(maxWidth: .infinity)
                 }
             }
             .padding(Theme.cardPadding)
-        }
-        .background(Theme.bg)
-        .accessibilityIdentifier("nowAirportCard")
     }
 
     private var categoryBadge: some View {

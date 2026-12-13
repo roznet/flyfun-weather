@@ -440,6 +440,10 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         try await online.nowMap()
     }
 
+    func nowAirportCard(icao: String) async throws -> AirportObservation? {
+        try await online.nowAirportCard(icao: icao)
+    }
+
     // Observed map imagery (#654) — online-only: live imagery has no offline
     // meaning, and the tiles are immutable per stamp, so there is nothing to add.
     func observedFrames(source: String) async throws -> ObservedFramesResponse {

@@ -146,6 +146,10 @@ protocol BriefingRepository: Sendable {
     /// The latest METAR per watchlist airport now (`/maps/now`), the map's Now
     /// mode (#1074). The historical payload's shape, unsnapped. Online-only.
     func nowMap() async throws -> HistoricalMapResponse
+    /// One airport's card on the Now mode (`/maps/now/airports/{icao}`): the
+    /// briefing's airport card row with no flight. nil when the server has no
+    /// current METAR for it (404). Online-only.
+    func nowAirportCard(icao: String) async throws -> AirportObservation?
     // Observed map imagery (#654) — online-only, never cached to disk: the route
     // map asks for it only while it is on screen.
     /// Frames a tiled layer can draw (`opera_dbzh`, `opera_rate`, `satellite_ir`), newest first.
@@ -507,6 +511,16 @@ final class OnlineBriefingRepository: BriefingRepository {
 
     func historicalRange() async throws -> HistoricalRangeResponse {
         try await client.request("/api/maps/historical/range")
+    }
+
+    func nowAirportCard(icao: String) async throws -> AirportObservation? {
+        let path = icao.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? icao
+        do {
+            let card: AirportObservation = try await client.request("/api/maps/now/airports/\(path)")
+            return card
+        } catch APIError.notFound {
+            return nil
+        }
     }
 
     func nowMap() async throws -> HistoricalMapResponse {

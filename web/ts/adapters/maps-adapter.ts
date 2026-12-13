@@ -1,6 +1,7 @@
 /** API adapter for weather overview maps. */
 
 import { API_BASE } from '../utils';
+import type { AirportObservation } from '../store/types';
 
 const apiBase = API_BASE;
 
@@ -200,5 +201,15 @@ export interface NowMapResponse {
 export async function fetchNowMap(): Promise<NowMapResponse> {
   const resp = await fetch(`${apiBase}/maps/now`, { credentials: 'include' });
   if (!resp.ok) throw new Error(`Now map: ${resp.status}`);
+  return resp.json();
+}
+
+/** `/maps/now/airports/{icao}`: one airport's card on the Now tab — the
+ *  briefing's `AirportObservation` (#880) with no flight. `null` on 404 (no
+ *  METAR the Now map would show any more). */
+export async function fetchNowAirportCard(icao: string): Promise<AirportObservation | null> {
+  const resp = await fetch(`${apiBase}/maps/now/airports/${encodeURIComponent(icao)}`, { credentials: 'include' });
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error(`Now airport card: ${resp.status}`);
   return resp.json();
 }

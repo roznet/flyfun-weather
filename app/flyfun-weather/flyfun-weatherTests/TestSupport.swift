@@ -334,6 +334,14 @@ final class MockBriefingRepository: BriefingRepository, @unchecked Sendable {
         throw MockError.notStubbed("nowMap")
     }
 
+    var nowAirportCardHandler: (@Sendable (String) throws -> AirportObservation?)?
+    private(set) var nowAirportCardRequests: [String] = []
+    func nowAirportCard(icao: String) async throws -> AirportObservation? {
+        nowAirportCardRequests.append(icao)
+        if let h = nowAirportCardHandler { return try h(icao) }
+        throw MockError.notStubbed("nowAirportCard")
+    }
+
     var observedFramesHandler: (@Sendable (String) throws -> ObservedFramesResponse)?
     private(set) var observedFramesRequests: [String] = []
     func observedFrames(source: String) async throws -> ObservedFramesResponse {

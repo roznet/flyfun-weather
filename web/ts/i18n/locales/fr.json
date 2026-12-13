@@ -1058,6 +1058,7 @@
   "observed.card.crosswindFrom.left": "Vent de travers de la gauche",
   "observed.card.crosswindFrom.right": "Vent de travers de la droite",
   "observed.card.stripTitle": "TAF heure par heure : hachuré = groupe TEMPO/PROB plus défavorable, heure encadrée = {mark}",
+  "observed.card.stripTitleAhead": "TAF des prochaines heures : hachuré = groupe TEMPO/PROB plus défavorable",
   "observed.details": "Détails",
   "observed.offline": "Hors ligne · données de {time}, {age}",
   "observed.ribbon.plannedPositionNow": "Position prévue maintenant",

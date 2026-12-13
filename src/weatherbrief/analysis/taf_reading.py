@@ -111,19 +111,40 @@ def read_taf_hours(taf: Any, now: datetime, eta: datetime) -> list:
     stays in a window that starts hours ahead), and only hours the TAF's
     validity covers. Each hour is read at its start, except the one holding
     ``eta``, read at ``eta`` so it matches the at-ETA fields, and marked."""
-    from weatherbrief.models.observations import TafHour
 
     def floor(t: datetime) -> datetime:
         return t.replace(minute=0, second=0, microsecond=0)
 
-    eta_hour = floor(eta)
     last = floor(eta + TAF_HOURS_AFTER_ETA)
     first = max(floor(now), last - timedelta(hours=TAF_HOURS_MAX - 1))
+    return _read_hours(taf, first, last, eta)
+
+
+def read_taf_hours_ahead(taf: Any, now: datetime, hours: int = TAF_HOURS_MAX) -> list:
+    """The TAF hour by hour from ``now``'s hour, ``hours`` of them, with no
+    hour marked: the strip of a card with no flight (the map's Now tab). The
+    first hour is read at ``now`` itself, so it agrees with the TAF read now;
+    the others at their start. Only hours the TAF's validity covers."""
+    first = now.replace(minute=0, second=0, microsecond=0)
+    return _read_hours(taf, first, first + timedelta(hours=hours - 1), None, first_at=now)
+
+
+def _read_hours(
+    taf: Any, first: datetime, last: datetime, eta: datetime | None,
+    *, first_at: datetime | None = None,
+) -> list:
+    """``TafHour`` per whole hour from ``first`` to ``last``; the hour holding
+    ``eta`` (if any) read at ``eta`` and marked, ``first`` read at
+    ``first_at`` when given."""
+    from weatherbrief.models.observations import TafHour
+
+    eta_hour = eta.replace(minute=0, second=0, microsecond=0) if eta is not None else None
     out = []
     hour = first
     while hour <= last:
         is_eta = hour == eta_hour
-        reading = read_taf_at(taf, eta if is_eta else hour)
+        at = eta if is_eta else (first_at if hour == first and first_at is not None else hour)
+        reading = read_taf_at(taf, at)
         if reading is not None:
             out.append(TafHour(
                 time=hour, prevailing_category=reading.prevailing_category,

@@ -15,7 +15,7 @@
 
 import { escapeHtml } from '../../utils';
 import { t } from '../../i18n/i18n';
-import { formatHhmmZ, minutesAgo, OBSERVED_STALE_MIN } from '../../helpers/live-layer';
+import { formatHhmmZ, liveAgeShort, minutesAgo, OBSERVED_STALE_MIN } from '../../helpers/live-layer';
 import type {
   AirportObservation, LiveFocus, LiveGlanceDeparture, LiveGlanceDestination, TafHour,
 } from '../../store/types';
@@ -135,14 +135,18 @@ function nearHtml(block: Block, key: string): string {
 }
 
 /** "METAR 09:30Z · 8 min" (amber past the stale age) · SPECI · trend · ETA. */
-function provenanceHtml(block: Block, role: Role, a: AirportObservation | null, now: number): string {
+/** The METAR's time and age, SPECI tag and trend. `age` fills the age now
+ *  (a card no live tick re-ages); otherwise the tick fills it in place. */
+function metarProvenanceParts(
+  a: AirportObservation | null, metarAt: string | null, now: number, age = false,
+): string[] {
   const parts: string[] = [];
-  const metarAt = a?.metar_time ?? block.metar_time ?? null;
   if (metarAt) {
     const min = minutesAgo(metarAt, now);
     const stale = min != null && min > OBSERVED_STALE_MIN;
     parts.push(`<span class="ac-metar-time${stale ? ' ac-stale' : ''}" data-live-stale="${escapeHtml(metarAt)}">`
-      + `METAR ${escapeHtml(formatHhmmZ(metarAt))} · <span data-live-age-short="${escapeHtml(metarAt)}"></span></span>`);
+      + `METAR ${escapeHtml(formatHhmmZ(metarAt))} · <span data-live-age-short="${escapeHtml(metarAt)}">`
+      + `${age ? escapeHtml(liveAgeShort(metarAt, now)) : ''}</span></span>`);
   }
   if (a?.metar_report_type === 'SPECI') parts.push('<span class="ac-tag">SPECI</span>');
   if (a?.metar_trend && a.metar_previous_flight_category) {
@@ -151,6 +155,11 @@ function provenanceHtml(block: Block, role: Role, a: AirportObservation | null, 
     }).trim();
     parts.push(`<span class="ac-trend-${escapeHtml(a.metar_trend)}">${a.metar_trend === 'worse' ? '↘' : '↗'} ${escapeHtml(was)}</span>`);
   }
+  return parts;
+}
+
+function provenanceHtml(block: Block, role: Role, a: AirportObservation | null, now: number): string {
+  const parts = metarProvenanceParts(a, a?.metar_time ?? block.metar_time ?? null, now);
   // No TAF category at the ETA: the server's reason ("no TAF for ETA").
   if (!a?.taf_prevailing_category_at_eta && block.taf_text) parts.push(`<span>${escapeHtml(block.taf_text)}</span>`);
   const time = role === 'DEP' ? (block as LiveGlanceDeparture).etd : (block as LiveGlanceDestination).eta;
@@ -167,7 +176,7 @@ function hourLabel(iso: string): string {
 }
 
 /** One cell per TAF hour: prevailing fill, TEMPO/PROB hatch, ETA outlined. */
-export function tafStripHtml(hours: TafHour[], role: Role): string {
+export function tafStripHtml(hours: TafHour[], role: Role | null): string {
   if (!hours.length) return '';
   const cells = hours.map((h) => {
     const cat = h.prevailing_category ? catClass(h.prevailing_category) : 'ac-cat-none';
@@ -179,8 +188,49 @@ export function tafStripHtml(hours: TafHour[], role: Role): string {
       + `<span class="ac-strip-bar ${cat}">${temp}</span>`
       + `<span class="ac-strip-lbl">${escapeHtml(hourLabel(h.time))}</span></span>`;
   }).join('');
-  const mark = t(role === 'DEP' ? 'observed.card.etdShort' : 'observed.card.etaShort');
-  return `<div class="ac-strip" data-testid="card-taf-strip" title="${escapeHtml(t('observed.card.stripTitle', { mark }))}">${cells}</div>`;
+  const title = role
+    ? t('observed.card.stripTitle', { mark: t(role === 'DEP' ? 'observed.card.etdShort' : 'observed.card.etaShort') })
+    : t('observed.card.stripTitleAhead');
+  return `<div class="ac-strip" data-testid="card-taf-strip" title="${escapeHtml(title)}">${cells}</div>`;
+}
+
+/** Ceiling and visibility meters, weather words, wind: the METAR's rows. */
+function metarRowsHtml(a: AirportObservation): string[] {
+  const rows = [
+    meterHtml(t('observed.card.ceiling'), a.metar_cavok ? 'sun' : 'cloud', a.metar_sky_text, a.metar_ceiling_meter),
+    meterHtml(t('observed.card.visibility'), 'eye', a.metar_visibility_text, a.metar_visibility_meter),
+  ];
+  const words = (a.metar_weather_words ?? [])
+    .map((w) => `<span class="ac-pair" title="${escapeHtml(w.code)}">${icon(WORD_ICON[w.icon] ?? 'cloud')}${escapeHtml(w.text)}</span>`)
+    .join('');
+  if (words) rows.push(`<div class="ac-row">${words}</div>`);
+  rows.push(windRowHtml(a));
+  return rows;
+}
+
+/** The card for one airport with no flight: the map's Now tab
+ *  (`GET /maps/now/airports/{icao}`, server `tasks/now_airport.py`). The
+ *  METAR box alone in the header, the TAF only in the strip (the next hours,
+ *  none marked), the dial with the METAR wind, no role, ETA or near-field
+ *  rows. Taps: none. */
+export function nowAirportCardHtml(a: AirportObservation, now: number = Date.now()): string {
+  const prov = metarProvenanceParts(a, a.metar_time ?? null, now, true);
+  const cat = a.metar_flight_category;
+  const dial = a.runway_wind ? runwayWindSvg(runwayWindDial('ARR', a.icao, a, false), 'compact') : '';
+  return `<article class="ac-card ac-card-now" data-testid="airport-card-now" data-icao="${escapeHtml(a.icao)}">`
+    + '<div class="ac-head">'
+    + `<span class="ac-icao">${escapeHtml(a.icao)}</span>`
+    + (a.name ? `<span class="ac-name">${escapeHtml(a.name)}</span>` : '')
+    + (cat ? `<span class="ac-cats">${catBoxHtml(cat, { sub: t('observed.card.now') })}</span>` : '')
+    + '</div>'
+    + '<div class="ac-body">'
+    + `<div class="ac-rows">${metarRowsHtml(a).join('')}`
+    + (prov.length ? `<div class="ac-prov">${icon('clock')}${prov.join('<span class="ac-dot">·</span>')}</div>` : '')
+    + '</div>'
+    + (dial ? `<div class="ac-dial">${dial}</div>` : '')
+    + '</div>'
+    + tafStripHtml(a.taf_hours ?? [], null)
+    + '</article>';
 }
 
 /** The full card for one terminal. `key` ("dep" / "arr") names its taps. */
@@ -189,13 +239,7 @@ export function airportCardHtml(block: Block, role: Role, now: number = Date.now
   const key = role === 'DEP' ? 'dep' : 'arr';
   const rows: string[] = [];
   if (a) {
-    rows.push(meterHtml(t('observed.card.ceiling'), a.metar_cavok ? 'sun' : 'cloud', a.metar_sky_text, a.metar_ceiling_meter));
-    rows.push(meterHtml(t('observed.card.visibility'), 'eye', a.metar_visibility_text, a.metar_visibility_meter));
-    const words = (a.metar_weather_words ?? [])
-      .map((w) => `<span class="ac-pair" title="${escapeHtml(w.code)}">${icon(WORD_ICON[w.icon] ?? 'cloud')}${escapeHtml(w.text)}</span>`)
-      .join('');
-    if (words) rows.push(`<div class="ac-row">${words}</div>`);
-    rows.push(windRowHtml(a));
+    rows.push(...metarRowsHtml(a));
   } else {
     // No airport row (an older server, or no corridor row): the block's
     // own lines, as the destination block showed them.

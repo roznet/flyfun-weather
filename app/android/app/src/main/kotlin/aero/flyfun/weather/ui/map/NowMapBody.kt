@@ -48,6 +48,11 @@ import aero.flyfun.weather.model.rules.CellsOverlayRules
 import aero.flyfun.weather.model.rules.LatLonBox
 import aero.flyfun.weather.model.rules.NowLayer
 import aero.flyfun.weather.model.rules.NowMapRules
+import aero.flyfun.weather.model.AirportObservation
+import aero.flyfun.weather.model.LiveGlanceTerminal
+import aero.flyfun.weather.model.rules.AirportCardRules
+import aero.flyfun.weather.ui.observed.AirportCard
+import aero.flyfun.weather.viewmodel.NowCardState
 import aero.flyfun.weather.viewmodel.NowMapViewModel
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -101,6 +106,8 @@ internal fun NowMapBody(
     val log2Density = (ln(density.density.toDouble()) / ln(2.0)).toFloat()
     val context = LocalContext.current
     val selectedAirport = remember(payload, selectedIcao) { viewModel.selectedAirport() }
+    val cards by viewModel.cards.collectAsState()
+    val selectedCard = remember(selectedAirport, cards) { viewModel.selectedCard(cards) }
 
     Column(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -195,8 +202,9 @@ internal fun NowMapBody(
             NowAirportCard(
                 airport = airport,
                 catalog = catalog,
+                card = selectedCard,
                 onDismiss = viewModel::deselect,
-                modifier = Modifier.heightIn(max = 300.dp),
+                modifier = Modifier.heightIn(max = if (selectedCard is NowCardState.Card) 520.dp else 300.dp),
             )
         }
     }
@@ -232,16 +240,31 @@ internal fun NowMapBody(
 }
 
 /**
- * The Now mode's tapped airport (web Now panel): the flight category, when the report was observed
- * and how old it is, and the raw METAR. Zero network: it reads the payload the map already holds.
+ * The Now mode's tapped airport (web Now panel): the briefing's airport card with no flight
+ * (`/maps/now/airports/{icao}`) once it has loaded, the raw reports folded below it. Until then, or
+ * when the server has none, the flight category, when the report was observed and the raw METAR,
+ * from the payload the map already holds.
  */
 @Composable
 private fun NowAirportCard(
     airport: HistoricalMapAirport,
     catalog: MapMetricsCatalog?,
+    card: NowCardState,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (card is NowCardState.Card) {
+        AirportCardFrame(onDismiss = onDismiss, modifier = modifier.testTag("nowAirportCard")) {
+            AirportCard(
+                block = LiveGlanceTerminal(icao = card.airport.icao, name = card.airport.name, airport = card.airport),
+                role = AirportCardRules.Role.NOW,
+                modifier = Modifier.padding(end = 20.dp).testTag("nowAirportCardFull"),
+                showBorder = false,
+            )
+            RawReports(card.airport)
+        }
+        return
+    }
     val metar = airport.metar
     val shown = remember(airport) { airport.forecastAirport(HistoricalSource.METAR) }
     AirportCardFrame(onDismiss = onDismiss, modifier = modifier.testTag("nowAirportCard")) {
@@ -267,6 +290,29 @@ private fun NowAirportCard(
             Text("METAR", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             SelectionContainer {
                 Text(raw, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
+        }
+        if (card is NowCardState.Loading) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
+/** The raw METAR and TAF under the card, folded. */
+@Composable
+private fun RawReports(a: AirportObservation) {
+    if (a.metarRaw == null && a.tafRaw == null) return
+    var open by remember(a.icao) { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }, modifier = Modifier.testTag("nowAirportRaw")) {
+        Text(if (open) "Hide raw METAR / TAF" else "Raw METAR / TAF", style = MaterialTheme.typography.labelMedium)
+    }
+    if (open) {
+        listOf("METAR" to a.metarRaw, "TAF" to a.tafRaw).forEach { (label, raw) ->
+            raw?.let {
+                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                SelectionContainer {
+                    Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
             }
         }
     }

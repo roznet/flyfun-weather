@@ -1251,6 +1251,7 @@
   "observed.card.crosswindFrom.left": "Crosswind from the left",
   "observed.card.crosswindFrom.right": "Crosswind from the right",
   "observed.card.stripTitle": "TAF by hour: hatched = worse TEMPO/PROB group, outlined hour = {mark}",
+  "observed.card.stripTitleAhead": "TAF for the next hours: hatched = worse TEMPO/PROB group",
   "observed.details": "Details",
   "observed.offline": "Offline · showing data from {time}, {age}",
   "observed.ribbon.plannedPositionNow": "Planned position now",

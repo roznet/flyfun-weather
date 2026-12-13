@@ -34,6 +34,10 @@ nonisolated enum AirportCardRules {
     enum Role: String, Sendable {
         case departure = "DEP"
         case arrival = "ARR"
+        /// No flight: the map's Now mode (`/maps/now/airports/{icao}`). The
+        /// METAR box alone in the header, the TAF only in the strip, no role,
+        /// ETA or near-field rows (web `nowAirportCardHtml`).
+        case now = "NOW"
     }
 
     // MARK: Header
@@ -54,7 +58,7 @@ nonisolated enum AirportCardRules {
         if let now = a?.metarFlightCategory ?? block.metarCategory {
             boxes.append(CategoryBox(category: now, caption: String(localized: "now"), dashed: false))
         }
-        if let at = a?.tafPrevailingCategoryAtEta {
+        if role != .now, let at = a?.tafPrevailingCategoryAtEta {
             boxes.append(CategoryBox(
                 category: at,
                 caption: role == .departure ? String(localized: "at ETD") : String(localized: "at ETA"),
@@ -148,6 +152,7 @@ nonisolated enum AirportCardRules {
         let iso: String? = switch role {
         case .departure: (block as? LiveGlanceDeparture)?.etd
         case .arrival: (block as? LiveGlanceDestination)?.eta
+        case .now: nil
         }
         guard let date = iso.flatMap(Date.parseISO8601) else { return nil }
         return role == .departure ? String(localized: "ETD \(LiveTime.zulu(date))")
@@ -199,8 +204,12 @@ nonisolated enum AirportCardRules {
     /// order: "Arrival LFAT, MVFR now, MVFR at ETA, TEMPO IFR, wind 300/14,
     /// runway 31, crosswind 3 kt from the left".
     static func accessibilitySummary(_ block: any LiveGlanceTerminal, role: Role) -> String {
-        var parts = [[role == .departure ? String(localized: "Departure") : String(localized: "Arrival"),
-                      block.icao ?? ""].filter { !$0.isEmpty }.joined(separator: " ")]
+        let roleName: String = switch role {
+        case .departure: String(localized: "Departure")
+        case .arrival: String(localized: "Arrival")
+        case .now: ""
+        }
+        var parts = [[roleName, block.icao ?? ""].filter { !$0.isEmpty }.joined(separator: " ")]
         for box in boxes(block, role: role) {
             parts.append(box.dashed ? "\(box.caption) \(box.category)" : "\(box.category) \(box.caption)")
         }
