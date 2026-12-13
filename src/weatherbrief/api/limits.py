@@ -142,8 +142,19 @@ def is_exempt(db: Session | None, user_id: str | None) -> bool:
         session.close()
 
 
-def limit_reached(detail: str) -> HTTPException:
+def log_limit_hit(limit: str, user_id: str | None, detail: str = "", **context) -> None:
+    """One grep-able ``LIMIT_HIT`` line for every limit that refuses a request.
+
+    The access log only shows the 429, not which limit sent it; this line names
+    the limit and the user so a refusal can be traced without re-deriving it.
+    """
+    extra = "".join(f" {k}={v}" for k, v in context.items() if v is not None)
+    logger.info("LIMIT_HIT limit=%s user=%s%s detail=%r", limit, user_id, extra, detail)
+
+
+def limit_reached(detail: str, *, limit: str, user_id: str | None, **context) -> HTTPException:
     """The one refusal shape: 429 with a sentence the clients show as-is."""
+    log_limit_hit(limit, user_id, detail, **context)
     return HTTPException(status_code=429, detail=detail)
 
 
@@ -184,7 +195,8 @@ def check_flight_create(db: Session, user_id: str, departure_time: datetime) -> 
     if _enabled(lim.flights_per_day) and count_flights_created_today(db, user_id, now) >= lim.flights_per_day:
         raise limit_reached(
             f"You have created {lim.flights_per_day} flights today, the daily maximum. "
-            "Try again tomorrow (UTC)."
+            "Try again tomorrow (UTC).",
+            limit="flights_per_day", user_id=user_id,
         )
     if (
         _enabled(lim.future_flights)
@@ -193,7 +205,8 @@ def check_flight_create(db: Session, user_id: str, departure_time: datetime) -> 
     ):
         raise limit_reached(
             f"You already have {lim.future_flights} upcoming flights, the maximum. "
-            "Delete one you no longer need to add another."
+            "Delete one you no longer need to add another.",
+            limit="future_flights", user_id=user_id,
         )
 
 
@@ -205,7 +218,8 @@ def check_future_flight_slot(db: Session, user_id: str) -> None:
     if count_future_flights(db, user_id) >= lim.future_flights:
         raise limit_reached(
             f"You already have {lim.future_flights} upcoming flights, the maximum. "
-            "Delete one you no longer need to add another."
+            "Delete one you no longer need to add another.",
+            limit="future_flights", user_id=user_id,
         )
 
 
@@ -253,7 +267,8 @@ def check_auto_refresh(
     if len(current) + added > lim.auto_refresh_flights:
         raise limit_reached(
             f"Auto-refresh is limited to {lim.auto_refresh_flights} upcoming flights "
-            f"(you have {len(current)}). Turn it off on another flight first."
+            f"(you have {len(current)}). Turn it off on another flight first.",
+            limit="auto_refresh_flights", user_id=user_id,
         )
 
 
@@ -291,7 +306,8 @@ def check_profile_create(db: Session, user_id: str) -> None:
     if n >= lim.profiles:
         raise limit_reached(
             f"You have {n} profiles, the maximum is {lim.profiles}. "
-            "Delete one you no longer use to add another."
+            "Delete one you no longer use to add another.",
+            limit="profiles", user_id=user_id,
         )
 
 
@@ -308,7 +324,8 @@ def check_trip_create(db: Session, user_id: str) -> None:
     if n >= lim.trips:
         raise limit_reached(
             f"You have {n} trips, the maximum is {lim.trips}. "
-            "Delete one you no longer need to add another."
+            "Delete one you no longer need to add another.",
+            limit="trips", user_id=user_id,
         )
 
 
@@ -392,7 +409,7 @@ def check_refresh_quota(db: Session, user_id: str, flight_id: str) -> None:
     """429 when a new refresh run for ``flight_id`` would be over quota."""
     message = refresh_quota_message(db, user_id, flight_id)
     if message is not None:
-        raise limit_reached(message)
+        raise limit_reached(message, limit="refresh_quota", user_id=user_id, flight=flight_id)
 
 
 # ---------------------------------------------------------------------------
@@ -419,7 +436,10 @@ def trip_summary_quota_left(db: Session, user_id: str) -> bool:
         )
         .scalar() or 0
     )
-    return n < lim.trip_summaries_per_day
+    if n >= lim.trip_summaries_per_day:
+        log_limit_hit("trip_summaries_per_day", user_id, f"{n} of {lim.trip_summaries_per_day}")
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------

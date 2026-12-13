@@ -603,3 +603,35 @@ class TestTripSummaryQuota:
         self._call(s, monkeypatch, SimpleNamespace(append=generated_append))
         assert events[:2] == ["commit", "llm"]
         s.close()
+
+
+# ---------------------------------------------------------------------------
+# LIMIT_HIT log line
+# ---------------------------------------------------------------------------
+
+
+def test_limit_reached_logs_limit_user_and_context(caplog):
+    import logging
+
+    from weatherbrief.api.limits import limit_reached
+
+    with caplog.at_level(logging.INFO, logger="weatherbrief.api.limits"):
+        exc = limit_reached("Too many.", limit="refresh_quota", user_id="u-1", flight="f-1")
+    assert exc.status_code == 429
+    line = next(r.getMessage() for r in caplog.records if "LIMIT_HIT" in r.getMessage())
+    assert "limit=refresh_quota" in line and "user=u-1" in line and "flight=f-1" in line
+
+
+def test_rate_limiter_refusal_logs_its_name(caplog):
+    import logging
+
+    from fastapi import HTTPException
+
+    from weatherbrief.api.throttle import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter(max_requests=1, window_seconds=60, name="pirep_burst")
+    limiter.check("u-2")
+    with caplog.at_level(logging.INFO, logger="weatherbrief.api.limits"):
+        with pytest.raises(HTTPException):
+            limiter.check("u-2")
+    assert any("limit=pirep_burst user=u-2" in r.getMessage() for r in caplog.records)

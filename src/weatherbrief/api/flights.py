@@ -2574,16 +2574,19 @@ def _load_flight_or_404(db: Session, flight_id: str, *, viewer_id: str | None = 
 
         if not visible:
             if flight_lookup_miss_limiter.exhausted(viewer_id):
-                raise _lookup_limited()
+                raise _lookup_limited(viewer_id, flight_id)
             flight_lookup_miss_limiter.record(viewer_id)
         elif flight.user_id != viewer_id and flight_lookup_miss_limiter.exhausted(viewer_id):
-            raise _lookup_limited()
+            raise _lookup_limited(viewer_id, flight_id)
     if not visible:
         raise HTTPException(status_code=404, detail=f"Flight '{flight_id}' not found")
     return flight
 
 
-def _lookup_limited() -> HTTPException:
+def _lookup_limited(viewer_id: str, flight_id: str) -> HTTPException:
+    from weatherbrief.api.limits import log_limit_hit
+
+    log_limit_hit("flight_lookup_miss", viewer_id, flight=flight_id)
     return HTTPException(
         status_code=429,
         detail="Too many requests for flights that could not be found. Try again in an hour.",

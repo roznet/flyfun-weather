@@ -2791,6 +2791,12 @@ async def refresh_briefing(
     except QueueFullError:
         raise HTTPException(status_code=503, detail="Server busy, too many queued refreshes")
     except UserQueueLimitError as exc:
+        from weatherbrief.api.limits import log_limit_hit
+
+        log_limit_hit(
+            "refresh_in_progress", user_id, f"{exc.current_count} of {exc.limit}",
+            flight=flight_id, source=source,
+        )
         raise HTTPException(
             status_code=429,
             detail=f"You already have {exc.current_count} refresh(es) in progress (limit {exc.limit}). Wait for one to finish.",
