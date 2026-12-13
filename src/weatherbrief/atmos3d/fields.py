@@ -85,6 +85,8 @@ def _warn_gaps(msl: np.ndarray, lat: np.ndarray, lon: np.ndarray) -> None:
 
     A Europe grid delivered to 59.5°N again (before ECPDS order 28831) would
     leave the 59.75°N row empty across Scandinavia; this is how it shows.
+    Only ``msl`` is checked: a1 and a2 come in the same Europe and Nordic
+    sub-grids, so a gap in the level fields (``cc``, wind) is in the same rows.
     """
     gap = ~np.isfinite(msl) & ~corner_mask(lat, lon)
     if gap.any():

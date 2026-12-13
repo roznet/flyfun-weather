@@ -83,8 +83,9 @@ export class WindLayer {
     const laSpan = (G.nlat - 1) * G.dlat;
     const loSpan = (G.nlon - 1) * G.dlon;
     const U = S.u.get(this.level);
-    // Seed where there is wind: not in the lattice's empty corner (#1086), so
-    // the ribbons keep their density over the rest of the map.
+    // Try to seed where there is wind, not in the lattice's empty corner
+    // (#1086), so few particles are spent there. Best effort: after
+    // SEED_TRIES misses the last draw stands and the next step reseeds it.
     for (let t = 0; t < SEED_TRIES; t++) {
       this.pl[i * 2] = G.lat0 + 0.2 + Math.random() * (laSpan - 0.4);
       this.pl[i * 2 + 1] = G.lon0 + 0.2 + Math.random() * (loSpan - 0.4);

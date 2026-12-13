@@ -413,6 +413,7 @@ def read_native_field_on_lattice(
     lon: np.ndarray,
     *,
     require_all: bool = True,
+    require_lat_max: float | None = None,
 ) -> np.ndarray | None:
     """The first ICON native-grid message of a one-field file on the lattice.
 
@@ -424,6 +425,11 @@ def read_native_field_on_lattice(
     outside the grid makes the result None with ``require_all`` (the "skip,
     don't shift" rule), else NaN there (a frame wider than the model's
     domain). None too when the grid is not on disk or no message is native.
+
+    ``require_lat_max`` (with ``require_all=False``, #1086): every lattice
+    point at or south of that latitude must still be inside the grid, else
+    None with the same warning. For a lattice that only overshoots the
+    model's northern edge, so a wrong or truncated grid is still refused.
     """
     from weatherbrief.fetch.grib.grib_reader import iter_messages
     from weatherbrief.fetch.grib.icon_grid import find_grid, lattice_nearest_cells
@@ -442,10 +448,15 @@ def read_native_field_on_lattice(
             cells = lattice_nearest_cells(grid, lat, lon)
             _LATTICE_CELLS[key] = cells
         inside = cells >= 0
-        if require_all and not inside.all():
+        must = (
+            np.ones(cells.size, dtype=bool) if require_all
+            else None if require_lat_max is None
+            else np.repeat(lat <= require_lat_max + 1e-6, lon.size)
+        )
+        if must is not None and not inside[must].all():
             logger.warning(
                 "ICON native field: grid %s misses %d of %d lattice points",
-                msg.uuid, int((~inside).sum()), cells.size,
+                msg.uuid, int((~inside & must).sum()), int(must.sum()),
             )
             return None
         values = msg.native_values()
