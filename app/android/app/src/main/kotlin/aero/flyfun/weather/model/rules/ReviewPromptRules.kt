@@ -21,8 +21,9 @@ data class ReviewPromptState(
 )
 
 /**
- * When to ask for a Play / App Store rating. iOS twin: `ReviewPromptRules` in
- * `Services/ReviewPrompt.swift`. Keep the numbers and rules identical.
+ * When to ask for a Play / App Store rating.
+ * SYNC: iOS `ReviewPromptRules` in `app/flyfun-weather/flyfun-weather/Services/ReviewPrompt.swift`
+ * (tests: `ReviewPromptTests.swift`). Keep the numbers, rules and test cases identical.
  *
  * A pilot qualifies once they have opened the briefing of at least [MIN_FLIGHTS] of their
  * own flights, first opened on at least [MIN_DAYS] different days: they came back and used the

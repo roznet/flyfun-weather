@@ -208,7 +208,16 @@ struct BriefingContainerView: View {
             )
             viewModel = vm
             // Counts toward the rating prompt's "used it for 3 flights".
-            appState.reviewPrompt.briefingOpened(flight: flight) { [self] in isInFlightWindow }
+            // Read live when asked: `isInFlightWindow` with its inputs captured
+            // explicitly, not through a copy of this view.
+            let reviewTracking = trackingService
+            let reviewPositions = appState.livePositions
+            let reviewFlight = flight
+            appState.reviewPrompt.briefingOpened(flight: flight) {
+                reviewTracking.isTracking || reviewFlight.isInTrackingWindow(
+                    started: reviewFlight.isEditable
+                        && reviewPositions?.isStartedNotLanded(flightId: reviewFlight.id) == true)
+            }
             // App GPS positions (#761): every fix this screen gets during the
             // live window, through the app's one queue. Only the owner may post.
             if flight.isEditable, let positions = appState.livePositions {

@@ -15,8 +15,9 @@ nonisolated struct ReviewPromptState: Codable, Equatable, Sendable {
     var lastPromptVersion: String?
 }
 
-/// When to ask for an App Store / Play rating. Android twin:
-/// `model/rules/ReviewPromptRules.kt` — keep the numbers and rules identical.
+/// When to ask for an App Store / Play rating.
+/// SYNC: Android `app/android/app/src/main/kotlin/aero/flyfun/weather/model/rules/ReviewPromptRules.kt`
+/// (tests: `ReviewPromptRulesTest.kt`). Keep the numbers, rules and test cases identical.
 ///
 /// A pilot qualifies once they have opened the briefing of at least
 /// `minFlights` of their own flights, first opened on at least `minDays`

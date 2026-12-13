@@ -93,7 +93,7 @@ class ReviewPromptStoreTest {
 
     private fun store(prefs: Prefs, clock: () -> Long, inFlight: (FlightResponse) -> Boolean = { false }) =
         ReviewPromptStore(load = { prefs.value }, save = { prefs.value = it }, appVersion = "1.5",
-            nowMs = clock, inFlight = inFlight)
+            nowMs = clock, inFlight = inFlight).also { it.enabled = true }
 
     @Test
     fun `asks at the third flight on a second day then not again`() {
@@ -166,5 +166,26 @@ class ReviewPromptStoreTest {
         store.enabled = true
         store.debriefedFlown()
         assertEquals(1, store.requests.value)
+    }
+
+    @Test
+    fun `an unknown flight never asks`() {
+        var now = 1_800_000_000_000L
+        val store = store(Prefs(), { now })
+        store.briefingOpened(flight("a"))
+        store.briefingOpened(flight("b"))
+        now += day
+        store.briefingOpened(flight("c"))
+        store.briefingClosed(null)
+        store.thumbUp(null)
+        assertEquals(0, store.requests.value)
+    }
+
+    @Test
+    fun `off until the session enables it`() {
+        val store = ReviewPromptStore(load = { null }, save = {}, appVersion = "1.5")
+        assertFalse(store.enabled)
+        store.briefingOpened(flight("a"))
+        assertTrue(store.state.flightFirstOpenDays.isEmpty())
     }
 }

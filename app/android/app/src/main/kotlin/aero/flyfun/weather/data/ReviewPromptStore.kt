@@ -39,11 +39,11 @@ class ReviewPromptStore(
         private set
 
     /**
-     * False in demo and guest sessions (set by the root composable): their flights don't count
-     * and their moments don't ask.
+     * True only in a real signed-in session, set by the root composable: until then, and in demo
+     * and guest sessions, flights don't count and moments don't ask.
      */
     @Volatile
-    var enabled: Boolean = true
+    var enabled: Boolean = false
 
     fun briefingOpened(flight: FlightResponse) {
         if (!enabled) return
@@ -52,11 +52,11 @@ class ReviewPromptStore(
 
     fun thumbDown() = update(state.copy(lastThumbDownMs = nowMs()))
 
-    /** A thumbs-up was sent from this flight's briefing. */
-    fun thumbUp(flight: FlightResponse?) = momentReached(flight?.let(inFlight) ?: false)
+    /** A thumbs-up was sent from this flight's briefing. An unknown flight never asks (it could be in flight). */
+    fun thumbUp(flight: FlightResponse?) = momentReached(flight?.let(inFlight) ?: true)
 
-    /** Back on the flight list from this flight's briefing. */
-    fun briefingClosed(flight: FlightResponse?) = momentReached(flight?.let(inFlight) ?: false)
+    /** Back on the flight list from this flight's briefing. An unknown flight never asks. */
+    fun briefingClosed(flight: FlightResponse?) = momentReached(flight?.let(inFlight) ?: true)
 
     /** The flight list's quick debrief closed with the flight saved as flown. */
     fun debriefedFlown() = momentReached(false)
