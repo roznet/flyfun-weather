@@ -12,6 +12,7 @@ import io
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -140,8 +141,9 @@ def test_a_59_5_europe_grid_leaves_a_seam_row_and_says_so(caplog):
     seam = lat == 59.75
     assert np.isnan(msl[seam]).all()
     with caplog.at_level("WARNING"):
-        _warn_gaps(msl, lat, lon)
+        _warn_gaps(msl, lat, lon, source=Path("20261213000000-6h-oper-fc-a1.grib2"))
     assert "59.75" in caplog.text
+    assert "20261213000000-6h-oper-fc-a1.grib2" in caplog.text
     caplog.clear()
     good = read_lattice_vars(_stacked_grids_file(), ("msl",), None, lat, lon, partial=True)[0]["msl"]
     assert np.array_equal(np.isnan(good), corner_mask(lat, lon))
