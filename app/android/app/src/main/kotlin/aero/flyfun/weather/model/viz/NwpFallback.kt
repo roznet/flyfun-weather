@@ -75,6 +75,9 @@ object NwpFallback {
             unavailable.add("sld-bands")
         }
 
+        // Radar heights (#1093): only on the live layer, and only with volumes.
+        if (data.radarProfile == null) unavailable.add("observed-radar")
+
         // Air-mass boundary: only when the server linked a chain for this model.
         if (data.frontChains.isEmpty()) {
             unavailable.add("fronts")

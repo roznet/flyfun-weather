@@ -287,7 +287,7 @@ private let terrain = [TerrainPoint(distanceNm: 0, elevationFt: 0),
         #expect(CrossSectionLayer.allLayers.contains { $0.id == "current-conditions" })
         // First pill of the Observed family, as on the web.
         #expect(CrossSectionLayer.layerIds(in: .conditions)
-                == ["current-conditions", "observed-surface", "observed-tops"])
+                == ["current-conditions", "observed-surface", "observed-radar", "observed-tops"])
         // No view model here on purpose: it reads and writes shared
         // UserDefaults, which the serialized lens suite owns.
     }

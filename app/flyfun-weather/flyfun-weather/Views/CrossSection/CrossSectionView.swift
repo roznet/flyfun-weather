@@ -167,6 +167,7 @@ struct CrossSectionView: View {
                         onSounding: goToSounding,
                         routeGraphMetricIds: [graphLeftMetricId, graphRightMetricId],
                         currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true,
+                        radarHeightsOn: csVM.effectiveEnabledLayers["observed-radar"] == true,
                         compareChips: compareReadoutChips
                     )
                     // "Tap any point" coachmark above the canvas (#312); cleared

@@ -18,6 +18,9 @@ struct CrossSectionReadoutView: View {
     /// unavailable layer reads as off). Its METAR / SIGMET lines appear only
     /// then — they describe that layer's marks, as the web tooltip does.
     var currentConditionsOn: Bool = false
+    /// Whether the observed radar heights layer (#1093) is drawn; its chips
+    /// describe that layer's cells, so they show only then.
+    var radarHeightsOn: Bool = false
     /// Compare mode (#1044): what the server's agreement says at the cursor,
     /// in place of the single-model chips. nil outside compare mode.
     var compareChips: [String]? = nil
@@ -157,6 +160,10 @@ struct CrossSectionReadoutView: View {
         }
         out += Self.observedChips(
             pt, sources: vizData.observed, scrubAltitudeFt: scrubAltitudeFt)
+        if radarHeightsOn, let profile = vizData.observed?.radarProfile {
+            out += Self.radarHeightChips(profile, distanceNm: scrubDistanceNm ?? pt.distanceNm,
+                                         altitudeFt: scrubAltitudeFt)
+        }
         // Current conditions match on the CURSOR distance (route-global X span
         // + Y band), not the nearest route point — same as the web tooltip.
         if currentConditionsOn, let dist = scrubDistanceNm {
@@ -237,6 +244,50 @@ struct CrossSectionReadoutView: View {
             out += observedTopChips(o, scrubAltitudeFt: scrubAltitudeFt)
         }
         return out
+    }
+
+    /// Radar heights at the cursor (#1093): the state of the cell under the
+    /// cursor (three states, never two) and the column's tops. SYNC — the web's
+    /// `observedRadar` tooltip and `radar_profile_rows` (Explore rows).
+    static func radarHeightChips(
+        _ profile: VizRadarProfile, distanceNm: Double, altitudeFt: Double?
+    ) -> [String] {
+        guard let i = profile.column(at: distanceNm) else { return [] }
+        var out: [String] = []
+        if let alt = altitudeFt, alt >= 0 {
+            let row = Int(alt / profile.altStepFt)
+            let col = profile.cells[i]
+            if row < col.count {
+                let code = col[row]
+                if code == ObservedRadarProfile.radarNotSeen {
+                    out.append("Obs radar here: not seen")
+                } else if code >= ObservedRadarLayer.drawMinDbz {
+                    out.append("Obs radar here: \(code) dBZ")
+                } else {
+                    out.append("Obs radar here: no echo")
+                }
+            }
+        }
+        if let top = profile.echoTopFt[safe: i] ?? nil {
+            let more = profile.echoTopCapped[safe: i] == true ? "+" : ""
+            out.append("Obs echo top \(groupedFt(top)) ft\(more)")
+        }
+        if let top = profile.coreTopFt[safe: i] ?? nil {
+            let more = profile.coreTopCapped[safe: i] == true ? "+" : ""
+            out.append("Obs core top \(groupedFt(top)) ft\(more)")
+        }
+        return out
+    }
+
+    /// "8,000": comma-grouped whatever the device locale, as the web prints it.
+    static func groupedFt(_ value: Int) -> String {
+        let digits = String(abs(value))
+        var out = ""
+        for (i, c) in digits.reversed().enumerated() {
+            if i > 0 && i % 3 == 0 { out.append(",") }
+            out.append(c)
+        }
+        return (value < 0 ? "-" : "") + String(out.reversed())
     }
 
     private static func observedTopChips(

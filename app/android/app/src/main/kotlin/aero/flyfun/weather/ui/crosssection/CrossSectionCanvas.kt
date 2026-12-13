@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import aero.flyfun.weather.model.AdvisoryHighlights
 import aero.flyfun.weather.model.FrontChain
+import aero.flyfun.weather.model.ObservedRadarProfile
+import aero.flyfun.weather.model.rules.RadarProfileRules
+import aero.flyfun.weather.model.rules.VizRadarProfile
 import aero.flyfun.weather.model.viz.CloudStyle
 import aero.flyfun.weather.model.viz.ColorScales
 import aero.flyfun.weather.model.viz.CoordTransform
@@ -335,6 +338,12 @@ fun CrossSectionCanvas(
 
                 // 6b. Compare mode's one layer, painted from the server's agreement (#1044)
                 compare?.let { drawCompareLayer(transform, it, theme) }
+
+                // 6c. Observed radar heights (#1093) over the model bands, under the
+                // terrain fill so cells below the surface are masked (web order).
+                if (isLayerOn(drawnLayers, "observed-radar")) {
+                    vizData.radarProfile?.let { drawObservedRadarLayer(transform, it) }
+                }
 
                 // 7. Terrain fill (masks below-ground band artifacts + ridge stroke)
                 if (isLayerOn(drawnLayers, "terrain-fill", "terrain", defaultOn = true)) {
@@ -1523,6 +1532,119 @@ private fun DrawScope.drawTerrainLayer(
         color = Color(theme.terrainStrokeColor),
         style = Stroke(width = 1.8f, join = StrokeJoin.Round),
     )
+}
+
+// ============================================================================
+// 6c. Observed radar heights (#1093)
+// ============================================================================
+
+/** Web `echoColor` (observed-surface.ts), the NWS VIP ramp. */
+private fun radarEchoColor(dbz: Int): Color = when {
+    dbz >= 50 -> Color(0xFFBE3CBE)
+    dbz >= 46 -> Color(0xFFE13C3C)
+    dbz >= 41 -> Color(0xFFF08C28)
+    dbz >= 30 -> Color(0xFFF0D23C)
+    dbz >= 18 -> Color(0xFF3CBE5A)
+    else -> Color(0xFF5AA0DC)
+}
+
+/**
+ * SYNC: port of web/ts/visualization/cross-section/layers/observed-radar.ts.
+ * Draws the server's grid only. Three states: echo in the VIP colours, clear
+ * left empty, not seen as a grey wash with a sparse hatch (never clear air).
+ * Dashed 18 dBZ echo top, solid 45 dBZ core top, a caret where nothing is
+ * seen above the top. An echo top is never a cloud top.
+ */
+private fun DrawScope.drawObservedRadarLayer(
+    transform: CoordTransform,
+    profile: VizRadarProfile,
+) {
+    val notSeenColor = Color(0xFF96A0AF)
+    val notSeen = Path()
+    var anyNotSeen = false
+    profile.cells.forEachIndexed { i, col ->
+        val (d0, d1) = RadarProfileRules.columnEdges(profile, i)
+        val x0 = transform.distanceToX(d0)
+        val width = max(1f, transform.distanceToX(d1) - x0 + 0.5f)
+        val age = profile.columnAgeMinutes.getOrNull(i)
+        val alpha = if (age != null && age > RadarProfileRules.STALE_AFTER_MIN) 0.35f else 0.7f
+        var r = 0
+        while (r < col.size) {
+            val code = col[r]
+            var end = r + 1
+            while (end < col.size && col[end] == code) end++
+            val yTop = transform.altitudeToY(end * profile.altStepFt)
+            val yBottom = transform.altitudeToY(r * profile.altStepFt)
+            if (code == ObservedRadarProfile.RADAR_NOT_SEEN) {
+                notSeen.addRect(Rect(x0, yTop, x0 + width, yBottom))
+                anyNotSeen = true
+            } else if (code >= RadarProfileRules.DRAW_MIN_DBZ) {
+                drawRect(
+                    color = radarEchoColor(code).copy(alpha = alpha),
+                    topLeft = Offset(x0, yTop),
+                    size = Size(width, yBottom - yTop),
+                )
+            }
+            r = end
+        }
+    }
+    if (anyNotSeen) {
+        drawPath(notSeen, color = notSeenColor.copy(alpha = 0.1f))
+        drawDiagonalHatching(
+            bounds = Rect(transform.plotLeft, transform.plotTop, transform.plotRight, transform.plotBottom),
+            clip = notSeen,
+            color = notSeenColor.copy(alpha = 0.35f),
+            spacingPx = 14.dp.toPx(),
+        )
+    }
+    drawRadarTopLine(transform, profile, profile.echoTopFt, profile.echoTopCapped, Color(0xFF374151), dashed = true)
+    drawRadarTopLine(transform, profile, profile.coreTopFt, profile.coreTopCapped, Color(0xFF9D174D), dashed = false)
+    drawPillLabelRightAligned(
+        text = RadarProfileRules.badgeText(profile.validTime, profile.ageMinutes),
+        rightX = transform.plotRight - 4f,
+        topY = transform.plotTop + 4f,
+        bgColor = Color(0xCC374151),
+    )
+}
+
+private fun DrawScope.drawRadarTopLine(
+    transform: CoordTransform,
+    profile: VizRadarProfile,
+    tops: List<Int?>,
+    capped: List<Boolean>,
+    color: Color,
+    dashed: Boolean,
+) {
+    val line = Path()
+    var drawing = false
+    tops.forEachIndexed { i, top ->
+        if (top == null) { drawing = false; return@forEachIndexed }
+        val (d0, d1) = RadarProfileRules.columnEdges(profile, i)
+        val y = transform.altitudeToY(top.toDouble())
+        val x0 = transform.distanceToX(d0)
+        if (drawing) line.lineTo(x0, y) else line.moveTo(x0, y)
+        line.lineTo(transform.distanceToX(d1), y)
+        drawing = true
+    }
+    drawPath(
+        line,
+        color = color,
+        style = Stroke(
+            width = 1.6.dp.toPx(),
+            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())) else null,
+        ),
+    )
+    val caret = 4.dp.toPx()
+    for (i in RadarProfileRules.caretColumns(tops, capped)) {
+        val x = transform.distanceToX(profile.distancesNm[i])
+        val y = transform.altitudeToY(tops[i]!!.toDouble()) - 2f
+        val path = Path().apply {
+            moveTo(x - caret, y)
+            lineTo(x, y - caret)
+            lineTo(x + caret, y)
+        }
+        drawPath(path, color = color, style = Stroke(width = 1.6.dp.toPx()))
+    }
 }
 
 // ============================================================================

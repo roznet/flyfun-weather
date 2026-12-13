@@ -389,6 +389,68 @@ nonisolated struct VizObserved {
     let cloudTops: VizObservedSource?
     let lightning: VizObservedSource?
     let summaryLines: [String]
+    /// Radar heights from the volume scans (#1093); nil off the live layer.
+    var radarProfile: VizRadarProfile? = nil
+}
+
+/// Radar volume profile (#1093), decoded from the server's run-length form.
+/// `cells[c][r]` is column `c`, row `r` (bottom up): a whole dBZ,
+/// `ObservedRadarProfile.radarClear` or `.radarNotSeen`.
+///
+/// SYNC — mirrors `VizRadarProfile` in web/ts/visualization/types.ts.
+nonisolated struct VizRadarProfile {
+    let validTime: String
+    let ageMinutes: Double
+    let altStepFt: Double
+    let distancesNm: [Double]
+    let cells: [[Int]]
+    let echoTopFt: [Int?]
+    let echoTopCapped: [Bool]
+    let coreTopFt: [Int?]
+    let coreTopCapped: [Bool]
+    let columnAgeMinutes: [Double?]
+    let attribution: String
+
+    /// Expand the run-length columns. Decoding only: every value was computed
+    /// on the server. SYNC — `decodeRadarProfile` in data-extract.ts.
+    static func decode(_ profile: ObservedRadarProfile?) -> VizRadarProfile? {
+        guard let profile, !profile.columns.isEmpty, profile.altStepFt > 0 else { return nil }
+        let rows = profile.altTopFt / profile.altStepFt
+        let cells: [[Int]] = profile.columns.map { runs in
+            var col = [Int](repeating: ObservedRadarProfile.radarNotSeen, count: rows)
+            var r = 0
+            for run in runs where run.count == 2 {
+                let end = min(rows, r + run[1])
+                if r < end { for k in r..<end { col[k] = run[0] } }
+                r += run[1]
+            }
+            return col
+        }
+        return VizRadarProfile(
+            validTime: profile.validTime,
+            ageMinutes: profile.ageMinutes,
+            altStepFt: Double(profile.altStepFt),
+            distancesNm: profile.distancesNm,
+            cells: cells,
+            echoTopFt: profile.echoTopFt,
+            echoTopCapped: profile.echoTopCapped,
+            coreTopFt: profile.coreTopFt,
+            coreTopCapped: profile.coreTopCapped,
+            columnAgeMinutes: profile.columnAgeMinutes,
+            attribution: profile.attribution?.text ?? ""
+        )
+    }
+
+    /// Index of the column nearest `distanceNm`, nil beyond 1 NM.
+    func column(at distanceNm: Double) -> Int? {
+        var best: Int?
+        var bestGap = Double.infinity
+        for (i, d) in distancesNm.enumerated() where abs(d - distanceNm) < bestGap {
+            bestGap = abs(d - distanceNm)
+            best = i
+        }
+        return bestGap <= 1.0 ? best : nil
+    }
 }
 
 // MARK: - Current conditions (METAR columns + SIGMET zones)

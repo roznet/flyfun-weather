@@ -439,7 +439,8 @@ struct CrossSectionExploreView: View {
                 CrossSectionReadoutView(
                     vizData: vizData, scrubDistanceNm: cursorDistanceNm, scrubAltitudeFt: cursorAltitudeFt,
                     onSounding: { showingSkewT = true },
-                    currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true)
+                    currentConditionsOn: csVM.effectiveEnabledLayers["current-conditions"] == true,
+                    radarHeightsOn: csVM.effectiveEnabledLayers["observed-radar"] == true)
                 Spacer(minLength: 0)
             }
             .background(Theme.surface)
