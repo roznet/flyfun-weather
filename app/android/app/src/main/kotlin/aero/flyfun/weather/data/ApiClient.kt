@@ -867,6 +867,15 @@ class ApiClient(
     override suspend fun getNowMap(): HistoricalMapResponse =
         get("/api/maps/now")
 
+    override suspend fun getAtmos3dManifest(model: String): aero.flyfun.weather.model.atmos3d.Atmos3DManifest =
+        get("/api/atmos3d/manifest", listOf("model" to model))
+
+    override suspend fun getAtmos3dStep(model: String, init: String, hour: Int): ByteArray =
+        requestRaw("/api/atmos3d/step", queryItems = listOf("model" to model, "init" to init, "hour" to hour.toString()))
+
+    override suspend fun getAtmos3dBasemap(): String =
+        requestRaw("/geo/atmos3d-basemap.json").decodeToString()
+
     override suspend fun getNowAirportCard(icao: String): AirportObservation? {
         val code = java.net.URLEncoder.encode(icao, Charsets.UTF_8)
         return try {

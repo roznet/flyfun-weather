@@ -98,6 +98,10 @@ import aero.flyfun.weather.model.HistoricalMapAirport
 import aero.flyfun.weather.model.HistoricalMapResponse
 import aero.flyfun.weather.model.HistoricalSource
 import aero.flyfun.weather.viewmodel.ForecastMapViewModel
+import aero.flyfun.weather.viewmodel.Atmos3DOpen
+import aero.flyfun.weather.ui.atmos3d.Atmos3DDialog
+import aero.flyfun.weather.model.atmos3d.atmos3dModel
+import androidx.compose.material.icons.filled.ViewInAr
 import aero.flyfun.weather.viewmodel.HistoricalMapViewModel
 import aero.flyfun.weather.viewmodel.HistoricalTime
 import aero.flyfun.weather.viewmodel.MapFocusRequest
@@ -151,6 +155,18 @@ fun PanEuropeanMapScreen(
     // Map-only view (#996): hides the time row and the bottom panel on both tabs.
     var controlsHidden by rememberSaveable { mutableStateOf(false) }
 
+    /** The open 3D Synoptic view, if any (#1088). */
+    var open3D by remember { mutableStateOf<Atmos3DOpen?>(null) }
+    val pending3D by forecastViewModel.pending3D.collectAsState()
+    LaunchedEffect(pending3D) {
+        val link = pending3D ?: return@LaunchedEffect
+        if (apiClient != null) open3D = Atmos3DOpen.FromLink(link)
+        forecastViewModel.consumePending3D()
+    }
+    open3D?.let { at ->
+        if (apiClient != null) Atmos3DDialog(apiClient, at) { open3D = null }
+    }
+
     val europeBounds = remember { GeoBounds(minLat = 37.0, maxLat = 59.0, minLon = -3.0, maxLon = 23.0) }
     val cameraState = rememberSlippyMapCameraState(initialCenterLat = 48.0, initialCenterLon = 10.0, initialZoom = 4.6f)
 
@@ -177,6 +193,21 @@ fun PanEuropeanMapScreen(
                     }
                 },
                 actions = {
+                    // The 3D Synoptic view (#1088) at the forecast map's valid time and model.
+                    if (activeMode == PanEuropeanMapMode.FORECAST && apiClient != null) {
+                        IconButton(
+                            onClick = {
+                                val mode = forecastViewModel.mode.value
+                                open3D = Atmos3DOpen.AtValid(
+                                    model = atmos3dModel((mode as? ForecastModelMode.Model)?.name),
+                                    validMs = forecastValidMs(forecastViewModel.selectedDay.value, forecastViewModel.selectedHour.value),
+                                )
+                            },
+                            modifier = Modifier.testTag("mapOpen3DButton"),
+                        ) {
+                            Icon(imageVector = Icons.Default.ViewInAr, contentDescription = "Open the 3D Synoptic view")
+                        }
+                    }
                     IconButton(
                         onClick = { controlsHidden = !controlsHidden },
                         modifier = Modifier.testTag(if (controlsHidden) "mapShowControlsButton" else "mapHideControlsButton"),
@@ -1464,3 +1495,7 @@ private fun initTimesLabel(payload: ForecastMapResponse?, presentModels: List<St
     }
     return if (parts.isEmpty()) null else "Init: " + parts.joinToString(" · ")
 }
+
+/** Valid time (epoch ms) of a forecast-map slot: `day` days after today (UTC) at `hour` UTC, as the server reads it. */
+internal fun forecastValidMs(day: Int, hour: Int, nowMs: Long = aero.flyfun.weather.model.AppClock.nowMs()): Long =
+    (nowMs / 86_400_000L) * 86_400_000L + day * 86_400_000L + hour * 3_600_000L

@@ -1,0 +1,181 @@
+import Foundation
+
+// Manifest, step choice, step cache and Synoptic links of the 3D view (#1088, port of the web's
+// `loader.ts`). The phones open the scene from the forecast map, so the main choice is by valid
+// time: the newest 3D run with a step at that valid time, never a neighbouring hour.
+
+nonisolated struct Atmos3DStepEntry: Codable, Hashable, Sendable {
+    let hour: Int
+    let valid: String
+    let file: String
+    let bytes: Int?
+
+    init(hour: Int, valid: String, file: String = "", bytes: Int? = nil) {
+        self.hour = hour
+        self.valid = valid
+        self.file = file
+        self.bytes = bytes
+    }
+}
+
+nonisolated struct Atmos3DRun: Codable, Hashable, Sendable {
+    let format: Int?
+    let model: String
+    let initTime: String
+    let builtAt: String?
+    let levels: [Int]?
+    let steps: [Atmos3DStepEntry]
+
+    enum CodingKeys: String, CodingKey {
+        case format, model, levels, steps
+        case initTime = "init"
+        case builtAt = "built_at"
+    }
+
+    init(model: String, initTime: String, steps: [Atmos3DStepEntry]) {
+        self.format = 1
+        self.model = model
+        self.initTime = initTime
+        self.builtAt = nil
+        self.levels = nil
+        self.steps = steps
+    }
+
+    /// The steps the 3D step picker offers: every step after +0 h (+0 h has no rain rate).
+    var pickerSteps: [Atmos3DStepEntry] { steps.filter { $0.hour > 0 }.sorted { $0.hour < $1.hour } }
+}
+
+nonisolated struct Atmos3DManifest: Codable, Sendable {
+    let model: String
+    let runs: [Atmos3DRun]
+
+    var runsNewestFirst: [Atmos3DRun] {
+        runs.sorted { (A3DTime.ms($0.initTime) ?? .min) > (A3DTime.ms($1.initTime) ?? .min) }
+    }
+}
+
+nonisolated enum A3DTime {
+    /// ISO 8601 (with or without fractional seconds, `Z` or an offset) -> epoch ms.
+    static func ms(_ iso: String?) -> Int64? {
+        guard let iso, !iso.isEmpty else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        if let d = f.date(from: iso) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: iso) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+        return nil
+    }
+
+    static func iso(_ ms: Int64) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+    }
+}
+
+/// The 3D model drawn for a forecast-map model token: ICON for `icon`, else ECMWF (web `atmos3dModel`).
+nonisolated func atmos3dModel(_ pickerModel: String?) -> String { pickerModel == "icon" ? "icon" : "ecmwf" }
+
+nonisolated enum Atmos3DStepChoice: Sendable {
+    case step(Atmos3DRun, Atmos3DStepEntry)
+    case none(String)
+}
+
+nonisolated enum Atmos3DChooser {
+    static let noRuns = "No 3D snapshot on the server yet."
+    static let noCover = "No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h)."
+
+    /// The newest run with a step at `validMs`; +0 h moves to the run's first later step.
+    static func atValid(_ manifest: Atmos3DManifest?, validMs: Int64) -> Atmos3DStepChoice {
+        let runs = manifest?.runsNewestFirst ?? []
+        guard !runs.isEmpty else { return .none(noRuns) }
+        for run in runs {
+            guard let step = run.steps.first(where: { A3DTime.ms($0.valid) == validMs }) else { continue }
+            if step.hour == 0 {
+                guard let next = run.pickerSteps.first else { continue }
+                return .step(run, next)
+            }
+            return .step(run, step)
+        }
+        return .none(noCover)
+    }
+
+    /// The web's choice for a Synoptic link (`syn.model`, `syn.init`, `syn.hour`).
+    static func forLink(_ manifest: Atmos3DManifest?, model: String, initTime: String?, hour: Int) -> Atmos3DStepChoice {
+        let runs = manifest?.runsNewestFirst ?? []
+        guard !runs.isEmpty else { return .none(noRuns) }
+        guard let initMs = A3DTime.ms(initTime) else {
+            let run = runs[0]
+            if let step = run.steps.first(where: { $0.hour == hour && $0.hour > 0 }) ?? run.pickerSteps.first {
+                return .step(run, step)
+            }
+            return .none("The 3D run has no step at +\(hour) h.")
+        }
+        if model == manifest?.model,
+           let same = runs.first(where: { A3DTime.ms($0.initTime) == initMs }),
+           let step = same.steps.first(where: { $0.hour == hour && $0.hour > 0 }) {
+            return .step(same, step)
+        }
+        return atValid(manifest, validMs: initMs + Int64(hour) * 3_600_000)
+    }
+}
+
+/// Small LRU of decoded steps (each ~1.3 MB of floats): the web keeps 4.
+nonisolated final class Atmos3DLru<Value>: @unchecked Sendable {
+    private var keys: [String] = []
+    private var values: [String: Value] = [:]
+    private let capacity: Int
+    private let lock = NSLock()
+
+    init(capacity: Int = 4) { self.capacity = capacity }
+
+    static func key(_ run: Atmos3DRun, hour: Int) -> String { "\(run.model)|\(run.initTime)|\(hour)" }
+
+    func get(_ key: String) -> Value? {
+        lock.lock(); defer { lock.unlock() }
+        guard let v = values[key] else { return nil }
+        keys.removeAll { $0 == key }
+        keys.append(key)
+        return v
+    }
+
+    func put(_ key: String, _ value: Value) {
+        lock.lock(); defer { lock.unlock() }
+        values[key] = value
+        keys.removeAll { $0 == key }
+        keys.append(key)
+        while keys.count > capacity { values[keys.removeFirst()] = nil }
+    }
+
+    func contains(_ key: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return values[key] != nil
+    }
+
+    var count: Int {
+        lock.lock(); defer { lock.unlock() }
+        return values.count
+    }
+}
+
+/// A web Synoptic link in 3D mode (`maps.html?tab=synoptic&syn.mode=3d`), opened in the 3D view.
+nonisolated struct Atmos3DLink: Hashable, Sendable {
+    let model: String
+    let initTime: String?
+    let hour: Int
+    let settings: A3DSettings
+
+    /// From the link's query; nil unless it asks for the 3D mode.
+    static func from(_ value: (String) -> String?) -> Atmos3DLink? {
+        guard value("syn.mode") == "3d" else { return nil }
+        return Atmos3DLink(
+            model: atmos3dModel(value("syn.model")),
+            initTime: value("syn.init").flatMap { A3DTime.ms($0) != nil ? $0 : nil },
+            hour: value("syn.hour").flatMap(Int.init) ?? 0,
+            settings: A3DSettings.fromLink(
+                l3d: value("syn.l3d"), wind: value("syn.wind3d").flatMap(Int.init),
+                cloud: value("syn.cloud3d").flatMap(Int.init), vex: value("syn.vex").flatMap(Int.init)
+            )
+        )
+    }
+}
