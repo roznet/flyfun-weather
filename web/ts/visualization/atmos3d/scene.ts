@@ -27,6 +27,8 @@ const FOG_NEAR = 380;
 const FOG_FAR = 900;
 /** How long the overhead frame holds before tilting, ms. */
 const TILT_HOLD_MS = 450;
+/** Longest the 3D → 2D return flight may take before the switch goes ahead. */
+const RETURN_MAX_MS = 4000;
 
 export type PresetName = 'Overview' | 'Lowest low' | 'Longest front near the view centre';
 
@@ -56,6 +58,9 @@ export class Atmos3DScene {
   /** The handover waits for a drawn step before it tilts. */
   private tiltPending = false;
   private tiltTimer = 0;
+  /** The 3D → 2D return flight: resolver and its fallback timer. */
+  private returnDone: (() => void) | null = null;
+  private returnTimer = 0;
   private dirty = true;
   private running = false;
   private raf = 0;
@@ -373,6 +378,55 @@ export class Atmos3DScene {
     this.kick();
   }
 
+  /** The 3D → 2D handover, the reverse of `startFromAbove` (#1080): the
+   *  layers fade out (all but the 2D map's fronts, `frontLevel`), the heights
+   *  ease flat and the camera flies straight over its target, north up, at the
+   *  width `snapWidth` gives (the 2D map's whole zoom level), so the last 3D
+   *  frame is the picture the 2D map opens on. Resolves with that view once
+   *  there; at once with reduced motion; after `RETURN_MAX_MS` at the latest
+   *  (a slow GPU eases per frame). Camera input is ignored meanwhile. */
+  returnToAbove(frontLevel: number | null, snapWidth: (widthKm: number) => number = (w) => w):
+    Promise<{ lat: number; lon: number; widthKm: number }> {
+    window.clearTimeout(this.tiltTimer);
+    this.tiltTimer = 0;
+    this.tiltPending = false;
+    const from = this.view();
+    const aspect = this.cam.aspect || 1;
+    const top = overheadOrbit(from.lat, from.lon, snapWidth(from.widthKm), aspect);
+    const end = { lat: from.lat, lon: from.lon, widthKm: viewWidthKm(top.r, aspect) };
+    if (!this.root || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return Promise.resolve(end);
+    }
+    this.frontKeep = frontLevel;
+    this.reliefGoal = 0;
+    // North up by the shortest turn from wherever the user rotated to.
+    const th = 2 * Math.PI * Math.round(this.orb.th / (2 * Math.PI));
+    this.fly({ ...top, th });
+    return new Promise((resolve) => {
+      const done = (): void => {
+        window.clearTimeout(this.returnTimer);
+        this.returnTimer = 0;
+        this.returnDone = null;
+        resolve(end);
+      };
+      this.returnDone = done;
+      this.returnTimer = window.setTimeout(done, RETURN_MAX_MS);
+    });
+  }
+
+  /** Whether the 3D → 2D return flight is running (camera input ignored). */
+  get returning(): boolean {
+    return this.returnDone !== null;
+  }
+
+  /** Heights and layers back in full: a 3D view opened after a return flight
+   *  other than from above (it left the scene flat with the layers out). */
+  restoreAfterReturn(): void {
+    if (this.returnDone) return; // a return flight runs to its end (the switch waits on it)
+    this.reliefGoal = 1;
+    this.kick();
+  }
+
   /** Centre and visible width at the view target, for the 2D map to show
    *  about the same area. */
   view(): { lat: number; lon: number; widthKm: number } {
@@ -471,8 +525,9 @@ export class Atmos3DScene {
     let downAt: [number, number] | null = null;
     let lastTap: { t: number; x: number; y: number } | null = null;
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
-    cv.addEventListener('keydown', (e) => this.onKey(e));
+    cv.addEventListener('keydown', (e) => { if (!this.returning) this.onKey(e); });
     cv.addEventListener('pointerdown', (e) => {
+      if (this.returning) return; // the camera is flying back to the 2D view
       // Keys work after a click; no focus ring for a pointer focus (Tab still shows it).
       cv.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -528,6 +583,7 @@ export class Atmos3DScene {
     cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (this.returning) return;
       // Proportional to the scroll (a trackpad sends many small deltas), at most 6 % per event.
       const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       const step = Math.max(-0.06, Math.min(0.06, px * 0.0006));
@@ -619,12 +675,16 @@ export class Atmos3DScene {
       this.dirty = true;
     }
     if (this.lightning()?.update(now)) this.dirty = true;
+    // The return flight is over once the camera is there and the ground flat;
+    // resolved after this frame is drawn, so the last frame is that picture.
+    const arrived = this.returnDone && !this.goal && this.relief === this.reliefGoal;
     if (this.dirty) {
       this.place();
       this.renderer.render(this.scene, this.cam);
       this.dirty = false;
       this.frames++;
     }
+    if (arrived) this.returnDone?.();
     if (now - this.fpsT0 > 1000) {
       // Only meaningful while animating; on-demand frames would read low.
       if (this.animating()) {
@@ -639,6 +699,7 @@ export class Atmos3DScene {
 
   dispose(): void {
     window.clearTimeout(this.tiltTimer);
+    window.clearTimeout(this.returnTimer);
     this.stop();
     this.ro.disconnect();
     if (this.root) disposeTree(this.root, new Set());

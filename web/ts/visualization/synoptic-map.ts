@@ -30,7 +30,7 @@ import { bindMapView, DEFAULT_MAP_VIEW, formatMapView, parseMapView, type MapVie
 import { SYNOPTIC_URL_SCHEMA } from './synoptic-url';
 import {
   RELIEF_BG, RELIEF_FRONT_COLOURS, RELIEF_FRONT_HALO, RELIEF_MAX_ZOOM, RELIEF_MIN_ZOOM,
-  WIDE_FRAME, frameBounds, graticuleLatLngs, lineLatLngs, makeReliefCrs, reliefPxPerKm, reliefZoomForWidth,
+  WIDE_FRAME, frameBounds, graticuleLatLngs, lineLatLngs, makeReliefCrs, reliefPxPerKm, reliefZoomFor,
 } from './relief-basemap';
 import {
   BORDER_HEX, BORDER_OPACITY, COAST_HEX, COAST_OPACITY, GRATICULE_HEX, GRATICULE_OPACITY, type Basemap,
@@ -226,8 +226,7 @@ export class SynopticMap {
     if (this.mode !== 'relief' || !this.map) return;
     const w = this.map.getSize().x;
     if (!(w > 0) || !(v.widthKm > 0)) return;
-    const z = Math.min(RELIEF_MAX_ZOOM, Math.max(RELIEF_MIN_ZOOM,
-      Math.round(reliefZoomForWidth(target?.width ?? w, v.widthKm))));
+    const z = reliefZoomFor(target?.width ?? w, v.widthKm);
     // The map centre is the point (dx, dy) away from the 3D centre on screen.
     const p = this.map.project([v.lat, v.lon], z).subtract([target?.dx ?? 0, target?.dy ?? 0]);
     this.map.setView(this.map.unproject(p, z), z, { animate: false });

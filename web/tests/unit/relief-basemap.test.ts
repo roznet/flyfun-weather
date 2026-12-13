@@ -190,3 +190,21 @@ describe('relief ground image', () => {
     expect(g).toContainEqual([[60, -45], [60, 40]]);
   });
 });
+
+describe('3D → 2D return flight width snap (#1080)', () => {
+  it('lands on a whole zoom level of the 2D map, the nearest one', async () => {
+    const { snapReliefWidthKm, reliefZoomFor, reliefZoomForWidth, RELIEF_MIN_ZOOM, RELIEF_MAX_ZOOM } =
+      await import('../../ts/visualization/relief-basemap');
+    for (const widthKm of [900, 1500, 2600, 4559, 8000]) {
+      const snapped = snapReliefWidthKm(1368, widthKm);
+      const z = reliefZoomForWidth(1368, snapped);
+      expect(Math.abs(z - Math.round(z))).toBeLessThan(1e-9);
+      expect(Math.round(z)).toBe(reliefZoomFor(1368, widthKm));
+      // At most half a zoom level away: within √2 in width.
+      expect(Math.max(snapped / widthKm, widthKm / snapped)).toBeLessThanOrEqual(Math.SQRT2 + 1e-9);
+    }
+    // Clamped to the relief's range.
+    expect(reliefZoomFor(1368, 1e6)).toBe(RELIEF_MIN_ZOOM);
+    expect(reliefZoomFor(1368, 1)).toBe(RELIEF_MAX_ZOOM);
+  });
+});
