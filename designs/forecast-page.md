@@ -116,7 +116,9 @@ these layers are a tab and not extra layers on the forecast slider.
   `AirportCard(block: NowAirportTerminal(a), role: .now)`, Android
   `AirportCard(role = Role.NOW)`. The panel opens at once with the raw
   METAR, swaps in the card when it arrives (held per ICAO with the METAR time
-  it was built on, refetched only when a newer METAR lands), and keeps the
+  it was built on and the UTC hour it was built in, refetched when a newer
+  METAR lands or the hour changes, since the TAF strip starts at the server's
+  "now"; a failed fetch is not cached, only a 404 is), and keeps the
   raw METAR / TAF in a fold under it.
 - **Layers, each toggleable** (`#controls-now`, remembered per browser in
   `localStorage` `wb.now.layers`): METAR, radar (`opera_dbzh` tiles), satellite

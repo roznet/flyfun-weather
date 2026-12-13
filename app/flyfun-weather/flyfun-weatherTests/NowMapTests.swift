@@ -205,6 +205,29 @@ struct NowMapTests {
         #expect(repo.nowAirportCardRequests == ["LSGG"])
     }
 
+    @Test func aNewHourRefetchesTheCardForItsTafStrip() async throws {
+        let repo = MockBriefingRepository()
+        let data = Data(Self.payloadJSON.utf8)
+        repo.nowMapHandler = { try HistoricalMapResponse.decode(from: data) }
+        let card = #"{"icao": "LSGG", "metar_wind_short": "220/10"}"#
+        repo.nowAirportCardHandler = { _ in
+            try JSONDecoder.weatherBrief.decode(AirportObservation.self, from: Data(card.utf8))
+        }
+        let clock = TestClock(Date(timeIntervalSince1970: 1_797_000_000))
+        let vm = NowMapViewModel(repository: repo, deepLink: NowMapDeepLink(layers: NowLayerSet([.airports])),
+                                 defaults: makeDefaults(#function), clock: { clock.now })
+        await vm.refresh()
+        vm.select(icao: "LSGG", biasForSheet: false)
+        try await Task.sleep(for: .milliseconds(100))
+        guard case .card = vm.selectedCard else { Issue.record("no card"); return }
+        // Same METAR, next hour: the held card is stale, the strip refetched.
+        clock.now = clock.now.addingTimeInterval(3600)
+        #expect(vm.selectedCard == .loading)
+        vm.select(icao: "LSGG", biasForSheet: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(repo.nowAirportCardRequests == ["LSGG", "LSGG"])
+    }
+
     @Test func aFailedCardFetchIsNotCachedAndRetries() async throws {
         let repo = MockBriefingRepository()
         let data = Data(Self.payloadJSON.utf8)
@@ -290,4 +313,10 @@ struct NowMapTests {
         // Cells (and tiles) are Europe-wide: a pan does not refetch them.
         #expect(repo.observedCellFramesCallCount == cellListings)
     }
+}
+
+/// A settable clock for the view model's `clock:` (the hour a card was built in).
+private final class TestClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
 }

@@ -59,6 +59,9 @@ import {
 export { NOW_LAYERS, type NowLayer } from './now-url';
 
 export const NOW_REFRESH_MS = 5 * 60_000;
+
+/** Whole UTC hours since the epoch: when a held airport card's TAF strip goes stale. */
+const utcHour = (): number => Math.floor(Date.now() / 3_600_000);
 const TICK_MS = 30_000;
 const SHOW_REFRESH_MS = 60_000;
 const RADAR_SOURCE = 'opera_dbzh';
@@ -103,7 +106,7 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
   /** The tapped airport's card (`/maps/now/airports/{icao}`), per ICAO with
    *  the METAR time it was built on: a newer METAR on refresh refetches it.
    *  `null` = the server has none (404) or it failed: the raw panel stays. */
-  private cards = new Map<string, { metarTime: string; card: AirportObservation | null }>();
+  private cards = new Map<string, { metarTime: string; hour: number; card: AirportObservation | null }>();
   private cardLoading = new Set<string>();
   private badges: Partial<Record<NowLayer, string>> = {};
   private chips: Partial<Record<NowLayer, SummaryChip | null>> = {};
@@ -432,7 +435,9 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
     host.style.display = '';
     const metarTime = apt.observed.metar?.observation_time ?? '';
     const cached = this.cards.get(icao);
-    const fresh = cached && cached.metarTime === metarTime ? cached : null;
+    // Held for its METAR and the UTC hour it was built in: the TAF strip
+    // starts at the server's "now", so a new hour refetches it.
+    const fresh = cached && cached.metarTime === metarTime && cached.hour === utcHour() ? cached : null;
     host.innerHTML = this.panelHtml(apt, fresh ? fresh.card : undefined);
     host.querySelector('.hist-panel-close')?.addEventListener('click', () => this.closePanel());
     this.map?.setHighlightedIcao(icao);
@@ -460,7 +465,7 @@ export class NowTab implements UrlStateful<typeof NOW_URL_SCHEMA> {
     // A slow response for an older METAR must not replace a newer card.
     const held = this.cards.get(icao);
     if (held && held.metarTime > metarTime) return;
-    this.cards.set(icao, { metarTime, card });
+    this.cards.set(icao, { metarTime, hour: utcHour(), card });
     if (this.openIcao === icao) this.openPanel(icao);
   }
 

@@ -255,6 +255,9 @@ class NowMapViewModel(
         cardJob?.cancel()
     }
 
+    /** Whole UTC hours since the epoch, on the view model's clock. */
+    private fun utcHour(): Long = clock() / 3_600_000
+
     /** The selected airport's card: [NowCardState.Loading] until it arrives. */
     fun selectedCard(
         cards: Map<String, NowCardEntry> = _cards.value,
@@ -264,7 +267,7 @@ class NowMapViewModel(
         if (api == null || isMockModeProvider()) return NowCardState.None
         val apt = selectedAirport() ?: return NowCardState.Loading
         val time = apt.observed?.metar?.observationTime ?: return NowCardState.Loading
-        val entry = cards[apt.icao]?.takeIf { it.metarTime == time }
+        val entry = cards[apt.icao]?.takeIf { it.metarTime == time && it.hour == utcHour() }
             ?: return if (failed[apt.icao] == time) NowCardState.None else NowCardState.Loading
         return entry.card?.let { NowCardState.Card(it) } ?: NowCardState.None
     }
@@ -275,7 +278,7 @@ class NowMapViewModel(
         if (isMockModeProvider()) return
         val apt = selectedAirport() ?: return
         val time = apt.observed?.metar?.observationTime ?: return
-        if (_cards.value[apt.icao]?.metarTime == time) return
+        if (_cards.value[apt.icao]?.let { it.metarTime == time && it.hour == utcHour() } == true) return
         val icao = apt.icao
         cardJob?.cancel()
         cardJob = scope.launch {
@@ -289,7 +292,7 @@ class NowMapViewModel(
                 return@launch
             }
             _failedCards.value = _failedCards.value - icao
-            _cards.value = _cards.value + (icao to NowCardEntry(time, card))
+            _cards.value = _cards.value + (icao to NowCardEntry(time, utcHour(), card))
         }
     }
 
@@ -405,8 +408,11 @@ class NowMapViewModel(
     }
 }
 
-/** A Now card held for one airport: the METAR time it was built on, and the card (null = none). */
-data class NowCardEntry(val metarTime: String, val card: AirportObservation?)
+/**
+ * A Now card held for one airport: the METAR time and the UTC hour it was built in (the TAF strip
+ * starts at the server's "now", so a new hour refetches it), and the card (null = none).
+ */
+data class NowCardEntry(val metarTime: String, val hour: Long, val card: AirportObservation?)
 
 /** What the Now panel shows for the selected airport. */
 sealed interface NowCardState {

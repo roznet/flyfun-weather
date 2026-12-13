@@ -34,7 +34,9 @@ final class NowMapViewModel {
     /// card with no flight), per ICAO with the METAR time it was built on: a
     /// newer METAR on refresh refetches it. A nil card = none on the server
     /// (or it failed): the raw METAR panel stays.
-    private(set) var cards: [String: (metarTime: String, card: AirportObservation?)] = [:]
+    /// `hour`: the UTC hour it was built in. The TAF strip starts at the
+    /// server's "now", so a new hour refetches it too.
+    private(set) var cards: [String: (metarTime: String, hour: Int, card: AirportObservation?)] = [:]
     /// The METAR time a card fetch last failed for, per ICAO: shown as no
     /// card (the raw panel) but not cached, so a re-tap or refresh retries.
     private(set) var failedCards: [String: String] = [:]
@@ -215,6 +217,9 @@ final class NowMapViewModel {
         cardTask?.cancel()
     }
 
+    /// Whole UTC hours since the epoch, on the view model's clock.
+    private var utcHour: Int { Int(clock().timeIntervalSince1970 / 3600) }
+
     /// The selected airport's card: `.loading` until it arrives, `.none` when
     /// the server has none (the raw METAR panel then stays).
     enum CardState: Equatable {
@@ -225,7 +230,7 @@ final class NowMapViewModel {
 
     var selectedCard: CardState {
         guard let apt = selectedAirport, let time = apt.metar?.observationTime else { return .loading }
-        guard let entry = cards[apt.icao], entry.metarTime == time else {
+        guard let entry = cards[apt.icao], entry.metarTime == time, entry.hour == utcHour else {
             return failedCards[apt.icao] == time ? .none : .loading
         }
         return entry.card.map { .card($0) } ?? .none
@@ -235,7 +240,7 @@ final class NowMapViewModel {
     /// the METAR now on the map.
     private func loadSelectedCard() {
         guard let apt = selectedAirport, let time = apt.metar?.observationTime else { return }
-        if cards[apt.icao]?.metarTime == time { return }
+        if let held = cards[apt.icao], held.metarTime == time, held.hour == utcHour { return }
         let icao = apt.icao
         cardTask?.cancel()
         cardTask = Task { [weak self, repository] in
@@ -251,7 +256,8 @@ final class NowMapViewModel {
             }
             guard !Task.isCancelled else { return }
             self?.failedCards[icao] = nil
-            self?.cards[icao] = (time, card)
+            guard let self else { return }
+            self.cards[icao] = (time, self.utcHour, card)
         }
     }
 
