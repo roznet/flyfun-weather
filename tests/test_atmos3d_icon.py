@@ -1,7 +1,8 @@
 """3D atmosphere snapshot for ICON-EU (#1077): reader, derived fields, build, inbox, API.
 
-A synthetic native grid (jittered 0.2° centres over 34–61°N × 19°W–41°E,
-narrower than the wide frame on purpose) and one native-grid GRIB message per
+A synthetic native grid (jittered 0.2° centres over 34–70.4°N × 19°W–41°E,
+narrower than the wide frame on purpose and, like ICON-EU, short of the
+Europe lattice's 71.5°N top) and one native-grid GRIB message per
 cached file, written under the exact cache names the build plans.
 """
 
@@ -55,6 +56,11 @@ def _grow(box, d=0.4):
     return dict(lat=(box["lat"][0] - d, box["lat"][1] + d), lon=(box["lon"][0] - d, box["lon"][1] + d))
 
 
+def _codes(a):
+    """The stored codes of a byte array; nodata cells (outside the model) left out."""
+    return set(np.unique(a[np.isfinite(a)]))
+
+
 def _z_std(p_hpa: float) -> float:
     return 44330.8 * (1.0 - (p_hpa / 1013.25) ** 0.190263)
 
@@ -74,7 +80,7 @@ def _clean(monkeypatch):
 
 def _centres():
     rng = np.random.default_rng(7)
-    la, lo = np.meshgrid(np.arange(34.0, 61.0, 0.2), np.arange(-19.0, 41.0, 0.2), indexing="ij")
+    la, lo = np.meshgrid(np.arange(34.0, 70.5, 0.2), np.arange(-19.0, 41.0, 0.2), indexing="ij")
     return (
         la.ravel() + rng.uniform(-0.05, 0.05, la.size),
         lo.ravel() + rng.uniform(-0.05, 0.05, lo.size),
@@ -257,8 +263,14 @@ def test_plan_reuses_the_snapshot_cache_names():
 def test_native_field_on_lattice_nearest_cell_and_partial(icon_cache):
     data, run = icon_cache
     path = run.path(0, ("sfc", "pmsl", None))
-    eu = read_native_field_on_lattice(path, frame.EUROPE_LAT, frame.EUROPE_LON)
-    assert eu.shape == (frame.EUROPE_LAT.size, frame.EUROPE_LON.size) and np.isfinite(eu).all()
+    # The Europe lattice reaches 71.5°N, past the grid (#1086): None when every
+    # point is required, NaN only in the top rows otherwise.
+    assert read_native_field_on_lattice(path, frame.EUROPE_LAT, frame.EUROPE_LON) is None
+    eu = read_native_field_on_lattice(
+        path, frame.EUROPE_LAT, frame.EUROPE_LON, require_all=False)
+    assert eu.shape == (frame.EUROPE_LAT.size, frame.EUROPE_LON.size)
+    assert np.isfinite(eu[frame.EUROPE_LAT <= 70.0]).all()
+    assert np.isnan(eu[frame.EUROPE_LAT >= 71.0]).all()
     # The wide frame reaches past the grid: None unless partial is allowed.
     assert read_native_field_on_lattice(path, frame.WIDE_LAT, frame.WIDE_LON) is None
     wide = read_native_field_on_lattice(
@@ -311,11 +323,11 @@ def test_icon_step_content(icon_built):
     t = header["towers"][0]
     assert 8900 < t["top_m"] < 9100 and t["base_m"] == pytest.approx(800, abs=30)
     # Phase from temperature, no icing bit: 850 liquid, 700 mixed, 300 ice.
-    assert set(np.unique(arrays["phase_850"])) == {float(PHASE_LIQUID)}
-    assert set(np.unique(arrays["phase_700"])) == {float(PHASE_MIXED)}
-    assert set(np.unique(arrays["phase_300"])) == {float(PHASE_ICE)}
-    assert set(np.unique(arrays["phase_500"])) == {float(PHASE_NONE)}
-    assert not any(int(v) & ICING_BIT for v in np.unique(arrays["phase_700"]))
+    assert _codes(arrays["phase_850"]) == {float(PHASE_LIQUID)}
+    assert _codes(arrays["phase_700"]) == {float(PHASE_MIXED)}
+    assert _codes(arrays["phase_300"]) == {float(PHASE_ICE)}
+    assert _codes(arrays["phase_500"]) == {float(PHASE_NONE)}
+    assert not any(int(v) & ICING_BIT for v in _codes(arrays["phase_700"]))
     assert np.nanmax(arrays["cc_850"]) == 60.0
     # ptype from WW.
     assert set(np.unique(arrays["ptype"][storm])) == {1.0}
@@ -325,7 +337,7 @@ def test_icon_step_content(icon_built):
     assert len(lows) == 1 and abs(lows[0]["lat"] - 52.0) < 0.5
     wide = arrays["wide_msl"]
     assert np.isnan(wide[:, 0]).all() and np.isfinite(wide[0, frame.WIDE_LON.size // 2])
-    assert arrays["w_700"].max() == pytest.approx(0.1, abs=0.03)
+    assert np.nanmax(arrays["w_700"]) == pytest.approx(0.1, abs=0.03)
     assert np.nanmax(arrays["u_850"]) == 10.0
 
 

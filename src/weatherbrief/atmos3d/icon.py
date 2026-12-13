@@ -51,6 +51,7 @@ from weatherbrief.atmos3d.clouds import (
     PHASE_NONE,
     cloud_pct_for_scene,
     phase_byte,
+    phase_on_cover,
 )
 from weatherbrief.atmos3d.fields import IncompleteStepError, StepFields
 from weatherbrief.atmos3d.heights import model_orography_m
@@ -367,7 +368,14 @@ def step_job(run: IconRun, hour: int, fronts: dict, status: str, hewson: str | N
     )
 
 
-def _read(path: Path | None, lat=frame.EUROPE_LAT, lon=frame.EUROPE_LON, *, require_all=True):
+def _read(path: Path | None, lat=frame.EUROPE_LAT, lon=frame.EUROPE_LON, *, require_all=False):
+    """A one-field file on the lattice; NaN where ICON-EU has no cell.
+
+    Not ``require_all`` (#1086): the Europe lattice reaches 71.5°N, ICON-EU
+    70.5°N, so the top rows are NaN rather than the whole field dropped.
+    None still means the file (or its grid) is missing, which is what the
+    required-field checks of ``read_icon_fields`` test.
+    """
     from weatherbrief.hewson.grib_source import read_native_field_on_lattice
 
     if path is None:
@@ -438,9 +446,7 @@ def icon_scene(job: IconStepJob):
     gh = np.stack([f.levels[L]["gh"] for L in order])
     degm10l = isotherm_height_m(t_c, gh, ground, DEGM10_C)
 
-    wide = _read(
-        job.files.get(("sfc", "pmsl", None)), frame.WIDE_LAT, frame.WIDE_LON, require_all=False,
-    )
+    wide = _read(job.files.get(("sfc", "pmsl", None)), frame.WIDE_LAT, frame.WIDE_LON)
     wide_hpa = wide / 100.0 if wide is not None else np.full(
         (frame.WIDE_LAT.size, frame.WIDE_LON.size), np.nan,
     )
@@ -452,7 +458,7 @@ def icon_scene(job: IconStepJob):
         cc_pct[L] = cloud_pct_for_scene(cc) if cc is not None else nan
         if cc is not None:
             ph = temperature_phase(f.levels[L]["t"], cc_pct[L])
-            phase[L] = phase_byte(ph, np.zeros(ph.shape, dtype=bool))
+            phase[L] = phase_on_cover(phase_byte(ph, np.zeros(ph.shape, dtype=bool)), cc_pct[L])
     wind = {
         (comp, L): arr
         for L in frame.WIND_LEVELS for comp in ("u", "v")

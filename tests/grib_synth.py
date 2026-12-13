@@ -19,6 +19,9 @@ import numpy as np
 EUROPE = dict(lat_first=59.5, lat_last=35.0, lon_first=-17.5, lon_last=39.5)
 # GRIB2 encodes the same Europe area as 342.5 → 39.5 (crosses the meridian).
 EUROPE_G2 = dict(lat_first=59.5, lat_last=35.0, lon_first=342.5, lon_last=39.5)
+# The Europe area since ECPDS order 28831: up to 60.0°N, the Nordic grid's
+# first row (#1086), so the two meet with no seam.
+EUROPE_60 = dict(lat_first=60.0, lat_last=35.0, lon_first=-17.5, lon_last=39.5)
 NORDIC = dict(lat_first=71.5, lat_last=60.0, lon_first=2.5, lon_last=40.0)
 US_G1 = dict(lat_first=50.0, lat_last=20.0, lon_first=-128.0, lon_last=-71.0)
 US_G2 = dict(lat_first=50.0, lat_last=20.0, lon_first=232.0, lon_last=289.0)

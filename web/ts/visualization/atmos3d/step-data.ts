@@ -171,6 +171,23 @@ export function cellInside(outer: Grid, inner: Grid, i: number, j: number): bool
     && lo0 >= inner.lon0 - eps && lo1 <= inner.lon0 + (inner.nlon - 1) * inner.dlon + eps;
 }
 
+/** True when wide-frame cell (i, j) is drawn by the Europe lattice instead:
+ *  inside it and all four Europe corners have data (`F`, the Europe `msl`).
+ *  The Europe lattice has an empty corner since #1086 (60–71.5°N west of
+ *  2.5°E, in no ECMWF grid), where the wide frame must draw. Same 0.25°
+ *  spacing on both lattices; otherwise falls back to `cellInside`. */
+export function cellDrawnByInner(
+  outer: Grid, inner: Grid, F: ArrayLike<number>, i: number, j: number,
+): boolean {
+  if (!cellInside(outer, inner, i, j)) return false;
+  if (Math.abs(outer.dlat - inner.dlat) > 1e-9 || Math.abs(outer.dlon - inner.dlon) > 1e-9) return true;
+  const ii = Math.round((outer.lat0 + i * outer.dlat - inner.lat0) / inner.dlat);
+  const jj = Math.round((outer.lon0 + j * outer.dlon - inner.lon0) / inner.dlon);
+  const W = inner.nlon;
+  return !(Number.isNaN(F[ii * W + jj]) || Number.isNaN(F[ii * W + jj + 1])
+    || Number.isNaN(F[(ii + 1) * W + jj]) || Number.isNaN(F[(ii + 1) * W + jj + 1]));
+}
+
 // --- Camera presets ---------------------------------------------------------
 
 export interface Orbit {

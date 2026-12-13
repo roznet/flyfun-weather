@@ -41,8 +41,8 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 
 | Module | Role |
 |---|---|
-| `frame.py` | Europe lattice 35–59.5°N × 17.5°W–39.5°E (99 × 229), wide 35–72°N × 45°W–40°E (149 × 341), levels, steps, 48 h retention |
-| `fields.py` | a1/a2 on the Europe lattice via `hewson.grib_source.read_lattice_vars` |
+| `frame.py` | Europe lattice 35–71.5°N × 17.5°W–39.5°E (147 × 229, #1086; the name stays, it is the header key), wide 35–72°N × 45°W–40°E (149 × 341), levels, steps, 48 h retention |
+| `fields.py` | a1/a2 on the Europe lattice via `hewson.grib_source.read_lattice_vars(partial=True)` (Europe + Nordic stitched), warns on nodata outside the NW corner |
 | `icon.py` | ICON-EU: run choice, file plan + download into the GRIB cache, native fields on the lattices, `degm10l`, temperature phase, `WW` → ptype |
 | `heights.py` | model ground (`decode.model_surface_height_m_grid`), sentinels, AGL→MSL |
 | `rates.py` | `cp`/`tp` rates over the real step gap |
@@ -50,7 +50,7 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 | `centres.py` | H/L finder |
 | `convection.py` | towers through the native firing gate; `tower_risk` = the briefing's native tier |
 | `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
-| `wide_msl.py` | wide `msl` from ECMWF open data, ECPDS Europe+Nordic fallback |
+| `wide_msl.py` | wide `msl` from ECMWF open data, ECPDS Europe+Nordic fallback (same `partial=True` read) |
 | `encode.py` | the `.a3d` format |
 | `build.py` | run discovery, `Scene` (one step, model-agnostic) → `encode_scene`, process pool, manifest, purge |
 | `inbox.py` | validated ingest |
@@ -60,7 +60,8 @@ Library pieces added for it (reuse them, don't copy): `read_native_field_on_latt
 (a one-field ICON file at the nearest native cell, optionally partial) and
 `icon_grid.lattice_nearest_cells` (#1077), `read_lattice_vars`
 (any vars, pressure or single level; `read_lattice_fields` is now a call of
-it), `model_surface_height_m_grid` (parity-tested against the scalar), and
+it; `partial=True` stitches regular sub-grids point by point, exact match,
+first grid wins, NaN where none, #1086; the default, Hewson's, is unchanged), `model_surface_height_m_grid` (parity-tested against the scalar), and
 `hewson/fronts.py` (`snapshot_front_lines`, `front_features`,
 `load_cached_terrain_mask`), which the 2D `/api/hewson-map/fronts` endpoint
 also calls, so the two can never draw different fronts.
@@ -86,9 +87,12 @@ arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 | `ptype` | uint8 | WMO 4.201 code |
 | `w_700` | int8 | 0.05 Pa/s |
 
-Size, measured on the first real run (ECMWF 2026-12-12 00Z, Mac mini):
-~1.3 MB raw and **308–346 KB gzipped per step** (target ≤ 300 KB), 13.3 MB
-per run gzipped; build 50–85 s, ~375 MB RSS. `python -m weatherbrief.atmos3d
+Size, measured on the first real run (ECMWF 2026-12-12 00Z, Mac mini, 99-row
+lattice): ~1.3 MB raw and **308–346 KB gzipped per step** (target ≤ 300 KB),
+13.3 MB per run gzipped; build 50–85 s, ~375 MB RSS. The 147-row lattice
+(#1086) has +48 % points: ~1.8 MB raw per step (synthetic test run);
+expected ~18–19 MB per run, 75–120 s, ~550 MB RSS. **To record from the
+first mini run** (the NAS archive grows by the same factor). `python -m weatherbrief.atmos3d
 inspect <file>` prints raw and gzip size. Caddy gzips on the wire.
 
 ## Format versions
@@ -114,9 +118,22 @@ day it was built, so a bump must never orphan them.
 
 ## Choices
 
-- **Europe lattice stops at 59.5°N** although P0 saw the delivered grid reach
-  60°N: #911 found 59.5. 59.5 is inside both, and the reader refuses any grid
-  that does not hold every lattice point, so a domain change fails loudly.
+- **Europe lattice reaches 71.5°N (#1086)**: the a1/a2 files carry a Nordic
+  sub-grid (60–71.5°N, 2.5–40°E) next to Europe (35–60°N since ECPDS order
+  28831), sharing the 60°N row, so the reader stitches them (`partial=True`)
+  at no extra download. The **north-west corner** (60–71.5°N west of 2.5°E:
+  Norwegian Sea, Faroes, Shetland) is in no ECMWF grid and is **nodata in
+  every Europe array**; not filled from open data (no `clwc`/`ciwc`/`cc`,
+  it would mix sources). `phase_<p>` is nodata where `cc` is (not "no
+  cloud"). ICON-EU stops at 70.5°N: NaN above (`_read` is not
+  `require_all`; a missing file is still None, so the required-field check
+  still means "file missing"). A Europe grid back at 59.5°N would leave the
+  59.75°N row empty: `fields._warn_gaps` logs any nodata outside the corner.
+  **No format bump**: readers take the shape from `frame.europe`, so the
+  archived 99-row runs read as they are.
+- **Hewson stays 35–59.5°N** (decision of #1086): fronts stop at 59.5°N in
+  3D. Extending them means an SRTM mask with nothing above 60°N, edge effects
+  next to the empty corner, ICON's 70.5°N limit and recalibration.
 - **Wide `msl` from ECMWF open data** (decision A, CC-BY-4.0), fetched by
   byte range. Mirrors in order: Google Cloud, `data.ecmwf.int`, AWS, two
   short attempts each (`WB_ATMOS3D_OPEN_DATA_BASE`, comma-separated, replaces
@@ -361,6 +378,14 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
 - **Warm-up**: on relief, an idle callback imports `dist/atmos3d.js` and calls
   its `warm()` (manifest and step into the module-level cache the view uses),
   so the first switch has no pause. Map and chart users still never load it.
+- **The empty corner (#1086)**: the Europe ground drops its quads where the
+  Europe `msl` is nodata, so the darker pressure-only wide frame shows there,
+  as outside the grid; isobars there come from the wide frame
+  (`cellDrawnByInner` replaces `cellInside` for the skip); wind particles
+  re-draw a seed up to 8 times to land where there is wind; sheets, clouds,
+  precipitation and towers already skip NaN. The Overview preset was left as
+  it was: 71.5°N projects inside the frame (y ≈ 0.66 at 16:9, ~350 units
+  from the camera, inside the fog), so Tromsø shows without re-framing.
 - Alignment is tested numerically (`relief-basemap.test.ts`: a three.js camera
   at the handover orbit puts coast points within 2 px of the 2D map). Checked
   once by screenshots (headless SwiftShader, 1440×900): coast lines of the 2D

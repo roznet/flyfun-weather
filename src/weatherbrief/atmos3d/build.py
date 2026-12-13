@@ -36,6 +36,7 @@ from weatherbrief.atmos3d.clouds import (
     cloud_phase,
     icing_proxy,
     phase_byte,
+    phase_on_cover,
 )
 from weatherbrief.atmos3d.convection import COLUMN_MIN_TOP_FT, find_towers
 from weatherbrief.atmos3d.encode import FORMAT_VERSION, Quant, decode_header, encode_step
@@ -231,7 +232,7 @@ def ecmwf_scene(job: StepJob) -> Scene:
         if clwc is not None or ciwc is not None:
             ph = cloud_phase(clwc, ciwc)
             ice = icing_proxy(ph, f.levels[L]["t"], np.nan_to_num(cc_pct[L], nan=0.0))
-            phase[L] = phase_byte(ph, ice)
+            phase[L] = phase_on_cover(phase_byte(ph, ice), cc_pct[L])
     wind = {
         (comp, L): arr
         for L in frame.WIND_LEVELS for comp in ("u", "v")

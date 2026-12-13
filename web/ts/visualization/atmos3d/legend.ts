@@ -79,11 +79,17 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
   const gate = h?.fronts?.gate ?? 'default';
   const icon = h?.model === 'icon';
   const M = icon ? 'ICON-EU' : 'ECMWF';
+  // From the step (runs built before #1086 stop at 59.5°N).
+  const eu = h?.frame?.europe;
+  const latTop = eu ? eu.lat0 + (eu.n_lat - 1) * eu.dlat : 59.5;
+  const extent = latTop > 60
+    ? `35–${latTop}°N, 17.5°W–39.5°E; north of 60°N only from 2.5°E${icon ? ', and ICON-EU stops at 70.5°N' : ''}`
+    : `35–${latTop}°N, 17.5°W–39.5°E`;
   const icing = icon
     ? `<li>${sw('#8cc7f8')}<b>Icing proxy:</b> not available for ICON-EU. Cloud phase there comes from temperature alone (liquid above 0 °C, ice below −20 °C, mixed between), which would mark nearly all mid-level cloud, so no cell is tinted. Switch to ECMWF for the proxy; the graded icing card on the route stays the authority.</li>`
     : `<li>${sw('#8cc7f8')}<b>Icing proxy:</b> cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded icing card on the route stays the authority.</li>`;
   return `<ul>
-<li>${sw('#34505f')}${sw('#5f6b52')}${sw('#7d7356')}<b>Ground:</b> ECMWF 0.25° Europe grid (35–59.5°N, 17.5°W–39.5°E) sampled from ${M}, raised by the model's own ground (z at surface pressure); sea slate blue, land sage turning tan then grey with the model's height. The darker frame around it carries pressure only (35–72°N, 45°W–40°E). Land, coastlines and borders: Natural Earth 50 m.</li>
+<li>${sw('#34505f')}${sw('#5f6b52')}${sw('#7d7356')}<b>Ground:</b> ECMWF 0.25° Europe grid (${extent}) sampled from ${M}, raised by the model's own ground (z at surface pressure); sea slate blue, land sage turning tan then grey with the model's height. The darker frame around it carries pressure only (35–72°N, 45°W–40°E). Land, coastlines and borders: Natural Earth 50 m.</li>
 <li>${sw('#2d8a4e')}${sw('#2563eb')}${sw('#c0392b')}${sw('#8e24aa')}<b>Airports:</b> our monitored airports, ECMWF flight category (VFR / MVFR / IFR / LIFR) from the forecast map at this valid time, or at the map's nearest sample hour (within 6 h) when it has none at this time, as the note over the scene then says. Tap a dot for ceiling and visibility.</li>
 <li><b>Isobars</b> (light lines): ${M} <code>msl</code> every 4 hPa. <b>H / L:</b> extremum of smoothed <code>msl</code> closed by a 250 km ring (≥ 1 hPa) or a 450 km ring (≥ 2 hPa); on the frame edge it says "centre outside".</li>
 <li>${sw('#4d8bff')}${sw('#e0262e')}${sw('#9b4dca')}<b>Fronts (experimental):</b> Hewson ${esc(gate)} gate on ${M} at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's height, the same lines as the 2D Synoptic overlay. Band (translucent, lighter top edge): joined where the next level's line of the same type lies within 300 km, so the front's slope shows; gaps left open. Symbols only where the matched upper line gives the cold side. Fronts are drawn over cloud; terrain and CBs still hide them.</li>
