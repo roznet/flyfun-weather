@@ -35,6 +35,9 @@ final class NowMapViewModel {
     /// newer METAR on refresh refetches it. A nil card = none on the server
     /// (or it failed): the raw METAR panel stays.
     private(set) var cards: [String: (metarTime: String, card: AirportObservation?)] = [:]
+    /// The METAR time a card fetch last failed for, per ICAO: shown as no
+    /// card (the raw panel) but not cached, so a re-tap or refresh retries.
+    private(set) var failedCards: [String: String] = [:]
     private(set) var isRefreshing = false
     /// The clock the age chips read; moves on every refresh and tick.
     private(set) var now: Date
@@ -221,8 +224,10 @@ final class NowMapViewModel {
     }
 
     var selectedCard: CardState {
-        guard let apt = selectedAirport, let time = apt.metar?.observationTime,
-              let entry = cards[apt.icao], entry.metarTime == time else { return .loading }
+        guard let apt = selectedAirport, let time = apt.metar?.observationTime else { return .loading }
+        guard let entry = cards[apt.icao], entry.metarTime == time else {
+            return failedCards[apt.icao] == time ? .none : .loading
+        }
         return entry.card.map { .card($0) } ?? .none
     }
 
@@ -234,14 +239,18 @@ final class NowMapViewModel {
         let icao = apt.icao
         cardTask?.cancel()
         cardTask = Task { [weak self, repository] in
-            var card: AirportObservation?
+            let card: AirportObservation?
             do {
                 card = try await repository.nowAirportCard(icao: icao)
             } catch {
                 if Task.isCancelled || (error as? APIError)?.isCancellation == true { return }
+                // Transient: not cached as "no card" (only a 404 is), so it retries.
                 Self.logger.warning("now airport card failed for \(icao): \(error.localizedDescription)")
+                self?.failedCards[icao] = time
+                return
             }
             guard !Task.isCancelled else { return }
+            self?.failedCards[icao] = nil
             self?.cards[icao] = (time, card)
         }
     }

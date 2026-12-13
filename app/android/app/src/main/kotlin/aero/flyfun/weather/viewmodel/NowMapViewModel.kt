@@ -80,6 +80,13 @@ class NowMapViewModel(
     private val _cards = MutableStateFlow<Map<String, NowCardEntry>>(emptyMap())
     val cards: StateFlow<Map<String, NowCardEntry>> = _cards.asStateFlow()
 
+    /**
+     * The METAR time a card fetch last failed for, per ICAO: shown as no card (the raw panel) but
+     * not cached, so a re-tap or refresh retries. Only a 404 is cached as "no card".
+     */
+    private val _failedCards = MutableStateFlow<Map<String, String>>(emptyMap())
+    val failedCards: StateFlow<Map<String, String>> = _failedCards.asStateFlow()
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
@@ -249,10 +256,16 @@ class NowMapViewModel(
     }
 
     /** The selected airport's card: [NowCardState.Loading] until it arrives. */
-    fun selectedCard(cards: Map<String, NowCardEntry> = _cards.value): NowCardState {
+    fun selectedCard(
+        cards: Map<String, NowCardEntry> = _cards.value,
+        failed: Map<String, String> = _failedCards.value,
+    ): NowCardState {
+        // The demo build has no server to ask: the raw panel, no spinner.
+        if (api == null || isMockModeProvider()) return NowCardState.None
         val apt = selectedAirport() ?: return NowCardState.Loading
         val time = apt.observed?.metar?.observationTime ?: return NowCardState.Loading
-        val entry = cards[apt.icao]?.takeIf { it.metarTime == time } ?: return NowCardState.Loading
+        val entry = cards[apt.icao]?.takeIf { it.metarTime == time }
+            ?: return if (failed[apt.icao] == time) NowCardState.None else NowCardState.Loading
         return entry.card?.let { NowCardState.Card(it) } ?: NowCardState.None
     }
 
@@ -271,8 +284,11 @@ class NowMapViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                null
+                // Transient: not cached as "no card" (only a 404 is), so it retries.
+                _failedCards.value = _failedCards.value + (icao to time)
+                return@launch
             }
+            _failedCards.value = _failedCards.value - icao
             _cards.value = _cards.value + (icao to NowCardEntry(time, card))
         }
     }
