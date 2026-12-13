@@ -3,9 +3,14 @@
 Our ECPDS delivery stops at 17.5°W and, west of 2.5°E, at 60°N, which is where
 the parent low of a westerly regime usually sits (P0: 981–994 hPa on the frame
 edge). Source, decision A of #1071: **ECMWF open data**, the same IFS cycle at
-0.25° (CC-BY-4.0), one ``msl`` message per step fetched by byte range from the
-AWS mirror through its ``.index`` file. The index entry's date/time must equal
-the ECPDS run's init; otherwise it is not used.
+0.25° (CC-BY-4.0), one ``msl`` message per step fetched by byte range through
+its ``.index`` file. The index entry's date/time must equal the ECPDS run's
+init; otherwise it is not used.
+
+Mirrors are tried in order, a short retry each: Google Cloud, ECMWF's own
+server, then AWS. AWS alone answered 503 SlowDown to most requests on
+2026-12-12/13 (29 of 40 steps of a run fell back) while the other two answered
+every time; the same paths and byte offsets hold on all three.
 
 When open data is missing, late or from another run, the frame is filled from
 the a1 Europe + Nordic sub-grids we already have (the rest stays nodata) and
@@ -31,12 +36,16 @@ from weatherbrief.hewson.grib_source import read_lattice_vars
 logger = logging.getLogger(__name__)
 
 OPEN_DATA_BASE_ENV = "WB_ATMOS3D_OPEN_DATA_BASE"
-DEFAULT_OPEN_DATA_BASE = "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com"
+DEFAULT_OPEN_DATA_BASES: tuple[str, ...] = (
+    "https://storage.googleapis.com/ecmwf-open-data",
+    "https://data.ecmwf.int/forecasts",
+    "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com",
+)
 SOURCE_OPEN_DATA = "ecmwf-open-data"
 SOURCE_ECPDS = "ecpds-europe+nordic"
-_ATTEMPTS = 5
-_RETRY_S = 3.0  # the bucket answers 503 SlowDown under bursts
-_TIMEOUT_S = 60
+_ATTEMPTS = 2  # per mirror: a throttling mirror is left for the next one
+_RETRY_S = 2.0
+_TIMEOUT_S = 30
 # The Nordic delivery box (35–60 Europe is read on the main lattice).
 _NORDIC_LAT = (60.0, 71.5)
 _NORDIC_LON = (2.5, 40.0)
@@ -50,16 +59,19 @@ class WideMsl:
     source: str
 
 
-def open_data_base() -> str:
-    return os.environ.get(OPEN_DATA_BASE_ENV, DEFAULT_OPEN_DATA_BASE).rstrip("/")
+def open_data_bases() -> list[str]:
+    """Mirrors in the order tried; the env var (comma-separated) replaces them."""
+    env = os.environ.get(OPEN_DATA_BASE_ENV, "").strip()
+    bases = [b for b in env.split(",") if b.strip()] if env else DEFAULT_OPEN_DATA_BASES
+    return [b.strip().rstrip("/") for b in bases]
 
 
-def open_data_stem(init: datetime, step: int) -> str:
+def open_data_stem(init: datetime, step: int, base: str | None = None) -> str:
     """``…/20261212/00z/ifs/0p25/oper/20261212000000-24h-oper-fc`` (no suffix)."""
     stream = "oper" if init.hour in (0, 12) else "scda"
     day = init.strftime("%Y%m%d")
     return (
-        f"{open_data_base()}/{day}/{init.hour:02d}z/ifs/0p25/{stream}/"
+        f"{base or open_data_bases()[0]}/{day}/{init.hour:02d}z/ifs/0p25/{stream}/"
         f"{day}{init.hour:02d}0000-{step}h-{stream}-fc"
     )
 
@@ -100,12 +112,10 @@ def msl_index_entry(index_text: str, init: datetime, step: int) -> dict | None:
     return None
 
 
-def fetch_open_data_msl(
-    init: datetime, step: int, session: requests.Session | None = None,
+def _fetch_from(
+    session: requests.Session, base: str, init: datetime, step: int,
 ) -> np.ndarray | None:
-    """Wide-frame ``msl`` (Pa) from ECMWF open data, or None."""
-    session = session or requests.Session()
-    stem = open_data_stem(init, step)
+    stem = open_data_stem(init, step, base)
     index = _get(session, stem + ".index")
     if index is None:
         return None
@@ -118,6 +128,20 @@ def fetch_open_data_msl(
         return None
     got = read_lattice_vars(blob, ("msl",), None, WIDE_LAT, WIDE_LON)[0].get("msl")
     return None if got is None else got.astype(np.float64)
+
+
+def fetch_open_data_msl(
+    init: datetime, step: int, session: requests.Session | None = None,
+) -> np.ndarray | None:
+    """Wide-frame ``msl`` (Pa) from the first ECMWF open-data mirror that has it, or None."""
+    session = session or requests.Session()
+    for base in open_data_bases():
+        got = _fetch_from(session, base, init, step)
+        if got is not None:
+            return got
+        logger.info("atmos3d open data msl +%d: nothing from %s", step, base)
+    logger.warning("atmos3d open data msl +%d: no mirror answered, ECPDS fallback", step)
+    return None
 
 
 def _box(axis: np.ndarray, lo: float, hi: float) -> np.ndarray:

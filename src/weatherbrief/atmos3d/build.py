@@ -38,12 +38,12 @@ from weatherbrief.atmos3d.clouds import (
     phase_byte,
 )
 from weatherbrief.atmos3d.convection import COLUMN_MIN_TOP_FT, find_towers
-from weatherbrief.atmos3d.encode import FORMAT_VERSION, Quant, encode_step
+from weatherbrief.atmos3d.encode import FORMAT_VERSION, Quant, decode_header, encode_step
 from weatherbrief.atmos3d.fields import read_accumulations, read_step_fields
 from weatherbrief.atmos3d.fronts import DEFAULT_GATE, fronts_payload, step_front_lines
 from weatherbrief.atmos3d.heights import agl_to_msl, model_orography_m
 from weatherbrief.atmos3d.rates import previous_step, rate_mm_h
-from weatherbrief.atmos3d.wide_msl import wide_msl
+from weatherbrief.atmos3d.wide_msl import SOURCE_ECPDS, wide_msl
 
 if TYPE_CHECKING:
     from weatherbrief.atmos3d.icon import IconStepJob
@@ -347,6 +347,29 @@ def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
     return encode_step(header, arrays)
 
 
+def _init_worker_logging(level: int, fmt: str | None) -> None:
+    """Give a pool worker the parent's root logging (spawned workers have none).
+
+    Without it a worker's messages (open-data retries and fallbacks) never
+    reach the node's runner log.
+    """
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=level, format=fmt or logging.BASIC_FORMAT)
+
+
+def _parent_logging() -> tuple[int, str | None]:
+    root = logging.getLogger()
+    fmt = next((h.formatter._fmt for h in root.handlers if h.formatter is not None), None)
+    return root.getEffectiveLevel(), fmt
+
+
+def _wide_source(data: bytes) -> str | None:
+    try:
+        return decode_header(data)[0].get("provenance", {}).get("wide_msl")
+    except Exception:
+        return None
+
+
 def _build_step_safe(job: StepJob) -> tuple[int, bytes | None, str | None]:
     try:
         return job.hour, build_step(job), None
@@ -371,6 +394,8 @@ class BuildResult:
     skipped_reason: str | None = None
     purged: int = 0
     elapsed_s: float = 0.0
+    #: Steps whose wide ``msl`` fell back to the ECPDS Europe + Nordic box.
+    wide_fallback: list[int] = field(default_factory=list)
 
 
 def _load_fronts(
@@ -493,7 +518,9 @@ def _build_run(
     if workers <= 1:
         outcomes = map(_build_step_safe, jobs)
     else:
-        pool = ProcessPoolExecutor(max_workers=workers)
+        pool = ProcessPoolExecutor(
+            max_workers=workers, initializer=_init_worker_logging, initargs=_parent_logging(),
+        )
         outcomes = pool.map(_build_step_safe, jobs)
     steps = []
     try:
@@ -505,6 +532,8 @@ def _build_run(
             result.written += 1
             result.total_bytes += len(data)
             result.max_step_bytes = max(result.max_step_bytes, len(data))
+            if model == frame.MODEL and _wide_source(data) == SOURCE_ECPDS:
+                result.wide_fallback.append(hour)
             steps.append({
                 "hour": hour,
                 "valid": init_to_iso_z(run_init + timedelta(hours=hour)),
@@ -538,10 +567,18 @@ def _build_run(
     result.purged = purge_old_runs(output_dir, retention_hours, now=now, model=model)
     result.elapsed_s = time.monotonic() - t0
     logger.info(
-        "atmos3d: %s %s %d steps, %.1f MB, largest %.0f KB, %d failed, %.1fs",
+        "atmos3d: %s %s %d steps, %.1f MB, largest %.0f KB, %d failed, "
+        "%d wide-msl fallback, %.1fs",
         model, init_to_iso_z(run_init), result.written, result.total_bytes / 1e6,
-        result.max_step_bytes / 1e3, len(result.failed), result.elapsed_s,
+        result.max_step_bytes / 1e3, len(result.failed), len(result.wide_fallback),
+        result.elapsed_s,
     )
+    if result.wide_fallback and use_open_data:
+        logger.warning(
+            "atmos3d: %s %s wide msl from ECPDS (no open data) on %d steps: %s",
+            model, init_to_iso_z(run_init), len(result.wide_fallback),
+            " ".join(f"f{h:03d}" for h in sorted(result.wide_fallback)),
+        )
     return result
 
 

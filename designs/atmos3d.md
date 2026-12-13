@@ -117,11 +117,14 @@ day it was built, so a bump must never orphan them.
   60°N: #911 found 59.5. 59.5 is inside both, and the reader refuses any grid
   that does not hold every lattice point, so a domain change fails loudly.
 - **Wide `msl` from ECMWF open data** (decision A, CC-BY-4.0), fetched by
-  byte range from the AWS mirror (`WB_ATMOS3D_OPEN_DATA_BASE` overrides).
-  Its index entry must name the same date/time/step as the ECPDS run, else it
-  is not used. The bucket answers 503 SlowDown under bursts: 5 attempts with
-  backoff. Fallback: a1 Europe + Nordic, nodata elsewhere, header says
-  `ecpds-europe+nordic`.
+  byte range. Mirrors in order: Google Cloud, `data.ecmwf.int`, AWS, two
+  short attempts each (`WB_ATMOS3D_OPEN_DATA_BASE`, comma-separated, replaces
+  the list). AWS alone answered 503 SlowDown to most requests on 12-12/13:
+  with 5 backed-off AWS attempts a step waited ~30 s and 29/40 steps of the
+  12-13 00Z run fell back. Its index entry must name the same date/time/step
+  as the ECPDS run, else it is not used. Fallback: a1 Europe + Nordic, nodata
+  elsewhere, header says `ecpds-europe+nordic`; the build log and CLI line
+  count those steps (`wide-msl fallback`).
 - **A run is all or nothing.** A failed step means no manifest, so it is never
   served or shipped; the CLI exits 1 (the node withholds its deadman ping).
 - **Fronts missing is not a failure**: without the Hewson NPZ of the same init
@@ -161,6 +164,8 @@ day it was built, so a bump must never orphan them.
 - `hcct` and `cbh` are not in every cell: "no cloud" is a bitmap-missing NaN.
 - Process pool workers re-read GRIB themselves; only fronts are computed in
   the parent (one `SnapshotFieldSource` for all levels and hours).
+  Workers are spawned, so a pool initializer copies the parent's root logging
+  into them; without it their messages never reach the node's runner log.
 - ICON files live in the shared GRIB cache. A file expires 12 h after its
   download, but `purge_old_runs` drops the whole run directory 12 h after its
   **init**, from any process sharing `DATA_DIR` (the node's forecast-eu

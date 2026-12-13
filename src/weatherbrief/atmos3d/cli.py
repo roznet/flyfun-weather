@@ -48,7 +48,8 @@ def _cmd_build(args) -> int:
         return 1
     print(
         f"{r.run_dir}: {r.written} steps, {r.total_bytes / 1e6:.1f} MB, "
-        f"largest {r.max_step_bytes / 1e3:.0f} KB, {r.purged} old runs purged, "
+        f"largest {r.max_step_bytes / 1e3:.0f} KB, {len(r.wide_fallback)} wide-msl fallback, "
+        f"{r.purged} old runs purged, "
         f"{r.elapsed_s:.1f}s"
     )
     if r.failed:

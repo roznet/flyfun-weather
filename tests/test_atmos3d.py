@@ -53,6 +53,7 @@ from weatherbrief.atmos3d.fronts import link_levels  # noqa: E402
 from weatherbrief.atmos3d.heights import agl_to_msl, drop_sentinels  # noqa: E402
 from weatherbrief.atmos3d.inbox import ingest_inbox  # noqa: E402
 from weatherbrief.atmos3d.rates import previous_step, rate_mm_h  # noqa: E402
+from weatherbrief.atmos3d import wide_msl as wide_msl_mod  # noqa: E402
 from weatherbrief.atmos3d.wide_msl import msl_index_entry  # noqa: E402
 from weatherbrief.fetch.grib.decode import (  # noqa: E402
     model_surface_height_m,
@@ -314,6 +315,44 @@ def test_open_data_index_must_be_the_same_run():
     assert msl_index_entry(text, INIT, 27) is None
 
 
+def test_open_data_tries_mirrors_in_order(monkeypatch):
+    monkeypatch.delenv(wide_msl_mod.OPEN_DATA_BASE_ENV, raising=False)
+    tried = []
+    good = np.ones((2, 2))
+
+    def fake(session, base, init, step):
+        tried.append(base)
+        return good if base == wide_msl_mod.DEFAULT_OPEN_DATA_BASES[1] else None
+
+    monkeypatch.setattr(wide_msl_mod, "_fetch_from", fake)
+    assert wide_msl_mod.fetch_open_data_msl(INIT, 6, session=object()) is good
+    assert tried == list(wide_msl_mod.DEFAULT_OPEN_DATA_BASES[:2])   # AWS not reached
+
+    tried.clear()
+    monkeypatch.setattr(wide_msl_mod, "_fetch_from", lambda *a: tried.append(a[1]))
+    assert wide_msl_mod.fetch_open_data_msl(INIT, 6, session=object()) is None
+    assert tried == list(wide_msl_mod.DEFAULT_OPEN_DATA_BASES)
+
+
+def test_open_data_env_replaces_the_mirrors(monkeypatch):
+    monkeypatch.setenv(wide_msl_mod.OPEN_DATA_BASE_ENV, "https://a.example/x/, https://b.example")
+    assert wide_msl_mod.open_data_bases() == ["https://a.example/x", "https://b.example"]
+    assert wide_msl_mod.open_data_stem(INIT, 24).startswith("https://a.example/x/20261212/00z/")
+
+
+def test_open_data_get_gives_up_on_a_throttling_mirror(monkeypatch):
+    monkeypatch.setattr(wide_msl_mod.time, "sleep", lambda s: None)
+    calls = []
+
+    class Throttled:
+        def get(self, url, headers=None, timeout=None):
+            calls.append(url)
+            return type("R", (), {"status_code": 503, "content": b""})()
+
+    assert wide_msl_mod._get(Throttled(), "https://x/y.index") is None
+    assert len(calls) == wide_msl_mod._ATTEMPTS
+
+
 # ---------------------------------------------------------------------------
 # Format
 # ---------------------------------------------------------------------------
@@ -465,6 +504,7 @@ def built(ecmwf_run, tmp_path_factory):
 def test_build_writes_every_step_and_the_manifest(built):
     r, out = built
     assert r.skipped_reason is None and not r.failed and r.written == len(_HOURS)
+    assert sorted(r.wide_fallback) == list(_HOURS)   # open data off: every step on ECPDS
     d = run_dir(INIT, out)
     manifest = json.loads((d / MANIFEST_NAME).read_text())
     assert [s["hour"] for s in manifest["steps"]] == list(_HOURS)
