@@ -1,6 +1,9 @@
 package aero.flyfun.weather
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -39,6 +42,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import aero.flyfun.weather.data.AutoDownloadGate
+import aero.flyfun.weather.data.ReviewPromptStore
 import aero.flyfun.weather.model.BriefingTab
 import aero.flyfun.weather.model.FlightResponse
 import aero.flyfun.weather.model.NavigationTarget
@@ -70,6 +74,9 @@ import aero.flyfun.weather.viewmodel.TripsViewModel
 import aero.flyfun.weather.viewmodel.SetupWizardViewModel
 import aero.flyfun.weather.viewmodel.UiTestLaunch
 import aero.flyfun.weather.viewmodel.ViewModelScopes
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 /**
  * Main activity for FlyFun Weather Android.
@@ -197,6 +204,16 @@ fun FlyFunWeatherRoot(
         }
     }
 
+    // Rating prompt: a moment asked (ReviewPromptStore), so show Play's sheet once the screen
+    // has settled. Never in demo or guest mode.
+    val reviewRequests by (ReviewPromptStore.shared?.requests?.collectAsState() ?: remember { mutableStateOf(0) })
+    LaunchedEffect(reviewRequests) {
+        val store = ReviewPromptStore.shared ?: return@LaunchedEffect
+        if (isMockMode || isGuestBrowsing || !store.takeRequest()) return@LaunchedEffect
+        delay(1_500)
+        permissionContext.findActivity()?.let(ReviewPromptStore::launch)
+    }
+
     // First-run setup (#900): shown over everything until finished or skipped.
     val showSetupWizard by appState.showSetupWizard.collectAsState()
     val setupRepository = appState.setupRepository
@@ -293,6 +310,13 @@ fun FlyFunWeatherRoot(
                 autoDownloadAllowed = { AutoDownloadGate.allowed(appContext) },
             )
         }
+    }
+
+    // Each opened flight counts toward the rating prompt's "used it for 3 flights" (not demo ones).
+    LaunchedEffect(selectedBriefingVm) {
+        val vm = selectedBriefingVm ?: return@LaunchedEffect
+        val flight = vm.flight.filterNotNull().first()
+        if (!isMockMode && !isGuestBrowsing) ReviewPromptStore.shared?.briefingOpened(flight)
     }
 
     LaunchedEffect(selectedBriefingVm, activeFlightId, activePackTimestamp, activeOpenObserved) {
@@ -398,6 +422,10 @@ fun FlyFunWeatherRoot(
     }
 
     fun closeBriefingToFlights() {
+        // Back on the list from a briefing: a moment the rating prompt may ask.
+        if (!isMockMode && !isGuestBrowsing) {
+            ReviewPromptStore.shared?.briefingClosed(selectedBriefingVm?.flight?.value ?: resolvedFlightForBriefing)
+        }
         activeFlightId = null
         activePackTimestamp = null
         activeOpenObserved = false
@@ -729,4 +757,11 @@ private fun BriefingPane(
             onOpenForecastMap = onOpenForecastMap,
         )
     }
+}
+
+/** The Activity behind a Compose context (themes and dialogs wrap it). */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -1,5 +1,6 @@
 package aero.flyfun.weather.ui.flights
 
+import aero.flyfun.weather.data.ReviewPromptStore
 import aero.flyfun.weather.model.DebriefRequest
 import aero.flyfun.weather.model.DebriefResponse
 import aero.flyfun.weather.model.FlightResponse
@@ -73,12 +74,18 @@ fun QuickDebriefSheet(
         }
     }
 
+    // A flight saved as flown: a moment the rating prompt may ask.
+    fun close(didSave: Boolean) {
+        if (didSave && debrief?.decision == "flown") ReviewPromptStore.shared?.debriefedFlown()
+        onClose(didSave)
+    }
+
     // The typed note when it fits, else the stored one (a decision tap never drops a draft).
     fun noteToSend(): String? =
         note.takeIf { it.isNotBlank() && it.length <= DebriefSectionRules.NOTE_MAX_LENGTH } ?: debrief?.note
 
     ModalBottomSheet(
-        onDismissRequest = { onClose(saved) },
+        onDismissRequest = { close(saved) },
         sheetState = sheetState,
         modifier = Modifier.testTag("quickDebriefSheet"),
     ) {
@@ -149,9 +156,9 @@ fun QuickDebriefSheet(
                         val stored = debrief
                         if (decision != null && DebriefSectionRules.hasUnsavedNote(note, stored)) {
                             val reasons = if (decision == DebriefSectionRules.Decision.CANCELLED) stored?.reasons.orEmpty() else emptyList()
-                            send(decision, reasons, note.trim().ifEmpty { null }) { onClose(true) }
+                            send(decision, reasons, note.trim().ifEmpty { null }) { close(true) }
                         } else {
-                            onClose(saved)
+                            close(saved)
                         }
                     },
                     enabled = !busy,

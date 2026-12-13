@@ -1,5 +1,8 @@
 package aero.flyfun.weather.ui.help
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -264,6 +268,15 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.padding(horizontal = 4.dp))
                         Text("Send Feedback")
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { openPlayStoreListing(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Star, contentDescription = null)
+                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                        Text("Rate FlyFun Weather")
+                    }
                 }
             }
 
@@ -369,6 +382,19 @@ fun SettingsScreen(
         FeedbackSheet(
             apiClient = appState.apiClient,
             onDismiss = { showFeedbackSheet = false },
+        )
+    }
+}
+
+/** The app's Play listing, where the pilot can rate it any time (the in-app prompt is capped by Play). */
+private fun openPlayStoreListing(context: Context) {
+    val pkg = context.packageName
+    val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
+    try {
+        context.startActivity(market)
+    } catch (_: ActivityNotFoundException) {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")),
         )
     }
 }

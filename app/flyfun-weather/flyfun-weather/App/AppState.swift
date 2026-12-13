@@ -110,6 +110,8 @@ final class AppState {
     /// Release stream ("What's New") plus its unseen badge count. Seeded from
     /// disk cache at init so the view isn't the one blank screen when offline.
     let whatsNew = WhatsNewStore()
+    /// When to ask for an App Store rating (device-local).
+    let reviewPrompt = ReviewPromptStore()
 
     /// Digests the user has rated (👍/👎) this session, keyed
     /// "flightId|packTimestamp" (per pack version). Session-only, matching the

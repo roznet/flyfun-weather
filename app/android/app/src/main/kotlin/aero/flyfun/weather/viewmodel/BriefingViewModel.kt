@@ -9,6 +9,7 @@ import aero.flyfun.weather.data.ApiError
 import aero.flyfun.weather.data.BriefingRepository
 import aero.flyfun.weather.data.CachingBriefingRepository
 import aero.flyfun.weather.data.OnlineBriefingRepository
+import aero.flyfun.weather.data.ReviewPromptStore
 import aero.flyfun.weather.model.*
 import aero.flyfun.weather.model.rules.CompareSelection
 import aero.flyfun.weather.model.rules.DebriefSectionRules
@@ -869,9 +870,11 @@ class BriefingViewModel(
         val packTs = _selectedPack.value?.fetchTimestamp ?: return
         scope.launch {
             try {
-                apiClient?.submitFeedback(
+                val client = apiClient ?: return@launch
+                client.submitFeedback(
                     FeedbackRequest.digestRating(flightId, packTs, thumbsUp, comment.orEmpty())
                 )
+                noteThumbForReviewPrompt(thumbsUp)
             } catch (e: Throwable) {
                 _errorMessage.value = e.message ?: "Failed to submit feedback"
             }
@@ -887,11 +890,19 @@ class BriefingViewModel(
         val request = FeedbackRequest.highlightRating(flightId, packTs, highlight, thumbsUp) ?: return
         scope.launch {
             try {
-                apiClient?.submitFeedback(request)
+                val client = apiClient ?: return@launch
+                client.submitFeedback(request)
+                noteThumbForReviewPrompt(thumbsUp)
             } catch (e: Throwable) {
                 _errorMessage.value = e.message ?: "Failed to submit feedback"
             }
         }
+    }
+
+    /** The rating prompt asks after a thumbs-up, never soon after a thumbs-down. */
+    private fun noteThumbForReviewPrompt(thumbsUp: Boolean) {
+        val store = ReviewPromptStore.shared ?: return
+        if (thumbsUp) store.thumbUp(_flight.value) else store.thumbDown()
     }
 
     // ========================================================================

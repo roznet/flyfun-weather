@@ -240,6 +240,8 @@ private struct DigestFeedbackCommentSheet: View {
                 ))
             }
             onRated()
+            // The rating prompt asks after a thumbs-up, never soon after a thumbs-down.
+            if isPositive { appState.reviewPrompt.thumbUp() } else { appState.reviewPrompt.thumbDown() }
             dismiss()
         } catch {
             state = .failed(error.localizedDescription)

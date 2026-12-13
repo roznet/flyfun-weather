@@ -14,6 +14,7 @@ struct QuickDebriefSheet: View {
     /// Runs on dismiss, with whether anything was saved.
     let onClose: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
 
     init(flight: FlightResponse, taxonomy: DebriefTaxonomy, repository: any BriefingRepository,
          onOpenBriefing: @escaping () -> Void, onClose: @escaping (Bool) -> Void) {
@@ -88,7 +89,13 @@ struct QuickDebriefSheet: View {
         .presentationDetents([.medium, .large])
         // Swiping away would drop an unsaved note: Done saves it.
         .interactiveDismissDisabled(viewModel.hasUnsavedNote)
-        .onDisappear { onClose(viewModel.didSave) }
+        .onDisappear {
+            // A flight saved as flown: a moment the rating prompt may ask.
+            if viewModel.didSave, viewModel.debrief?.decision == "flown" {
+                appState.reviewPrompt.debriefedFlown()
+            }
+            onClose(viewModel.didSave)
+        }
         .accessibilityIdentifier("quickDebriefSheet")
     }
 

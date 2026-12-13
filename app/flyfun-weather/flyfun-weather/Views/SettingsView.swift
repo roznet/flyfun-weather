@@ -61,6 +61,9 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Link(destination: .appStoreWriteReview) {
+                        Label("Rate FlyFun Weather", systemImage: "star")
+                    }
                     Link(destination: URL(string: "https://weather.flyfun.aero/privacy")!) {
                         Label("Privacy Policy", systemImage: "hand.raised")
                     }
