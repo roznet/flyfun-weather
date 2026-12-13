@@ -100,6 +100,8 @@ enum NwpFallback {
         if data.observed?.reflectivity == nil && data.observed?.lightning == nil {
             unavailable.insert("observed-surface")
         }
+        // Radar heights (#1093): only on the live layer, and only with volumes.
+        if data.observed?.radarProfile == nil { unavailable.insert("observed-radar") }
 
         return unavailable
     }

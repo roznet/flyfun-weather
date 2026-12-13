@@ -970,6 +970,7 @@ private fun FamilyDetailRow(
                     ) {
                         val observedLayers = listOf(
                             Triple("current-conditions", "current-conditions", "METAR / SIGMET (D-0)"),
+                            Triple("observed-radar", "observed-radar", "Radar heights"),
                             Triple("day-night", "night-shading", "Day / Night Shading"),
                         )
                         observedLayers.forEach { (shortId, altId, label) ->
@@ -1455,6 +1456,7 @@ private fun familyMethodBadge(
     LayerFamily.OBSERVED -> {
         val obsPairs = listOf(
             "Airports" to listOf("current-conditions"),
+            "Radar" to listOf("observed-radar"),
             "Night" to listOf("day-night", "night-shading"),
         )
         val active = obsPairs.mapNotNull { (label, keys) ->

@@ -113,7 +113,8 @@ enum ObservedResolver {
             rainRate: source(observed.rainRate, "Radar rain rate"),
             cloudTops: source(observed.cloudTops, "Satellite cloud tops"),
             lightning: source(observed.lightning, "Lightning"),
-            summaryLines: observed.summaryLines ?? []
+            summaryLines: observed.summaryLines ?? [],
+            radarProfile: VizRadarProfile.decode(observed.radarProfile)
         )
     }
 

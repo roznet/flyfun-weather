@@ -81,6 +81,7 @@ object CrossSectionPresets {
         CrossSectionLayerDef("el", "EL (Equilibrium Level)", "stability", false, "Convective Equilibrium Level (anvil top)."),
         // 8. Observed / Overlays
         CrossSectionLayerDef("current-conditions", "Current Conditions (METAR/TAF/SIGMET)", "conditions", false, "Airport flight category dots and active SIGMET boxes."),
+        CrossSectionLayerDef("observed-radar", "Radar heights", "conditions", false, "Observed rain and storm heights from the radars' volume scans (live window only). Grey: no radar sees there."),
         CrossSectionLayerDef("fronts", "Air-mass boundary", "stability", false, "Model air-mass boundary (thermal front) markers."),
     )
 
@@ -207,7 +208,7 @@ object CrossSectionPresets {
     // The air-mass boundary (`fronts`) is a model diagnostic, not an observation,
     // so it sits under Stability, matching the web bar.
     val STABILITY_LAYER_IDS: Set<String> = setOf("lcl", "lfc", "el", "inversions", "fronts")
-    val OBSERVED_LAYER_IDS: Set<String> = setOf("current-conditions", "day-night")
+    val OBSERVED_LAYER_IDS: Set<String> = setOf("current-conditions", "observed-radar", "day-night")
 
     fun familyLayerIds(family: LayerFamily): Set<String> = when (family) {
         LayerFamily.CLOUDS -> MUTUALLY_EXCLUSIVE_GROUPS["clouds"].orEmpty()

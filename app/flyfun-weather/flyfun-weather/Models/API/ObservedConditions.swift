@@ -257,6 +257,48 @@ nonisolated struct ObservedSourceStatus: Codable, Sendable, Identifiable {
     var id: String { source }
 }
 
+/// One radar whose sweeps fed the volume profile (#1093).
+nonisolated struct ObservedRadarSite: Codable, Sendable {
+    let id: String
+    let name: String?
+    let lat: Double
+    let lon: Double
+    let heightM: Double?
+    let newestScanTime: String?
+    let oldestScanTime: String?
+    let sweeps: Int?
+    let maxElevationDeg: Double?
+}
+
+/// Observed reflectivity by altitude along the route, from the single-site
+/// radar volumes (#1093). A distance × altitude grid built on the server;
+/// each column is run-length encoded bottom up as `[code, count]` pairs,
+/// `code` a whole dBZ, `radarClear` (-127, looked and found nothing) or
+/// `radarNotSeen` (-128, no beam there: never clear air). The app decodes
+/// and draws only.
+nonisolated struct ObservedRadarProfile: Codable, Sendable {
+    static let radarNotSeen = -128
+    static let radarClear = -127
+
+    let validTime: String
+    let oldestScanTime: String?
+    let ageMinutes: Double
+    let altStepFt: Int
+    let altTopFt: Int
+    let distancesNm: [Double]
+    let columns: [[[Int]]]
+    let echoTopDbz: Double?
+    let coreDbz: Double?
+    let echoTopFt: [Int?]
+    let echoTopCapped: [Bool]
+    let coreTopFt: [Int?]
+    let coreTopCapped: [Bool]
+    let columnAgeMinutes: [Double?]
+    let seenFraction: Double?
+    let radars: [ObservedRadarSite]?
+    let attribution: ObservedAttribution?
+}
+
 /// Observed conditions along the route corridor (D-0).
 nonisolated struct ObservedConditions: Codable, Sendable {
     /// When the payload was ASSEMBLED. Deliberately not an observation time —
@@ -277,6 +319,9 @@ nonisolated struct ObservedConditions: Codable, Sendable {
     let summaryEntries: [ObservedSummaryEntry]?
     let summaryLines: [String]?
     let sources: [ObservedSourceStatus]?
+    /// Radar heights from the volume scans (#1093): live layer only.
+    let radarProfile: ObservedRadarProfile?
+    let radarProfileReason: String?
 
     var hasAnyField: Bool {
         reflectivity != nil || rainRate != nil || cloudTops != nil || lightning != nil

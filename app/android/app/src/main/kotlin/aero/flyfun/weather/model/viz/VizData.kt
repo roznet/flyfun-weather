@@ -205,6 +205,8 @@ data class VizRouteData(
     val advisoryHighlights: AdvisoryHighlights? = null,
     /** The climb / cruise / descent line to draw, or null for the flat cruise line. */
     val flightPath: List<VizFlightPathPoint>? = null,
+    /** Radar heights from the volume scans (#1093); null off the live layer. */
+    val radarProfile: aero.flyfun.weather.model.rules.VizRadarProfile? = null,
 )
 
 object VizDataExtractor {
@@ -381,6 +383,7 @@ object VizDataExtractor {
             currentConditions = currentConditions,
             advisoryHighlights = advisoryHighlights,
             flightPath = FlightPathDisplay.pathToDraw(routeAnalyses, cruiseAltitudeFt),
+            radarProfile = aero.flyfun.weather.model.rules.RadarProfileRules.decode(observedConditions?.radarProfile),
         )
     }
 

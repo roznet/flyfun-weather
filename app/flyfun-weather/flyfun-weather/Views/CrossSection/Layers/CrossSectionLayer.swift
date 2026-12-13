@@ -92,6 +92,9 @@ enum CrossSectionLayer {
         SfipBandsLayer(),
         CATBandsLayer(),
         InversionBandsLayer(),
+        // Observed radar heights (#1093) over the model bands, under the
+        // terrain fill so cells below the surface are masked (web order).
+        ObservedRadarLayer(),
         TerrainLayer(),
         // Current conditions sits above terrain (columns rest on the surface) but
         // below the temperature/stability/reference lines so those stay readable.
@@ -132,7 +135,7 @@ enum CrossSectionLayer {
     static func layers(in group: LayerGroup) -> [any CrossSectionLayerProtocol] {
         let inGroup = allLayers.filter { $0.group == group }
         guard group == .conditions else { return inGroup }
-        let order = ["current-conditions", "observed-surface", "observed-tops"]
+        let order = ["current-conditions", "observed-surface", "observed-radar", "observed-tops"]
         let rank = { (id: String) in order.firstIndex(of: id) ?? order.count }
         return inGroup.sorted { rank($0.id) < rank($1.id) }
     }
@@ -168,6 +171,7 @@ enum CrossSectionLayer {
         "thermo-convective-bg": "convective_risk",
         "observed-tops": "observed_tops",
         "observed-surface": "observed_surface",
+        "observed-radar": "observed_radar",
         "current-conditions": "current_conditions",
     ]
 
@@ -194,6 +198,7 @@ enum CrossSectionLayer {
         "reference-lines": "Cruise / Flight ceiling",
         "observed-tops": "Cloud tops",
         "observed-surface": "Rain & lightning",
+        "observed-radar": "Radar heights",
         "current-conditions": "Airport",
         "fronts-markers": "Air-mass boundary",
         "terrain": "Terrain",
@@ -210,6 +215,7 @@ enum CrossSectionLayer {
         "cat-bands": "Ri",
         "fronts-markers": "boundary",
         "observed-surface": "radar",
+        "observed-radar": "heights",
         "observed-tops": "tops",
         "current-conditions": "airports",
     ]

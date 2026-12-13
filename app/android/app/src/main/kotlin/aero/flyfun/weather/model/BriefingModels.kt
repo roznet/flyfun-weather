@@ -1043,7 +1043,42 @@ data class ObservedConditions(
     val attribution: List<ObservedAttribution>? = null,
     @SerialName("has_any_field")
     val hasAnyField: Boolean? = null,
+    /** Radar heights from the volume scans (#1093): live layer only. */
+    @SerialName("radar_profile")
+    val radarProfile: ObservedRadarProfile? = null,
+    @SerialName("radar_profile_reason")
+    val radarProfileReason: String? = null,
 )
+
+/**
+ * Observed reflectivity by altitude along the route, from the single-site
+ * radar volumes (#1093). A distance x altitude grid built on the server; each
+ * column is run-length encoded bottom up as `[code, count]` pairs, `code` a
+ * whole dBZ, [RADAR_CLEAR] (looked and found nothing) or [RADAR_NOT_SEEN] (no
+ * beam there: never clear air). The app decodes and draws only.
+ */
+@Serializable
+data class ObservedRadarProfile(
+    @SerialName("valid_time") val validTime: String = "",
+    @SerialName("oldest_scan_time") val oldestScanTime: String? = null,
+    @SerialName("age_minutes") val ageMinutes: Double = 0.0,
+    @SerialName("alt_step_ft") val altStepFt: Int = 500,
+    @SerialName("alt_top_ft") val altTopFt: Int = 40000,
+    @SerialName("distances_nm") val distancesNm: List<Double> = emptyList(),
+    val columns: List<List<List<Int>>> = emptyList(),
+    @SerialName("echo_top_ft") val echoTopFt: List<Int?> = emptyList(),
+    @SerialName("echo_top_capped") val echoTopCapped: List<Boolean> = emptyList(),
+    @SerialName("core_top_ft") val coreTopFt: List<Int?> = emptyList(),
+    @SerialName("core_top_capped") val coreTopCapped: List<Boolean> = emptyList(),
+    @SerialName("column_age_minutes") val columnAgeMinutes: List<Double?> = emptyList(),
+    @SerialName("seen_fraction") val seenFraction: Double? = null,
+    val attribution: ObservedAttribution? = null,
+) {
+    companion object {
+        const val RADAR_NOT_SEEN = -128
+        const val RADAR_CLEAR = -127
+    }
+}
 
 /** One frame of `GET /api/observed/frames/{source}` (`observed.py::_frame_entry`). */
 @Serializable
