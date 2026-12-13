@@ -631,7 +631,11 @@ struct FlightListView: View {
             // refresh — the current list stays on screen (see loadFlights).
             Task { await viewModel?.loadFlights() }
         }
-        .onChange(of: selection) { _, newValue in
+        .onChange(of: selection) { oldValue, newValue in
+            // Back on the list from a briefing: a moment the rating prompt may ask.
+            if newValue == nil, case .flight(let flight) = oldValue {
+                appState.reviewPrompt.briefingClosed(flight: flight)
+            }
             // A row showing the "Debrief" nudge opens its briefing on the
             // Observed tab's Debrief section (#1024), like the debrief push.
             if case .flight(let flight) = newValue, flight.needsDebrief {

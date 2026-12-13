@@ -207,6 +207,8 @@ struct BriefingContainerView: View {
                 networkMonitor: appState.networkMonitor
             )
             viewModel = vm
+            // Counts toward the rating prompt's "used it for 3 flights".
+            appState.reviewPrompt.briefingOpened(flight: flight) { [self] in isInFlightWindow }
             // App GPS positions (#761): every fix this screen gets during the
             // live window, through the app's one queue. Only the owner may post.
             if flight.isEditable, let positions = appState.livePositions {

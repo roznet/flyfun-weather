@@ -49,6 +49,7 @@ struct WeatherBriefApp: App {
             }
             // Maintenance / outage strip from the server's status page.
             .serviceStatusBanner()
+            .reviewPromptPresenter(appState.reviewPrompt)
             .environment(appState)
             .onOpenURL { url in
                 // Universal Links (Smart App Banner "Open", tapped briefing links)
