@@ -1485,10 +1485,14 @@ function setSynopticMode(mode: SynopticMode): void {
     if (flight) {
       synModeReturning = true;
       setActive('syn-mode-picker', '2d', 'mode'); // feedback while it flies
-      void flight.then((v) => {
+      const land = (v: GeoView | null): void => {
         synModeReturning = false;
-        if (synMode === '3d') switchSynopticMode('2d', relief, v);
-      });
+        if (synMode !== '3d') return;
+        // The basemap or model may have changed during the flight.
+        const still = synBasemap === 'relief' && synopticMap?.basemapMode === 'relief';
+        switchSynopticMode('2d', still, still ? v : null);
+      };
+      flight.then(land, () => land(null));
       return;
     }
   }

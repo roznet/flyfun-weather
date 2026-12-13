@@ -423,6 +423,7 @@ export class Atmos3DScene {
    *  other than from above (it left the scene flat with the layers out). */
   restoreAfterReturn(): void {
     if (this.returnDone) return; // a return flight runs to its end (the switch waits on it)
+    this.frontKeep = null;
     this.reliefGoal = 1;
     this.kick();
   }
@@ -699,6 +700,8 @@ export class Atmos3DScene {
 
   dispose(): void {
     window.clearTimeout(this.tiltTimer);
+    // A return flight still running: let the switch it holds go ahead.
+    this.returnDone?.();
     window.clearTimeout(this.returnTimer);
     this.stop();
     this.ro.disconnect();
