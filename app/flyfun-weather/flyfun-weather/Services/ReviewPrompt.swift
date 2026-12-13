@@ -76,6 +76,10 @@ nonisolated enum ReviewPromptRules {
 final class ReviewPromptStore {
     /// Bumped when a moment decides to ask; the presenter watches it.
     private(set) var requestToken = 0
+    /// A request waits for the presenter. The ask is recorded only when the
+    /// presenter takes it (`takeRequest`), so a request that is never shown
+    /// (UI tests, the view gone) does not use up this version's ask.
+    @ObservationIgnored private var requestPending = false
     private(set) var state: ReviewPromptState
     /// The briefing on screen, and whether it is in its flight window right
     /// now (read at the moment of asking): a thumb there in flight never asks.
@@ -132,13 +136,23 @@ final class ReviewPromptStore {
 
     private func momentReached(inFlight: Bool) {
         let at = now()
-        guard ReviewPromptRules.shouldAsk(state, now: at, appVersion: appVersion, inFlight: inFlight) else { return }
+        guard !requestPending,
+              ReviewPromptRules.shouldAsk(state, now: at, appVersion: appVersion, inFlight: inFlight) else { return }
+        requestPending = true
+        requestToken &+= 1
+    }
+
+    /// The presenter is about to show the sheet: true once per request, and
+    /// records the ask then.
+    func takeRequest() -> Bool {
+        guard requestPending else { return false }
+        requestPending = false
         var next = state
-        next.lastPromptAt = at
+        next.lastPromptAt = now()
         next.lastPromptVersion = appVersion
         update(next)
-        requestToken &+= 1
         Self.logger.info("Requesting an App Store rating")
+        return true
     }
 
     private func update(_ next: ReviewPromptState) {
@@ -166,7 +180,7 @@ private struct ReviewPromptPresenter: ViewModifier {
             Task {
                 // Let the sheet or navigation that triggered it settle first.
                 try? await Task.sleep(for: .seconds(1.5))
-                requestReview()
+                if store.takeRequest() { requestReview() }
             }
         }
     }

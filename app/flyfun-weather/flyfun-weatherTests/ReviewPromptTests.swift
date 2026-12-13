@@ -117,6 +117,13 @@ struct ReviewPromptStoreTests {
         store.briefingOpened(flight: Self.flight("c")) { false }
         store.briefingClosed(flight: Self.flight("c"))
         #expect(store.requestToken == 1)
+        // A second moment before the presenter runs does not ask twice.
+        store.thumbUp()
+        #expect(store.requestToken == 1)
+        // The ask is recorded only when the presenter takes it.
+        #expect(store.state.lastPromptVersion == nil)
+        #expect(store.takeRequest())
+        #expect(!store.takeRequest())
         // Same version: a later thumbs-up does not ask again.
         store.thumbUp()
         #expect(store.requestToken == 1)
