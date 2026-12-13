@@ -5,6 +5,7 @@ package aero.flyfun.weather.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import aero.flyfun.weather.data.MapsApi
+import aero.flyfun.weather.model.atmos3d.Atmos3DLink
 import aero.flyfun.weather.model.ForecastDayEntry
 import aero.flyfun.weather.model.ForecastLinkedDate
 import aero.flyfun.weather.model.ForecastMapAirport
@@ -105,6 +106,12 @@ class ForecastMapViewModel(
 
     private val _selectedIcao = MutableStateFlow<String?>(null)
     val selectedIcao: StateFlow<String?> = _selectedIcao.asStateFlow()
+
+    /** A Synoptic 3D link waiting for the map screen to open the 3D view (#1088); the screen clears it. */
+    private val _pending3D = MutableStateFlow<Atmos3DLink?>(null)
+    val pending3D: StateFlow<Atmos3DLink?> = _pending3D.asStateFlow()
+
+    fun consumePending3D() { _pending3D.value = null }
 
     /** The selected slot's payload (null until the first load). */
     private val _payload = MutableStateFlow<ForecastMapResponse?>(null)
@@ -307,6 +314,7 @@ class ForecastMapViewModel(
     // -------------------------------------------------------------------------
 
     fun applyDeepLinkTarget(target: NavigationTarget.ForecastMap) {
+        target.synoptic3d?.let { _pending3D.value = it }
         target.metric?.let { _metric.value = it }
         target.model?.let { _mode.value = ForecastModelMode.fromToken(it) }
         target.hourUtc?.let {

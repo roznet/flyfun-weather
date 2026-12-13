@@ -6,6 +6,7 @@ import aero.flyfun.weather.model.ForecastMapResponse
 import aero.flyfun.weather.model.FrequentAirportsResponse
 import aero.flyfun.weather.model.HistoricalMapResponse
 import aero.flyfun.weather.model.HistoricalRangeResponse
+import aero.flyfun.weather.model.atmos3d.Atmos3DManifest
 
 /**
  * The calls the forecast and historical maps make. [ApiClient] implements it; JVM tests feed the
@@ -30,4 +31,18 @@ interface MapsApi {
      * card row with no flight. Null when the server has no current METAR for it (404).
      */
     suspend fun getNowAirportCard(icao: String): AirportObservation? = null
+
+    // 3D Synoptic view (#1088): the server's snapshot, online only.
+
+    /** Complete 3D runs of a model (`ecmwf` / `icon`), each with its steps. */
+    suspend fun getAtmos3dManifest(model: String): Atmos3DManifest =
+        throw UnsupportedOperationException("3D Synoptic is online only")
+
+    /** One step's `.a3d` bytes. */
+    suspend fun getAtmos3dStep(model: String, init: String, hour: Int): ByteArray =
+        throw UnsupportedOperationException("3D Synoptic is online only")
+
+    /** The coastline, border and land-mask basemap the web scene draws (`/geo/atmos3d-basemap.json`). */
+    suspend fun getAtmos3dBasemap(): String =
+        throw UnsupportedOperationException("3D Synoptic is online only")
 }

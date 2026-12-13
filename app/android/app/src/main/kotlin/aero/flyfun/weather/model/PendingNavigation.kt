@@ -44,6 +44,8 @@ sealed interface NavigationTarget {
         val grametInitKey: String? = null,
         /** The sender's map position (`fc.view`, or the linked web tab's own `*.view`). */
         val view: MapViewport? = null,
+        /** A Synoptic link in 3D mode (`syn.mode=3d`, #1088): the forecast map opens the 3D view. */
+        val synoptic3d: aero.flyfun.weather.model.atmos3d.Atmos3DLink? = null,
     ) : NavigationTarget
 
     /** The historical map's `hist.*` share state (iOS `HistoricalMapDeepLink`). */

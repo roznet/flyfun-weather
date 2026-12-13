@@ -1,5 +1,6 @@
 package aero.flyfun.weather.model
 
+import aero.flyfun.weather.model.atmos3d.Atmos3DLink
 import aero.flyfun.weather.model.rules.NowMapRules
 import java.net.URI
 import java.net.URLDecoder
@@ -104,6 +105,7 @@ object UniversalLinkRouter {
                         airport = value("fc.apt"),
                         grametInitKey = value("fc.gramet_init"),
                         view = tabViewKey?.let { MapViewport.parse(value(it)) } ?: MapViewport.parse(value("fc.view")),
+                        synoptic3d = if (tab == "synoptic") Atmos3DLink.fromQuery(::value) else null,
                     )
                 }
             }
