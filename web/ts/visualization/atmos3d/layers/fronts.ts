@@ -1,7 +1,10 @@
 /** Hewson fronts at 925 / 850 / 700 hPa, placed at each level's height, joined
  *  into a translucent band where the server linked two levels, with symbols on
  *  the 925 hPa line where the matched upper line gives the cold side. Every
- *  rule is the server's (atmos3d/fronts.py); this file only draws. */
+ *  rule is the server's (atmos3d/fronts.py); this file only draws *
+ *  Each child carries `userData.frontLevel` (hPa) when it belongs to one
+ *  level's line; bands between levels carry none. The 2D → 3D handover keeps
+ *  the 2D map's level and stages the rest in (#1080). */
 
 import * as THREE from 'three';
 import type { FrontLine } from '../decode';
@@ -39,16 +42,17 @@ export function buildFronts(ctx: BuildCtx): THREE.Group {
       const r = lowest ? 0.32 : 0.22;
       // Outline: a wider tube showing only its inside faces, so it peeks out
       // around the coloured tube as a rim (the "inverted hull").
-      g.add(ordered(new THREE.Mesh(
+      const tag = <T extends THREE.Object3D>(o: T): T => { o.userData.frontLevel = L; return o; };
+      g.add(tag(ordered(new THREE.Mesh(
         new THREE.TubeGeometry(curve, segs, r + (lowest ? 0.14 : 0.1), 6, false),
         new THREE.MeshBasicMaterial({ color: FRONT_HALO, side: THREE.BackSide, transparent: true, opacity: lowest ? 0.9 : 0.7 }),
-      ), ORDER_HALO));
-      g.add(ordered(new THREE.Mesh(
+      ), ORDER_HALO)));
+      g.add(tag(ordered(new THREE.Mesh(
         new THREE.TubeGeometry(curve, segs, r, 5, false),
         new THREE.MeshBasicMaterial({
           color: KIND_COLOUR[line.kind] ?? OTHER_FRONT, transparent: true, opacity: lowest ? 1 : 0.85,
         }),
-      ), ORDER_LINE));
+      ), ORDER_LINE)));
     });
   }
   // Bands between linked levels.
@@ -83,7 +87,10 @@ export function buildFronts(ctx: BuildCtx): THREE.Group {
       }
     });
   }
-  g.add(buildSymbols(ctx, levels[0], pts[levels[0]] ?? []));
+  // Symbols lie on the lowest level's lines.
+  const symbols = buildSymbols(ctx, levels[0], pts[levels[0]] ?? []);
+  symbols.userData.frontLevel = levels[0];
+  g.add(symbols);
   return g;
 }
 

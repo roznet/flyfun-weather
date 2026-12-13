@@ -10,7 +10,7 @@ import type { AirportDot } from './airports';
 import type { Scene3DSettings } from './state';
 import {
   FOV_DEG, OVERVIEW, R_MAX, R_MIN, bilinear, latOf, lonOf, longestFrontNear, lowestLow, orbitPosition, overheadOrbit, px, pz,
-  unitsPerMetre, viewWidthKm, type Orbit, type StepData,
+  revealFraction, unitsPerMetre, viewWidthKm, type Orbit, type StepData,
 } from './step-data';
 import { BG, disposeTree, makeTextures, type BuildCtx, type Textures } from './layers/common';
 import { buildCentres, buildIsobars, buildPaper, type Basemap } from './layers/paper';
@@ -246,16 +246,57 @@ export class Atmos3DScene {
   }
 
   private applyVisibility(): void {
+    this.applyLayerVisibility();
+    this.kick();
+  }
+
+  /** Layer visibility and handover fades, without asking for a frame (the
+   *  render loop calls it while the heights ease in). */
+  private applyLayerVisibility(): void {
     const L = this.settings.layers;
     const vis: Record<string, boolean> = {
       base: true, isobars: L.isobars, centres: L.centres, fronts: L.fronts,
       clouds: L.clouds && !L.cells, convection: L.convection, freezing: L.freezing, m10: L.m10,
       precip: L.precip, airports: L.airports,
     };
-    for (const [k, o] of Object.entries(this.groups)) if (o) o.visible = vis[k] ?? true;
-    if (this.cells) this.cells.visible = L.cells && L.clouds;
-    this.wind.mesh.visible = this.settings.wind > 0 && this.wind.active;
-    this.kick();
+    // On the handover, a staged layer is drawn only once it starts fading in.
+    const shown = (k: string): boolean => revealFraction(k, this.relief) > 0;
+    for (const [k, o] of Object.entries(this.groups)) if (o) o.visible = (vis[k] ?? true) && shown(k);
+    if (this.cells) this.cells.visible = L.cells && L.clouds && shown('cells');
+    this.wind.mesh.visible = this.settings.wind > 0 && this.wind.active && shown('wind');
+    this.applyFades();
+  }
+
+  /** Whether some material still carries a handover fade. */
+  private faded = false;
+  /** The 2D map's front level on the handover (null: fronts off in 2D). */
+  private frontKeep: number | null = null;
+
+  /** Scale each staged layer's opacity by its reveal fraction (#1080). At the
+   *  end of the reveal every material gets its own opacity back. */
+  private applyFades(): void {
+    if (this.relief >= 1 && !this.faded) return;
+    const layers: [string, THREE.Object3D | null | undefined][] = [
+      ...Object.entries(this.groups), ['cells', this.cells], ['wind', this.wind.mesh],
+    ];
+    for (const [k, o] of layers) {
+      if (!o) continue;
+      if (k === 'fronts') this.fadeFronts(o);
+      else fadeTree(o, revealFraction(k, this.relief));
+    }
+    this.faded = this.relief < 1;
+  }
+
+  /** The 2D map's front level stays as it was on the 2D map; the other
+   *  levels, the bands between them and (unless their level is kept) the
+   *  symbols come in with the heights. */
+  private fadeFronts(g: THREE.Object3D): void {
+    const other = revealFraction('frontsOther', this.relief);
+    for (const c of g.children) {
+      const k = this.frontKeep !== null && c.userData.frontLevel === this.frontKeep ? 1 : other;
+      c.visible = k > 0;
+      fadeTree(c, k);
+    }
   }
 
   // --- camera ----------------------------------------------------------------
@@ -284,11 +325,13 @@ export class Atmos3DScene {
   }
 
   /** Open straight above (lat, lon) showing `widthKm` across, flat (heights
-   *  at 0), as the 2D relief map showed it; once a step is drawn, tilt to the
-   *  usual oblique angle while heights ease in (#1080). With reduced motion,
+   *  at 0), as the 2D relief map showed it, with only the ground and the 2D
+   *  map's fronts (`frontLevel`, null when off); once a step is drawn, tilt to
+   *  the usual oblique angle while heights and the other layers ease in (#1080). With reduced motion,
    *  go straight to the end state. */
-  startFromAbove(lat: number, lon: number, widthKm: number): void {
+  startFromAbove(lat: number, lon: number, widthKm: number, frontLevel: number | null = null): void {
     this.resize();
+    this.frontKeep = frontLevel;
     const top = overheadOrbit(lat, lon, widthKm, this.cam.aspect || 1);
     window.clearTimeout(this.tiltTimer);
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -347,6 +390,8 @@ export class Atmos3DScene {
     const far = Math.max(1, this.orb.r * 2.6 * (1 - this.relief));
     fog.near = Math.max(FOG_NEAR, far / 2);
     fog.far = Math.max(FOG_FAR, far);
+    // Staged layers follow the heights in (visibility and fades).
+    if (this.root) this.applyLayerVisibility();
   }
 
   private place(): void {
@@ -609,4 +654,27 @@ function centroid(ptrs: Map<number, [number, number]>): [number, number] {
   let x = 0; let y = 0;
   for (const [a, b] of ptrs.values()) { x += a; y += b; }
   return [x / ptrs.size, y / ptrs.size];
+}
+
+/** Multiply every material's own opacity under `root` by `k` (0 … 1), keeping
+ *  the original in `userData` so `k = 1` restores it exactly. Additive glows
+ *  (lightning) animate their own opacity each frame and are left alone. */
+function fadeTree(root: THREE.Object3D, k: number): void {
+  root.traverse((o) => {
+    const mat = (o as THREE.Object3D & { material?: THREE.Material | THREE.Material[] }).material;
+    if (!mat) return;
+    for (const m of Array.isArray(mat) ? mat : [mat]) {
+      if (m.blending === THREE.AdditiveBlending) continue;
+      const u = m.userData as { fadeOpacity?: number; fadeTransparent?: boolean };
+      if (u.fadeOpacity === undefined) {
+        if (k >= 1) continue; // never faded: nothing to restore
+        u.fadeOpacity = m.opacity;
+        u.fadeTransparent = m.transparent;
+      }
+      const transparent = k < 1 ? true : u.fadeTransparent!;
+      if (m.transparent !== transparent) { m.transparent = transparent; m.needsUpdate = true; }
+      m.opacity = u.fadeOpacity * k;
+      if (k >= 1) { delete u.fadeOpacity; delete u.fadeTransparent; }
+    }
+  });
 }

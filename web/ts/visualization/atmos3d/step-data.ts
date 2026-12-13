@@ -210,6 +210,34 @@ export function overheadOrbit(lat: number, lon: number, widthKm: number, aspect:
   return { tx: px(lon), ty: 0, tz: pz(lat), r: Math.min(R_MAX, Math.max(R_MIN, r)), th: 0, ph: TOP_PH };
 }
 
+/** On the 2D → 3D handover the scene opens with what the 2D map shows (the
+ *  ground and the fronts) and the other layers fade in, staged, as the heights
+ *  rise: each fades over its [from, to] span of the relief (0 flat … 1). */
+export const REVEAL: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
+  // Front lines at the other levels and the bands between levels (the 2D
+  // map's level is there from the start).
+  frontsOther: [0.1, 0.45],
+  isobars: [0.05, 0.35],
+  centres: [0.05, 0.35],
+  clouds: [0.2, 0.6],
+  cells: [0.2, 0.6],
+  convection: [0.25, 0.65],
+  precip: [0.25, 0.65],
+  freezing: [0.4, 0.8],
+  m10: [0.4, 0.8],
+  airports: [0.45, 0.85],
+  wind: [0.45, 0.85],
+});
+
+/** Opacity factor (0 … 1) of a layer at a relief fraction; 1 for layers that
+ *  are never staged (the ground, the fronts). */
+export function revealFraction(layer: string, relief: number): number {
+  const span = REVEAL[layer];
+  if (!span || relief >= 1) return 1;
+  const t = (relief - span[0]) / (span[1] - span[0]);
+  return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+}
+
 /** The deepest low, closed or on the frame edge ("centre outside"). */
 export function lowestLow(centres: Centre[]): Centre | null {
   let best: Centre | null = null;

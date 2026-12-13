@@ -426,11 +426,13 @@ export class Atmos3DView {
     }
   }
 
-  /** Open straight above the 2D relief map's view, then tilt (#1080). */
-  enterFromAbove(v: { lat: number; lon: number; widthKm: number }): void {
+  /** Open straight above the 2D relief map's view, then tilt (#1080).
+   *  `frontLevel`: the level whose fronts the 2D map drew (null: none), kept
+   *  through the hold while the other levels come in with the tilt. */
+  enterFromAbove(v: { lat: number; lon: number; widthKm: number }, frontLevel: number | null = null): void {
     // Recorded on the root too, so a page test can check the handover without WebGL.
     this.root.dataset.handover = `${v.lat.toFixed(2)},${v.lon.toFixed(2)},${Math.round(v.widthKm)}`;
-    this.scene?.startFromAbove(v.lat, v.lon, v.widthKm);
+    this.scene?.startFromAbove(v.lat, v.lon, v.widthKm, frontLevel);
   }
 
   /** Centre and visible width of the camera, for the 2D map; null without

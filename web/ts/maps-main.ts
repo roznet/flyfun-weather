@@ -16,7 +16,7 @@ import {
   AirportProfilePanel,
   type AirportSummaryInput, type ViewMode as ApViewMode,
 } from './visualization/airport-profile-panel';
-import { SynopticMap, type ChartImage, type GeoView } from './visualization/synoptic-map';
+import { SynopticMap, type ChartImage, type GeoView, type ScreenOffset } from './visualization/synoptic-map';
 import {
   WIDE_FRAME, decodeTerrain, frameBounds, reliefGroundPixels, reliefGroundUrl, type ReliefTerrain, type TerrainResponse,
 } from './visualization/relief-basemap';
@@ -102,11 +102,11 @@ function currentLoadKey(): string {
   return `${synModel}|${synInit}|${synLevel}|${synHour}`;
 }
 
-// Basemap state: 'osm' (tiles, default), 'relief' (the 3D view's ground,
-// #1080) or a chart source slug ('dwd' / 'metoffice'). The charts manifest is
+// Basemap state: 'relief' (the 3D view's ground, #1080, default), 'osm'
+// (tiles) or a chart source slug ('dwd' / 'metoffice'). The charts manifest is
 // fetched lazily on the first switch to a chart basemap and cached for the
 // session.
-let synBasemap: 'osm' | 'relief' | string = 'osm';
+let synBasemap: 'osm' | 'relief' | string = 'relief';
 // Relief basemap data: coast / border lines and land mask (the 3D view's
 // file), model terrain per 3D model, and the drawn ground per model + 3D
 // settings that shade it.
@@ -1044,11 +1044,14 @@ function repopulateBasemapPicker(): void {
     { base: 'osm', label: 'Map' }, { base: 'relief', label: 'Model relief' },
   ];
   for (const s of sources) buttons.push({ base: s.slug, label: s.label });
-  // If the active source vanished (e.g. cache evicted), fall back to OSM.
+  // If the active source vanished (e.g. cache evicted), fall back to the
+  // default, the relief.
   if (synBasemap !== 'osm' && synBasemap !== 'relief' && !sources.some((s) => s.slug === synBasemap)) {
-    synBasemap = 'osm';
-    synopticMap?.setBasemap('osm');
+    synBasemap = 'relief';
+    synChartKey = null;
+    synChartId = null;
     updateBasemapInfo(null);
+    void applyReliefBasemap();
   }
   group.innerHTML = '';
   for (const b of buttons) {
@@ -1127,12 +1130,16 @@ async function applyReliefBasemap(): Promise<void> {
   }
   const label = reliefModelLabel(model);
   const attributionHtml = `Relief: ${label} model ground · <a href="https://www.naturalearthdata.com/">Natural Earth</a>`;
-  if (synopticMap.basemapMode === 'relief') {
+  if (synopticMap.reliefGroundShown) {
     if (key !== reliefGroundKey) synopticMap.updateReliefGround(url, attributionHtml);
   } else {
+    // From the tile map or a chart: open on the area shown (or a linked
+    // view). From the placeholder `init` opened on: keep its exact view.
+    const view = reliefLinkView
+      || (synopticMap.basemapMode === 'relief' ? synopticMap.exactView() : '');
     synopticMap.setBasemap('relief', {
       groundUrl: url, bounds: frameBounds(WIDE_FRAME), lines, attributionHtml,
-    }, reliefLinkView || undefined);
+    }, view || undefined);
     reliefLinkView = '';
   }
   reliefGroundKey = key;
@@ -1342,9 +1349,10 @@ async function initSynopticTab(): Promise<void> {
     const container = $('map-container-synoptic');
     if (container) {
       synopticMap = new SynopticMap(container);
-      synopticMap.init();
+      // Relief (the default) is built straight away, at the linked view, and
+      // drawn once its ground and lines are in: never via the tile map.
+      synopticMap.init(synBasemap === 'relief' ? { relief: true, view: synViewInit } : undefined);
       synopticMap.bindView(synViewInit, () => syncUrl());
-      // A link that names the relief basemap opens on it, at the linked view.
       if (synBasemap === 'relief') {
         reliefLinkView = synViewInit;
         void applyReliefBasemap();
@@ -1440,12 +1448,28 @@ function applySynopticModeChrome(): void {
   }
 }
 
+/** Centre offset (b's centre minus a's) and b's width, for handing the view
+ *  across the 2D map and the 3D box, which sit at different heights on the
+ *  page (the 2D-only controls wrap onto more rows). */
+function screenOffset(a: DOMRect | null, b: DOMRect | null): ScreenOffset | undefined {
+  if (!a || !b || !(a.width > 0) || !(b.width > 0)) return undefined;
+  return {
+    dx: b.left + b.width / 2 - (a.left + a.width / 2),
+    dy: b.top + b.height / 2 - (a.top + a.height / 2),
+    width: b.width,
+  };
+}
+
+const rectOf = (id: string): DOMRect | null => $(id)?.getBoundingClientRect() ?? null;
+
 function setSynopticMode(mode: SynopticMode): void {
   if (mode === synMode) return;
-  // Relief basemap: the camera follows the switch both ways (#1080). Read
-  // before the 2D map is hidden.
-  const toAbove = mode === '3d' ? synopticMap?.reliefView() ?? null : null;
-  const back = mode === '2d' && synBasemap === 'relief' ? atmos3dView?.cameraView() ?? null : null;
+  // Relief basemap: the camera follows the switch both ways (#1080). Each
+  // side is measured while it is shown: the leaving one before the chrome
+  // switch, the arriving one after.
+  const relief = synBasemap === 'relief' && synopticMap?.basemapMode === 'relief';
+  const leaving = relief ? rectOf(mode === '3d' ? 'map-container-synoptic' : 'syn3d-container') : null;
+  const back = mode === '2d' && relief ? atmos3dView?.cameraView() ?? null : null;
   synMode = mode;
   applySynopticModeChrome();
   // The slider's range depends on the mode (3D has no +0 h).
@@ -1453,13 +1477,14 @@ function setSynopticMode(mode: SynopticMode): void {
   reconfigureHourSlider();
   if (synHour !== hourBefore) syncUrl();
   if (mode === '3d') {
+    const toAbove = relief ? synopticMap?.reliefView(screenOffset(leaving, rectOf('syn3d-container'))) ?? null : null;
     track(EVENTS.SYNOPTIC_3D_OPENED);
     void show3D(toAbove);
   } else {
     window.clearTimeout(syn3dScrubTimer);
     atmos3dView?.setActive(false);
     synopticMap?.invalidateSize();
-    if (back) synopticMap?.setReliefView(back);
+    if (back) synopticMap?.setReliefView(back, screenOffset(rectOf('map-container-synoptic'), leaving));
     void loadSynoptic();
   }
 }
@@ -1497,7 +1522,9 @@ async function show3D(fromAbove: GeoView | null = null): Promise<void> {
   if (synMode !== '3d' || currentTab !== 'synoptic') return;
   const view = await ensureAtmos3DView();
   if (!view || synMode !== '3d') return;
-  if (fromAbove) view.enterFromAbove(fromAbove);
+  // The 2D map's fronts (its level, unless fronts are off) stay through the
+  // hold; the other levels come in with the tilt.
+  if (fromAbove) view.enterFromAbove(fromAbove, synFrontsGate === 'off' ? null : synLevel);
   view.setActive(true);
   await view.show({ model: synModel, init: synInit, hour: synHour });
 }

@@ -293,13 +293,18 @@ covers the switch, the lazy chunk and the links without needing WebGL.
 
 ## 2D "Model relief" basemap and the linked switch (#1080)
 
-A third 2D basemap (`syn.base=relief`, picker "Model relief", not the default)
-draws this ground flat on this projection, so 2D → 3D opens on the same picture.
+A third 2D basemap (`syn.base=relief`, picker "Model relief"), **the Synoptic
+default**, draws this ground flat on this projection, so 2D → 3D opens on the
+same picture. The map is built straight in relief mode (`SynopticMap.init` with
+`relief`: dark ground until the image and lines land, then one rebuild at the
+exact view), never via the tile map, so no tiles are fetched for it; "Map"
+(`syn.base=osm`) is one click away. Because every Synoptic visitor is on
+relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
 
 - **Projection**: `makeReliefCrs` (`web/ts/visualization/relief-basemap.ts`), a
   Leaflet CRS that is `px` / `pz` in km. Its zoom scale is Web Mercator's at
   47°N, so `syn.view` (tracked on map and relief, not on charts) means about
-  the same area on either. Zoom 3–6 (6 ≈ 10 px per 0.25° cell).
+  the same area on either. Zoom 3–7 (7 ≈ 20 px per 0.25° cell, as far as the Hewson grid is worth reading).
 - **Ground**: one image over the wide frame (exact: the projection is linear in
   lat/lon), from node colours as the 3D paper's vertex colours: `ground.ts`
   holds `PAPER`, `groundColour`, `shadeFactor` and the line colours as plain
@@ -322,12 +327,30 @@ draws this ground flat on this projection, so 2D → 3D opens on the same pictur
   press cancels the tilt (heights still come in). Reduced motion: straight to
   the end state. 3D → 2D hands back `cameraView()` (target, width at the
   target; whole zoom levels). Tiles and charts keep the old behaviour.
+- **Screen position, not box position**: the 3D box sits ~53 px higher on the
+  page than the 2D map (the 2D-only controls wrap onto a second row), so the
+  view is handed over in screen coordinates (`ScreenOffset`: centre offset
+  and width of the arriving box, measured once it is shown). Each place keeps
+  its spot on screen; only the frame edges move. Same on the way back.
+- **Staged layers**: the overhead frame shows what the 2D map shows, the
+  ground and the fronts; the other layers fade in as the heights rise
+  (`REVEAL` / `revealFraction` in `step-data.ts`: isobars and H/L, then
+  clouds, convection and precipitation, then levels, airports and wind), by
+  scaling each material's own opacity (`fadeTree`, restored exactly at the
+  end; additive lightning glows left alone).
+- **Flat-frame z-fighting**: flattened, the Europe ground and the wide frame
+  under it share a height; the wide frame's material has a polygon offset so it
+  always draws behind (no streaks in the overhead frame).
+- **Fronts differ at the handover**: 2D draws one level's gated fronts, 3D
+  every level with the bands between them, which flatten into wide ribbons;
+  and at +0 h 3D shows +3 h (no +0 h in 3D).
 - **Linked view on open**: a link naming relief builds the map at the linked
   view (set afterwards, Leaflet pans by whole pixels and the centre drifts).
 - **Warm-up**: on relief, an idle callback imports `dist/atmos3d.js` and calls
   its `warm()` (manifest and step into the module-level cache the view uses),
   so the first switch has no pause. Map and chart users still never load it.
 - Alignment is tested numerically (`relief-basemap.test.ts`: a three.js camera
-  at the handover orbit puts coast points within 2 px of the 2D map); headless
-  screenshots of WebGL are not reliable for it.
+  at the handover orbit puts coast points within 2 px of the 2D map). Checked
+  once by screenshots (headless SwiftShader, 1440×900): coast lines of the 2D
+  map and the held overhead frame match within 1 px in window coordinates.
 
