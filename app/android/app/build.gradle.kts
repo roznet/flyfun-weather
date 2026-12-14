@@ -36,8 +36,8 @@ android {
         applicationId = "aero.flyfun.weather"
         minSdk = 31
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.5"
+        versionCode = 15
+        versionName = "1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The flight-capture journey drives the live app against the devserver: run only by
