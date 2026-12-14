@@ -102,6 +102,20 @@ fun chooseStepForLink(manifest: Atmos3DManifest?, linkModel: String, linkInit: S
     return chooseStepAtValid(manifest, initMs + linkHour * 3_600_000L)
 }
 
+/**
+ * The step nearest a flight's departure (#1089), ties going to the earlier step, on the newest
+ * run's step grid (web `nearestStepHour`); null when the departure is outside it.
+ */
+fun chooseStepNearDeparture(manifest: Atmos3DManifest?, departureMs: Long): Atmos3DStepChoice.Step? {
+    val run = manifest?.runsNewestFirst()?.firstOrNull() ?: return null
+    val initMs = IsoTime.parseEpochMs(run.init) ?: return null
+    val hours = run.pickerSteps().map { it.hour }
+    val maxH = hours.lastOrNull() ?: return null
+    val stride = hours.zipWithNext { a, b -> b - a }.minOrNull() ?: 3
+    val h = A3DRoute.nearestStepHour(initMs, departureMs, maxOf(1, stride), maxH) ?: return null
+    return chooseStepAtValid(manifest, initMs + h * 3_600_000L) as? Atmos3DStepChoice.Step
+}
+
 /** The steps the 3D step picker offers for a run: every step after +0 h. */
 fun Atmos3DRun.pickerSteps(): List<Atmos3DStepEntry> = steps.filter { it.hour > 0 }.sortedBy { it.hour }
 
@@ -135,19 +149,30 @@ data class Atmos3DLink(
     val init: String?,
     val hour: Int,
     val settings: A3DSettings,
+    /** A flight's route drawn in the scene (#1089, `syn.route`), or null. */
+    val route: A3DRouteRef? = null,
 ) {
     companion object {
-        /** From the link's query; null unless it asks for the 3D mode. */
+        /**
+         * From the link's query; null unless it asks for the 3D mode. With a route (`syn.route`)
+         * the pressure dip is off unless `syn.l3d` names it (web `synRouteDipOff`).
+         */
         fun fromQuery(value: (String) -> String?): Atmos3DLink? {
             if (value("syn.mode") != "3d") return null
+            val l3d = value("syn.l3d")
+            var settings = A3DSettings.fromLink(
+                l3d, value("syn.wind3d")?.toIntOrNull(),
+                value("syn.cloud3d")?.toIntOrNull(), value("syn.vex")?.toIntOrNull(),
+            )
+            val route = A3DRouteRef.fromToken(value("syn.route"))
+            val namesDip = l3d.orEmpty().split(",").any { it.trim().trim('+', '-') == A3DLayer.DIP.key }
+            if (route != null && !namesDip) settings = settings.copy(layers = settings.layers - A3DLayer.DIP)
             return Atmos3DLink(
                 model = atmos3dModel(value("syn.model")),
                 init = value("syn.init")?.takeIf { IsoTime.parseEpochMs(it) != null },
                 hour = value("syn.hour")?.toIntOrNull() ?: 0,
-                settings = A3DSettings.fromLink(
-                    value("syn.l3d"), value("syn.wind3d")?.toIntOrNull(),
-                    value("syn.cloud3d")?.toIntOrNull(), value("syn.vex")?.toIntOrNull(),
-                ),
+                settings = settings,
+                route = route,
             )
         }
     }

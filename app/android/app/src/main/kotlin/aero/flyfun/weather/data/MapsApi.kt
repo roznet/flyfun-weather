@@ -6,6 +6,7 @@ import aero.flyfun.weather.model.ForecastMapResponse
 import aero.flyfun.weather.model.FrequentAirportsResponse
 import aero.flyfun.weather.model.HistoricalMapResponse
 import aero.flyfun.weather.model.HistoricalRangeResponse
+import aero.flyfun.weather.model.atmos3d.A3DRoute3D
 import aero.flyfun.weather.model.atmos3d.Atmos3DManifest
 
 /**
@@ -44,5 +45,13 @@ interface MapsApi {
 
     /** The coastline, border and land-mask basemap the web scene draws (`/geo/atmos3d-basemap.json`). */
     suspend fun getAtmos3dBasemap(): String =
+        throw UnsupportedOperationException("3D Synoptic is online only")
+
+    /**
+     * A flight's path on its route for the 3D view (#1089,
+     * `/api/flights/{id}/packs/{ts}/route-3d`): `samples` empty (+ `note`) when the briefing has
+     * no flight path. Online only.
+     */
+    suspend fun getRoute3d(flightId: String, timestamp: String): A3DRoute3D =
         throw UnsupportedOperationException("3D Synoptic is online only")
 }

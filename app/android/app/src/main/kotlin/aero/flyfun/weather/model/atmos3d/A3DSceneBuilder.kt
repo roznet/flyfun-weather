@@ -1,5 +1,6 @@
 package aero.flyfun.weather.model.atmos3d
 
+import aero.flyfun.weather.model.IsoTime
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -112,6 +113,9 @@ class A3DSceneBuilder(
     private val settings: A3DSettings,
     private val basemap: A3DBasemap?,
     private val dots: List<A3DAirportDot>,
+    /** The flight drawn in the scene (#1089), and the view's aspect its camera frames it for. */
+    private val route: A3DRoute3D? = null,
+    private val aspect: Double = 1.6,
 ) {
     private val h = A3DHeights(s, settings)
     private val batches = ArrayList<A3DBatch>()
@@ -132,7 +136,19 @@ class A3DSceneBuilder(
         buildSheet("m10", s.degm10, A3DStyle.M10_HEX)
         buildPrecip()
         buildAirports()
-        return A3DBuiltScene(batches, labels, lightning, airportPositions, dots, puffs) { la, lo, m -> h.y(la, lo, m) }
+        val routeFrame = buildRoute()
+        return A3DBuiltScene(batches, labels, lightning, airportPositions, dots, puffs, { la, lo, m -> h.y(la, lo, m) }, routeFrame)
+    }
+
+    // --- route (web layers/route.ts, #1089) ---------------------------------------------------
+
+    /** The flight's batches; returns the route cameras' frame (null without a drawable route). */
+    private fun buildRoute(): A3DRouteFrame? {
+        val r = route ?: return null
+        val frame = A3DRoute.frame(r, h) ?: return null
+        val sceneT = IsoTime.parseEpochMs(s.header.valid)?.let { v -> A3DRoute.departureMs(r)?.let { (v - it).toDouble() / 1000 } }
+        batches += A3DRoute.batches(r, h, sceneT, frame.orbits(aspect).side.r)
+        return frame
     }
 
     // --- paper, isobars, centres (web layers/paper.ts) ------------------------------------

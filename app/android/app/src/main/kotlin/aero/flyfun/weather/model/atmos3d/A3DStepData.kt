@@ -248,6 +248,8 @@ enum class A3DPreset(val label: String) {
     OVERVIEW("Overview"),
     LOWEST_LOW("Lowest low"),
     LONGEST_FRONT("Longest front near the view centre"),
+    ROUTE_SIDE("Route: side"),
+    ROUTE_ABOVE("Route: above"),
 }
 
 /** The deepest low, closed or on the frame edge ("centre outside"). */
@@ -274,8 +276,16 @@ fun longestFrontNear(lines: List<A3DFrontLine>, lat: Double, lon: Double, radius
     return near ?: any
 }
 
-/** Presets for a step: Overview always; the others when they exist (web `presets()`). */
-fun presetsFor(s: A3DStepData?, current: A3DOrbit): Map<A3DPreset, A3DOrbit> {
+/**
+ * Presets for a step: Overview always; the others when they exist (web `presets()`). The route
+ * cameras (#1089) when the scene draws a flight, framed for the view's [aspect].
+ */
+fun presetsFor(
+    s: A3DStepData?,
+    current: A3DOrbit,
+    routeFrame: A3DRouteFrame? = null,
+    aspect: Double = 1.6,
+): Map<A3DPreset, A3DOrbit> {
     val out = linkedMapOf(A3DPreset.OVERVIEW to A3DOrbit.OVERVIEW)
     if (s == null) return out
     val p = A3DProjection
@@ -285,6 +295,11 @@ fun presetsFor(s: A3DStepData?, current: A3DOrbit): Map<A3DPreset, A3DOrbit> {
     val level = s.header.frontLevels.firstOrNull() ?: 925
     longestFrontNear(s.frontLines(level), p.latOf(current.tz), p.lonOf(current.tx))?.let {
         out[A3DPreset.LONGEST_FRONT] = A3DOrbit(p.px(it.lon), 6.0, p.pz(it.lat), 85.0, -0.55, 1.12)
+    }
+    if (routeFrame != null) {
+        val o = routeFrame.orbits(aspect)
+        out[A3DPreset.ROUTE_SIDE] = o.side
+        out[A3DPreset.ROUTE_ABOVE] = o.above
     }
     return out
 }

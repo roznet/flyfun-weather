@@ -82,4 +82,6 @@ class A3DBuiltScene(
     val puffCount: Int,
     /** The height function the wind layer places its ribbons with. */
     val heightAt: (Double, Double, Double) -> Double,
+    /** The flight's ends and drawn heights, for the route cameras (#1089); null without a route. */
+    val routeFrame: A3DRouteFrame? = null,
 )

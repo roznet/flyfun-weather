@@ -876,6 +876,9 @@ class ApiClient(
     override suspend fun getAtmos3dBasemap(): String =
         requestRaw("/geo/atmos3d-basemap.json").decodeToString()
 
+    override suspend fun getRoute3d(flightId: String, timestamp: String): aero.flyfun.weather.model.atmos3d.A3DRoute3D =
+        get("/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/route-3d")
+
     override suspend fun getNowAirportCard(icao: String): AirportObservation? {
         val code = java.net.URLEncoder.encode(icao, Charsets.UTF_8)
         return try {
