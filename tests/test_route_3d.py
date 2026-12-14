@@ -1,0 +1,66 @@
+"""Flight path on the route for the 3D Synoptic view (#1089)."""
+
+from __future__ import annotations
+
+import pytest
+
+from weatherbrief.analysis.flight_path import PRESETS, compute_flight_path, geo_samples
+from weatherbrief.api.packs import build_route_3d
+
+# A fictional straight route: 10 points 10 nm apart going east along 50°N.
+ROUTE = [(50.0, 0.0 + i * 0.2593, i * 10.0) for i in range(11)]  # 0.2593° lon ≈ 10 nm at 50°N
+
+
+def _path(cruise_ft=6000, preset="turbo_piston", duration_h=None):
+    return compute_flight_path([d for _, _, d in ROUTE], cruise_ft, PRESETS[preset], 100.0, 200.0,
+                               planned_duration_h=duration_h)
+
+
+def test_samples_cover_route_points_and_profile_in_order():
+    path = _path()
+    s = geo_samples(path, ROUTE)
+    dists = [q[4] for q in s]
+    assert dists == sorted(dists)
+    for _, _, d in ROUTE:
+        assert any(abs(q[4] - d) < 1e-6 for q in s)
+    # TOC and TOD are sampled (the profile's breakpoints).
+    assert any(abs(q[4] - path.toc_nm) < 0.01 for q in s)
+    assert any(abs(q[4] - path.tod_nm) < 0.01 for q in s)
+    assert s[0][2] == pytest.approx(100, abs=1) and s[-1][2] == pytest.approx(200, abs=1)
+    assert max(q[2] for q in s) == pytest.approx(6000, abs=1)
+
+
+def test_position_is_interpolated_between_route_points():
+    path = _path()
+    for lat, lon, alt, t, d in geo_samples(path, ROUTE):
+        assert lat == pytest.approx(50.0)
+        assert lon == pytest.approx(d / 10.0 * 0.2593, abs=3e-4)  # d is rounded to 0.01 nm
+        assert alt == pytest.approx(path.altitude_at(d), abs=5)  # ~500 ft/nm climb
+        assert t == pytest.approx(path.time_at_s(d), abs=0.5)
+
+
+def test_times_follow_the_planned_duration():
+    path = _path(duration_h=1.5)
+    s = geo_samples(path, ROUTE)
+    assert s[-1][3] == pytest.approx(5400, abs=1)
+    assert all(b[3] >= a[3] for a, b in zip(s, s[1:]))
+
+
+def test_build_route_3d_payload_and_missing_path():
+    path = _path()
+    manifest = {
+        "departure_time": "2026-12-14T09:00:00Z", "cruise_altitude_ft": 6000, "flight_path_mode": "live",
+        "flight_path": path.model_dump(mode="json"),
+        "analyses": [{"lat": la, "lon": lo, "distance_from_origin_nm": d} for la, lo, d in ROUTE],
+    }
+    out = build_route_3d(manifest)
+    assert out["preset"] == "turbo_piston" and out["note"] is None
+    assert out["samples"] and out["duration_s"] == out["samples"][-1][3]
+    assert out["toc_nm"] == path.toc_nm
+    del manifest["flight_path"]
+    old = build_route_3d(manifest)
+    assert old["samples"] == [] and old["note"]
+
+
+def test_too_short_route_gives_nothing():
+    assert geo_samples(_path(), ROUTE[:1]) == []
