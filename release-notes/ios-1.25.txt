@@ -1,0 +1,5 @@
+- Now mode on the map: current conditions at a glance. Tap an airport to open its card from your briefing.
+- 3D Synoptic view: explore clouds, fronts, convection and icing in 3D, and switch between the ECMWF and ICON-EU models.
+- The forecast map no longer shows a model as VFR when it has no data for that airport.
+- After a few flights the app may ask you to rate it on the App Store.
+- Fixes and stability improvements.
