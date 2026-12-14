@@ -78,7 +78,13 @@ class Atmos3DViewModel(
          * model has no step there, so switching back restores the same hour.
          */
         val validMs: Long? = null,
-    )
+    ) {
+        /**
+         * The model of what is on screen: the drawn step's while the next model loads, so the label
+         * never names a model over another model's weather; the selected one when nothing is drawn.
+         */
+        val drawnModel: String get() = stepData?.header?.model ?: model
+    }
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -130,8 +136,9 @@ class Atmos3DViewModel(
         loadJob?.cancel()
         _state.value = _state.value.copy(model = next, loading = true, message = null)
         loadJob = viewModelScope.launch {
-            // On failure loadManifest has shown why.
-            val m = loadManifest(next) ?: return@launch
+            // On failure loadManifest has shown why. A list kept over 10 min is fetched again
+            // (the old one is kept if that fails), so a long-open view does not draw a superseded run.
+            val m = loadManifest(next, force = manifestAgeMs(next) > MANIFEST_MAX_AGE_MS) ?: return@launch
             var choice = chooseStepAtValid(m, validMs)
             // A list fetched a while ago may predate the run that covers this time (web view.ts).
             if (choice is Atmos3DStepChoice.None && manifestAgeMs(next) > MANIFEST_RETRY_AGE_MS) {
@@ -294,6 +301,9 @@ class Atmos3DViewModel(
 
         /** A cached manifest older than this is fetched again once when it has no step at the time. */
         const val MANIFEST_RETRY_AGE_MS = 30_000L
+
+        /** A cached manifest older than this is fetched again on a switch. */
+        const val MANIFEST_MAX_AGE_MS = 600_000L
 
         /** The models the view switches between, in the order the control shows them. */
         val MODELS = listOf("ecmwf", "icon")

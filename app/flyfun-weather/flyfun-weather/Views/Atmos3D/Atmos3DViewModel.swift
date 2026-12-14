@@ -50,6 +50,10 @@ final class Atmos3DViewModel {
     /// model has no step there, so switching back restores the same hour.
     private(set) var validMs: Int64?
 
+    /// The model of what is on screen: the drawn step's while the next model loads, so the label
+    /// never names a model over another model's weather; the selected one when nothing is drawn.
+    var drawnModel: String { stepData?.header.model ?? model }
+
     /// The models the view switches between, in the order the control shows them.
     static let models = ["ecmwf", "icon"]
     static func modelLabel(_ m: String) -> String { m == "icon" ? "ICON-EU" : "ECMWF" }
@@ -137,8 +141,9 @@ final class Atmos3DViewModel {
         message = nil
         let task = Task { [weak self] in
             guard let self else { return }
-            // On failure loadManifest has shown why.
-            guard let m = await self.loadManifest(next) else { return }
+            // On failure loadManifest has shown why. A list kept over 10 min is fetched again
+            // (the old one is kept if that fails), so a long-open view does not draw a superseded run.
+            guard let m = await self.loadManifest(next, force: self.manifestAge(next) > Self.manifestMaxAge) else { return }
             var choice = Atmos3DChooser.atValid(m, validMs: validMs)
             // A list fetched a while ago may predate the run that covers this time (web view.ts).
             if case .none = choice, self.manifestAge(next) > Self.manifestRetryAge,
@@ -189,6 +194,8 @@ final class Atmos3DViewModel {
 
     /// A cached manifest older than this is fetched again once when it has no step at the time.
     static let manifestRetryAge: TimeInterval = 30
+    /// A cached manifest older than this is fetched again on a switch.
+    static let manifestMaxAge: TimeInterval = 600
 
     private func manifestAge(_ m: String) -> TimeInterval {
         guard let have = manifests[m] else { return .infinity }
