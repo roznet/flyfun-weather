@@ -124,7 +124,7 @@ struct Atmos3DView: View {
             }
         } label: {
             HStack(spacing: 2) {
-                Text(Atmos3DViewModel.modelLabel(viewModel.model))
+                Text(Atmos3DViewModel.modelLabel(viewModel.drawnModel))
                 Image(systemName: "chevron.down").imageScale(.small)
             }
             .font(.caption2.weight(.semibold))
@@ -134,7 +134,7 @@ struct Atmos3DView: View {
             .background(Color.white.opacity(0.14), in: Capsule())
         }
         .disabled(viewModel.validMs == nil)
-        .accessibilityLabel("Model, \(Atmos3DViewModel.modelLabel(viewModel.model))")
+        .accessibilityLabel("Model, \(Atmos3DViewModel.modelLabel(viewModel.drawnModel))")
         .accessibilityIdentifier("atmos3dModelMenu")
     }
 

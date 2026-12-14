@@ -74,15 +74,15 @@ class Atmos3DModelSwitchTest {
 
     private val valid = "2026-12-12T12:00:00Z"
 
-    private fun api(icon: List<Atmos3DRun>) = FakeApi(
-        mapOf(
+    private fun api(icon: List<Atmos3DRun>?) = FakeApi(
+        listOfNotNull(
             "ecmwf" to Atmos3DManifest("ecmwf", listOf(
                 Atmos3DRun(model = "ecmwf", init = "2026-12-12T00:00:00Z", steps = listOf(
                     Atmos3DStepEntry(9, "2026-12-12T09:00:00Z"), Atmos3DStepEntry(12, valid),
                 )),
             )),
-            "icon" to Atmos3DManifest("icon", icon),
-        ),
+            icon?.let { "icon" to Atmos3DManifest("icon", it) },
+        ).toMap(),
         bytes,
     )
 
@@ -139,6 +139,7 @@ class Atmos3DModelSwitchTest {
         advanceUntilIdle()
         var s = vm.state.value
         assertEquals("icon", s.model)
+        assertEquals("icon", s.drawnModel)
         assertTrue(s.message!!.startsWith("No 3D snapshot covers this valid time"))
         // Nothing of the other model or another hour under the message, and no picker.
         assertNull(s.stepData)
@@ -155,6 +156,41 @@ class Atmos3DModelSwitchTest {
         assertEquals("2026-12-12T00:00:00Z", s.run?.init)
         assertEquals(12, s.step?.hour)
         assertNotNull(s.scene)
+    }
+
+    @Test
+    fun `a failed list shows why and switching back restores the scene`() = runTest(dispatcher) {
+        val vm = opened(api(null))
+        vm.selectModel("icon")
+        advanceUntilIdle()
+        var s = vm.state.value
+        assertTrue(s.message!!.startsWith("The 3D snapshot list did not load"))
+        assertNull(s.stepData)
+        assertNull(s.scene)
+        assertFalse(s.loading)
+        vm.selectModel("ecmwf")
+        advanceUntilIdle()
+        s = vm.state.value
+        assertNull(s.message)
+        assertEquals(12, s.step?.hour)
+        assertNotNull(s.scene)
+    }
+
+    @Test
+    fun `a quick switch back never draws the model left behind`() = runTest(dispatcher) {
+        val api = api(listOf(
+            Atmos3DRun(model = "icon", init = "2026-12-12T06:00:00Z", steps = listOf(Atmos3DStepEntry(6, valid))),
+        ))
+        val vm = opened(api)
+        vm.selectModel("icon")
+        vm.selectModel("ecmwf")
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals("ecmwf", s.model)
+        assertEquals("ecmwf", s.run?.model)
+        assertEquals(12, s.step?.hour)
+        assertNull(s.message)
+        assertTrue(api.stepRequests.none { it.startsWith("icon|") })
     }
 
     @Test

@@ -255,7 +255,7 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text("3D Synoptic", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModelMenu(state.model, enabled = state.validMs != null) {
+                    ModelMenu(state.model, state.drawnModel, enabled = state.validMs != null) {
                         tip = null
                         vm.selectModel(it)
                     }
@@ -383,7 +383,7 @@ private fun pickAirport(state: Atmos3DViewModel.UiState, camera: A3DCamera, at: 
 
 /** ECMWF / ICON-EU (#1096): switching keeps the valid time on screen. */
 @Composable
-private fun ModelMenu(model: String, enabled: Boolean, onPick: (String) -> Unit) {
+private fun ModelMenu(model: String, drawn: String, enabled: Boolean, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -394,7 +394,7 @@ private fun ModelMenu(model: String, enabled: Boolean, onPick: (String) -> Unit)
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                Atmos3DViewModel.modelLabel(model), color = Color.White,
+                Atmos3DViewModel.modelLabel(drawn), color = Color.White,
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
             )
             Icon(Icons.Default.ArrowDropDown, null, tint = Color.White, modifier = Modifier.size(14.dp))

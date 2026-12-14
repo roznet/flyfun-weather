@@ -67,7 +67,7 @@ struct Atmos3DModelSwitchTests {
         ])
         let vm = try await opened(r)
         await vm.selectModel("icon")?.value
-        #expect(vm.model == "icon")
+        #expect(vm.model == "icon" && vm.drawnModel == "icon")
         #expect(vm.message == Atmos3DChooser.noCover)
         // Nothing of the other model or another hour under the message, and no picker.
         #expect(vm.stepData == nil && vm.scene == nil && vm.run == nil && vm.pickerSteps.isEmpty)
@@ -76,6 +76,28 @@ struct Atmos3DModelSwitchTests {
         await vm.selectModel("ecmwf")?.value
         #expect(vm.model == "ecmwf" && vm.message == nil)
         #expect(vm.run?.initTime == "2026-12-12T00:00:00Z" && vm.step?.hour == 12 && vm.stepData != nil)
+    }
+
+    @Test func aFailedListShowsWhyAndSwitchingBackRestoresTheScene() async throws {
+        let r = try repo(icon: [])
+        r.atmos3dManifests["icon"] = nil
+        let vm = try await opened(r)
+        await vm.selectModel("icon")?.value
+        #expect(vm.message?.hasPrefix("The 3D snapshot list did not load") == true)
+        #expect(vm.stepData == nil && vm.scene == nil && !vm.loading)
+        await vm.selectModel("ecmwf")?.value
+        #expect(vm.message == nil && vm.step?.hour == 12 && vm.stepData != nil)
+    }
+
+    @Test func aQuickSwitchBackNeverDrawsTheModelLeftBehind() async throws {
+        let r = try repo(icon: [
+            Atmos3DRun(model: "icon", initTime: "2026-12-12T06:00:00Z", steps: [Atmos3DStepEntry(hour: 6, valid: Self.valid)]),
+        ])
+        let vm = try await opened(r)
+        vm.selectModel("icon")
+        await vm.selectModel("ecmwf")?.value
+        #expect(vm.model == "ecmwf" && vm.run?.model == "ecmwf" && vm.step?.hour == 12 && vm.message == nil)
+        #expect(!r.atmos3dStepRequests.contains { $0.model == "icon" })
     }
 
     @Test func legendFollowsTheModelWhenNothingIsDrawn() {

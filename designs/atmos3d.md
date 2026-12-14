@@ -376,9 +376,12 @@ view over it, at the link's run, hour and settings. No 2D↔3D handover on phone
 (`Atmos3DViewModel.selectModel`, same on both phones). A switch keeps the valid
 time on screen (`validMs`, kept in the view model, not read back from the scene)
 and draws the other model's newest run with a step there through the same
-`atValid` chooser as the entry. One manifest per model is cached for the view's
-life; when the cached one has no step and is over 30 s old it is fetched again
-once (the web's `view.ts` rule). With no step, the chooser's message shows,
+`atValid` chooser as the entry. One manifest per model is cached: a switch
+fetches it again once it is over 10 min old (the old list is kept if that fails),
+and when the cached one has no step and is over 30 s old it is fetched again
+once (the web's `view.ts` rule). The chip names the drawn model (`drawnModel`:
+the step's header) until the new step arrives, so it never names a model over
+another model's weather; the menu's tick shows the selection. With no step, the chooser's message shows,
 nothing is drawn under it (no picker, no other hour), the switch stays usable and
 `validMs` is unchanged, so switching back restores the same hour. Layers, camera
 and basemap are kept; airport dots reload through `showStep`; the legend's ICON-EU
