@@ -728,3 +728,38 @@ def _analyses_headwind_grid(analyses, top_ft, cross_sections) -> HeadwindGrid | 
     except Exception:
         logging.getLogger(__name__).warning("flight path: analyses wind grid failed, still air", exc_info=True)
         return None
+
+
+# --- 3D route (#1089) ----------------------------------------------------------
+
+def geo_samples(
+    path: FlightPath, route: Sequence[tuple[float, float, float]],
+) -> list[list[float]]:
+    """The path placed on the route for the 3D Synoptic view (#1089).
+
+    ``route`` is the briefing's route points as ``(lat, lon, distance_nm)`` in
+    route order. Returns ``[lat, lon, altitude_ft, time_s, distance_nm]`` at
+    every route point and every profile sample (climb / descent every 500 ft,
+    TOC, TOD), in distance order. Position is linear between neighbouring route
+    points (10 nm apart, great-circle walked by the pipeline); altitude and time
+    are the path's own (``time_s`` scaled to the planned duration, as the
+    cross-section's point times are). The clients only draw it.
+    """
+    pts = sorted(((float(d), float(la), float(lo)) for la, lo, d in route), key=lambda p: p[0])
+    if len(pts) < 2 or not path.profile:
+        return []
+    dists = sorted({p[0] for p in pts} | {
+        min(max(float(q[0]), pts[0][0]), pts[-1][0]) for q in path.profile
+    })
+    out: list[list[float]] = []
+    j = 0
+    for d in dists:
+        while j < len(pts) - 2 and pts[j + 1][0] < d:
+            j += 1
+        (d0, la0, lo0), (d1, la1, lo1) = pts[j], pts[j + 1]
+        f = 0.0 if d1 <= d0 else min(max((d - d0) / (d1 - d0), 0.0), 1.0)
+        out.append([
+            round(la0 + (la1 - la0) * f, 5), round(lo0 + (lo1 - lo0) * f, 5),
+            round(path.altitude_at(d)), round(path.time_at_s(d), 1), round(d, 2),
+        ])
+    return out

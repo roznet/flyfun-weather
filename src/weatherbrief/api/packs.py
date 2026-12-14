@@ -3854,6 +3854,74 @@ def get_compare_agreement(
         raise HTTPException(status_code=500, detail="Model agreement could not be computed")
 
 
+_ROUTE3D_CACHE: "OrderedDict[tuple[str, int, int], dict]" = OrderedDict()
+_ROUTE3D_CACHE_MAX = 32
+_ROUTE3D_CACHE_LOCK = threading.Lock()
+
+
+def build_route_3d(manifest: dict) -> dict:
+    """The flight's path placed on its route, for the 3D Synoptic view (#1089).
+
+    Reads the pack's stored ``flight_path`` (whatever ``flight_path_mode``: it
+    is only drawn) and the route points; see ``flight_path.geo_samples``. A
+    pack built before #1005 has no path: ``samples`` is empty and ``note``
+    says why (the clients draw no route).
+    """
+    from weatherbrief.analysis.flight_path import geo_samples
+    from weatherbrief.models.flight_path import FlightPath
+
+    dep = manifest.get("departure_time")
+    out: dict = {
+        "departure_time": dep, "cruise_altitude_ft": manifest.get("cruise_altitude_ft"),
+        "flight_path_mode": manifest.get("flight_path_mode"), "samples": [], "note": None,
+    }
+    raw = manifest.get("flight_path")
+    if not raw:
+        out["note"] = "This briefing has no climb and descent profile (built before November 2026)."
+        return out
+    path = FlightPath.model_validate(raw)
+    route = [(a["lat"], a["lon"], a.get("distance_from_origin_nm") or 0.0) for a in manifest.get("analyses") or []]
+    samples = geo_samples(path, route)
+    out.update(
+        preset=path.performance.preset, toc_nm=path.toc_nm, tod_nm=path.tod_nm,
+        total_nm=path.total_distance_nm, peak_ft=path.peak_ft,
+        duration_s=samples[-1][3] if samples else 0.0, samples=samples,
+    )
+    return out
+
+
+@router.get("/{timestamp}/route-3d")
+def get_route_3d(
+    flight_id: str,
+    timestamp: str,
+    user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
+) -> dict:
+    """The flight path on its route for the 3D Synoptic view (#1089):
+    ``samples`` ``[lat, lon, altitude_ft, time_s, distance_nm]``, times in
+    seconds after ``departure_time``. Clients only draw it."""
+    pack_dir = _get_pack_dir_released(db, flight_id, timestamp, viewer_id=user_id)
+    ra_path = pack_dir / "route_analyses.json"
+    if not ra_path.exists():
+        raise HTTPException(status_code=404, detail="Route analyses not available")
+    st = ra_path.stat()
+    key = (str(ra_path), st.st_mtime_ns, st.st_size)
+    with _ROUTE3D_CACHE_LOCK:
+        hit = _ROUTE3D_CACHE.get(key)
+        if hit is not None:
+            _ROUTE3D_CACHE.move_to_end(key)
+            return hit
+    try:
+        payload = build_route_3d(json_mod.loads(ra_path.read_text()))
+    except (json_mod.JSONDecodeError, OSError):
+        raise HTTPException(status_code=404, detail="Route analyses not readable")
+    with _ROUTE3D_CACHE_LOCK:
+        _ROUTE3D_CACHE[key] = payload
+        while len(_ROUTE3D_CACHE) > _ROUTE3D_CACHE_MAX:
+            _ROUTE3D_CACHE.popitem(last=False)
+    return payload
+
+
 @router.get("/{timestamp}/inspector-rows")
 def get_inspector_rows(
     flight_id: str,
