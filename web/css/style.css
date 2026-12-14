@@ -3900,6 +3900,13 @@ html {
   background: var(--surface);
 }
 
+.viz-3d-link {
+  display: inline-block;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .viz-controls {
   margin-bottom: 0.5rem;
 }

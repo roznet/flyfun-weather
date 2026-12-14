@@ -50,6 +50,18 @@ export const SYNOPTIC_URL_SCHEMA = {
   'syn.wind3d':  { default: DEFAULT_WIND, values: WIND_CHOICES },
   'syn.cloud3d': { default: DEFAULT_CLOUD_MIN, values: CLOUD_CHOICES },
   'syn.vex':     { default: DEFAULT_VEX, values: VEX_CHOICES },
+  // A flight's route in the 3D view (#1089): `<flight_id>/<pack timestamp>`.
+  'syn.route':   { default: '' },
 };
 
 export type SynopticUrlValues = UrlValues<typeof SYNOPTIC_URL_SCHEMA>;
+
+/** The Synoptic tab's 3D view with a flight's route (#1089): it opens on the
+ *  step nearest the departure, looking at the route from the side. */
+export function route3dMapUrl(flightId: string, packTimestamp: string): string {
+  const p = new URLSearchParams();
+  p.set('tab', 'synoptic');
+  p.set('syn.mode', '3d');
+  p.set('syn.route', `${flightId}/${packTimestamp}`);
+  return `maps.html?${p.toString()}`;
+}

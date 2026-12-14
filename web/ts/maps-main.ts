@@ -23,6 +23,7 @@ import {
 } from './visualization/relief-basemap';
 import { parseBasemap, type Basemap } from './visualization/atmos3d/ground';
 import { atmos3dModel } from './visualization/atmos3d/loader';
+import { departureMs, fetchRoute3D, nearestStepHour, type Route3D } from './visualization/atmos3d/route';
 import {
   fetchSynopticChartsManifest, synopticChartUrl, projectionKeyFor,
   pickChartForValidTime,
@@ -76,6 +77,14 @@ let synHour = 0;
 // `syn.hour` out of the URL, like an unpinned init. Moving the slider, or a
 // link with an hour, ends it.
 let synHourAuto = true;
+// A flight's route in the 3D view (#1089), from `syn.route`
+// (`<flight_id>/<pack timestamp>`). While the hour is not pinned, the slider
+// starts on the step nearest its departure (ties earlier) instead of the clock.
+let synRoute = '';
+let synRouteData: Route3D | null = null;
+/** The route view turns the pressure dip off, unless the link says otherwise. */
+let synRouteDipOff = false;
+let synRouteApplied = false;
 let synOpacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
 let synScale: ColorScale = 'default';
 // Gate-detected front overlay: 'off' or a gate preset name. Dev/calibration —
@@ -234,6 +243,7 @@ function synopticUrlValues(): SynopticUrlValues {
     'syn.wind3d':  syn3d.wind,
     'syn.cloud3d': syn3d.cloudMin,
     'syn.vex':     syn3d.vex,
+    'syn.route':   synRoute,
   };
 }
 
@@ -819,7 +829,11 @@ function reconfigureHourSlider(): void {
   slider.min = String(min);
   slider.max = String(max);
   slider.step = String(snap.stride_hours);
-  const nowStep = synHourAuto ? nearestStepToNow(snap, max) : null;
+  const nowStep = synHourAuto
+    ? synRouteData
+      ? nearestStepHour(new Date(snap.init_time).getTime(), departureMs(synRouteData), snap.stride_hours, max)
+      : nearestStepToNow(snap, max)
+    : null;
   if (nowStep == null) synHourAuto = false;
   // Clamp existing hour to the new range, snapped to stride
   let h = Math.min(Math.max(nowStep ?? synHour, min), max);
@@ -837,6 +851,29 @@ function nearestStepToNow(snap: HewsonManifestSnapshot, max: number): number | n
   const elapsedH = (Date.now() - new Date(snap.init_time).getTime()) / 3_600_000;
   const step = Math.round(elapsedH / snap.stride_hours) * snap.stride_hours;
   return step >= 0 && step <= max ? step : null;
+}
+
+/** Load the linked flight's route (#1089), then redraw on its departure step. */
+async function loadSynopticRoute(): Promise<void> {
+  const cut = synRoute.indexOf('/');
+  if (cut <= 0) return;
+  try {
+    synRouteData = await fetchRoute3D(API_BASE, synRoute.slice(0, cut), synRoute.slice(cut + 1));
+  } catch (err) {
+    console.warn('3D route did not load', err);
+    return;
+  }
+  synRouteApplied = false;
+  if (synHourAuto) reconfigureHourSlider();
+  if (currentTab === 'synoptic' && synMode === '3d') void show3D();
+}
+
+function clearSynopticRoute(): void {
+  synRoute = '';
+  synRouteData = null;
+  synRouteApplied = false;
+  atmos3dView?.setRoute(null);
+  syncUrl();
 }
 
 async function loadSynoptic(): Promise<void> {
@@ -1436,6 +1473,8 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   synViewInit = init['syn.view'];
   synMode = init['syn.mode'];
   synBasemap = init['syn.base'];
+  synRoute = init['syn.route'];
+  synRouteDipOff = !/(^|,)[-+]?dip(,|$)/.test(init['syn.l3d']);
   syn3d = {
     layers: parseLayerOverrides(init['syn.l3d']),
     wind: init['syn.wind3d'],
@@ -1561,6 +1600,7 @@ async function ensureAtmos3DView(): Promise<Atmos3DView | null> {
       basemapUrl: ATMOS3D_BASEMAP,
       settings: syn3d,
       onSettingsChange: (s) => { syn3d = s; syncUrl(); },
+      onRouteClear: clearSynopticRoute,
     });
     return atmos3dView;
   } catch (err) {
@@ -1584,6 +1624,10 @@ async function show3D(fromAbove: GeoView | null = null): Promise<void> {
   if (fromAbove) view.enterFromAbove(fromAbove, synFrontsGate === 'off' ? null : synLevel);
   else view.restoreHeights(); // a return flight may have left the scene flat
   view.setActive(true);
+  if (synRouteData && !synRouteApplied) {
+    synRouteApplied = true;
+    view.setRoute(synRouteData, { dipOff: synRouteDipOff });
+  }
   await view.show({ model: synModel, init: synInit, hour: synHour });
 }
 
@@ -1729,6 +1773,7 @@ async function main(): Promise<void> {
   fcMetric    = init['fc.metric'];
   urlInit = init;
   hydrateSynoptic(init);
+  if (synRoute) void loadSynopticRoute();
   const fcLeaflet = forecastMap.getLeafletMap();
   if (fcLeaflet) {
     fcView = bindMapView(fcLeaflet, { initial: init['fc.view'], onChange: () => syncUrl() });
