@@ -49,8 +49,11 @@ live tick (5-10 min)          observed collect loop (60 s)          route refres
 - **Collector** (`observed/volumes.py`): one `ListObjectsV2` per demanded radar
   at most every 2 minutes, `start-after` the retention cutoff so a list is a
   few keys; downloads only keys whose quantities include DBZH and whose
-  elevations include one ≤ 45° (birdbath 90° scans are skipped); keeps 30
-  minutes on disk. Measured sizes: EDFE-EKRK 11 radars 10.8 MB / 5 min,
+  elevations include one ≤ 45° (birdbath 90° scans are skipped). Keys are
+  walked newest first and fetched only when they add a tilt no newer key
+  covers, so a newly demanded PVOL radar costs one volume, not every cycle in
+  the 20-minute window. A radar with no SCAN/PVOL folder is not probed again
+  for 15 minutes. Keeps 30 minutes on disk. Measured sizes: EDFE-EKRK 11 radars 10.8 MB / 5 min,
   LSGG-LOWI 10 radars 5.7 MB, LFPN-LFMD 9 radars 3.6 MB.
 - **Reader** (`read_sweeps`): plain h5py over ODIM_H5 polar (`datasetN/where`
   elangle, rstart, rscale, nbins, nrays; `dataM/what` gain, offset, nodata,

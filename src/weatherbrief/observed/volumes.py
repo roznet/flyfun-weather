@@ -56,6 +56,9 @@ DEMAND_TTL = timedelta(minutes=25)
 #: Birdbath / vertical-pointing scans (90°) say nothing about a route.
 MAX_ELEVATION_DEG = 45.0
 DEMAND_FILE = "demand.json"
+#: A radar with no SCAN/PVOL folder (not published, out of the bucket) is not
+#: probed again for this long.
+NO_FOLDER_RETRY = timedelta(minutes=15)
 _REQUEST_TIMEOUT = 60
 
 _KEY_RE = re.compile(
@@ -361,6 +364,8 @@ def read_demand(now: datetime | None = None, root: Path | None = None) -> dict[s
             expires = datetime.fromisoformat(iso)
         except (TypeError, ValueError):
             continue
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
         if expires > now:
             out[node] = expires
     return out
@@ -431,6 +436,7 @@ class VolumeCollector:
         self.base_url = (base_url or opera_base_url()).rstrip("/")
         self._listed_at: dict[str, datetime] = {}
         self._kind: dict[str, str] = {}
+        self._no_folder_until: dict[str, datetime] = {}
 
     def run(self, now: datetime | None = None, demand: dict[str, datetime] | None = None) -> VolumeCollectResult:
         now = now or datetime.now(timezone.utc)
@@ -458,11 +464,22 @@ class VolumeCollector:
         return result
 
     def _collect_node(self, node: str, now: datetime, result: VolumeCollectResult) -> None:
+        """Fetch what :meth:`VolumeStore.sweeps_for` will use, and no more.
+
+        Keys are walked newest first and a key is fetched only if it carries a
+        tilt no newer key already covers. A PVOL radar therefore costs one
+        volume on first discovery (not every cycle in :data:`MAX_SWEEP_AGE`),
+        and a SCAN radar one file per tilt.
+        """
+        retry_at = self._no_folder_until.get(node)
+        if retry_at is not None and now < retry_at:
+            return
         country = node[:2].upper()
         cutoff = now - MAX_SWEEP_AGE
         # The day folder of the cutoff and of now: a window across midnight
         # spans two.
         days = sorted({cutoff.date(), now.date()})
+        candidates: list[tuple[datetime, str, str, set[float]]] = []
         for day in days:
             day_prefix = f"{day:%Y/%m/%d}/{country}/{node}/"
             kind = self._kind.get(node)
@@ -482,15 +499,26 @@ class VolumeCollector:
                     continue
                 if parsed[1] < cutoff - timedelta(minutes=1):
                     continue
-                if all(e > MAX_ELEVATION_DEG for e in parsed[2]):
+                elevations = {round(e, 1) for e in parsed[2] if e <= MAX_ELEVATION_DEG}
+                if not elevations:
                     continue
-                if self.store.has(node, name):
-                    continue
-                response = self.session.get(f"{self.base_url}/{quote(key, safe='/@')}", timeout=_REQUEST_TIMEOUT)
-                if response.status_code != 200:
-                    result.failed += 1
-                    result.errors.append(f"{name}: HTTP {response.status_code}")
-                    continue
-                self.store.write(node, name, response.content)
-                result.fetched += 1
-                result.bytes_in += len(response.content)
+                candidates.append((parsed[1], key, name, elevations))
+        if node not in self._kind:
+            self._no_folder_until[node] = now + NO_FOLDER_RETRY
+            return
+        self._no_folder_until.pop(node, None)
+        covered: set[float] = set()
+        for _, key, name, elevations in sorted(candidates, key=lambda c: c[0], reverse=True):
+            if elevations <= covered:
+                continue
+            covered |= elevations
+            if self.store.has(node, name):
+                continue
+            response = self.session.get(f"{self.base_url}/{quote(key, safe='/@')}", timeout=_REQUEST_TIMEOUT)
+            if response.status_code != 200:
+                result.failed += 1
+                result.errors.append(f"{name}: HTTP {response.status_code}")
+                continue
+            self.store.write(node, name, response.content)
+            result.fetched += 1
+            result.bytes_in += len(response.content)

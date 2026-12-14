@@ -355,6 +355,50 @@ def test_collector_fetches_newest_dbzh_only(tmp_path, monkeypatch):
     assert not list((tmp_path / "zzrad").glob("*.h5"))
 
 
+def test_collector_first_pass_fetches_one_pvol_not_every_cycle(tmp_path, monkeypatch):
+    monkeypatch.delenv("WB_RADAR_VOLUMES_SKIP", raising=False)
+    day = "2026/12/13/NL/nldhl/PVOL/"
+    keys = {
+        day + f"nldhl@20261213T{hhmm}@0.3_0.8_1.2@DBZH_TH.h5": hhmm.encode()
+        for hhmm in ("2050", "2055", "2100", "2105")
+    }
+    bucket = _FakeBucket(keys)
+    collector = VolumeCollector(VolumeStore(tmp_path), session=bucket, base_url=_FakeBucket.base)
+    now = datetime(2026, 12, 13, 21, 9, tzinfo=timezone.utc)
+    result = collector.run(now=now, demand={"nldhl": now + timedelta(minutes=10)})
+    assert result.fetched == 1
+    assert [p.name for p in (tmp_path / "nldhl").iterdir()] == ["nldhl@20261213T2105@0.3_0.8_1.2@DBZH_TH.h5"]
+
+
+def test_collector_caches_a_missing_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("WB_RADAR_VOLUMES_SKIP", raising=False)
+    bucket = _FakeBucket({})
+    listings: list[str] = []
+    real_get = bucket.get
+
+    def counting_get(url, timeout=None):
+        if "delimiter=" in url:
+            listings.append(url)
+        return real_get(url, timeout)
+
+    bucket.get = counting_get
+    collector = VolumeCollector(VolumeStore(tmp_path), session=bucket, base_url=_FakeBucket.base)
+    now = datetime(2026, 12, 13, 21, 9, tzinfo=timezone.utc)
+    demand = {"zznon": now + timedelta(hours=1)}
+    collector.run(now=now, demand=demand)
+    first = len(listings)
+    assert first >= 1
+    collector.run(now=now + timedelta(minutes=5), demand=demand)
+    assert len(listings) == first
+    collector.run(now=now + timedelta(minutes=16), demand=demand)
+    assert len(listings) > first
+
+
+def test_read_demand_treats_naive_expiry_as_utc(tmp_path):
+    (tmp_path / "demand.json").write_text(json.dumps({"deoft": "2026-12-13T21:30:00"}))
+    assert set(read_demand(datetime(2026, 12, 13, 21, 0, tzinfo=timezone.utc), tmp_path)) == {"deoft"}
+
+
 def test_collector_honours_skip_list(tmp_path, monkeypatch):
     monkeypatch.setenv("WB_RADAR_VOLUMES_SKIP", "nldhl")
     bucket = _FakeBucket({"2026/12/13/NL/nldhl/PVOL/nldhl@20261213T2100@0.3@DBZH_TH.h5": b"x"})
