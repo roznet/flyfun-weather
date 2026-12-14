@@ -14,6 +14,9 @@ import aero.flyfun.weather.model.atmos3d.A3DOrbit
 import aero.flyfun.weather.model.atmos3d.A3DPreset
 import aero.flyfun.weather.model.atmos3d.A3DPrimitive
 import aero.flyfun.weather.model.atmos3d.A3DProjection
+import aero.flyfun.weather.model.atmos3d.A3DRoute
+import aero.flyfun.weather.model.atmos3d.A3DRoute3D
+import aero.flyfun.weather.model.atmos3d.A3DRouteRef
 import aero.flyfun.weather.model.atmos3d.A3DSceneBuilder
 import aero.flyfun.weather.model.atmos3d.A3DSettings
 import aero.flyfun.weather.model.atmos3d.A3DStepData
@@ -29,6 +32,7 @@ import aero.flyfun.weather.model.atmos3d.bilinear
 import aero.flyfun.weather.model.atmos3d.cellInside
 import aero.flyfun.weather.model.atmos3d.chooseStepAtValid
 import aero.flyfun.weather.model.atmos3d.chooseStepForLink
+import aero.flyfun.weather.model.atmos3d.chooseStepNearDeparture
 import aero.flyfun.weather.model.atmos3d.contourSegments
 import aero.flyfun.weather.model.atmos3d.decodeA3D
 import aero.flyfun.weather.model.atmos3d.longestFrontNear
@@ -232,7 +236,7 @@ class Atmos3DTest {
         assertEquals("cold", near.line.kind)
         assertEquals(46.0, near.lat, 0.0)
         assertNull(longestFrontNear(emptyList(), 46.0, 1.5))
-        assertEquals(A3DPreset.entries.toSet(), presetsFor(s, A3DOrbit.OVERVIEW).keys)
+        assertEquals(setOf(A3DPreset.OVERVIEW, A3DPreset.LOWEST_LOW, A3DPreset.LONGEST_FRONT), presetsFor(s, A3DOrbit.OVERVIEW).keys)
         assertEquals(setOf(A3DPreset.OVERVIEW), presetsFor(null, A3DOrbit.OVERVIEW).keys)
     }
 
@@ -402,5 +406,143 @@ class Atmos3DTest {
         assertEquals(12, other.step.hour)
         assertEquals("2026-12-12T00:00:00Z", (chooseStepForLink(m, "ecmwf", null, 3) as Atmos3DStepChoice.Step).run.init)
         assertTrue(chooseStepForLink(m, "icon", "2026-12-11T18:00:00Z", 7) is Atmos3DStepChoice.None)
+    }
+
+    // --- route (#1089), on the fixture the web and iOS also read ---------------------------------
+
+    private val routeJson = Json { ignoreUnknownKeys = true }
+    private val routeFixture: JsonObject by lazy { Json.parseToJsonElement(fixture("route.json").readText()).jsonObject }
+    private val fixtureRoute: A3DRoute3D by lazy { routeJson.decodeFromJsonElement(A3DRoute3D.serializer(), routeFixture["route"]!!) }
+
+    @Test
+    fun `route places the aircraft where the server path is at that time`() {
+        val r = fixtureRoute
+        assertTrue(r.samples.size > 1 && r.origin == "ZZAA" && r.destination == "ZZBB")
+        val positions = routeFixture["positions"]!!.jsonArray
+        assertTrue(positions.isNotEmpty())
+        for (p in positions) {
+            val t = p.jsonObject["t"]!!.jsonPrimitive.doubleOrNull!!
+            val got = A3DRoute.positionAt(r, t)
+            val at = p.jsonObject["at"]
+            if (at == null || at is JsonNull) {
+                assertNull("t=$t", got)
+                continue
+            }
+            val o = at.jsonObject
+            assertNotNull("t=$t", got)
+            assertEquals("t=$t", o["lat"]!!.jsonPrimitive.doubleOrNull!!, got!!.lat, 1e-6)
+            assertEquals("t=$t", o["lon"]!!.jsonPrimitive.doubleOrNull!!, got.lon, 1e-6)
+            assertEquals("t=$t", o["alt_ft"]!!.jsonPrimitive.doubleOrNull!!, got.altFt, 1e-3)
+        }
+    }
+
+    @Test
+    fun `route opens on the step nearest departure, ties earlier`() {
+        val steps = routeFixture["steps"]!!.jsonArray
+        assertTrue(steps.isNotEmpty())
+        for (e in steps) {
+            val o = e.jsonObject
+            val got = A3DRoute.nearestStepHour(
+                IsoTime.parseEpochMs(o["init"]!!.jsonPrimitive.content)!!,
+                IsoTime.parseEpochMs(o["target"]!!.jsonPrimitive.content)!!,
+                o["stride"]!!.jsonPrimitive.content.toInt(), o["max"]!!.jsonPrimitive.content.toInt(),
+            )
+            val want = o["hour"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.toInt()
+            assertEquals(o["target"].toString(), want, got)
+        }
+        // On a manifest: the newest run's step nearest the departure, ties earlier.
+        val m = Atmos3DManifest("ecmwf", listOf(run("2026-12-15T00:00:00Z", (0..39).map { it * 3 })))
+        val c = chooseStepNearDeparture(m, IsoTime.parseEpochMs("2026-12-15T10:30:00Z")!!)
+        assertEquals(9, c!!.step.hour)
+        assertNull(chooseStepNearDeparture(m, IsoTime.parseEpochMs("2026-12-25T00:00:00Z")!!))
+    }
+
+    @Test
+    fun `route says where the aircraft is`() {
+        val aircraft = routeFixture["aircraft"]!!.jsonArray
+        assertTrue(aircraft.isNotEmpty())
+        for (a in aircraft) {
+            val o = a.jsonObject
+            assertEquals(
+                o["text"]!!.jsonPrimitive.content,
+                A3DRoute.aircraftText(fixtureRoute, IsoTime.parseEpochMs(o["valid"]!!.jsonPrimitive.content)!!),
+            )
+        }
+        assertEquals("scene 10:15Z · aircraft at +0:15", A3DRoute.chipText(fixtureRoute, "2026-12-15T10:15:00Z"))
+        val empty = A3DRoute3D(origin = "ZZAA", destination = "ZZBB", departureTime = "2026-12-15T10:00:00Z", note = "no flight path")
+        assertEquals("no flight path", A3DRoute.chipText(empty, "2026-12-15T10:15:00Z"))
+    }
+
+    @Test
+    fun `route fades samples more than ninety minutes from the scene`() {
+        assertTrue(A3DRoute.nearSceneTime(0.0, 5400.0))
+        assertFalse(A3DRoute.nearSceneTime(0.0, 5401.0))
+        assertTrue(A3DRoute.nearSceneTime(100.0, null))
+    }
+
+    @Test
+    fun `route cameras frame a short route as 250 nm`() {
+        val p = A3DProjection
+        val a = fixtureRoute.samples.first()
+        val b = fixtureRoute.samples.last()
+        val aspect = 1.6
+        val o = A3DRoute.orbits(p.px(a.lon), p.pz(a.lat), p.px(b.lon), p.pz(b.lat), 0.0, 2.0, aspect)
+        val width = 2 * o.side.r * kotlin.math.tan(A3DOrbit.FOV_DEG * Math.PI / 360) * aspect
+        assertEquals(A3DRoute.MIN_FRAME_NM * 1.852, width * A3DRoute.FRAME_FRACTION * A3DProjection.KM_PER_UNIT, 1e-3)
+        assertEquals(A3DRoute.SIDE_ELEVATION_DEG, 90 - o.side.ph * 180 / Math.PI, 1e-6)
+        assertTrue(o.above.ph < o.side.ph)
+        // Eastbound: the camera sits south of the route (+z), so departure is on the left.
+        assertTrue(o.side.position()[2] > o.side.tz)
+        // A long route is framed by its own length.
+        val long = A3DRoute.orbits(0.0, 0.0, 60.0, 0.0, 0.0, 5.0, 1.6).side
+        val w = 2 * long.r * kotlin.math.tan(A3DOrbit.FOV_DEG * Math.PI / 360) * 1.6
+        assertEquals(60.0, w * A3DRoute.FRAME_FRACTION, 1e-6)
+    }
+
+    @Test
+    fun `route batches build with an x-ray copy and the aircraft`() {
+        val s = step()
+        // Depart 10 min before the step's valid time, so the aircraft is in the scene.
+        val validMs = IsoTime.parseEpochMs(s.header.valid)!!
+        val r = A3DRoute3D(
+            origin = fixtureRoute.origin, destination = fixtureRoute.destination,
+            departureTime = IsoTime.formatUtc(validMs - 600_000), samples = fixtureRoute.samples,
+        )
+        val built = A3DSceneBuilder(s, A3DSettings(), null, emptyList(), r, 0.5).build()
+        val route = built.batches.filter { it.layer == "route" }
+        assertTrue(route.isNotEmpty())
+        assertNotNull(built.routeFrame)
+        assertTrue(route.any { !it.depthTest && it.primitive == A3DPrimitive.TRIANGLES })
+        assertTrue(route.any { it.primitive == A3DPrimitive.LINES })
+        // The aircraft sphere: an opaque white batch.
+        assertTrue(route.any { !it.transparent && it.colors[0] == 1f && it.colors[1] == 1f })
+        for (b in route) {
+            assertTrue(b.vertexCount > 0)
+            assertTrue(b.positions.all { it.isFinite() })
+            assertEquals(b.vertexCount * 4, b.colors.size)
+            b.indices?.let { idx -> assertTrue(idx.all { it in 0 until b.vertexCount }) }
+        }
+        val names = presetsFor(s, A3DOrbit.OVERVIEW, built.routeFrame, 0.5).keys
+        assertTrue(A3DPreset.ROUTE_SIDE in names && A3DPreset.ROUTE_ABOVE in names)
+        // No route: no route batches, no route presets.
+        val plain = A3DSceneBuilder(s, A3DSettings(), null, emptyList()).build()
+        assertTrue(plain.batches.none { it.layer == "route" } && plain.routeFrame == null)
+        assertFalse(A3DPreset.ROUTE_SIDE in presetsFor(s, A3DOrbit.OVERVIEW, plain.routeFrame).keys)
+    }
+
+    @Test
+    fun `parses a route link with the dip off by default`() {
+        val q = mapOf("syn.mode" to "3d", "syn.route" to "zz-flight/2026-12-15T08:00:00+00:00")
+        val link = Atmos3DLink.fromQuery { q[it] }!!
+        assertEquals(A3DRouteRef("zz-flight", "2026-12-15T08:00:00+00:00"), link.route)
+        assertFalse(link.settings.on(A3DLayer.DIP))
+        // The pending-navigation store keeps the link as JSON: the route survives it.
+        assertEquals(link, Json.decodeFromString(Atmos3DLink.serializer(), Json.encodeToString(Atmos3DLink.serializer(), link)))
+        val withDip = Atmos3DLink.fromQuery { (q + ("syn.l3d" to "dip"))[it] }!!
+        assertTrue(withDip.settings.on(A3DLayer.DIP))
+        assertTrue(Atmos3DLink.fromQuery { mapOf("syn.mode" to "3d")[it] }!!.settings.on(A3DLayer.DIP))
+        assertNull(A3DRouteRef.fromToken("/2026"))
+        assertNull(A3DRouteRef.fromToken("zz-flight/"))
+        assertEquals("zz-flight/2026-12-15T08:00:00+00:00", link.route!!.token)
     }
 }

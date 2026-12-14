@@ -8,6 +8,9 @@ import aero.flyfun.weather.model.atmos3d.A3DBasemap
 import aero.flyfun.weather.model.atmos3d.A3DBuiltScene
 import aero.flyfun.weather.model.atmos3d.A3DLayer
 import aero.flyfun.weather.model.atmos3d.A3DLegend
+import aero.flyfun.weather.model.atmos3d.A3DRoute
+import aero.flyfun.weather.model.atmos3d.A3DRoute3D
+import aero.flyfun.weather.model.atmos3d.A3DRouteRef
 import aero.flyfun.weather.model.atmos3d.A3DSceneBuilder
 import aero.flyfun.weather.model.atmos3d.A3DSettings
 import aero.flyfun.weather.model.atmos3d.A3DStepData
@@ -19,6 +22,7 @@ import aero.flyfun.weather.model.atmos3d.Atmos3DStepChoice
 import aero.flyfun.weather.model.atmos3d.Atmos3DStepEntry
 import aero.flyfun.weather.model.atmos3d.chooseStepAtValid
 import aero.flyfun.weather.model.atmos3d.chooseStepForLink
+import aero.flyfun.weather.model.atmos3d.chooseStepNearDeparture
 import aero.flyfun.weather.model.atmos3d.decodeA3D
 import aero.flyfun.weather.model.atmos3d.pickerSteps
 import android.util.Log
@@ -28,19 +32,30 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where the 3D view opens: from the forecast map (valid time + model) or from a Synoptic link. */
+/**
+ * Where the 3D view opens: from the forecast map (valid time + model), from a Synoptic link, or
+ * from a flight's cross-section with its route (#1089).
+ */
 sealed interface Atmos3DOpen {
     val model: String
+
+    /** The flight drawn in the scene, if any. */
+    val routeRef: A3DRouteRef? get() = null
 
     data class AtValid(override val model: String, val validMs: Long) : Atmos3DOpen
     data class FromLink(val link: Atmos3DLink) : Atmos3DOpen {
         override val model: String get() = link.model
+        override val routeRef: A3DRouteRef? get() = link.route
+    }
+    data class Route(override val model: String, val ref: A3DRouteRef) : Atmos3DOpen {
+        override val routeRef: A3DRouteRef get() = ref
     }
 }
 
@@ -78,12 +93,21 @@ class Atmos3DViewModel(
          * model has no step there, so switching back restores the same hour.
          */
         val validMs: Long? = null,
+        /** The flight drawn in the scene (#1089), once loaded; null without one or after the chip's x. */
+        val route: A3DRoute3D? = null,
+        /** Why the route is not drawn when its load failed, or null. */
+        val routeError: String? = null,
+        /** Bumped once, when the first scene with the route is built: the screen flies to "Route: side". */
+        val routeFlyRequest: Int = 0,
     ) {
         /**
          * The model of what is on screen: the drawn step's while the next model loads, so the label
          * never names a model over another model's weather; the selected one when nothing is drawn.
          */
         val drawnModel: String get() = stepData?.header?.model ?: model
+        /** The route chip's text after "ORIG → DEST", or null when there is no chip. */
+        val routeChipText: String?
+            get() = route?.let { A3DRoute.chipText(it, stepData?.header?.valid) } ?: routeError
     }
 
     private val _state = MutableStateFlow(UiState())
@@ -97,6 +121,10 @@ class Atmos3DViewModel(
     private var loadJob: Job? = null
     private var buildJob: Job? = null
     private var opened = false
+    private var routeFlyPending = false
+
+    /** The canvas aspect (width / height) the route cameras frame for; set by the screen. */
+    @Volatile var aspect = 0.5
 
     /** Open once (later calls with the same screen are ignored). */
     fun open(at: Atmos3DOpen) {
@@ -108,14 +136,31 @@ class Atmos3DViewModel(
             is Atmos3DOpen.FromLink -> _state.value.copy(
                 model = at.model, settings = at.link.settings,
                 validMs = at.link.init?.let { IsoTime.parseEpochMs(it) }?.let { it + at.link.hour * 3_600_000L },
-            )
+            )            // The departure step sets the valid time when it is drawn (showStep).
+            is Atmos3DOpen.Route -> _state.value.copy(model = at.model)
         }
         loadJob = viewModelScope.launch {
             launch { loadBasemap() }
-            val m = loadManifest(at.model) ?: return@launch
+            val routeLoad = async { loadRoute(at.routeRef) }
+            val m = loadManifest(at.model)
+            val r = routeLoad.await()
+            if (r != null) {
+                routeFlyPending = r.drawable
+                // The route view's default (web `setRoute(R, {dipOff})`): a link sets its own layers.
+                val settings = _state.value.settings
+                _state.value = _state.value.copy(
+                    route = r,
+                    settings = if (at is Atmos3DOpen.Route) settings.copy(layers = settings.layers - A3DLayer.DIP) else settings,
+                )
+            }
+            if (m == null) return@launch
             val choice = when (at) {
                 is Atmos3DOpen.AtValid -> chooseStepAtValid(m, at.validMs)
-                is Atmos3DOpen.FromLink -> chooseStepForLink(m, at.link.model, at.link.init, at.link.hour)
+                is Atmos3DOpen.FromLink ->
+                    // An unpinned link with a route opens on the departure step, like the cross-section.
+                    if (at.link.route != null && at.link.init == null && at.link.hour == 0) routeChoice(m, r)
+                    else chooseStepForLink(m, at.link.model, at.link.init, at.link.hour)
+                is Atmos3DOpen.Route -> routeChoice(m, r)
             }
             when (choice) {
                 is Atmos3DStepChoice.Step -> showStep(choice.run, choice.step)
@@ -150,6 +195,22 @@ class Atmos3DViewModel(
                 is Atmos3DStepChoice.None -> showNothing(c.reason)
             }
         }
+    }
+
+    /**
+     * The step nearest the flight's departure (ties earlier); out of range, the step nearest now;
+     * else the newest run's first step.
+     */
+    private fun routeChoice(m: Atmos3DManifest, r: A3DRoute3D?): Atmos3DStepChoice {
+        r?.let { A3DRoute.departureMs(it) }?.let { dep -> chooseStepNearDeparture(m, dep)?.let { return it } }
+        return chooseStepNearDeparture(m, clock()) ?: chooseStepForLink(m, _state.value.model, null, 0)
+    }
+
+    /** Drop the route (the chip's x): the scene redraws without it. */
+    fun clearRoute() {
+        _state.value = _state.value.copy(route = null, routeError = null)
+        routeFlyPending = false
+        rebuild()
     }
 
     /** The steps the picker offers for the drawn run. */
@@ -202,6 +263,19 @@ class Atmos3DViewModel(
             loading = false, run = null, step = null, stepData = null, scene = null, airportCount = 0,
             airportNote = null, airportSlot = null, airportBorrowedHour = null, message = reason,
         )
+    }
+
+    private suspend fun loadRoute(ref: A3DRouteRef?): A3DRoute3D? {
+        if (ref == null) return null
+        return try {
+            api.getRoute3d(ref.flightId, ref.packTimestamp)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "3D route", e)
+            _state.value = _state.value.copy(routeError = "The flight's route did not load (${e.message ?: "error"}).")
+            null
+        }
     }
 
     private suspend fun loadBasemap() {
@@ -289,10 +363,18 @@ class Atmos3DViewModel(
         val settings = _state.value.settings
         val b = basemap
         val d = dots
+        val r = _state.value.route
+        val a = aspect
         buildJob?.cancel()
         buildJob = viewModelScope.launch {
-            val scene = withContext(work) { A3DSceneBuilder(data, settings, b, d).build() }
-            if (_state.value.stepData === data) _state.value = _state.value.copy(scene = scene, loading = false)
+            val scene = withContext(work) { A3DSceneBuilder(data, settings, b, d, r, a).build() }
+            if (_state.value.stepData !== data) return@launch
+            var fly = _state.value.routeFlyRequest
+            if (routeFlyPending && scene.routeFrame != null) {
+                routeFlyPending = false
+                fly += 1
+            }
+            _state.value = _state.value.copy(scene = scene, loading = false, routeFlyRequest = fly)
         }
     }
 

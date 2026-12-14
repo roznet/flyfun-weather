@@ -4,6 +4,7 @@ import aero.flyfun.weather.data.MapsApi
 import aero.flyfun.weather.model.atmos3d.A3DLayer
 import aero.flyfun.weather.model.atmos3d.A3DLegend
 import aero.flyfun.weather.model.atmos3d.A3DPreset
+import aero.flyfun.weather.model.atmos3d.A3DRoute3D
 import aero.flyfun.weather.model.atmos3d.A3DSettings
 import aero.flyfun.weather.model.atmos3d.A3DWind
 import aero.flyfun.weather.model.atmos3d.presetsFor
@@ -16,6 +17,7 @@ import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -151,7 +154,24 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
     var presetsOpen by remember { mutableStateOf(false) }
     var tip by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF10191E))) {
+    // The route cameras (#1089) frame the route for the canvas aspect.
+    val presets = {
+        val aspect = if (camera.viewHeightPx > 1) camera.aspect else vm.aspect
+        presetsFor(state.stepData, camera.orbit, state.scene?.routeFrame, aspect)
+    }
+    // The camera flies to "Route: side" once, when the first step with the route is drawn.
+    LaunchedEffect(state.routeFlyRequest) {
+        if (state.routeFlyRequest == 0) return@LaunchedEffect
+        presets()[A3DPreset.ROUTE_SIDE]?.let {
+            camera.fly(it)
+            viewRef[0]?.requestRender()
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF10191E))
+            .onSizeChanged { if (it.width > 0 && it.height > 0) vm.aspect = it.width.toDouble() / it.height },
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize().testTag("atmos3dCanvas"),
             factory = { ctx ->
@@ -270,9 +290,9 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
             Box {
                 RoundButton({ presetsOpen = true }, "Camera presets") { Icon(Icons.Default.Videocam, null) }
                 DropdownMenu(expanded = presetsOpen, onDismissRequest = { presetsOpen = false }) {
-                    val presets = presetsFor(state.stepData, camera.orbit)
+                    val available = presets()
                     for (p in A3DPreset.entries) {
-                        val o = presets[p] ?: continue
+                        val o = available[p] ?: continue
                         DropdownMenuItem(text = { Text(p.label) }, onClick = {
                             presetsOpen = false
                             camera.fly(o)
@@ -304,35 +324,41 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
             RoundButton({ camera.zoomBy(1 / 0.75); viewRef[0]?.requestRender() }, "Zoom out") { Icon(Icons.Default.Remove, null) }
         }
 
-        // Airport tip.
-        tip?.let { text ->
-            Surface(
-                color = Color(0xEE10191E), shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp),
-            ) {
-                Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp))
-            }
-        }
-
-        // Step picker.
-        val steps = vm.pickerSteps()
-        if (steps.isNotEmpty()) {
-            val idx = steps.indexOfFirst { it.hour == state.step?.hour }
-            Row(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
-                    .clip(RoundedCornerShape(20.dp)).background(Color(0xCC10191E)).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { vm.stepBy(-1) }, enabled = idx > 0) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier step", tint = Color.White)
+        // Bottom stack: airport tip, route chip, step picker.
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Airport tip.
+            tip?.let { text ->
+                Surface(color = Color(0xEE10191E), shape = RoundedCornerShape(6.dp)) {
+                    Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp))
                 }
-                Text(
-                    state.step?.let { "${A3DLegend.fmtUtc(it.valid)} (+${it.hour} h)" } ?: "",
-                    color = Color.White, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.testTag("atmos3dStepLabel"),
-                )
-                IconButton(onClick = { vm.stepBy(1) }, enabled = idx in 0 until steps.size - 1) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later step", tint = Color.White)
+            }
+
+            // Route chip (#1089): "ZZAA → ZZBB · scene 09:00Z · aircraft at +0:40 ×", or why there is no path.
+            state.routeChipText?.let { text -> RouteChip(state.route, text) { vm.clearRoute() } }
+
+            // Step picker.
+            val steps = vm.pickerSteps()
+            if (steps.isNotEmpty()) {
+                val idx = steps.indexOfFirst { it.hour == state.step?.hour }
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xCC10191E)).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { vm.stepBy(-1) }, enabled = idx > 0) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier step", tint = Color.White)
+                    }
+                    Text(
+                        state.step?.let { "${A3DLegend.fmtUtc(it.valid)} (+${it.hour} h)" } ?: "",
+                        color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.testTag("atmos3dStepLabel"),
+                    )
+                    IconButton(onClick = { vm.stepBy(1) }, enabled = idx in 0 until steps.size - 1) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later step", tint = Color.White)
+                    }
                 }
             }
         }
@@ -364,6 +390,34 @@ private fun visibleLayers(s: A3DSettings): Set<String> = buildSet {
     if (s.on(A3DLayer.CELLS)) remove("clouds")
     if (!(s.on(A3DLayer.CELLS) && s.on(A3DLayer.CLOUDS))) remove("cells")
     if (s.wind > 0) add("wind")
+    add("route")
+}
+
+/** The flight's chip (#1089): its airports, the scene time and where the aircraft is, and an × to drop it. */
+@Composable
+private fun RouteChip(route: A3DRoute3D?, text: String, onClear: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xCC10191E))
+            .border(1.dp, Color(0xFF8A6B12), RoundedCornerShape(8.dp))
+            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            .testTag("atmos3dRouteChip"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (route != null) {
+            Text(
+                "${route.origin ?: "?"} → ${route.destination ?: "?"}",
+                color = Color(0xFFFFC21A), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 2,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        IconButton(onClick = onClear, modifier = Modifier.size(32.dp).testTag("atmos3dRouteClear")) {
+            Icon(Icons.Default.Close, "Remove the route", tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+    }
 }
 
 /** The airport dot nearest a tap within [radiusPx], as its tip text. */

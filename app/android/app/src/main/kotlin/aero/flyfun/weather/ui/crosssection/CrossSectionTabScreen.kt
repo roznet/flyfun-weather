@@ -43,10 +43,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import aero.flyfun.weather.model.InspectorRows
 import aero.flyfun.weather.model.SoundingProfileResponse
 import aero.flyfun.weather.ui.crosssection.explore.CrossSectionExploreScreen
+import aero.flyfun.weather.model.atmos3d.A3DRouteRef
+import aero.flyfun.weather.model.atmos3d.atmos3dModel
+import aero.flyfun.weather.ui.atmos3d.Atmos3DDialog
+import aero.flyfun.weather.viewmodel.Atmos3DOpen
 import android.content.res.Configuration
 import aero.flyfun.weather.model.rules.CompareLayers
 import aero.flyfun.weather.model.rules.CompareReadout
@@ -289,6 +295,17 @@ fun CrossSectionTabScreen(
     val isPhone = configuration.smallestScreenWidthDp < 600
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     var exploreOpen by rememberSaveable { mutableStateOf(false) }
+    // The 3D Synoptic view with this flight's route (#1089), opened by the 3D button: shown when
+    // the briefing has a flight path and the pack a timestamp.
+    var open3D by remember { mutableStateOf<Atmos3DOpen?>(null) }
+    val atmos3dApi = briefingViewModel.apiClient
+    val packTimestamp = selectedPack?.fetchTimestamp.orEmpty()
+    val route3DOpen = flight?.id?.takeIf {
+        atmos3dApi != null && routeAnalyses?.flightPath != null && packTimestamp.isNotEmpty()
+    }?.let { Atmos3DOpen.Route(atmos3dModel(activeModel), A3DRouteRef(it, packTimestamp)) }
+    open3D?.let { at ->
+        if (atmos3dApi != null) Atmos3DDialog(atmos3dApi, at) { open3D = null }
+    }
     LaunchedEffect(isLandscape, isPhone) {
         if (isPhone) exploreOpen = isLandscape
     }
@@ -412,15 +429,27 @@ fun CrossSectionTabScreen(
             },
         )
 
-        // 3. Full-screen Explore (#963). Compare mode is not in Explore v1.
-        if (!compareOn) {
+        // 3. The route in the 3D Synoptic view (#1089), and full-screen Explore (#963).
+        // Compare mode is not in Explore v1.
+        if (route3DOpen != null || !compareOn) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    onClick = { exploreOpen = true },
-                    modifier = Modifier.testTag("crossSectionExpand"),
-                ) {
-                    Icon(Icons.Default.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Explore", modifier = Modifier.padding(start = 4.dp))
+                route3DOpen?.let { open ->
+                    TextButton(
+                        onClick = { open3D = open },
+                        modifier = Modifier.testTag("crossSection3DButton")
+                            .semantics { contentDescription = "Route in the 3D Synoptic view" },
+                    ) {
+                        Text("3D")
+                    }
+                }
+                if (!compareOn) {
+                    TextButton(
+                        onClick = { exploreOpen = true },
+                        modifier = Modifier.testTag("crossSectionExpand"),
+                    ) {
+                        Icon(Icons.Default.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Explore", modifier = Modifier.padding(start = 4.dp))
+                    }
                 }
             }
         }
