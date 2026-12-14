@@ -3900,11 +3900,25 @@ html {
   background: var(--surface);
 }
 
-.viz-3d-link {
-  display: inline-block;
+.viz-3d-row {
   margin: 0 0 8px;
   font-size: 13px;
+}
+
+.viz-3d-link {
   font-weight: 600;
+}
+
+.viz-3d-link.is-disabled {
+  color: var(--text-muted, #8a96a0);
+  cursor: default;
+  text-decoration: none;
+  pointer-events: none;
+}
+
+.viz-3d-note {
+  margin-left: 8px;
+  color: var(--text-muted, #8a96a0);
 }
 
 .viz-controls {

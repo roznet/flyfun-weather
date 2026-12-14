@@ -82,3 +82,27 @@ def test_shared_route_fixture_is_current():
     spec.loader.exec_module(mod)
     on_disk = json.loads((root / "web" / "tests" / "fixtures" / "atmos3d" / "route.json").read_text())
     assert json.loads(json.dumps(mod.build())) == on_disk
+
+
+def _write_run(root, model, init, valids):
+    import json
+
+    d = root / model / init
+    d.mkdir(parents=True)
+    steps = [{"hour": i * 3, "valid": v, "file": f"f{i * 3:03d}.a3d", "bytes": 1} for i, v in enumerate(valids)]
+    (d / "manifest.json").write_text(json.dumps({"model": model, "init": init, "steps": steps}))
+
+
+def test_coverage_from_served_runs(tmp_path, monkeypatch):
+    from weatherbrief.api.packs import route_3d_coverage
+
+    import weatherbrief.atmos3d.build as b
+    monkeypatch.setattr(b, "resolve_output_dir", lambda output_dir=None: tmp_path)
+    _write_run(tmp_path, "ecmwf", "2026-12-15T00:00:00Z",
+               ["2026-12-15T00:00:00Z", "2026-12-15T03:00:00Z", "2026-12-15T06:00:00Z"])
+    assert route_3d_coverage("2026-12-15T07:30:00Z")["atmos3d_covered"] is True   # 1.5 h from 06Z
+    assert route_3d_coverage("2026-12-15T04:00:00+00:00")["atmos3d_covered"] is True
+    gone = route_3d_coverage("2026-12-15T07:31:00Z")
+    assert gone["atmos3d_covered"] is False and "2 days" in gone["atmos3d_note"]
+    assert route_3d_coverage("2026-12-11T09:00:00Z")["atmos3d_covered"] is False
+    assert route_3d_coverage(None)["atmos3d_covered"] is False

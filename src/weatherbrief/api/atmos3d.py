@@ -40,6 +40,29 @@ router = APIRouter(prefix="/atmos3d", tags=["atmos3d"])
 MODELS = frame.MODELS
 
 
+#: A flight is covered when a served run has a step this close to departure
+#: (the step the 3D view would open on, #1089).
+COVER_WINDOW_S = 1.5 * 3600
+#: What the clients show when no served run covers a flight (runs are kept
+#: 48 h by init on the droplet).
+NOT_COVERED_NOTE = "3D weather is kept for 2 days: this flight's is no longer available."
+
+
+def runs_cover(valid_epoch_s: float, models=None) -> bool:
+    """Whether any served 3D run (any model) has a step within
+    ``COVER_WINDOW_S`` of ``valid_epoch_s``. Reads the run manifests on disk."""
+    for model in models or MODELS:
+        for run in list_runs(model=model):
+            for step in run.get("steps") or []:
+                try:
+                    v = parse_iso_z(step["valid"]).timestamp()
+                except (KeyError, ValueError, TypeError):
+                    continue
+                if abs(v - valid_epoch_s) <= COVER_WINDOW_S:
+                    return True
+    return False
+
+
 def _check_model(model: str) -> None:
     if model not in MODELS:
         raise HTTPException(status_code=400, detail=f"model must be one of {MODELS}")

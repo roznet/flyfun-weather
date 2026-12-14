@@ -23,6 +23,10 @@ export interface Route3D {
   duration_s?: number;
   samples: RouteSample[];
   note: string | null;
+  /** A served 3D run has the departure step (runs are kept 2 days); when not,
+   *  the entry button is greyed out with `atmos3d_note`. */
+  atmos3d_covered?: boolean;
+  atmos3d_note?: string | null;
 }
 
 /** Route parts further than this from the scene's valid time are faded. */
