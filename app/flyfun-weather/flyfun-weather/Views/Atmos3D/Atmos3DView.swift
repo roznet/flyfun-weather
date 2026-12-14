@@ -117,6 +117,7 @@ struct Atmos3DView: View {
     }
 
     /// ECMWF / ICON-EU (#1096): switching keeps the valid time on screen.
+    /// Hand-kept in step with Android `ModelMenu` in Atmos3DScreen.kt (chip, menu, valid-time fallback).
     private var modelMenu: some View {
         Menu {
             Picker("Model", selection: Binding(get: { viewModel.model }, set: { _ = viewModel.selectModel($0) })) {

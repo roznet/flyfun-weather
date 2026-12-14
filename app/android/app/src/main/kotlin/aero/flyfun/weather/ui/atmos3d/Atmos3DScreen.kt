@@ -381,7 +381,10 @@ private fun pickAirport(state: Atmos3DViewModel.UiState, camera: A3DCamera, at: 
     return best?.let { A3DLegend.airportTip(sc.airports[it], state.airportBorrowedHour) }
 }
 
-/** ECMWF / ICON-EU (#1096): switching keeps the valid time on screen. */
+/**
+ * ECMWF / ICON-EU (#1096): switching keeps the valid time on screen.
+ * Hand-kept in step with iOS `modelMenu` in Atmos3DView.swift (chip, menu, valid-time fallback).
+ */
 @Composable
 private fun ModelMenu(model: String, drawn: String, enabled: Boolean, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
