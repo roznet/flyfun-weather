@@ -397,6 +397,42 @@ or forged file, and build every layer; `Atmos3DModelSwitchTests.swift` /
 fake API. The renderers and screens need a device:
 frame rate, gestures and screenshot parity with the web are checked by hand.
 
+## Flight route in the 3D view (#1089, Phase A)
+
+The briefing's climb / cruise / descent path (#1005) drawn in the scene, to see
+how a flight fits the big pattern. One scene is one moment: the route is never
+stitched across steps.
+
+- **Data:** `GET /api/flights/{id}/packs/{ts}/route-3d` (`api/packs.build_route_3d`,
+  mtime-keyed LRU) places the stored path on the route points with
+  `flight_path.geo_samples`: `[lat, lon, alt_ft, time_s, dist_nm]` at every route
+  point and profile sample, times scaled to the planned duration. No stored path
+  (packs before #1005): no samples, a `note`. Clients interpolate between samples only.
+- **Rules** (web `atmos3d/route.ts`, mirrored on iOS / Android; shared fixture
+  `web/tests/fixtures/atmos3d/route.json`, written by
+  `scripts/export_atmos3d_route_fixture.py`, drift-tested in `tests/test_route_3d.py`):
+  opens on the step nearest departure, **ties go to the earlier step**; aircraft at
+  the scene's valid time; samples more than **±1.5 h** from it drawn faded.
+- **Drawing** (`layers/route.ts`): tube at true altitude on the same dipped paper as
+  the clouds (`ctx.Y`), curtain to `ctx.ground`, and an **x-ray copy without depth
+  test** — without it the route vanishes in cloud puffs and ×60 terrain. Tube
+  radius scales with the route camera's distance, so short and long routes read
+  the same at their own framing.
+- **Camera** (owner choices, 12-14, from a prototype on prod data): default
+  "Route: side", square onto the route with departure on the left, **20° above the
+  horizon**, the route at **1/3 of the view**, a route under **250 nm framed as a
+  250 nm span** centred on it (weather around matters even for 96 nm EGTF→LFAT; no
+  length limit). "Route: above" at 50°. Framing uses drawn heights: the pressure
+  dip moves the floor ±14 units (a 1033 hPa high is half of FL310 at ×60).
+- **Pressure dip off** by default with a route (the link's `syn.l3d` wins); kept on
+  for the plain Synoptic view. ×60 stays the default.
+- **Entry:** "Weather around the route in 3D" on the briefing's cross-section →
+  `maps.html?tab=synoptic&syn.mode=3d&syn.route=<flight>/<pack ts>`
+  (`route3dMapUrl`). A chip shows "scene 09:00Z · aircraft at +0:40" with × to drop
+  the route. `syn.hour` in the link wins over the departure step.
+- **Not yet:** Phase B (time-correct wall under the route); a flight picker inside
+  the Synoptic 3D view.
+
 ## 2D "Model relief" basemap and the linked switch (#1080)
 
 A third 2D basemap (`syn.base=relief`, picker "Model relief"), **the Synoptic
