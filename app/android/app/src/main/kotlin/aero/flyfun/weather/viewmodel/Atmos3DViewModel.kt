@@ -25,6 +25,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,8 @@ sealed interface Atmos3DOpen {
 class Atmos3DViewModel(
     private val api: MapsApi,
     private val clock: () -> Long = AppClock::nowMs,
+    /** Where steps are decoded and scenes built (tests pass their own dispatcher). */
+    private val work: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     data class UiState(
@@ -68,13 +71,20 @@ class Atmos3DViewModel(
         /** The forecast-map hour the dots are from when it is not the valid time (ISO). */
         val airportSlot: String? = null,
         val airportBorrowedHour: Int? = null,
+        /** The drawn model (`ecmwf` / `icon`), switchable in the view (#1096). */
+        val model: String = "ecmwf",
+        /**
+         * The valid time on screen (epoch ms): kept across a model switch, also when the other
+         * model has no step there, so switching back restores the same hour.
+         */
+        val validMs: Long? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private var model = "ecmwf"
-    private var manifest: Atmos3DManifest? = null
+    /** One manifest per model with when it was fetched (the web's `MANIFESTS`). */
+    private val manifests = HashMap<String, Pair<Atmos3DManifest, Long>>()
     private var basemap: A3DBasemap? = null
     private val steps = Atmos3DLru<A3DStepData>(4)
     private var dots: List<A3DAirportDot> = emptyList()
@@ -86,11 +96,17 @@ class Atmos3DViewModel(
     fun open(at: Atmos3DOpen) {
         if (opened) return
         opened = true
-        model = at.model
-        if (at is Atmos3DOpen.FromLink) _state.value = _state.value.copy(settings = at.link.settings)
+        _state.value = when (at) {
+            is Atmos3DOpen.AtValid -> _state.value.copy(model = at.model, validMs = at.validMs)
+            // The link's time until a step is drawn, so a switch works when its model has none.
+            is Atmos3DOpen.FromLink -> _state.value.copy(
+                model = at.model, settings = at.link.settings,
+                validMs = at.link.init?.let { IsoTime.parseEpochMs(it) }?.let { it + at.link.hour * 3_600_000L },
+            )
+        }
         loadJob = viewModelScope.launch {
             launch { loadBasemap() }
-            val m = loadManifest() ?: return@launch
+            val m = loadManifest(at.model) ?: return@launch
             val choice = when (at) {
                 is Atmos3DOpen.AtValid -> chooseStepAtValid(m, at.validMs)
                 is Atmos3DOpen.FromLink -> chooseStepForLink(m, at.link.model, at.link.init, at.link.hour)
@@ -98,6 +114,33 @@ class Atmos3DViewModel(
             when (choice) {
                 is Atmos3DStepChoice.Step -> showStep(choice.run, choice.step)
                 is Atmos3DStepChoice.None -> _state.value = _state.value.copy(loading = false, message = choice.reason)
+            }
+        }
+    }
+
+    /**
+     * Draw the other model at the valid time on screen (#1096): the newest run of [next] with a
+     * step at that time ([chooseStepAtValid]). With none, the chooser's message is shown, nothing
+     * is drawn under it and the valid time is kept, so switching back restores the scene. Layers,
+     * camera and basemap are kept; airport dots reload with the step.
+     */
+    fun selectModel(next: String) {
+        val validMs = _state.value.validMs ?: return
+        if (next == _state.value.model) return
+        loadJob?.cancel()
+        _state.value = _state.value.copy(model = next, loading = true, message = null)
+        loadJob = viewModelScope.launch {
+            // On failure loadManifest has shown why.
+            val m = loadManifest(next) ?: return@launch
+            var choice = chooseStepAtValid(m, validMs)
+            // A list fetched a while ago may predate the run that covers this time (web view.ts).
+            if (choice is Atmos3DStepChoice.None && manifestAgeMs(next) > MANIFEST_RETRY_AGE_MS) {
+                loadManifest(next, force = true)?.let { choice = chooseStepAtValid(it, validMs) }
+            }
+            if (_state.value.model != next) return@launch
+            when (val c = choice) {
+                is Atmos3DStepChoice.Step -> showStep(c.run, c.step)
+                is Atmos3DStepChoice.None -> showNothing(c.reason)
             }
         }
     }
@@ -128,20 +171,36 @@ class Atmos3DViewModel(
         if (rebuild) rebuild()
     }
 
-    private suspend fun loadManifest(): Atmos3DManifest? = try {
-        api.getAtmos3dManifest(model).also { manifest = it }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "3D manifest", e)
-        _state.value = _state.value.copy(loading = false, message = "The 3D snapshot list did not load (${e.message ?: "error"}).")
-        null
+    private fun manifestAgeMs(m: String): Long = manifests[m]?.let { clock() - it.second } ?: Long.MAX_VALUE
+
+    private suspend fun loadManifest(m: String, force: Boolean = false): Atmos3DManifest? {
+        if (!force) manifests[m]?.let { return it.first }
+        return try {
+            api.getAtmos3dManifest(m).also { manifests[m] = it to clock() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "3D manifest", e)
+            if (force) manifests[m]?.let { return it.first }
+            if (_state.value.model == m) showNothing("The 3D snapshot list did not load (${e.message ?: "error"}).")
+            null
+        }
+    }
+
+    /** Clear the drawn step and show why: never another model's or hour's weather under the message. */
+    private fun showNothing(reason: String) {
+        buildJob?.cancel()
+        dots = emptyList()
+        _state.value = _state.value.copy(
+            loading = false, run = null, step = null, stepData = null, scene = null, airportCount = 0,
+            airportNote = null, airportSlot = null, airportBorrowedHour = null, message = reason,
+        )
     }
 
     private suspend fun loadBasemap() {
         if (basemap != null) return
         val b = cachedBasemap ?: try {
-            withContext(Dispatchers.Default) { A3DBasemap.parse(api.getAtmos3dBasemap()) }
+            withContext(work) { A3DBasemap.parse(api.getAtmos3dBasemap()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -156,10 +215,13 @@ class Atmos3DViewModel(
     }
 
     private suspend fun showStep(run: Atmos3DRun, step: Atmos3DStepEntry) {
-        _state.value = _state.value.copy(loading = true, message = null, run = run, step = step)
+        _state.value = _state.value.copy(
+            loading = true, message = null, run = run, step = step,
+            validMs = IsoTime.parseEpochMs(step.valid) ?: _state.value.validMs,
+        )
         val key = Atmos3DLru.key(run, step.hour)
         val data = steps.get(key) ?: try {
-            withContext(Dispatchers.Default) { A3DStepData(decodeA3D(api.getAtmos3dStep(run.model, run.init, step.hour))) }
+            withContext(work) { A3DStepData(decodeA3D(api.getAtmos3dStep(run.model, run.init, step.hour))) }
                 .also { steps.put(key, it) }
         } catch (e: CancellationException) {
             throw e
@@ -222,13 +284,21 @@ class Atmos3DViewModel(
         val d = dots
         buildJob?.cancel()
         buildJob = viewModelScope.launch {
-            val scene = withContext(Dispatchers.Default) { A3DSceneBuilder(data, settings, b, d).build() }
+            val scene = withContext(work) { A3DSceneBuilder(data, settings, b, d).build() }
             if (_state.value.stepData === data) _state.value = _state.value.copy(scene = scene, loading = false)
         }
     }
 
     companion object {
         private const val TAG = "Atmos3D"
+
+        /** A cached manifest older than this is fetched again once when it has no step at the time. */
+        const val MANIFEST_RETRY_AGE_MS = 30_000L
+
+        /** The models the view switches between, in the order the control shows them. */
+        val MODELS = listOf("ecmwf", "icon")
+
+        fun modelLabel(m: String): String = if (m == "icon") "ICON-EU" else "ECMWF"
 
         /** The basemap is the same for every step and model: kept for the process. */
         @Volatile private var cachedBasemap: A3DBasemap? = null

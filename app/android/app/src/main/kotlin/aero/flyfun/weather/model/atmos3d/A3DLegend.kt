@@ -72,10 +72,11 @@ object A3DLegend {
     }
 
     /** One line per mark, stating its rule (web `legendHtml`). */
-    fun items(h: A3DHeader?, s: A3DSettings): List<A3DLegendItem> {
+    /** [model] names the model when no step is drawn (a switch to a model with no step there). */
+    fun items(h: A3DHeader?, s: A3DSettings, model: String? = null): List<A3DLegendItem> {
         val minTop = (h?.rules?.get("column_min_top_ft") as? JsonPrimitive)?.doubleOrNull ?: 18000.0
         val gate = h?.fronts?.gate ?: "default"
-        val icon = h?.model == "icon"
+        val icon = (h?.model ?: model) == "icon"
         val m = if (icon) "ICON-EU" else "ECMWF"
         val icing = if (icon) {
             "Not available for ICON-EU. Cloud phase there comes from temperature alone (liquid above 0 °C, ice below " +

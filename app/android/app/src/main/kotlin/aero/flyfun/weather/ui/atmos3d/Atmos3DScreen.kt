@@ -15,6 +15,7 @@ import android.opengl.GLSurfaceView
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
@@ -251,9 +254,17 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
             RoundButton(onClose, "Close 3D view") { Icon(Icons.Default.Close, null) }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text("3D Synoptic", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                state.stepData?.header?.let { h ->
-                    val m = if (h.model == "icon") "ICON-EU" else "ECMWF"
-                    Text("$m · valid ${A3DLegend.fmtUtc(h.valid)}", color = Color(0xFFC9D3D8), style = MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ModelMenu(state.model, enabled = state.validMs != null) {
+                        tip = null
+                        vm.selectModel(it)
+                    }
+                    // The drawn step's valid time, or the kept one while the model has no step there.
+                    val valid = state.stepData?.header?.valid?.let { A3DLegend.fmtUtc(it) }
+                        ?: state.validMs?.let { A3DLegend.fmtUtc(java.time.Instant.ofEpochMilli(it).toString()) }
+                    if (valid != null) {
+                        Text(" · valid $valid", color = Color(0xFFC9D3D8), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
             Box {
@@ -370,6 +381,39 @@ private fun pickAirport(state: Atmos3DViewModel.UiState, camera: A3DCamera, at: 
     return best?.let { A3DLegend.airportTip(sc.airports[it], state.airportBorrowedHour) }
 }
 
+/** ECMWF / ICON-EU (#1096): switching keeps the valid time on screen. */
+@Composable
+private fun ModelMenu(model: String, enabled: Boolean, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x24FFFFFF))
+                .clickable(enabled = enabled, onClickLabel = "Change model") { open = true }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("atmos3dModelMenu"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                Atmos3DViewModel.modelLabel(model), color = Color.White,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+            )
+            Icon(Icons.Default.ArrowDropDown, null, tint = Color.White, modifier = Modifier.size(14.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (m in Atmos3DViewModel.MODELS) {
+                DropdownMenuItem(
+                    text = { Text(Atmos3DViewModel.modelLabel(m)) },
+                    leadingIcon = { if (m == model) Icon(Icons.Default.Check, null) },
+                    onClick = {
+                        open = false
+                        onPick(m)
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun RoundButton(onClick: () -> Unit, label: String, content: @Composable () -> Unit) {
     Surface(color = Color(0xCC10191E), contentColor = Color.White, shape = CircleShape, modifier = Modifier.size(40.dp)) {
@@ -421,7 +465,7 @@ private fun LegendSheet(state: Atmos3DViewModel.UiState, fps: Int) {
             item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
         }
         item { Text("What each mark is", style = MaterialTheme.typography.titleSmall) }
-        items(A3DLegend.items(h, state.settings)) { item ->
+        items(A3DLegend.items(h, state.settings, state.model)) { item ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     for (c in item.swatches) {

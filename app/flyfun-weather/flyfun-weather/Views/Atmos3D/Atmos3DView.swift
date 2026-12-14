@@ -73,6 +73,7 @@ struct Atmos3DView: View {
         .task { viewModel.open(open) }
         .onDisappear { viewModel.close() }
         .onChange(of: viewModel.step?.hour) { controller.tappedAirport = nil }
+        .onChange(of: viewModel.model) { controller.tappedAirport = nil }
         .sheet(isPresented: $showLayers) {
             Atmos3DLayersSheet(settings: Binding(get: { viewModel.settings }, set: { viewModel.setSettings($0) }))
                 .presentationDetents([.medium, .large])
@@ -91,10 +92,13 @@ struct Atmos3DView: View {
                 .accessibilityIdentifier("atmos3dCloseButton")
             VStack(alignment: .leading, spacing: 1) {
                 Text("3D Synoptic").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                if let h = viewModel.stepData?.header {
-                    Text("\(h.model == "icon" ? "ICON-EU" : "ECMWF") · valid \(A3DLegend.fmtUtc(h.valid))")
-                        .font(.caption2)
-                        .foregroundStyle(Color(red: 0.79, green: 0.83, blue: 0.85))
+                HStack(spacing: 4) {
+                    modelMenu
+                    if let valid = validLabel {
+                        Text("· valid \(valid)")
+                            .font(.caption2)
+                            .foregroundStyle(Color(red: 0.79, green: 0.83, blue: 0.85))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -110,6 +114,34 @@ struct Atmos3DView: View {
                 .accessibilityIdentifier("atmos3dLayersButton")
             roundButton("info.circle", label: "What each mark is") { showLegend = true }
         }
+    }
+
+    /// ECMWF / ICON-EU (#1096): switching keeps the valid time on screen.
+    private var modelMenu: some View {
+        Menu {
+            Picker("Model", selection: Binding(get: { viewModel.model }, set: { _ = viewModel.selectModel($0) })) {
+                ForEach(Atmos3DViewModel.models, id: \.self) { Text(Atmos3DViewModel.modelLabel($0)).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text(Atmos3DViewModel.modelLabel(viewModel.model))
+                Image(systemName: "chevron.down").imageScale(.small)
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.white.opacity(0.14), in: Capsule())
+        }
+        .disabled(viewModel.validMs == nil)
+        .accessibilityLabel("Model, \(Atmos3DViewModel.modelLabel(viewModel.model))")
+        .accessibilityIdentifier("atmos3dModelMenu")
+    }
+
+    /// The drawn step's valid time, or the kept one while the model has no step there.
+    private var validLabel: String? {
+        if let h = viewModel.stepData?.header { return A3DLegend.fmtUtc(h.valid) }
+        return viewModel.validMs.map { A3DLegend.fmtUtc(A3DTime.iso($0)) }
     }
 
     @ViewBuilder private var notes: some View {
@@ -229,7 +261,7 @@ struct Atmos3DLegendSheet: View {
                     }
                 }
                 Section("What each mark is") {
-                    ForEach(A3DLegend.items(viewModel.stepData?.header, viewModel.settings)) { item in
+                    ForEach(A3DLegend.items(viewModel.stepData?.header, viewModel.settings, model: viewModel.model)) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 ForEach(Array(item.swatches.enumerated()), id: \.offset) { _, hex in

@@ -76,10 +76,11 @@ nonisolated enum A3DLegend {
     }
 
     /// One line per mark, stating its rule (web `legendHtml`).
-    static func items(_ h: A3DHeader?, _ s: A3DSettings) -> [A3DLegendItem] {
+    /// `model` names the model when no step is drawn (a switch to a model with no step there).
+    static func items(_ h: A3DHeader?, _ s: A3DSettings, model: String? = nil) -> [A3DLegendItem] {
         let minTop = A3DDecoder.number(h?.rules["column_min_top_ft"]) ?? 18000
         let gate = h?.fronts?.gate ?? "default"
-        let icon = h?.model == "icon"
+        let icon = (h?.model ?? model) == "icon"
         let m = icon ? "ICON-EU" : "ECMWF"
         let icing = icon
             ? "Not available for ICON-EU. Cloud phase there comes from temperature alone (liquid above 0 °C, ice below "

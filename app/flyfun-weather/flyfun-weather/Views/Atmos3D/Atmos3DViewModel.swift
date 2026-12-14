@@ -44,6 +44,15 @@ final class Atmos3DViewModel {
     private(set) var airportBorrowedHour: Int?
     /// Bumped when something drawn changes without a new scene (the wind level).
     private(set) var renderToken = 0
+    /// The drawn model (`ecmwf` / `icon`), switchable in the view (#1096).
+    private(set) var model = "ecmwf"
+    /// The valid time on screen (epoch ms): kept across a model switch, also when the other
+    /// model has no step there, so switching back restores the same hour.
+    private(set) var validMs: Int64?
+
+    /// The models the view switches between, in the order the control shows them.
+    static let models = ["ecmwf", "icon"]
+    static func modelLabel(_ m: String) -> String { m == "icon" ? "ICON-EU" : "ECMWF" }
 
     let reducedMotion = UIAccessibility.isReduceMotionEnabled
     /// The wind ribbons; stepped by the renderer.
@@ -51,7 +60,8 @@ final class Atmos3DViewModel {
 
     @ObservationIgnored private let repository: any BriefingRepository
     @ObservationIgnored private let clock: () -> Date
-    @ObservationIgnored private var model = "ecmwf"
+    /// One manifest per model with when it was fetched (the web's `MANIFESTS`).
+    @ObservationIgnored private var manifests: [String: (manifest: Atmos3DManifest, at: Date)] = [:]
     @ObservationIgnored private var basemap: A3DBasemap?
     @ObservationIgnored private let steps = Atmos3DLru<A3DStepData>(capacity: 4)
     @ObservationIgnored private var dots: [A3DAirportDot] = []
@@ -81,16 +91,23 @@ final class Atmos3DViewModel {
     /// The steps the picker offers for the drawn run.
     var pickerSteps: [Atmos3DStepEntry] { run?.pickerSteps ?? [] }
 
-    /// Open once (later calls are ignored).
-    func open(_ at: Atmos3DOpen) {
-        guard !opened else { return }
+    /// Open once (later calls are ignored). Returns the load, for tests to await.
+    @discardableResult
+    func open(_ at: Atmos3DOpen) -> Task<Void, Never>? {
+        guard !opened else { return nil }
         opened = true
         model = at.model
-        if case .fromLink(let l) = at { settings = l.settings }
+        switch at {
+        case .atValid(_, let v): validMs = v
+        case .fromLink(let l):
+            settings = l.settings
+            // The link's time until a step is drawn, so a switch works when its model has none.
+            validMs = A3DTime.ms(l.initTime).map { $0 + Int64(l.hour) * 3_600_000 }
+        }
         Task { [weak self] in await self?.loadBasemap() }
-        loadTask = Task { [weak self] in
+        let task = Task { [weak self] in
             guard let self else { return }
-            if let m = await self.loadManifest() {
+            if let m = await self.loadManifest(at.model) {
                 let choice: Atmos3DStepChoice = switch at {
                 case .atValid(_, let validMs): Atmos3DChooser.atValid(m, validMs: validMs)
                 case .fromLink(let l): Atmos3DChooser.forLink(m, model: l.model, initTime: l.initTime, hour: l.hour)
@@ -103,6 +120,39 @@ final class Atmos3DViewModel {
                 }
             }
         }
+        loadTask = task
+        return task
+    }
+
+    /// Draw the other model at the valid time on screen (#1096): the newest run of `next` with a
+    /// step at that time (`Atmos3DChooser.atValid`). With none, the chooser's message is shown,
+    /// nothing is drawn under it and the valid time is kept, so switching back restores the scene.
+    /// Layers, camera and basemap are kept; airport dots reload with the step.
+    @discardableResult
+    func selectModel(_ next: String) -> Task<Void, Never>? {
+        guard next != model, let validMs else { return nil }
+        loadTask?.cancel()
+        model = next
+        loading = true
+        message = nil
+        let task = Task { [weak self] in
+            guard let self else { return }
+            // On failure loadManifest has shown why.
+            guard let m = await self.loadManifest(next) else { return }
+            var choice = Atmos3DChooser.atValid(m, validMs: validMs)
+            // A list fetched a while ago may predate the run that covers this time (web view.ts).
+            if case .none = choice, self.manifestAge(next) > Self.manifestRetryAge,
+               let fresh = await self.loadManifest(next, force: true) {
+                choice = Atmos3DChooser.atValid(fresh, validMs: validMs)
+            }
+            guard !Task.isCancelled, self.model == next else { return }
+            switch choice {
+            case .step(let run, let entry): await self.showStep(run, entry)
+            case .none(let reason): self.showNothing(reason)
+            }
+        }
+        loadTask = task
+        return task
     }
 
     func close() {
@@ -137,15 +187,42 @@ final class Atmos3DViewModel {
 
     // MARK: Loading
 
-    private func loadManifest() async -> Atmos3DManifest? {
+    /// A cached manifest older than this is fetched again once when it has no step at the time.
+    static let manifestRetryAge: TimeInterval = 30
+
+    private func manifestAge(_ m: String) -> TimeInterval {
+        guard let have = manifests[m] else { return .infinity }
+        return clock().timeIntervalSince(have.at)
+    }
+
+    private func loadManifest(_ m: String, force: Bool = false) async -> Atmos3DManifest? {
+        if !force, let have = manifests[m] { return have.manifest }
         do {
-            return try await repository.atmos3dManifest(model: model)
+            let fetched = try await repository.atmos3dManifest(model: m)
+            manifests[m] = (fetched, clock())
+            return fetched
         } catch {
-            if Task.isCancelled { return nil }
-            loading = false
-            message = "The 3D snapshot list did not load (\(error.localizedDescription))."
+            if Task.isCancelled || model != m { return nil }
+            if force, let have = manifests[m] { return have.manifest }
+            showNothing("The 3D snapshot list did not load (\(error.localizedDescription)).")
             return nil
         }
+    }
+
+    /// Clear the drawn step and show why: never another model's or hour's weather under the message.
+    private func showNothing(_ reason: String) {
+        buildTask?.cancel()
+        loading = false
+        run = nil
+        step = nil
+        stepData = nil
+        scene = nil
+        dots = []
+        airportCount = 0
+        airportNote = nil
+        airportSlot = nil
+        airportBorrowedHour = nil
+        message = reason
     }
 
     private func loadBasemap() async {
@@ -166,6 +243,7 @@ final class Atmos3DViewModel {
         message = nil
         self.run = run
         step = entry
+        validMs = A3DTime.ms(entry.valid) ?? validMs
         let key = Atmos3DLru<A3DStepData>.key(run, hour: entry.hour)
         var data = steps.get(key)
         if data == nil {
