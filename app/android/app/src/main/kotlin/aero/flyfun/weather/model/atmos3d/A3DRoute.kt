@@ -74,9 +74,23 @@ data class A3DRoute3D(
     @SerialName("duration_s") val durationS: Double? = null,
     val samples: List<A3DRouteSample> = emptyList(),
     val note: String? = null,
+    /**
+     * Whether a served 3D run still has the departure step (runs are kept ~2 days). Null (an
+     * older server) counts as covered; when false the entry button is greyed out with
+     * [atmos3dNote] and the chip shows it.
+     */
+    @SerialName("atmos3d_covered") val atmos3dCovered: Boolean? = null,
+    @SerialName("atmos3d_note") val atmos3dNote: String? = null,
 ) {
     /** Whether there is a path to draw. */
     val drawable: Boolean get() = samples.size > 1
+
+    /**
+     * Why the 3D view cannot show this flight's weather (no served run has its departure step),
+     * or null when it can. A missing `atmos3d_covered` counts as covered.
+     */
+    val uncoveredNote: String?
+        get() = if (atmos3dCovered == false) atmos3dNote ?: "3D weather for this flight is no longer available" else null
 }
 
 /**
@@ -218,6 +232,7 @@ object A3DRoute {
      */
     fun chipText(r: A3DRoute3D, sceneValid: String?): String {
         if (!r.drawable) return r.note ?: "no flight path in this briefing"
+        r.uncoveredNote?.let { return it }
         val ms = IsoTime.parseEpochMs(sceneValid) ?: return ""
         val d = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC)
         return "scene ${"%02d:%02d".format(d.hour, d.minute)}Z · ${aircraftText(r, ms)}"

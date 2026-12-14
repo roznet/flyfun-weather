@@ -263,6 +263,38 @@ import Foundation
         #expect(A3DRoute.chipText(empty, sceneValid: "2026-12-15T10:15:00Z") == "no flight path")
     }
 
+    @Test func routeDecodesThe3DCoverageAndTreatsItsAbsenceAsCovered() throws {
+        let base = #""origin":"ZZAA","destination":"ZZBB","departure_time":"2026-12-15T10:00:00Z","samples":[[50,1,0,0,0],[50.5,1.5,3000,1800,40]],"note":null"#
+        let plain = try JSONDecoder().decode(A3DRoute3D.self, from: Data("{\(base)}".utf8))
+        #expect(plain.atmos3dCovered == nil && plain.atmos3dNote == nil && plain.uncoveredNote == nil)
+        let covered = try JSONDecoder().decode(
+            A3DRoute3D.self, from: Data("{\(base),\"atmos3d_covered\":true,\"atmos3d_note\":null}".utf8))
+        #expect(covered.atmos3dCovered == true && covered.uncoveredNote == nil)
+        let note = "3D weather is kept for 2 days: this flight's is no longer available."
+        let old = try JSONDecoder().decode(
+            A3DRoute3D.self, from: Data("{\(base),\"atmos3d_covered\":false,\"atmos3d_note\":\"\(note)\"}".utf8))
+        #expect(old.atmos3dCovered == false && old.atmos3dNote == note && old.uncoveredNote == note)
+    }
+
+    @Test func routeChipShowsTheNoteWhenNo3DRunCoversTheFlight() throws {
+        let f = try routeFixture()
+        let note = "3D weather is kept for 2 days: this flight's is no longer available."
+        let old = A3DRoute3D(origin: "ZZAA", destination: "ZZBB", departureTime: f.route.departureTime,
+                             samples: f.route.samples, atmos3dCovered: false, atmos3dNote: note)
+        #expect(A3DRoute.chipText(old, sceneValid: "2026-12-15T10:15:00Z") == note)
+        let noNote = A3DRoute3D(origin: "ZZAA", destination: "ZZBB", departureTime: f.route.departureTime,
+                                samples: f.route.samples, atmos3dCovered: false)
+        #expect(A3DRoute.chipText(noNote, sceneValid: nil) == "3D weather for this flight is no longer available")
+        // Covered (or unknown): the aircraft text, as before.
+        let fresh = A3DRoute3D(origin: "ZZAA", destination: "ZZBB", departureTime: f.route.departureTime,
+                               samples: f.route.samples, atmos3dCovered: true)
+        #expect(A3DRoute.chipText(fresh, sceneValid: "2026-12-15T10:15:00Z") == "scene 10:15Z · aircraft at +0:15")
+        // No path still says why there is none.
+        let empty = A3DRoute3D(origin: "ZZAA", destination: "ZZBB", departureTime: f.route.departureTime, samples: [],
+                               note: "no flight path", atmos3dCovered: false, atmos3dNote: note)
+        #expect(A3DRoute.chipText(empty, sceneValid: nil) == "no flight path")
+    }
+
     @Test func routeFadesSamplesMoreThanNinetyMinutesFromTheScene() {
         #expect(A3DRoute.nearSceneTime(0, 5400))
         #expect(!A3DRoute.nearSceneTime(0, 5401))

@@ -41,6 +41,10 @@ struct CrossSectionView: View {
     @State private var exploreOpen = false
     /// The 3D Synoptic view with this flight's route (#1089), opened by the 3D button.
     @State private var open3D: Atmos3DOpen?
+    /// Why the 3D button is greyed out (no served 3D run still has this flight's departure
+    /// step, runs being kept ~2 days), keyed by the route it was asked for; nil when covered,
+    /// unknown or the fetch failed (the button stays usable).
+    @State private var route3DUncovered: (token: String, note: String)?
     /// The family whose detail row is open on the layer bar, if any.
     @State private var openFamily: LayerFamily?
     /// The scroll viewport, and the height of everything stacked above the chart:
@@ -133,6 +137,8 @@ struct CrossSectionView: View {
         .fullScreenCover(isPresented: $exploreOpen) {
             explore(onClose: { exploreOpen = false })
         }
+        // Whether a 3D run still covers this flight: once per pack (#1089).
+        .task(id: route3DOpen?.routeRef?.token) { await loadRoute3DCoverage() }
         .fullScreenCover(item: $open3D) { o in
             Atmos3DView(repository: viewModel.atmos3dRepository, open: o) { open3D = nil }
         }
@@ -163,7 +169,7 @@ struct CrossSectionView: View {
         ScrollView {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    chromeBar
+                    chromeBarWithNote
                     if mode == .regular { regularLayerBand }
                     CrossSectionReadoutView(
                         vizData: csVM.vizData ?? Self.emptyViz,
@@ -363,18 +369,42 @@ struct CrossSectionView: View {
                       ref: A3DRouteRef(flightId: viewModel.flight.id, packTimestamp: ts))
     }
 
+    /// The note when no served 3D run covers the route the button would open; nil otherwise.
+    private var route3DNote: String? {
+        guard let token = route3DOpen?.routeRef?.token, let u = route3DUncovered, u.token == token else { return nil }
+        return u.note
+    }
+
+    /// Asks the server whether a 3D run still covers this flight's departure. A failure leaves
+    /// the button usable (the 3D view explains what it can); a stale answer is dropped.
+    private func loadRoute3DCoverage() async {
+        guard let ref = route3DOpen?.routeRef else {
+            route3DUncovered = nil
+            return
+        }
+        if route3DUncovered?.token != ref.token { route3DUncovered = nil }
+        guard let r = try? await viewModel.atmos3dRepository.route3d(flightId: ref.flightId, timestamp: ref.packTimestamp),
+              !Task.isCancelled, route3DOpen?.routeRef?.token == ref.token else { return }
+        route3DUncovered = r.uncoveredNote.map { (ref.token, $0) }
+    }
+
     private func route3DButton(_ open: Atmos3DOpen) -> some View {
-        Button {
+        let note = route3DNote
+        let tint = note == nil ? Theme.primary : Color.secondary
+        return Button {
             open3D = open
         } label: {
             Text("3D")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(Theme.primary.opacity(0.12), in: Capsule())
-                .foregroundStyle(Theme.primary)
+                .background(tint.opacity(0.12), in: Capsule())
+                .foregroundStyle(tint)
         }
         .buttonStyle(.plain)
+        .disabled(note != nil)
+        .opacity(note == nil ? 1 : 0.6)
         .accessibilityLabel("Route in the 3D Synoptic view")
+        .accessibilityHint(note ?? "")
         .accessibilityIdentifier("crossSection3DButton")
     }
 
@@ -415,6 +445,25 @@ struct CrossSectionView: View {
         }
         .padding(.horizontal, Theme.cardPadding)
         .padding(.vertical, Theme.spacingS)
+    }
+
+    /// The chrome bar, with why the 3D button is greyed out on a line under it (the bar's own
+    /// layout never changes).
+    private var chromeBarWithNote: some View {
+        VStack(spacing: 0) {
+            chromeBar
+            if let note = route3DNote {
+                Text(note)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, Theme.cardPadding)
+                    .padding(.top, -Theme.spacingS / 2)
+                    .padding(.bottom, Theme.spacingS)
+                    .accessibilityIdentifier("crossSection3DNote")
+            }
+        }
     }
 
     /// The Model menu, with compare mode's entry at the bottom (#1044). Picking

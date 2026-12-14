@@ -45,6 +45,11 @@ nonisolated struct A3DRoute3D: Decodable, Equatable, Sendable {
     let durationS: Double?
     let samples: [A3DRouteSample]
     let note: String?
+    /// Whether a served 3D run still has the departure step (runs are kept ~2 days). Nil (an
+    /// older server) counts as covered; when false the entry button is greyed out with
+    /// `atmos3dNote` and the chip shows it.
+    let atmos3dCovered: Bool?
+    let atmos3dNote: String?
 
     enum CodingKeys: String, CodingKey {
         case origin, destination, preset, samples, note
@@ -56,11 +61,13 @@ nonisolated struct A3DRoute3D: Decodable, Equatable, Sendable {
         case totalNm = "total_nm"
         case peakFt = "peak_ft"
         case durationS = "duration_s"
+        case atmos3dCovered = "atmos3d_covered"
+        case atmos3dNote = "atmos3d_note"
     }
 
     init(
         origin: String?, destination: String?, departureTime: String, samples: [A3DRouteSample], note: String? = nil,
-        cruiseAltitudeFt: Double? = nil
+        cruiseAltitudeFt: Double? = nil, atmos3dCovered: Bool? = nil, atmos3dNote: String? = nil
     ) {
         self.origin = origin
         self.destination = destination
@@ -75,10 +82,18 @@ nonisolated struct A3DRoute3D: Decodable, Equatable, Sendable {
         self.durationS = nil
         self.samples = samples
         self.note = note
+        self.atmos3dCovered = atmos3dCovered
+        self.atmos3dNote = atmos3dNote
     }
 
     /// Whether there is a path to draw.
     var drawable: Bool { samples.count > 1 }
+
+    /// Why the 3D view cannot show this flight's weather (no served run has its departure step),
+    /// or nil when it can. A missing `atmos3d_covered` counts as covered.
+    var uncoveredNote: String? {
+        atmos3dCovered == false ? (atmos3dNote ?? "3D weather for this flight is no longer available") : nil
+    }
 }
 
 /// Where a route comes from: the flight and the briefing pack (`<flight_id>/<pack timestamp>`,
@@ -199,10 +214,11 @@ nonisolated enum A3DRoute {
         )
     }
 
-    /// The route chip's text after the airports: "scene 09:00Z · aircraft at +0:40", or the
-    /// reason there is no path.
+    /// The route chip's text after the airports: "scene 09:00Z · aircraft at +0:40", the reason
+    /// there is no path, or why no 3D run covers the flight any more.
     static func chipText(_ r: A3DRoute3D, sceneValid: String?) -> String {
         guard r.drawable else { return r.note ?? "no flight path in this briefing" }
+        if let why = r.uncoveredNote { return why }
         guard let valid = sceneValid, let ms = A3DTime.ms(valid) else { return "" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
