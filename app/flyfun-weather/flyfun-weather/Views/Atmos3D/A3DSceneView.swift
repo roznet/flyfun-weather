@@ -218,6 +218,12 @@ final class A3DSceneController {
 
     var orbit: A3DOrbit { view?.camera.orbit ?? .overview }
 
+    /// The canvas aspect (width / height), for the route cameras; nil before layout.
+    var aspect: Double? {
+        guard let v = view, v.bounds.width > 0, v.bounds.height > 0 else { return nil }
+        return Double(v.bounds.width / v.bounds.height)
+    }
+
     func fly(_ o: A3DOrbit) {
         view?.camera.fly(o)
         view?.redraw()

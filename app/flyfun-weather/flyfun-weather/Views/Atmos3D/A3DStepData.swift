@@ -195,6 +195,8 @@ nonisolated enum A3DPreset: String, CaseIterable, Sendable {
     case overview = "Overview"
     case lowestLow = "Lowest low"
     case longestFront = "Longest front near the view centre"
+    case routeSide = "Route: side"
+    case routeAbove = "Route: above"
 }
 
 /// The deepest low, closed or on the frame edge ("centre outside").
@@ -217,8 +219,11 @@ nonisolated func a3dLongestFrontNear(_ lines: [A3DFrontLine], lat: Double, lon: 
     return near ?? any
 }
 
-/// Presets for a step: Overview always; the others when they exist (web `presets()`).
-nonisolated func a3dPresets(_ s: A3DStepData?, current: A3DOrbit) -> [(A3DPreset, A3DOrbit)] {
+/// Presets for a step: Overview always; the others when they exist (web `presets()`). The route
+/// cameras (#1089) when the scene draws a flight, framed for the view's `aspect`.
+nonisolated func a3dPresets(
+    _ s: A3DStepData?, current: A3DOrbit, routeFrame: A3DRouteFrame? = nil, aspect: Double = 1.6
+) -> [(A3DPreset, A3DOrbit)] {
     var out: [(A3DPreset, A3DOrbit)] = [(.overview, .overview)]
     guard let s else { return out }
     let p = A3DProjection.self
@@ -228,6 +233,11 @@ nonisolated func a3dPresets(_ s: A3DStepData?, current: A3DOrbit) -> [(A3DPreset
     let level = s.header.frontLevels.first ?? 925
     if let f = a3dLongestFrontNear(s.frontLines(level), lat: p.latOf(current.tz), lon: p.lonOf(current.tx)) {
         out.append((.longestFront, A3DOrbit(tx: p.px(f.lon), ty: 6, tz: p.pz(f.lat), r: 85, th: -0.55, ph: 1.12)))
+    }
+    if let routeFrame {
+        let o = routeFrame.orbits(aspect: aspect)
+        out.append((.routeSide, o.side))
+        out.append((.routeAbove, o.above))
     }
     return out
 }

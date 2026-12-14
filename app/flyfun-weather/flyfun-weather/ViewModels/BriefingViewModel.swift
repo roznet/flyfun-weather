@@ -106,6 +106,8 @@ enum RefreshState: Equatable {
 final class BriefingViewModel {
     let flight: FlightResponse
     private let repository: any BriefingRepository
+    /// The repository the 3D Synoptic view (#1089) reads, opened from the cross-section.
+    var atmos3dRepository: any BriefingRepository { repository }
     /// Local settings (offline auto-download mode) + connectivity. Optional so
     /// fixtures/tests can construct a view model without the full app graph;
     /// auto-download is simply skipped when either is absent.

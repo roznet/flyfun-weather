@@ -2,22 +2,35 @@ import Foundation
 import Observation
 import UIKit
 
-/// Where the 3D view opens: from the forecast map (valid time + model) or from a Synoptic link.
+/// Where the 3D view opens: from the forecast map (valid time + model), from a Synoptic link,
+/// or from a flight's cross-section with its route (#1089).
 enum Atmos3DOpen: Identifiable, Equatable {
     case atValid(model: String, validMs: Int64)
     case fromLink(Atmos3DLink)
+    case route(model: String, ref: A3DRouteRef)
 
     var model: String {
         switch self {
         case .atValid(let m, _): m
         case .fromLink(let l): l.model
+        case .route(let m, _): m
+        }
+    }
+
+    /// The flight drawn in the scene, if any.
+    var routeRef: A3DRouteRef? {
+        switch self {
+        case .atValid: nil
+        case .fromLink(let l): l.route
+        case .route(_, let r): r
         }
     }
 
     var id: String {
         switch self {
         case .atValid(let m, let v): "valid-\(m)-\(v)"
-        case .fromLink(let l): "link-\(l.model)-\(l.initTime ?? "")-\(l.hour)"
+        case .fromLink(let l): "link-\(l.model)-\(l.initTime ?? "")-\(l.hour)-\(l.route?.token ?? "")"
+        case .route(let m, let r): "route-\(m)-\(r.token)"
         }
     }
 }
@@ -57,6 +70,14 @@ final class Atmos3DViewModel {
     /// The models the view switches between, in the order the control shows them.
     static let models = ["ecmwf", "icon"]
     static func modelLabel(_ m: String) -> String { m == "icon" ? "ICON-EU" : "ECMWF" }
+    /// The flight drawn in the scene (#1089), once loaded; nil without one or after the chip's x.
+    private(set) var route: A3DRoute3D?
+    /// Why the route is not drawn when its load failed, or nil.
+    private(set) var routeError: String?
+    /// Bumped once, when the first scene with the route is built: the screen flies to "Route: side".
+    private(set) var routeFlyRequest = 0
+    /// The canvas aspect (width / height) the route cameras frame for; set by the screen.
+    @ObservationIgnored var aspect = 0.5
 
     let reducedMotion = UIAccessibility.isReduceMotionEnabled
     /// The wind ribbons; stepped by the renderer.
@@ -72,6 +93,7 @@ final class Atmos3DViewModel {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
     @ObservationIgnored private var opened = false
+    @ObservationIgnored private var routeFlyPending = false
 
     /// The basemap is the same for every step and model: kept for the process.
     private static var cachedBasemap: A3DBasemap?
@@ -89,6 +111,7 @@ final class Atmos3DViewModel {
         if settings.on(.cells) { out.remove("clouds") }
         if !(settings.on(.cells) && settings.on(.clouds)) { out.remove("cells") }
         if settings.wind > 0 { out.insert("wind") }
+        out.insert("route")
         return out
     }
 
@@ -107,14 +130,30 @@ final class Atmos3DViewModel {
             settings = l.settings
             // The link's time until a step is drawn, so a switch works when its model has none.
             validMs = A3DTime.ms(l.initTime).map { $0 + Int64(l.hour) * 3_600_000 }
+        case .route:
+            break  // the departure step sets it when drawn (showStep)
         }
         Task { [weak self] in await self?.loadBasemap() }
         let task = Task { [weak self] in
             guard let self else { return }
-            if let m = await self.loadManifest(at.model) {
+            async let manifest = self.loadManifest(at.model)
+            async let route = self.loadRoute(at.routeRef)
+            let (m, r) = await (manifest, route)
+            if let r {
+                self.route = r
+                self.routeFlyPending = r.drawable
+                // The route view's default (web `setRoute(R, {dipOff})`): a link sets its own layers.
+                if case .route = at { self.settings.layers.remove(.dip) }
+            }
+            if let m {
                 let choice: Atmos3DStepChoice = switch at {
                 case .atValid(_, let validMs): Atmos3DChooser.atValid(m, validMs: validMs)
-                case .fromLink(let l): Atmos3DChooser.forLink(m, model: l.model, initTime: l.initTime, hour: l.hour)
+                case .fromLink(let l):
+                    // An unpinned link with a route opens on the departure step, like the cross-section.
+                    l.route != nil && l.initTime == nil && l.hour == 0
+                        ? self.routeChoice(m, r)
+                        : Atmos3DChooser.forLink(m, model: l.model, initTime: l.initTime, hour: l.hour)
+                case .route: self.routeChoice(m, r)
                 }
                 switch choice {
                 case .step(let run, let entry): await self.showStep(run, entry)
@@ -158,6 +197,28 @@ final class Atmos3DViewModel {
         }
         loadTask = task
         return task
+    }
+
+    /// The step nearest the flight's departure (ties earlier); out of range, the step nearest
+    /// now; else the newest run's first step.
+    private func routeChoice(_ m: Atmos3DManifest, _ r: A3DRoute3D?) -> Atmos3DStepChoice {
+        if let dep = r.flatMap(A3DRoute.departureMs), let c = Atmos3DChooser.nearDeparture(m, departureMs: dep) { return c }
+        let now = Int64(clock().timeIntervalSince1970 * 1000)
+        return Atmos3DChooser.nearDeparture(m, departureMs: now) ?? Atmos3DChooser.forLink(m, model: model, initTime: nil, hour: 0)
+    }
+
+    /// Drop the route (the chip's x): the scene redraws without it.
+    func clearRoute() {
+        route = nil
+        routeError = nil
+        routeFlyPending = false
+        rebuild()
+    }
+
+    /// The route chip's text after "ORIG → DEST".
+    var routeChipText: String? {
+        if let route { return A3DRoute.chipText(route, sceneValid: stepData?.header.valid) }
+        return routeError
     }
 
     func close() {
@@ -230,6 +291,16 @@ final class Atmos3DViewModel {
         airportSlot = nil
         airportBorrowedHour = nil
         message = reason
+    }
+
+    private func loadRoute(_ ref: A3DRouteRef?) async -> A3DRoute3D? {
+        guard let ref else { return nil }
+        do {
+            return try await repository.route3d(flightId: ref.flightId, timestamp: ref.packTimestamp)
+        } catch {
+            if !Task.isCancelled { routeError = "The flight's route did not load (\(error.localizedDescription))." }
+            return nil
+        }
     }
 
     private func loadBasemap() async {
@@ -327,13 +398,19 @@ final class Atmos3DViewModel {
 
     private func rebuild() {
         guard let data = stepData else { return }
-        let s = settings, b = basemap, d = dots
+        let s = settings, b = basemap, d = dots, r = route, a = aspect
         buildTask?.cancel()
         buildTask = Task { [weak self] in
-            let built = await Task.detached { A3DSceneBuilder(data, settings: s, basemap: b, dots: d).build() }.value
+            let built = await Task.detached {
+                A3DSceneBuilder(data, settings: s, basemap: b, dots: d, route: r, aspect: a).build()
+            }.value
             guard let self, !Task.isCancelled, self.stepData === data else { return }
             self.scene = built
             self.loading = false
+            if self.routeFlyPending && built.routeFrame != nil {
+                self.routeFlyPending = false
+                self.routeFlyRequest += 1
+            }
             self.setWind()
         }
     }

@@ -195,4 +195,134 @@ import Foundation
             Issue.record("a slot more than 6 h away was used")
         }
     }
+
+    // MARK: Route (#1089), on the fixture the web and Android also read
+
+    private struct RouteFixture: Decodable {
+        struct At: Decodable { let lat: Double; let lon: Double; let alt_ft: Double }
+        struct Position: Decodable { let t: Double; let at: At? }
+        struct Step: Decodable { let `init`: String; let target: String; let stride: Int; let max: Int; let hour: Int? }
+        struct Aircraft: Decodable { let valid: String; let text: String }
+        let route: A3DRoute3D
+        let positions: [Position]
+        let steps: [Step]
+        let aircraft: [Aircraft]
+    }
+
+    private func routeFixture() throws -> RouteFixture {
+        let data = try Data(contentsOf: Self.fixtureDir.appendingPathComponent("route.json"))
+        return try JSONDecoder().decode(RouteFixture.self, from: data)
+    }
+
+    @Test func routePlacesTheAircraftWhereTheServerPathIsAtThatTime() throws {
+        let f = try routeFixture()
+        #expect(f.route.samples.count > 1 && f.route.origin == "ZZAA" && f.route.destination == "ZZBB")
+        #expect(!f.positions.isEmpty)
+        for p in f.positions {
+            let got = A3DRoute.positionAt(f.route, p.t)
+            guard let at = p.at else {
+                #expect(got == nil, "t=\(p.t)")
+                continue
+            }
+            let g = try #require(got, "t=\(p.t)")
+            #expect(abs(g.lat - at.lat) < 1e-6 && abs(g.lon - at.lon) < 1e-6, "t=\(p.t)")
+            #expect(abs(g.altFt - at.alt_ft) < 1e-3, "t=\(p.t)")
+        }
+    }
+
+    @Test func routeOpensOnTheStepNearestDepartureTiesEarlier() throws {
+        let f = try routeFixture()
+        #expect(!f.steps.isEmpty)
+        for s in f.steps {
+            let got = A3DRoute.nearestStepHour(
+                initMs: try #require(A3DTime.ms(s.`init`)), targetMs: try #require(A3DTime.ms(s.target)), stride: s.stride, maxH: s.max)
+            #expect(got == s.hour, "\(s.target)")
+        }
+        // On a manifest: the newest run's step nearest the departure, ties earlier.
+        let run = Atmos3DRun(model: "ecmwf", initTime: "2026-12-15T00:00:00Z", steps: (0...39).map {
+            Atmos3DStepEntry(hour: $0 * 3, valid: A3DTime.iso(A3DTime.ms("2026-12-15T00:00:00Z")! + Int64($0 * 3) * 3_600_000))
+        })
+        let m = Atmos3DManifest(model: "ecmwf", runs: [run])
+        guard case .step(_, let e) = Atmos3DChooser.nearDeparture(m, departureMs: A3DTime.ms("2026-12-15T10:30:00Z")!) else {
+            Issue.record("no step")
+            return
+        }
+        #expect(e.hour == 9)
+        #expect(Atmos3DChooser.nearDeparture(m, departureMs: A3DTime.ms("2026-12-25T00:00:00Z")!) == nil)
+    }
+
+    @Test func routeSaysWhereTheAircraftIs() throws {
+        let f = try routeFixture()
+        #expect(!f.aircraft.isEmpty)
+        for a in f.aircraft {
+            #expect(A3DRoute.aircraftText(f.route, sceneValidMs: try #require(A3DTime.ms(a.valid))) == a.text)
+        }
+        #expect(A3DRoute.chipText(f.route, sceneValid: "2026-12-15T10:15:00Z") == "scene 10:15Z · aircraft at +0:15")
+        let empty = A3DRoute3D(origin: "ZZAA", destination: "ZZBB", departureTime: "2026-12-15T10:00:00Z", samples: [],
+                               note: "no flight path")
+        #expect(A3DRoute.chipText(empty, sceneValid: "2026-12-15T10:15:00Z") == "no flight path")
+    }
+
+    @Test func routeFadesSamplesMoreThanNinetyMinutesFromTheScene() {
+        #expect(A3DRoute.nearSceneTime(0, 5400))
+        #expect(!A3DRoute.nearSceneTime(0, 5401))
+        #expect(A3DRoute.nearSceneTime(100, nil))
+    }
+
+    @Test func routeCamerasFrameAShortRouteAsTwoHundredFiftyNm() throws {
+        let f = try routeFixture()
+        let p = A3DProjection.self
+        let a = try #require(f.route.samples.first), b = try #require(f.route.samples.last)
+        let aspect = 1.6
+        let o = A3DRoute.orbits(p.px(a.lon), p.pz(a.lat), p.px(b.lon), p.pz(b.lat), yLo: 0, yHi: 2, aspect: aspect)
+        let width = 2 * o.side.r * tan(A3DOrbit.fovDeg * Double.pi / 360) * aspect
+        #expect(abs(width * A3DRoute.frameFraction * A3DProjection.kmPerUnit - A3DRoute.minFrameNm * 1.852) < 1e-3)
+        #expect(abs(90 - o.side.ph * 180 / Double.pi - A3DRoute.sideElevationDeg) < 1e-6)
+        #expect(o.above.ph < o.side.ph)
+        // Eastbound: the camera sits south of the route (+z), so departure is on the left.
+        #expect(o.side.position.z > o.side.tz)
+        // A long route is framed by its own length.
+        let long = A3DRoute.orbits(0, 0, 60, 0, yLo: 0, yHi: 5, aspect: 1.6).side
+        let w = 2 * long.r * tan(A3DOrbit.fovDeg * Double.pi / 360) * 1.6
+        #expect(abs(w * A3DRoute.frameFraction - 60) < 1e-6)
+    }
+
+    @Test func routeBatchesBuildWithAnXrayCopyAndTheAircraft() throws {
+        let s = try A3DStepData(try A3DDecoder.decode(try fixture()))
+        let f = try routeFixture()
+        // Depart 10 min before the step's valid time, so the aircraft is in the scene.
+        let validMs = try #require(A3DTime.ms(s.header.valid))
+        let r = A3DRoute3D(origin: f.route.origin, destination: f.route.destination,
+                           departureTime: A3DTime.iso(validMs - 600_000), samples: f.route.samples)
+        let built = A3DSceneBuilder(s, settings: A3DSettings(), basemap: nil, dots: [], route: r, aspect: 0.5).build()
+        let route = built.batches.filter { $0.layer == "route" }
+        #expect(!route.isEmpty)
+        #expect(built.routeFrame != nil)
+        #expect(route.contains { !$0.depthTest && $0.primitive == .triangles })
+        #expect(route.contains { $0.primitive == .lines })
+        // The aircraft sphere: an opaque white batch.
+        #expect(route.contains { !$0.transparent && $0.colors.first == 1 && $0.colors[1] == 1 })
+        for b in route {
+            #expect(b.vertexCount > 0)
+            #expect(b.positions.allSatisfy { $0.isFinite })
+            #expect(b.colors.count == b.vertexCount * 4)
+            if let idx = b.indices { #expect(idx.allSatisfy { Int($0) < b.vertexCount }) }
+        }
+        let names = a3dPresets(s, current: .overview, routeFrame: built.routeFrame, aspect: 0.5).map(\.0)
+        #expect(names.contains(.routeSide) && names.contains(.routeAbove))
+        // No route: no route batches, no route presets.
+        let plain = A3DSceneBuilder(s, settings: A3DSettings(), basemap: nil, dots: []).build()
+        #expect(!plain.batches.contains { $0.layer == "route" } && plain.routeFrame == nil)
+    }
+
+    @Test func parsesARouteLinkWithTheDipOffByDefault() {
+        let q = ["syn.mode": "3d", "syn.route": "zz-flight/2026-12-15T08:00:00+00:00"]
+        let link = Atmos3DLink.from { q[$0] }
+        #expect(link?.route == A3DRouteRef(flightId: "zz-flight", packTimestamp: "2026-12-15T08:00:00+00:00"))
+        #expect(link?.settings.on(.dip) == false)
+        #expect(link.flatMap { Atmos3DLink(token: $0.token) } == link)
+        let withDip = Atmos3DLink.from { (q.merging(["syn.l3d": "dip"]) { a, _ in a })[$0] }
+        #expect(withDip?.settings.on(.dip) == true)
+        #expect(Atmos3DLink.from { ["syn.mode": "3d"][$0] }?.settings.on(.dip) == true)
+    }
 }

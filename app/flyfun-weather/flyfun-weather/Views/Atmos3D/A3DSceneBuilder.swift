@@ -124,6 +124,9 @@ nonisolated final class A3DSceneBuilder {
     private var puffs = 0
     private var lightning: A3DLightning?
     private var airportPositions: [Float] = []
+    /// The flight drawn in the scene (#1089), and the view's aspect its camera frames it for.
+    private let route: A3DRoute3D?
+    private let aspect: Double
 
     private static let icingBit = 1 << 2
     private static let ftPerM = 3.28084
@@ -138,11 +141,16 @@ nonisolated final class A3DSceneBuilder {
         0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, // bottom, top
     ]
 
-    init(_ s: A3DStepData, settings: A3DSettings, basemap: A3DBasemap?, dots: [A3DAirportDot]) {
+    init(
+        _ s: A3DStepData, settings: A3DSettings, basemap: A3DBasemap?, dots: [A3DAirportDot], route: A3DRoute3D? = nil,
+        aspect: Double = 1.6
+    ) {
         self.s = s
         self.settings = settings
         self.basemap = basemap
         self.dots = dots
+        self.route = route
+        self.aspect = aspect
         h = A3DHeights(s, settings)
     }
 
@@ -157,11 +165,22 @@ nonisolated final class A3DSceneBuilder {
         buildSheet("m10", s.degm10, A3DStyle.m10Hex)
         buildPrecip()
         buildAirports()
+        let routeFrame = buildRoute()
         let hh = h
         return A3DBuiltScene(
             batches: batches, labels: labels, lightning: lightning, airportPositions: airportPositions,
-            airports: dots, puffCount: puffs, heightAt: { la, lo, m in hh.y(la, lo, m) }
+            airports: dots, puffCount: puffs, heightAt: { la, lo, m in hh.y(la, lo, m) }, routeFrame: routeFrame
         )
+    }
+
+    // MARK: route (web layers/route.ts, #1089)
+
+    /// The flight's batches; returns the route cameras' frame (nil without a drawable route).
+    private func buildRoute() -> A3DRouteFrame? {
+        guard let route, let frame = A3DRoute.frame(route, heights: h) else { return nil }
+        let sceneT = A3DTime.ms(s.header.valid).flatMap { v in A3DRoute.departureMs(route).map { Double(v - $0) / 1000 } }
+        batches += A3DRoute.batches(route, heights: h, sceneT: sceneT, camR: frame.orbits(aspect: aspect).side.r)
+        return frame
     }
 
     // MARK: paper, isobars, centres (web layers/paper.ts)

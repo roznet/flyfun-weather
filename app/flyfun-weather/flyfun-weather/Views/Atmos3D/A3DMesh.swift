@@ -99,11 +99,15 @@ nonisolated final class A3DBuiltScene: @unchecked Sendable {
     let puffCount: Int
     /// The height function the wind layer places its ribbons with.
     let heightAt: @Sendable (Double, Double, Double) -> Double
+    /// The flight's ends and drawn heights, for the route cameras (#1089); nil without a route.
+    let routeFrame: A3DRouteFrame?
 
     init(
         batches: [A3DBatch], labels: [A3DLabel], lightning: A3DLightning?, airportPositions: [Float],
-        airports: [A3DAirportDot], puffCount: Int, heightAt: @escaping @Sendable (Double, Double, Double) -> Double
+        airports: [A3DAirportDot], puffCount: Int, heightAt: @escaping @Sendable (Double, Double, Double) -> Double,
+        routeFrame: A3DRouteFrame? = nil
     ) {
+        self.routeFrame = routeFrame
         self.batches = batches
         self.labels = labels
         self.lightning = lightning
