@@ -372,9 +372,26 @@ with ICON when the map shows ICON and ECMWF otherwise. A Synoptic link in 3D mod
 (`maps.html?tab=synoptic&syn.mode=3d&syn.*`) opens the forecast map with the 3D
 view over it, at the link's run, hour and settings. No 2D↔3D handover on phones.
 
+**Model switch (#1096).** The top bar's model label is an ECMWF / ICON-EU menu
+(`Atmos3DViewModel.selectModel`, same on both phones). A switch keeps the valid
+time on screen (`validMs`, kept in the view model, not read back from the scene)
+and draws the other model's newest run with a step there through the same
+`atValid` chooser as the entry. One manifest per model is cached for the view's
+life; when the cached one has no step and is over 30 s old it is fetched again
+once (the web's `view.ts` rule). With no step, the chooser's message shows,
+nothing is drawn under it (no picker, no other hour), the switch stays usable and
+`validMs` is unchanged, so switching back restores the same hour. Layers, camera
+and basemap are kept; airport dots reload through `showStep`; the legend's ICON-EU
+notes follow the header, or the selected model when nothing is drawn. The +0 h
+rule of `atValid` can still move to the run's first later step (only when no run
+has a later step at that time); the label shows the new hour. The starting model
+is unchanged (the map's or the link's).
+
 Tests: iOS `flyfun-weatherTests/Atmos3DTests.swift` and Android
 `app/src/test/.../atmos3d/Atmos3DTest.kt` decode the shared fixture, reject a torn
-or forged file, and build every layer. The renderers and screens need a device:
+or forged file, and build every layer; `Atmos3DModelSwitchTests.swift` /
+`Atmos3DModelSwitchTest.kt` drive the view model through a model switch with a
+fake API. The renderers and screens need a device:
 frame rate, gestures and screenshot parity with the web are checked by hand.
 
 ## 2D "Model relief" basemap and the linked switch (#1080)
