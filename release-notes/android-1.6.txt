@@ -1,0 +1,5 @@
+- Now mode on the map: current conditions at a glance. Tap an airport to open its card from your briefing.
+- 3D Synoptic view: explore the atmosphere in 3D and switch between the ECMWF and ICON-EU models.
+- Cross-sections can show observed radar echo heights along your route.
+- After a few flights the app may ask you to rate it on Google Play.
+- Fixes and stability improvements.
