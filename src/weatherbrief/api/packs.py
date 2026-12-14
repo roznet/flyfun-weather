@@ -3910,19 +3910,39 @@ def get_route_3d(
     st = ra_path.stat()
     key = (str(ra_path), st.st_mtime_ns, st.st_size)
     with _ROUTE3D_CACHE_LOCK:
-        hit = _ROUTE3D_CACHE.get(key)
-        if hit is not None:
+        payload = _ROUTE3D_CACHE.get(key)
+        if payload is not None:
             _ROUTE3D_CACHE.move_to_end(key)
-            return hit
-    try:
-        payload = build_route_3d(json_mod.loads(ra_path.read_text()))
-    except (json_mod.JSONDecodeError, OSError):
-        raise HTTPException(status_code=404, detail="Route analyses not readable")
-    with _ROUTE3D_CACHE_LOCK:
-        _ROUTE3D_CACHE[key] = payload
-        while len(_ROUTE3D_CACHE) > _ROUTE3D_CACHE_MAX:
-            _ROUTE3D_CACHE.popitem(last=False)
-    return payload
+    if payload is None:
+        try:
+            payload = build_route_3d(json_mod.loads(ra_path.read_text()))
+        except (json_mod.JSONDecodeError, OSError):
+            raise HTTPException(status_code=404, detail="Route analyses not readable")
+        with _ROUTE3D_CACHE_LOCK:
+            _ROUTE3D_CACHE[key] = payload
+            while len(_ROUTE3D_CACHE) > _ROUTE3D_CACHE_MAX:
+                _ROUTE3D_CACHE.popitem(last=False)
+    # Coverage changes as runs land and age out: never cached with the path.
+    return {**payload, **route_3d_coverage(payload.get("departure_time"))}
+
+
+def route_3d_coverage(departure_time: str | None) -> dict:
+    """``atmos3d_covered`` (a served 3D run has the departure step) and the
+    note the clients show beside a greyed-out 3D button when it has not."""
+    from datetime import datetime, timezone
+
+    from weatherbrief.api.atmos3d import NOT_COVERED_NOTE, runs_cover
+
+    covered = False
+    if departure_time:
+        try:
+            dep = datetime.fromisoformat(departure_time.replace("Z", "+00:00"))
+            if dep.tzinfo is None:
+                dep = dep.replace(tzinfo=timezone.utc)
+            covered = runs_cover(dep.timestamp())
+        except (ValueError, TypeError, AttributeError):
+            covered = False
+    return {"atmos3d_covered": covered, "atmos3d_note": None if covered else NOT_COVERED_NOTE}
 
 
 @router.get("/{timestamp}/inspector-rows")

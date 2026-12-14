@@ -26,7 +26,7 @@ import { GRID_WIDE_PX, modeBarHtml, mountRecap, tickStepperHtml, type RecapHandl
 import { fetchProfiles, type ProfileResponse } from './adapters/profiles-adapter';
 import { fetchAdvisoryCatalog, foldBriefingUpdates, ENGINE_METHOD_DEFAULTS_FALLBACK, type BriefingUpdates, type EngineMethodDefaults } from './adapters/preferences-adapter';
 import type { DisplayMode } from './types/metrics';
-import { copyFlightShareLink, redirectToLogin, renderUserInfo, initModelCatalog, isFlightPast, formatDepartureTime, escapeHtml } from './utils';
+import { API_BASE, copyFlightShareLink, redirectToLogin, renderUserInfo, initModelCatalog, isFlightPast, formatDepartureTime, escapeHtml } from './utils';
 import { pressureToAltitudeFt } from './utils/atmo';
 import { SKEWT_OVERLAYS } from './visualization/skewt/overlay-bands';
 import { getVariableById } from './visualization/skewt/variable-panel';
@@ -73,6 +73,7 @@ import { fetchForecastMap, fetchAvailableDays, type ForecastMapResponse, type Da
 import { FORECAST_METRICS, type ForecastMetric } from './visualization/weather-map-format';
 import { resolveOverlaySlot, formatForecastTime, forecastMapUrl } from './visualization/route-map/forecast-overlay';
 import { route3dMapUrl } from './visualization/synoptic-url';
+import { fetchRoute3D } from './visualization/atmos3d/route';
 import { attachMapInteraction, type MapInteractionHandle } from './visualization/route-map/interaction';
 import { renderMapChrome, type MapChromeObserved } from './visualization/route-map/map-chrome';
 import { forecastLegend } from './visualization/weather-map';
@@ -2629,6 +2630,34 @@ async function init(): Promise<void> {
     if (window.location.hash === '#debrief') wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  // The 3D route view (#1089): shown when the briefing has a flight path,
+  // greyed out with the server's note once no served 3D run covers departure.
+  let route3dToken = 0;
+  async function renderRoute3dLink(state: BriefingState): Promise<void> {
+    const row = document.getElementById('viz-3d-row');
+    const link = document.getElementById('viz-3d-link') as HTMLAnchorElement | null;
+    const note = document.getElementById('viz-3d-note');
+    if (!row || !link || !note) return;
+    const my = ++route3dToken;
+    const flight = state.flight; const pack = state.currentPack;
+    if (!flight || !pack || !state.routeAnalyses?.flight_path) { row.style.display = 'none'; return; }
+    let covered = true; let why = '';
+    try {
+      const R = await fetchRoute3D(API_BASE, flight.id, pack.fetch_timestamp);
+      covered = R.atmos3d_covered !== false;
+      why = R.atmos3d_note ?? '';
+    } catch {
+      // Unknown: keep the link usable; the 3D view explains what it can.
+    }
+    if (my !== route3dToken) return;
+    row.style.display = '';
+    link.classList.toggle('is-disabled', !covered);
+    if (covered) link.href = route3dMapUrl(flight.id, pack.fetch_timestamp);
+    else link.removeAttribute('href');
+    link.setAttribute('aria-disabled', String(!covered));
+    note.textContent = covered ? '' : why;
+  }
+
   store.subscribe((state, prev) => {
     // Resolve 'auto' units against this flight's region (US flights → US units)
     // before any sub-render reads getUnitsRegion(). No-op for a forced pref.
@@ -2657,13 +2686,7 @@ async function init(): Promise<void> {
       ui.renderBriefingSharing(state.flight, sharingHandlers);
     }
     if (state.flight !== prev.flight || state.currentPack !== prev.currentPack || state.routeAnalyses !== prev.routeAnalyses) {
-      // The 3D route view (#1089) needs the briefing's stored flight path.
-      const link = document.getElementById('viz-3d-link') as HTMLAnchorElement | null;
-      const ok = !!(state.flight && state.currentPack && state.routeAnalyses?.flight_path);
-      if (link) {
-        link.style.display = ok ? '' : 'none';
-        if (ok) link.href = route3dMapUrl(state.flight!.id, state.currentPack!.fetch_timestamp);
-      }
+      void renderRoute3dLink(state);
     }
     if (state.packs !== prev.packs || state.currentPack !== prev.currentPack) {
       ui.renderHistoryDropdown(
