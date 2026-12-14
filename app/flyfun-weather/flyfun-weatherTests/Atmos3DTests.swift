@@ -136,6 +136,31 @@ import Foundation
         if case .step = Atmos3DChooser.atValid(m, validMs: valid + 3_600_000) { Issue.record("a neighbouring hour was drawn") }
     }
 
+    @Test func plusZeroUsesAnOlderRunAtTheSameHour() throws {
+        let older = Atmos3DRun(model: "ecmwf", initTime: "2026-12-12T00:00:00Z", steps: [
+            Atmos3DStepEntry(hour: 0, valid: "2026-12-12T00:00:00Z"),
+            Atmos3DStepEntry(hour: 6, valid: "2026-12-12T06:00:00Z"),
+        ])
+        let newer = Atmos3DRun(model: "ecmwf", initTime: "2026-12-12T06:00:00Z", steps: [
+            Atmos3DStepEntry(hour: 0, valid: "2026-12-12T06:00:00Z"),
+            Atmos3DStepEntry(hour: 3, valid: "2026-12-12T09:00:00Z"),
+        ])
+        let m = Atmos3DManifest(model: "ecmwf", runs: [older, newer])
+        let six = try #require(A3DTime.ms("2026-12-12T06:00:00Z"))
+        guard case .step(let run, let entry) = Atmos3DChooser.atValid(m, validMs: six) else {
+            Issue.record("no step")
+            return
+        }
+        #expect(run.initTime == older.initTime && entry.hour == 6)
+        // Only +0 h covers it: that run's first later step.
+        let zero = try #require(A3DTime.ms("2026-12-12T00:00:00Z"))
+        guard case .step(_, let first) = Atmos3DChooser.atValid(m, validMs: zero) else {
+            Issue.record("no step")
+            return
+        }
+        #expect(first.hour == 6)
+    }
+
     @Test func parsesASynopticLinkInThreeDMode() {
         let q = ["syn.mode": "3d", "syn.model": "icon", "syn.hour": "9", "syn.l3d": "-fronts,icing", "syn.vex": "120"]
         let link = Atmos3DLink.from { q[$0] }

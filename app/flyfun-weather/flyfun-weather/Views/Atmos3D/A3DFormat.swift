@@ -133,7 +133,13 @@ nonisolated enum A3DDecoder {
         var arrays: [String: [Float]] = [:]
         for spec in specs {
             guard let dt = dtypes[spec.dtype] else { throw A3DFormatError("\(spec.name): unknown dtype \(spec.dtype)") }
-            let n = spec.shape.reduce(1, *)
+            // Shape dims are each <= Int32.max: multiply without trapping on a hostile header.
+            let product = spec.shape.reduce((1, false)) { acc, d in
+                let r = acc.0.multipliedReportingOverflow(by: d)
+                return (r.partialValue, acc.1 || r.overflow)
+            }
+            guard !product.1, product.0 <= Int(Int32.max) else { throw A3DFormatError("\(spec.name): bad shape") }
+            let n = product.0
             guard spec.length == n * dt.size else { throw A3DFormatError("\(spec.name): length does not match shape") }
             guard spec.offset >= 0, spec.offset % 4 == 0, spec.offset + spec.length <= body else {
                 throw A3DFormatError("\(spec.name): outside the file")
@@ -171,10 +177,16 @@ nonisolated enum A3DDecoder {
             guard let v = number(o[k]) else { throw A3DFormatError("\(name): no \(k)") }
             return v
         }
+        // Int(Double) traps outside Int's range (1e30, NaN): a whole number within Int32, else malformed.
+        func needInt(_ k: String) throws -> Int {
+            let d = try need(k)
+            guard d == d.rounded(), abs(d) <= Double(Int32.max) else { throw A3DFormatError("\(name): bad \(k)") }
+            return Int(d)
+        }
         return A3DArraySpec(
             name: name, dtype: o["dtype"] as? String ?? "", shape: shape,
-            offset: Int(try need("offset")), length: Int(try need("length")),
-            scale: try need("scale"), add: number(o["add"]) ?? 0, nodata: Int(try need("nodata"))
+            offset: try needInt("offset"), length: try needInt("length"),
+            scale: try need("scale"), add: number(o["add"]) ?? 0, nodata: try needInt("nodata")
         )
     }
 
@@ -259,7 +271,11 @@ nonisolated enum A3DDecoder {
         return n.doubleValue
     }
 
-    static func int(_ v: Any?) -> Int? { number(v).map { Int($0) } }
+    /// A whole number within Int32, else nil (never traps, unlike `Int(Double)`).
+    static func int(_ v: Any?) -> Int? {
+        guard let d = number(v), d == d.rounded(), abs(d) <= Double(Int32.max) else { return nil }
+        return Int(d)
+    }
 
     private static func isBool(_ n: NSNumber) -> Bool {
         #if canImport(Darwin)

@@ -187,6 +187,7 @@ final class Atmos3DViewModel {
         guard let data, !Task.isCancelled else { return }
         stepData = data
         airportNote = "loading"
+        airportCount = 0
         airportSlot = nil
         airportBorrowedHour = nil
         dots = []
@@ -199,6 +200,8 @@ final class Atmos3DViewModel {
         let days = try? await repository.forecastDays().days.map {
             A3DLegend.DayEntry(day: $0.day, available: $0.available, hours: $0.hours, models: $0.models)
         }
+        // The user may have stepped while this was in flight: never write another step's status.
+        guard isCurrent(data) else { return }
         let nowMs = Int64(clock().timeIntervalSince1970 * 1000)
         switch A3DLegend.nearestMapSlot(validMs: validMs, nowMs: nowMs, days: days) {
         case .none(let reason):
@@ -209,14 +212,15 @@ final class Atmos3DViewModel {
             do {
                 resp = try await repository.forecastMap(day: day, hour: hour)
             } catch {
+                guard isCurrent(data) else { return }
                 airportNote = "the forecast map did not load"
                 return
             }
+            guard isCurrent(data) else { return }
             guard A3DLegend.responseMatches(forecastTime: resp.forecastTime, slotMs: slotMs) else {
                 airportNote = "the forecast map answered another hour"
                 return
             }
-            guard stepData === data else { return }
             dots = A3DLegend.airportDots(resp.airports.compactMap { a in
                 guard let m = a.models[A3DLegend.airportModel] else { return nil }
                 return A3DLegend.MapAirport(
@@ -232,6 +236,9 @@ final class Atmos3DViewModel {
             rebuild()
         }
     }
+
+    /// True while `data` is still the drawn step and the load was not cancelled.
+    private func isCurrent(_ data: A3DStepData) -> Bool { !Task.isCancelled && stepData === data }
 
     private func rebuild() {
         guard let data = stepData else { return }

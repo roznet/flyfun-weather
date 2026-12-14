@@ -169,7 +169,7 @@ class Atmos3DViewModel(
             _state.value = _state.value.copy(loading = false, stepData = null, scene = null, message = "This 3D step did not load (${e.message ?: "error"}).")
             return
         }
-        _state.value = _state.value.copy(stepData = data, airportNote = "loading", airportSlot = null, airportBorrowedHour = null)
+        _state.value = _state.value.copy(stepData = data, airportNote = "loading", airportCount = 0, airportSlot = null, airportBorrowedHour = null)
         dots = emptyList()
         rebuild()
         loadAirports(data)
@@ -184,6 +184,8 @@ class Atmos3DViewModel(
         } catch (e: Exception) {
             null
         }
+        // The user may have stepped while this was in flight: never write another step's status.
+        if (_state.value.stepData !== data) return
         when (val slot = A3DLegend.nearestMapSlot(validMs, clock(), days)) {
             is A3DLegend.MapSlot.None -> _state.value = _state.value.copy(airportNote = slot.reason, airportCount = 0)
             is A3DLegend.MapSlot.Slot -> {
@@ -192,14 +194,14 @@ class Atmos3DViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _state.value = _state.value.copy(airportNote = "the forecast map did not load")
+                    if (_state.value.stepData === data) _state.value = _state.value.copy(airportNote = "the forecast map did not load")
                     return
                 }
+                if (_state.value.stepData !== data) return
                 if (!A3DLegend.responseMatches(resp, slot.slotMs)) {
                     _state.value = _state.value.copy(airportNote = "the forecast map answered another hour")
                     return
                 }
-                if (_state.value.stepData !== data) return
                 dots = A3DLegend.airportDots(resp)
                 val borrowed = slot.slotMs != validMs
                 _state.value = _state.value.copy(

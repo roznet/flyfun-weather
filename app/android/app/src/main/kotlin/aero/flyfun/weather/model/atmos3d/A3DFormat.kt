@@ -190,15 +190,21 @@ private fun parseSpec(e: JsonElement): A3DArraySpec {
         d.toInt()
     }
     fun need(k: String): Double = o.double(k) ?: throw A3DFormatException("$name: no $k")
+    // toInt() clamps 1e30 to Int.MAX_VALUE: a whole number within Int, else malformed (iOS parity).
+    fun needInt(k: String): Int {
+        val d = need(k)
+        if (d != Math.floor(d) || kotlin.math.abs(d) > Int.MAX_VALUE) throw A3DFormatException("$name: bad $k")
+        return d.toInt()
+    }
     return A3DArraySpec(
         name = name,
         dtype = o.str("dtype") ?: "",
         shape = shape,
-        offset = need("offset").toInt(),
-        length = need("length").toInt(),
+        offset = needInt("offset"),
+        length = needInt("length"),
         scale = need("scale"),
         add = o.double("add") ?: 0.0,
-        nodata = need("nodata").toInt(),
+        nodata = needInt("nodata"),
     )
 }
 

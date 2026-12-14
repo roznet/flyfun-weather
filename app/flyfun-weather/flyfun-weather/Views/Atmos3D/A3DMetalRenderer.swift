@@ -199,6 +199,8 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         let key = ObjectIdentifier(b)
         if var have = gpu[key] {
             if have.revision != b.revision {
+                // Animated batches (wind) keep their vertex count; a grown batch would be cut short here.
+                assert(b.positions.count * MemoryLayout<Float>.stride <= have.pos.length, "animated batch grew")
                 b.positions.withUnsafeBytes { have.pos.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, have.pos.length)) }
                 b.colors.withUnsafeBytes { have.col.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, have.col.length)) }
                 have.revision = b.revision

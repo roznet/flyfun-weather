@@ -348,9 +348,12 @@ both phones.
 Layout, the same on both platforms:
 
 - Reader + loader (`A3DFormat`, `A3DManifest`, `A3DSettings`): arrays by name,
-  unknown names ignored, every array optional, every spec checked; step choice by
-  valid time (newest run with that step, never a neighbouring hour) or by link;
-  4-step LRU; settings and `syn.l3d` overrides as the web.
+  unknown names ignored, every array optional, every spec checked (numbers out of
+  Int32 range throw), every lattice field's length matched to its frame; step
+  choice by valid time (newest run with that step after +0 h, so the newest run's
+  +0 h is drawn from an older run at that exact hour; only when no run has one
+  does +0 h move to its first later step) or by link; 4-step LRU; settings and
+  `syn.l3d` overrides as the web.
 - Layer rules (`A3DStepData`, `A3DGround`, `A3DGeometry`, `A3DSceneBuilder`,
   `A3DConvection`, `A3DWind`, `A3DLegend`): step -> engine-neutral `A3DBatch`es
   (positions, linear colours, indices or point sizes, blend / depth / cull, draw

@@ -85,6 +85,15 @@ nonisolated final class A3DStepData: @unchecked Sendable {
         }
         u = uu
         v = vv
+        // Every field is indexed by its lattice: a header whose arrays don't match its frame would
+        // read out of bounds while drawing, so it is malformed here.
+        let n = grid.nlat * grid.nlon
+        guard grid.nlat >= 2, grid.nlon >= 2 else { throw A3DFormatError("3D step: Europe lattice too small") }
+        let onGrid: [[Float]?] = [msl, zs, deg0, degm10, tp, ptype] + gh + cc + phase + Array(uu.values) + Array(vv.values)
+        guard onGrid.allSatisfy({ $0 == nil || $0!.count == n }) else { throw A3DFormatError("3D step: an array does not match the Europe lattice") }
+        if let wide, wide.count != wideGrid.nlat * wideGrid.nlon || wideGrid.nlat < 2 || wideGrid.nlon < 2 {
+            throw A3DFormatError("3D step: wide_msl does not match the wide frame")
+        }
     }
 
     func levelIndex(_ level: Int) -> Int? { levels.firstIndex(of: level) }
@@ -103,7 +112,8 @@ nonisolated final class A3DStepData: @unchecked Sendable {
 nonisolated func a3dBilinear(_ arr: [Float], _ g: A3DGrid, _ lat: Double, _ lon: Double) -> Double {
     let fi = (lat - g.lat0) / g.dlat
     let fj = (lon - g.lon0) / g.dlon
-    guard fi >= 0, fj >= 0, fi <= Double(g.nlat - 1), fj <= Double(g.nlon - 1) else { return .nan }
+    guard g.nlat >= 2, g.nlon >= 2, arr.count >= g.nlat * g.nlon,
+          fi >= 0, fj >= 0, fi <= Double(g.nlat - 1), fj <= Double(g.nlon - 1) else { return .nan }
     let i0 = min(Int(fi.rounded(.down)), g.nlat - 2)
     let j0 = min(Int(fj.rounded(.down)), g.nlon - 2)
     let ti = fi - Double(i0), tj = fj - Double(j0)

@@ -85,17 +85,19 @@ nonisolated enum Atmos3DChooser {
     static let noRuns = "No 3D snapshot on the server yet."
     static let noCover = "No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h)."
 
-    /// The newest run with a step at `validMs`; +0 h moves to the run's first later step.
+    /// The newest run with a step after +0 h at `validMs` (+0 h has no rain rate and is not in the
+    /// picker), so a valid time on the newest run's init is drawn from an older run at that exact
+    /// hour. Only when no run has one does +0 h move to that run's first later step.
     static func atValid(_ manifest: Atmos3DManifest?, validMs: Int64) -> Atmos3DStepChoice {
         let runs = manifest?.runsNewestFirst ?? []
         guard !runs.isEmpty else { return .none(noRuns) }
         for run in runs {
-            guard let step = run.steps.first(where: { A3DTime.ms($0.valid) == validMs }) else { continue }
-            if step.hour == 0 {
-                guard let next = run.pickerSteps.first else { continue }
-                return .step(run, next)
+            if let step = run.steps.first(where: { $0.hour > 0 && A3DTime.ms($0.valid) == validMs }) {
+                return .step(run, step)
             }
-            return .step(run, step)
+        }
+        for run in runs where run.steps.contains(where: { $0.hour == 0 && A3DTime.ms($0.valid) == validMs }) {
+            if let next = run.pickerSteps.first { return .step(run, next) }
         }
         return .none(noCover)
     }

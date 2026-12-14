@@ -128,14 +128,24 @@ class Atmos3DTest {
         assertThrowsFormat("past end") { decodeA3D(huge) }
     }
 
-    /** Rewrite the header in place (same length, space-padded), as the web test does. */
+    /**
+     * Rewrite the header, space-padded to a multiple of 4 so the array block stays aligned; array
+     * offsets are relative to that block, so the body is kept as is. The fixture's header has no
+     * spare room since #1087, so an edit that lengthens it gets a longer header.
+     */
     private fun forge(edit: (MutableMap<String, kotlinx.serialization.json.JsonElement>) -> Unit): ByteArray {
         val hlen = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(4)
         val h = Json.parseToJsonElement(String(bytes, 8, hlen, Charsets.UTF_8)).jsonObject.toMutableMap()
         edit(h)
-        val text = JsonObject(h).toString().padEnd(hlen, ' ').toByteArray(Charsets.UTF_8)
-        assertEquals(hlen, text.size)
-        return bytes.copyOf().also { text.copyInto(it, 8) }
+        val raw = JsonObject(h).toString().toByteArray(Charsets.UTF_8)
+        val newLen = maxOf(hlen, (raw.size + 3) / 4 * 4)
+        val text = raw + ByteArray(newLen - raw.size) { ' '.code.toByte() }
+        val out = ByteArray(8 + newLen + (bytes.size - 8 - hlen))
+        bytes.copyInto(out, 0, 0, 4)
+        ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).putInt(4, newLen)
+        text.copyInto(out, 8)
+        bytes.copyInto(out, 8 + newLen, 8 + hlen)
+        return out
     }
 
     @Test
@@ -243,9 +253,12 @@ class Atmos3DTest {
         assertEquals("2026-12-12T00:00:00Z", c.run.init)
         assertEquals(3, c.step.hour)
         val older = at("2026-12-12T00:00:00Z") as Atmos3DStepChoice.Step
-        // +0 h of the newest run moves to its first later step (no rain rate at +0 h).
-        assertEquals("2026-12-12T00:00:00Z", older.run.init)
-        assertEquals(3, older.step.hour)
+        // +0 h of the newest run: the older run's +12 h at that exact time, not a neighbouring hour.
+        assertEquals("2026-12-11T12:00:00Z", older.run.init)
+        assertEquals(12, older.step.hour)
+        // Only +0 h covers it: that run's first later step (no rain rate at +0 h).
+        val only0 = chooseStepAtValid(Atmos3DManifest("ecmwf", listOf(run("2026-12-12T00:00:00Z", listOf(0, 3, 6)))), IsoTime.parseEpochMs("2026-12-12T00:00:00Z")!!) as Atmos3DStepChoice.Step
+        assertEquals(3, only0.step.hour)
         assertEquals("2026-12-11T12:00:00Z", (at("2026-12-11T21:00:00Z") as Atmos3DStepChoice.Step).run.init)
         assertTrue(at("2026-12-12T04:00:00Z") is Atmos3DStepChoice.None)
         assertTrue(chooseStepAtValid(Atmos3DManifest("ecmwf", emptyList()), 0) is Atmos3DStepChoice.None)
@@ -382,9 +395,11 @@ class Atmos3DTest {
         val m = Atmos3DManifest("ecmwf", listOf(run("2026-12-11T12:00:00Z", listOf(0, 3, 6, 9, 12, 15)), run("2026-12-12T00:00:00Z", listOf(0, 3, 6))))
         val same = chooseStepForLink(m, "ecmwf", "2026-12-11T12:00:00Z", 9) as Atmos3DStepChoice.Step
         assertEquals("2026-12-11T12:00:00Z", same.run.init)
-        // Another model's run: the newest 3D run at that valid time (12-12 00Z, moved off +0 h).
+        // Another model's run: the 3D run with that exact valid time after +0 h (12-11 12Z +12 h,
+        // not the 12-12 00Z run's +0 h moved to a neighbouring hour).
         val other = chooseStepForLink(m, "icon", "2026-12-11T18:00:00Z", 6) as Atmos3DStepChoice.Step
-        assertEquals("2026-12-12T00:00:00Z", other.run.init)
+        assertEquals("2026-12-11T12:00:00Z", other.run.init)
+        assertEquals(12, other.step.hour)
         assertEquals("2026-12-12T00:00:00Z", (chooseStepForLink(m, "ecmwf", null, 3) as Atmos3DStepChoice.Step).run.init)
         assertTrue(chooseStepForLink(m, "icon", "2026-12-11T18:00:00Z", 7) is Atmos3DStepChoice.None)
     }

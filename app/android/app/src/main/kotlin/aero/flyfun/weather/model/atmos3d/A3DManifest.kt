@@ -55,20 +55,25 @@ fun Atmos3DManifest.runsNewestFirst(): List<Atmos3DRun> =
     runs.sortedByDescending { IsoTime.parseEpochMs(it.init) ?: Long.MIN_VALUE }
 
 /**
- * The newest 3D run with a step at [validMs] (the forecast map's valid time). A valid time at the
- * run's start (+0 h) moves to its first later step: +0 h has no rain rate, so no CBs or
- * precipitation, which reads as a broken view (web: "No +0 h in 3D").
+ * The newest 3D run with a step after +0 h at [validMs] (the forecast map's valid time), so a valid
+ * time on the newest run's init is drawn from an older run at that exact hour. +0 h has no rain
+ * rate, so no CBs or precipitation, which reads as a broken view; only when no run has a later
+ * step there does +0 h move to that run's first later step.
  */
 fun chooseStepAtValid(manifest: Atmos3DManifest?, validMs: Long): Atmos3DStepChoice {
     val runs = manifest?.runsNewestFirst().orEmpty()
     if (runs.isEmpty()) return Atmos3DStepChoice.None("No 3D snapshot on the server yet.")
+    // A step after +0 h at this exact time, from the newest run that has one (+0 h has no rain
+    // rate and is not in the picker): a valid time on the newest run's init comes from an older run.
     for (run in runs) {
-        val step = run.steps.firstOrNull { IsoTime.parseEpochMs(it.valid) == validMs } ?: continue
-        if (step.hour == 0) {
-            val next = run.steps.filter { it.hour > 0 }.minByOrNull { it.hour } ?: continue
-            return Atmos3DStepChoice.Step(run, next)
-        }
+        val step = run.steps.firstOrNull { it.hour > 0 && IsoTime.parseEpochMs(it.valid) == validMs } ?: continue
         return Atmos3DStepChoice.Step(run, step)
+    }
+    // Only +0 h covers it: that run's first later step.
+    for (run in runs) {
+        if (run.steps.none { it.hour == 0 && IsoTime.parseEpochMs(it.valid) == validMs }) continue
+        val next = run.steps.filter { it.hour > 0 }.minByOrNull { it.hour } ?: continue
+        return Atmos3DStepChoice.Step(run, next)
     }
     return Atmos3DStepChoice.None(
         "No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h).",

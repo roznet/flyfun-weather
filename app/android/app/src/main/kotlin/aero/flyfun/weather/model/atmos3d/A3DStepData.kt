@@ -102,6 +102,16 @@ class A3DStepData(step: A3DStep) {
                 v[l] = vv
             }
         }
+        // Every field is indexed by its lattice: a header whose arrays don't match its frame would
+        // read out of bounds while drawing, so it is malformed here (iOS parity).
+        val n = grid.nlat * grid.nlon
+        if (grid.nlat < 2 || grid.nlon < 2) throw A3DFormatException("3D step: Europe lattice too small")
+        val onGrid = listOf(msl, zs, deg0, degm10, tp, ptype) + gh + cc + phase + u.values + v.values
+        if (onGrid.any { it != null && it.size != n }) throw A3DFormatException("3D step: an array does not match the Europe lattice")
+        val w = wide
+        if (w != null && (w.size != wideGrid.nlat * wideGrid.nlon || wideGrid.nlat < 2 || wideGrid.nlon < 2)) {
+            throw A3DFormatException("3D step: wide_msl does not match the wide frame")
+        }
     }
 
     fun levelIndex(level: Int): Int = levels.indexOf(level)
@@ -120,6 +130,7 @@ class A3DStepData(step: A3DStep) {
 fun bilinear(arr: FloatArray, g: A3DGrid, lat: Double, lon: Double): Double {
     val fi = (lat - g.lat0) / g.dlat
     val fj = (lon - g.lon0) / g.dlon
+    if (g.nlat < 2 || g.nlon < 2 || arr.size < g.nlat * g.nlon) return Double.NaN
     if (!(fi >= 0 && fj >= 0 && fi <= g.nlat - 1 && fj <= g.nlon - 1)) return Double.NaN
     val i0 = min(floor(fi).toInt(), g.nlat - 2)
     val j0 = min(floor(fj).toInt(), g.nlon - 2)
