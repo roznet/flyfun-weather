@@ -240,6 +240,8 @@ def ecmwf_scene(job: StepJob) -> Scene:
             ph = cloud_phase(clwc, ciwc)
             ice = icing_proxy(ph, f.levels[L]["t"], np.nan_to_num(cc_pct[L], nan=0.0))
             phase[L] = phase_on_cover(phase_byte(ph, ice), cc_pct[L])
+    # Deliberately not tied to the phase gate above: a level with clwc but no
+    # ciwc scores with no glaciation factor, as the scalar SFIP does for None.
     icing = {
         L: icing_severity(
             lv["t"], lv.get("r"), lv.get("clwc"), lv.get("ciwc"), lv.get("w"),

@@ -18,9 +18,13 @@ Stored per level as one byte: bits 0–1 phase, bit 2 icing proxy.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 from weatherbrief.analysis.sounding.sfip import sfip_paper_grid
+
+logger = logging.getLogger(__name__)
 
 _FT_PER_M = 3.28084
 
@@ -100,6 +104,12 @@ def icing_severity(
     """
     cc = np.asarray(cc_pct, np.float64)
     if rh_pct is None or clwc_kgkg is None:
+        # Not silent: a level that lost ``r`` or ``clwc`` would otherwise draw
+        # exactly like a clear level.
+        logger.warning(
+            "atmos3d icing: level missing %s, scoring it as no icing",
+            " and ".join(n for n, a in (("r", rh_pct), ("clwc", clwc_kgkg)) if a is None),
+        )
         return np.where(np.isfinite(cc), 0.0, np.nan)
     _, sev = sfip_paper_grid(
         np.asarray(t_k, np.float64) - 273.15,
