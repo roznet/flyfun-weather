@@ -72,6 +72,7 @@ import { resolveMapMetric } from './visualization/route-map/metrics';
 import { fetchForecastMap, fetchAvailableDays, type ForecastMapResponse, type DayAvailability } from './adapters/maps-adapter';
 import { FORECAST_METRICS, type ForecastMetric } from './visualization/weather-map-format';
 import { resolveOverlaySlot, formatForecastTime, forecastMapUrl } from './visualization/route-map/forecast-overlay';
+import { route3dMapUrl } from './visualization/synoptic-url';
 import { attachMapInteraction, type MapInteractionHandle } from './visualization/route-map/interaction';
 import { renderMapChrome, type MapChromeObserved } from './visualization/route-map/map-chrome';
 import { forecastLegend } from './visualization/weather-map';
@@ -2654,6 +2655,15 @@ async function init(): Promise<void> {
     }
     if (state.flight !== prev.flight) {
       ui.renderBriefingSharing(state.flight, sharingHandlers);
+    }
+    if (state.flight !== prev.flight || state.currentPack !== prev.currentPack || state.routeAnalyses !== prev.routeAnalyses) {
+      // The 3D route view (#1089) needs the briefing's stored flight path.
+      const link = document.getElementById('viz-3d-link') as HTMLAnchorElement | null;
+      const ok = !!(state.flight && state.currentPack && state.routeAnalyses?.flight_path);
+      if (link) {
+        link.style.display = ok ? '' : 'none';
+        if (ok) link.href = route3dMapUrl(state.flight!.id, state.currentPack!.fetch_timestamp);
+      }
     }
     if (state.packs !== prev.packs || state.currentPack !== prev.currentPack) {
       ui.renderHistoryDropdown(

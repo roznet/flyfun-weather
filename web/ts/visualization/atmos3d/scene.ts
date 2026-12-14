@@ -19,6 +19,8 @@ import { buildCells, buildClouds, tintIcing, type CloudLayer } from './layers/cl
 import { LightningFx, buildConvection } from './layers/convection';
 import { buildAirports, buildPrecip, buildSheet } from './layers/surfaces';
 import { WindLayer } from './layers/wind';
+import { buildRoute, routeHeights } from './layers/route';
+import { departureMs, routeOrbits, type Route3D } from './route';
 
 const RELIEF_UNITS_PER_HPA = 0.7;
 /** Fog of the normal view; eased out while a camera handed over from the 2D
@@ -30,7 +32,7 @@ const TILT_HOLD_MS = 450;
 /** Longest the 3D → 2D return flight may take before the switch goes ahead. */
 const RETURN_MAX_MS = 4000;
 
-export type PresetName = 'Overview' | 'Lowest low' | 'Longest front near the view centre';
+export type PresetName = 'Overview' | 'Lowest low' | 'Longest front near the view centre' | 'Route: side' | 'Route: above';
 
 export class Atmos3DScene {
   readonly canvas: HTMLCanvasElement;
@@ -48,6 +50,8 @@ export class Atmos3DScene {
   private S: StepData | null = null;
   private dots: AirportDot[] = [];
   private basemap: Basemap | null = null;
+  /** The flight drawn in the scene (#1089), or null. */
+  private route: Route3D | null = null;
   private settings: Scene3DSettings;
   readonly orb: Orbit = { ...OVERVIEW };
   private goal: Orbit | null = null;
@@ -123,6 +127,29 @@ export class Atmos3DScene {
     this.dots = [];
     this.wind.mesh.visible = false;
     this.kick();
+  }
+
+  /** Draw (or clear, with null) a flight's route (#1089). */
+  setRoute(R: Route3D | null): void {
+    this.route = R && R.samples.length > 1 ? R : null;
+    if (this.root && this.S) this.replaceGroup('route', () => this.makeRoute());
+  }
+
+  private makeRoute(): THREE.Object3D {
+    const R = this.route; const S = this.S;
+    if (!R || !S) return new THREE.Group();
+    const orbits = this.routeOrbits();
+    const sceneT = (new Date(S.header.valid).getTime() - departureMs(R)) / 1000;
+    return buildRoute(this.ctx(), R, sceneT, orbits?.side.r ?? this.orb.r);
+  }
+
+  private routeOrbits(): ReturnType<typeof routeOrbits> | null {
+    const R = this.route;
+    if (!R || !this.S) return null;
+    const a = R.samples[0]; const b = R.samples[R.samples.length - 1];
+    const { yLo, yHi } = routeHeights(this.ctx(), R);
+    const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
+    return routeOrbits(px(a[1]), pz(a[0]), px(b[1]), pz(b[0]), yLo, yHi, aspect || 1.6);
   }
 
   setAirports(dots: AirportDot[]): void {
@@ -211,6 +238,7 @@ export class Atmos3DScene {
     const ap = buildAirports(ctx, this.dots);
     this.airportPts = ap.points;
     add('airports', ap.group);
+    add('route', this.makeRoute());
     this.rebuildCells();
     this.resetWind();
     this.applyRelief();
@@ -315,6 +343,11 @@ export class Atmos3DScene {
     if (low) out['Lowest low'] = { tx: px(low.lon), ty: 4, tz: pz(low.lat), r: 90, th: 0.35, ph: 1.0 };
     const front = longestFrontNear(S.frontLines(S.header.front_levels?.[0] ?? 925), latOf(this.orb.tz), lonOf(this.orb.tx));
     if (front) out['Longest front near the view centre'] = { tx: px(front.lon), ty: 6, tz: pz(front.lat), r: 85, th: -0.55, ph: 1.12 };
+    const ro = this.routeOrbits();
+    if (ro) {
+      out['Route: side'] = ro.side;
+      out['Route: above'] = ro.above;
+    }
     return out;
   }
 

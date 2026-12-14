@@ -51,10 +51,13 @@ def test_build_route_3d_payload_and_missing_path():
     manifest = {
         "departure_time": "2026-12-14T09:00:00Z", "cruise_altitude_ft": 6000, "flight_path_mode": "live",
         "flight_path": path.model_dump(mode="json"),
-        "analyses": [{"lat": la, "lon": lo, "distance_from_origin_nm": d} for la, lo, d in ROUTE],
+        "analyses": [{"lat": la, "lon": lo, "distance_from_origin_nm": d,
+                      "waypoint_icao": ("ZZAA" if i == 0 else "ZZBB" if i == len(ROUTE) - 1 else None)}
+                     for i, (la, lo, d) in enumerate(ROUTE)],
     }
     out = build_route_3d(manifest)
     assert out["preset"] == "turbo_piston" and out["note"] is None
+    assert (out["origin"], out["destination"]) == ("ZZAA", "ZZBB")
     assert out["samples"] and out["duration_s"] == out["samples"][-1][3]
     assert out["toc_nm"] == path.toc_nm
     del manifest["flight_path"]
@@ -64,3 +67,18 @@ def test_build_route_3d_payload_and_missing_path():
 
 def test_too_short_route_gives_nothing():
     assert geo_samples(_path(), ROUTE[:1]) == []
+
+
+def test_shared_route_fixture_is_current():
+    """web/tests/fixtures/atmos3d/route.json (read by web, iOS, Android) matches
+    the server; rerun scripts/export_atmos3d_route_fixture.py when it drifts."""
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("exp", root / "scripts" / "export_atmos3d_route_fixture.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    on_disk = json.loads((root / "web" / "tests" / "fixtures" / "atmos3d" / "route.json").read_text())
+    assert json.loads(json.dumps(mod.build())) == on_disk

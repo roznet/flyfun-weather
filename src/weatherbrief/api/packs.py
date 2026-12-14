@@ -3871,7 +3871,10 @@ def build_route_3d(manifest: dict) -> dict:
     from weatherbrief.models.flight_path import FlightPath
 
     dep = manifest.get("departure_time")
+    pts = manifest.get("analyses") or []
     out: dict = {
+        "origin": (pts[0].get("waypoint_icao") if pts else None),
+        "destination": (pts[-1].get("waypoint_icao") if pts else None),
         "departure_time": dep, "cruise_altitude_ft": manifest.get("cruise_altitude_ft"),
         "flight_path_mode": manifest.get("flight_path_mode"), "samples": [], "note": None,
     }
