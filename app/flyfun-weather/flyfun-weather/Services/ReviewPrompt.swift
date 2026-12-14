@@ -177,7 +177,9 @@ private struct ReviewPromptPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content.onChange(of: store.requestToken) {
             // Debug builds always show the sheet: keep it out of the UI journeys.
+            #if DEBUG
             guard !AppState.isUITesting else { return }
+            #endif
             Task {
                 // Let the sheet or navigation that triggered it settle first.
                 try? await Task.sleep(for: .seconds(1.5))
