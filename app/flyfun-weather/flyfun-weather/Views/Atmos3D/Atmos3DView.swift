@@ -42,6 +42,7 @@ struct Atmos3DView: View {
                         .background(Self.panel, in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityIdentifier("atmos3dAirportTip")
                 }
+                routeChip
                 stepPicker
             }
             .padding(.horizontal, 12)
@@ -70,7 +71,10 @@ struct Atmos3DView: View {
         }
         .background(Color(red: 16 / 255, green: 25 / 255, blue: 30 / 255).ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .onGeometryChange(for: Double.self) { $0.size.width / max(1, $0.size.height) } action: { viewModel.aspect = $0 }
         .task { viewModel.open(open) }
+        // The camera flies to "Route: side" once, when the first step with the route is drawn.
+        .onChange(of: viewModel.routeFlyRequest) { flyToRoute() }
         .onDisappear { viewModel.close() }
         .onChange(of: viewModel.step?.hour) { controller.tappedAirport = nil }
         .onChange(of: viewModel.model) { controller.tappedAirport = nil }
@@ -103,7 +107,7 @@ struct Atmos3DView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
-                ForEach(a3dPresets(viewModel.stepData, current: controller.orbit), id: \.0) { p in
+                ForEach(presets, id: \.0) { p in
                     Button(p.0.rawValue) { controller.fly(p.1) }
                 }
             } label: {
@@ -155,6 +159,46 @@ struct Atmos3DView: View {
                     .padding(8)
                     .background(Self.panel, in: RoundedRectangle(cornerRadius: 8))
             }
+        }
+    }
+
+    private var presets: [(A3DPreset, A3DOrbit)] {
+        a3dPresets(viewModel.stepData, current: controller.orbit, routeFrame: viewModel.scene?.routeFrame,
+                   aspect: controller.aspect ?? viewModel.aspect)
+    }
+
+    private func flyToRoute() {
+        if let side = presets.first(where: { $0.0 == .routeSide }) { controller.fly(side.1) }
+    }
+
+    // MARK: Route chip (#1089)
+
+    /// "ZZAA → ZZBB · scene 09:00Z · aircraft at +0:40 ×", or the reason there is no path.
+    @ViewBuilder private var routeChip: some View {
+        if let text = viewModel.routeChipText {
+            HStack(spacing: 8) {
+                if let r = viewModel.route {
+                    Text("\(r.origin ?? "?") → \(r.destination ?? "?")")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.76, blue: 0.1))
+                }
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                Button { viewModel.clearRoute() } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.white).frame(width: 24, height: 24)
+                }
+                .accessibilityLabel("Remove the route")
+                .accessibilityIdentifier("atmos3dRouteClear")
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 4)
+            .padding(.vertical, 4)
+            .background(Self.panel, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.54, green: 0.42, blue: 0.07), lineWidth: 1))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("atmos3dRouteChip")
         }
     }
 

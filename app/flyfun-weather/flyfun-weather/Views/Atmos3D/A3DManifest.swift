@@ -120,6 +120,19 @@ nonisolated enum Atmos3DChooser {
         }
         return atValid(manifest, validMs: initMs + Int64(hour) * 3_600_000)
     }
+
+    /// The step nearest a flight's departure (#1089), ties going to the earlier step, on the
+    /// newest run's step grid (web `nearestStepHour`); nil when the departure is outside it.
+    static func nearDeparture(_ manifest: Atmos3DManifest?, departureMs: Int64) -> Atmos3DStepChoice? {
+        guard let run = manifest?.runsNewestFirst.first, let initMs = A3DTime.ms(run.initTime) else { return nil }
+        let hours = run.pickerSteps.map(\.hour)
+        guard let maxH = hours.last else { return nil }
+        let stride = zip(hours, hours.dropFirst()).map { $1 - $0 }.min() ?? 3
+        guard let h = A3DRoute.nearestStepHour(initMs: initMs, targetMs: departureMs, stride: max(1, stride), maxH: maxH)
+        else { return nil }
+        if case .step(let r, let e) = atValid(manifest, validMs: initMs + Int64(h) * 3_600_000) { return .step(r, e) }
+        return nil
+    }
 }
 
 /// Small LRU of decoded steps (each ~1.3 MB of floats): the web keeps 4.
@@ -166,40 +179,52 @@ nonisolated struct Atmos3DLink: Hashable, Sendable {
     let initTime: String?
     let hour: Int
     let settings: A3DSettings
+    /// A flight's route drawn in the scene (#1089, `syn.route`), or nil.
+    let route: A3DRouteRef?
 
-    /// Compact form for the pending-navigation store: `model|init|hour|l3d|wind|cloud|vex`.
+    /// Compact form for the pending-navigation store: `model|init|hour|l3d|wind|cloud|vex[|route]`.
     var token: String {
-        [model, initTime ?? "", String(hour), settings.layerOverrides, String(settings.wind), String(settings.cloudMin),
-         String(settings.vex)].joined(separator: "|")
+        var p = [model, initTime ?? "", String(hour), settings.layerOverrides, String(settings.wind), String(settings.cloudMin),
+                 String(settings.vex)]
+        if let route { p.append(route.token) }
+        return p.joined(separator: "|")
     }
 
-    init(model: String, initTime: String?, hour: Int, settings: A3DSettings) {
+    init(model: String, initTime: String?, hour: Int, settings: A3DSettings, route: A3DRouteRef? = nil) {
         self.model = model
         self.initTime = initTime
         self.hour = hour
         self.settings = settings
+        self.route = route
     }
 
     init?(token: String) {
         let p = token.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard p.count == 7, !p[0].isEmpty, let hour = Int(p[2]) else { return nil }
+        guard p.count == 7 || p.count == 8, !p[0].isEmpty, let hour = Int(p[2]) else { return nil }
         self.init(
             model: atmos3dModel(p[0]), initTime: p[1].isEmpty ? nil : p[1], hour: hour,
-            settings: A3DSettings.fromLink(l3d: p[3], wind: Int(p[4]), cloud: Int(p[5]), vex: Int(p[6]))
+            settings: A3DSettings.fromLink(l3d: p[3], wind: Int(p[4]), cloud: Int(p[5]), vex: Int(p[6])),
+            route: p.count == 8 ? A3DRouteRef(token: p[7]) : nil
         )
     }
 
-    /// From the link's query; nil unless it asks for the 3D mode.
+    /// From the link's query; nil unless it asks for the 3D mode. With a route (`syn.route`) the
+    /// pressure dip is off unless `syn.l3d` names it (web `synRouteDipOff`).
     static func from(_ value: (String) -> String?) -> Atmos3DLink? {
         guard value("syn.mode") == "3d" else { return nil }
+        let l3d = value("syn.l3d")
+        var settings = A3DSettings.fromLink(
+            l3d: l3d, wind: value("syn.wind3d").flatMap(Int.init),
+            cloud: value("syn.cloud3d").flatMap(Int.init), vex: value("syn.vex").flatMap(Int.init)
+        )
+        let route = A3DRouteRef(token: value("syn.route"))
+        let namesDip = (l3d ?? "").split(separator: ",").contains { $0.trimmingCharacters(in: CharacterSet(charactersIn: "+-")) == "dip" }
+        if route != nil && !namesDip { settings.layers.remove(.dip) }
         return Atmos3DLink(
             model: atmos3dModel(value("syn.model")),
             initTime: value("syn.init").flatMap { A3DTime.ms($0) != nil ? $0 : nil },
             hour: value("syn.hour").flatMap(Int.init) ?? 0,
-            settings: A3DSettings.fromLink(
-                l3d: value("syn.l3d"), wind: value("syn.wind3d").flatMap(Int.init),
-                cloud: value("syn.cloud3d").flatMap(Int.init), vex: value("syn.vex").flatMap(Int.init)
-            )
+            settings: settings, route: route
         )
     }
 }

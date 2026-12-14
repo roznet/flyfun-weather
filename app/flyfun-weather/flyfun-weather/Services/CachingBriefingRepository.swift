@@ -430,6 +430,10 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         try await online.atmos3dBasemap()
     }
 
+    func route3d(flightId: String, timestamp: String) async throws -> A3DRoute3D {
+        try await online.route3d(flightId: flightId, timestamp: timestamp)
+    }
+
     func frequentAirports() async throws -> FrequentAirportsResponse {
         try await online.frequentAirports()
     }

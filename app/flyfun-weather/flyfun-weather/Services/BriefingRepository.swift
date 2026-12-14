@@ -139,6 +139,9 @@ protocol BriefingRepository: Sendable {
     func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data
     /// The 3D basemap JSON (coast, borders, land fraction), the same for every step.
     func atmos3dBasemap() async throws -> Data
+    /// A flight's path on its route for the 3D view (#1089): `samples` empty (+ `note`) when the
+    /// briefing has no flight path. Online-only.
+    func route3d(flightId: String, timestamp: String) async throws -> A3DRoute3D
     /// Top-5 departure/destination airports from history — cold-open map centring (#419).
     func frequentAirports() async throws -> FrequentAirportsResponse
     /// One page of the past-flights finder (#1031): filtered, paged and counted
@@ -260,6 +263,7 @@ extension BriefingRepository {
     func atmos3dManifest(model: String) async throws -> Atmos3DManifest { throw APIError.notFound }
     func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data { throw APIError.notFound }
     func atmos3dBasemap() async throws -> Data { throw APIError.notFound }
+    func route3d(flightId: String, timestamp: String) async throws -> A3DRoute3D { throw APIError.notFound }
 
     func chartImage(_ chart: PackChart) async throws -> Data {
         throw APIError.notFound
@@ -525,6 +529,16 @@ final class OnlineBriefingRepository: BriefingRepository {
 
     func atmos3dBasemap() async throws -> Data {
         try await client.requestDataURL("/geo/atmos3d-basemap.json")
+    }
+
+    func route3d(flightId: String, timestamp: String) async throws -> A3DRoute3D {
+        // Plain decoder: the payload's keys are mapped by CodingKeys, samples are arrays.
+        let data = try await client.requestData("/api/flights/\(flightId)/packs/\(timestamp)/route-3d")
+        do {
+            return try JSONDecoder().decode(A3DRoute3D.self, from: data)
+        } catch {
+            throw APIError.decodingError(error)
+        }
     }
 
     func historicalMap(at: Date, lead: Int) async throws -> HistoricalMapResponse {

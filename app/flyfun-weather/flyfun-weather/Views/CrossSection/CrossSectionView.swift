@@ -39,6 +39,8 @@ struct CrossSectionView: View {
     @State private var showingOptions = false
     /// The full-screen Explore view (#963), opened by the expand button.
     @State private var exploreOpen = false
+    /// The 3D Synoptic view with this flight's route (#1089), opened by the 3D button.
+    @State private var open3D: Atmos3DOpen?
     /// The family whose detail row is open on the layer bar, if any.
     @State private var openFamily: LayerFamily?
     /// The scroll viewport, and the height of everything stacked above the chart:
@@ -130,6 +132,9 @@ struct CrossSectionView: View {
         // go; rotating back to portrait is how you navigate.
         .fullScreenCover(isPresented: $exploreOpen) {
             explore(onClose: { exploreOpen = false })
+        }
+        .fullScreenCover(item: $open3D) { o in
+            Atmos3DView(repository: viewModel.atmos3dRepository, open: o) { open3D = nil }
         }
         .toolbar(isLandscapeFocus ? .hidden : .automatic, for: .tabBar)
         .toolbar(isLandscapeFocus ? .hidden : .automatic, for: .navigationBar)
@@ -350,6 +355,29 @@ struct CrossSectionView: View {
             onClose: onClose)
     }
 
+    /// The 3D view with this flight's route (#1089), when the briefing has a flight path.
+    private var route3DOpen: Atmos3DOpen? {
+        guard case .loaded(let analyses) = viewModel.routeAnalysesState, analyses.flightPath != nil,
+              let ts = viewModel.pack?.fetchTimestamp, !ts.isEmpty else { return nil }
+        return .route(model: atmos3dModel(viewModel.selectedModel),
+                      ref: A3DRouteRef(flightId: viewModel.flight.id, packTimestamp: ts))
+    }
+
+    private func route3DButton(_ open: Atmos3DOpen) -> some View {
+        Button {
+            open3D = open
+        } label: {
+            Text("3D")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Theme.primary.opacity(0.12), in: Capsule())
+                .foregroundStyle(Theme.primary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Route in the 3D Synoptic view")
+        .accessibilityIdentifier("crossSection3DButton")
+    }
+
     private var expandButton: some View {
         Button {
             exploreOpen = true
@@ -381,6 +409,7 @@ struct CrossSectionView: View {
                 if mode == .regular { EmulateMenu(csVM: csVM) }
             }
             Spacer(minLength: 0)
+            if let route = route3DOpen { route3DButton(route) }
             expandButton
             optionsButton
         }
