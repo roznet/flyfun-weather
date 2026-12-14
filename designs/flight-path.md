@@ -28,6 +28,7 @@ actually is. Nothing is computed on a client.
 | Card helpers | `analysis/advisories/_flight_path.py` | `with_path_shadow`, `record_path_shadow`, `flown_band`, `path_rate_limit`, `in_cloud_on_path`, `in_cloud_sentence`. |
 | Duration | `POST /api/flights/duration-estimate` | The new-flight form's estimate on all three clients (web `recalcDurationEstimate`, iOS `AddFlightViewModel.refreshDurationEstimate`, Android `AddFlightViewModel`), rounded up to the quarter hour. A pilot's duration wins, as does one from an FPL or a copied flight. On failure: web a local cruise-TAS estimate, Android its distance / speed + 0.25 h, iOS keeps the field as it is (it never had a local estimate). |
 | Display | web `reference-lines.ts`, iOS `ReferenceLinesLayer`, Android `CrossSectionCanvas` | The cruise line follows the path, only when the pack's mode is `live` and the view is at the planned cruise (`CrossSectionViewModel.drawnFlightPath`, `FlightPathDisplay.pathToDraw`). Otherwise the flat line. |
+| 3D view | `flight_path.geo_samples`, `GET .../route-3d` | The stored path placed on the route for the 3D Synoptic view (#1089), drawn whatever the mode; see atmos3d.md. |
 | Digest | `prompt_builder._flight_path_header_line` | `FLIGHT PATH:` TOC / TOD line, live only. |
 
 ## The model
