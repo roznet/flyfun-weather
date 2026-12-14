@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.viewmodel.compose.viewModel
 import aero.flyfun.weather.model.InspectorRows
 import aero.flyfun.weather.model.SoundingProfileResponse
@@ -306,6 +308,24 @@ fun CrossSectionTabScreen(
     open3D?.let { at ->
         if (atmos3dApi != null) Atmos3DDialog(atmos3dApi, at) { open3D = null }
     }
+    // Whether a served 3D run still has this flight's departure step (runs are kept ~2 days):
+    // asked once per pack. Keyed by the route it was asked for, so a stale answer never shows;
+    // a failure leaves the button usable (the 3D view explains what it can).
+    val route3DToken = route3DOpen?.ref?.token
+    var route3DUncovered by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(route3DToken) {
+        val ref = route3DOpen?.ref
+        if (ref == null || atmos3dApi == null) {
+            route3DUncovered = null
+            return@LaunchedEffect
+        }
+        if (route3DUncovered?.first != ref.token) route3DUncovered = null
+        val r = runCatching { atmos3dApi.getRoute3d(ref.flightId, ref.packTimestamp) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            .getOrNull() ?: return@LaunchedEffect
+        route3DUncovered = r.uncoveredNote?.let { ref.token to it }
+    }
+    val route3DNote = route3DUncovered?.takeIf { it.first == route3DToken }?.second
     LaunchedEffect(isLandscape, isPhone) {
         if (isPhone) exploreOpen = isLandscape
     }
@@ -434,10 +454,16 @@ fun CrossSectionTabScreen(
         if (route3DOpen != null || !compareOn) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 route3DOpen?.let { open ->
+                    // Greyed out (not tappable) when no 3D run covers the flight any more, with
+                    // the server's note under the row.
                     TextButton(
                         onClick = { open3D = open },
+                        enabled = route3DNote == null,
                         modifier = Modifier.testTag("crossSection3DButton")
-                            .semantics { contentDescription = "Route in the 3D Synoptic view" },
+                            .semantics {
+                                contentDescription = "Route in the 3D Synoptic view"
+                                route3DNote?.let { stateDescription = it }
+                            },
                     ) {
                         Text("3D")
                     }
@@ -451,6 +477,16 @@ fun CrossSectionTabScreen(
                         Text("Explore", modifier = Modifier.padding(start = 4.dp))
                     }
                 }
+            }
+            route3DNote?.let { note ->
+                Text(
+                    note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                        .padding(bottom = 4.dp).testTag("crossSection3DNote"),
+                )
             }
         }
 

@@ -474,6 +474,46 @@ class Atmos3DTest {
     }
 
     @Test
+    fun `route decodes the 3D coverage and treats its absence as covered`() {
+        val base = """"origin":"ZZAA","destination":"ZZBB","departure_time":"2026-12-15T10:00:00Z",""" +
+            """"samples":[[50,1,0,0,0],[50.5,1.5,3000,1800,40]],"note":null"""
+        val plain = routeJson.decodeFromString(A3DRoute3D.serializer(), "{$base}")
+        assertNull(plain.atmos3dCovered)
+        assertNull(plain.atmos3dNote)
+        assertNull(plain.uncoveredNote)
+        val covered = routeJson.decodeFromString(A3DRoute3D.serializer(), """{$base,"atmos3d_covered":true,"atmos3d_note":null}""")
+        assertEquals(true, covered.atmos3dCovered)
+        assertNull(covered.uncoveredNote)
+        val note = "3D weather is kept for 2 days: this flight's is no longer available."
+        val old = routeJson.decodeFromString(A3DRoute3D.serializer(), """{$base,"atmos3d_covered":false,"atmos3d_note":"$note"}""")
+        assertEquals(false, old.atmos3dCovered)
+        assertEquals(note, old.atmos3dNote)
+        assertEquals(note, old.uncoveredNote)
+    }
+
+    @Test
+    fun `route chip shows the note when no 3D run covers the flight`() {
+        val note = "3D weather is kept for 2 days: this flight's is no longer available."
+        val old = fixtureRoute.copy(atmos3dCovered = false, atmos3dNote = note)
+        assertEquals(note, A3DRoute.chipText(old, "2026-12-15T10:15:00Z"))
+        assertEquals(
+            "3D weather for this flight is no longer available",
+            A3DRoute.chipText(fixtureRoute.copy(atmos3dCovered = false), null),
+        )
+        // Covered (or unknown): the aircraft text, as before.
+        assertEquals(
+            "scene 10:15Z · aircraft at +0:15",
+            A3DRoute.chipText(fixtureRoute.copy(atmos3dCovered = true), "2026-12-15T10:15:00Z"),
+        )
+        // No path still says why there is none.
+        val empty = A3DRoute3D(
+            origin = "ZZAA", destination = "ZZBB", departureTime = "2026-12-15T10:00:00Z", note = "no flight path",
+            atmos3dCovered = false, atmos3dNote = note,
+        )
+        assertEquals("no flight path", A3DRoute.chipText(empty, null))
+    }
+
+    @Test
     fun `route fades samples more than ninety minutes from the scene`() {
         assertTrue(A3DRoute.nearSceneTime(0.0, 5400.0))
         assertFalse(A3DRoute.nearSceneTime(0.0, 5401.0))
