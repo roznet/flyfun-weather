@@ -71,6 +71,11 @@ let synInitPinned = false;
 let synLevel = 850;
 let synMetric: HewsonMetric = 'tfp';
 let synHour = 0;
+// True while the hour follows the clock: a tab opened without `syn.hour` starts
+// on the step nearest the browser's now (when the run covers it) and keeps
+// `syn.hour` out of the URL, like an unpinned init. Moving the slider, or a
+// link with an hour, ends it.
+let synHourAuto = true;
 let synOpacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
 let synScale: ColorScale = 'default';
 // Gate-detected front overlay: 'off' or a gate preset name. Dev/calibration —
@@ -217,7 +222,7 @@ function synopticUrlValues(): SynopticUrlValues {
     'syn.init':    synInitPinned && synInit ? synInit : '',
     'syn.level':   synLevel,
     'syn.metric':  synMetric,
-    'syn.hour':    synHour,
+    'syn.hour':    synHourAuto ? 0 : synHour,
     'syn.opacity': Math.round(synOpacity * 100),
     'syn.scale':   synScale,
     'syn.fronts':  synFrontsGate,
@@ -814,13 +819,24 @@ function reconfigureHourSlider(): void {
   slider.min = String(min);
   slider.max = String(max);
   slider.step = String(snap.stride_hours);
+  const nowStep = synHourAuto ? nearestStepToNow(snap, max) : null;
+  if (nowStep == null) synHourAuto = false;
   // Clamp existing hour to the new range, snapped to stride
-  let h = Math.min(Math.max(synHour, min), max);
+  let h = Math.min(Math.max(nowStep ?? synHour, min), max);
   h = Math.round(h / snap.stride_hours) * snap.stride_hours;
   synHour = h;
   slider.value = String(h);
   if (valEl) valEl.textContent = `+${h} h`;
   updateSynopticDatetime();
+}
+
+/** The run's step nearest the browser's clock, or null when the run does not
+ *  cover now (an old run, or now past its last step). The caller clamps it to
+ *  the slider's minimum (3D has no +0 h). */
+function nearestStepToNow(snap: HewsonManifestSnapshot, max: number): number | null {
+  const elapsedH = (Date.now() - new Date(snap.init_time).getTime()) / 3_600_000;
+  const step = Math.round(elapsedH / snap.stride_hours) * snap.stride_hours;
+  return step >= 0 && step <= max ? step : null;
 }
 
 async function loadSynoptic(): Promise<void> {
@@ -1290,6 +1306,7 @@ function wireSynopticControls(): void {
   const hourVal = $('syn-hour-value');
   hourSlider?.addEventListener('input', () => {
     synHour = parseInt(hourSlider.value);
+    synHourAuto = false;
     if (hourVal) hourVal.textContent = `+${synHour} h`;
     updateSynopticDatetime();
     // 3D follows the slider while it is dragged (steps are small and cached);
@@ -1303,6 +1320,7 @@ function wireSynopticControls(): void {
     // The release loads the step itself; drop the pending scrub so it is not drawn twice.
     window.clearTimeout(syn3dScrubTimer);
     synHour = parseInt(hourSlider.value);
+    synHourAuto = false;
     syncUrl();
     loadSynoptic();
   });
@@ -1410,6 +1428,8 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   synLevel = init['syn.level'];
   synMetric = init['syn.metric'];
   synHour = Math.max(0, init['syn.hour']);
+  // +0 h is the default, so never in a URL: no hour means "now".
+  synHourAuto = synHour === 0;
   synOpacity = init['syn.opacity'] / 100;
   synScale = init['syn.scale'];
   synFrontsGate = init['syn.fronts'];

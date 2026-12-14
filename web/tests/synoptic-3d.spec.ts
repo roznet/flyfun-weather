@@ -110,6 +110,20 @@ test.describe('Synoptic 3D view', () => {
     expect(param(page.url(), 'syn.l3d')).toBe('icing');
   });
 
+  test('opens on the step nearest the browser clock when the run covers it', async ({ page }) => {
+    // 13:20Z on the run's day: +13 h rounds to the +12 h step.
+    await page.clock.setFixedTime(new Date('2026-12-12T13:20:00Z'));
+    await mockApis(page);
+    await page.goto('/maps.html?tab=synoptic');
+    const slider = page.locator('#syn-hour-slider');
+    await expect(slider).toHaveValue('12');
+    // Following the clock stays out of the URL, like an unpinned init.
+    expect(param(page.url(), 'syn.hour')).toBeNull();
+    // A linked hour still wins over the clock.
+    await page.goto('/maps.html?tab=synoptic&syn.hour=6');
+    await expect(slider).toHaveValue('6');
+  });
+
   test('3D skips +0 h (no rain rate yet): the slider starts at the first step after it', async ({ page }) => {
     await mockApis(page);
     await page.goto('/maps.html?tab=synoptic');
