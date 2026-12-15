@@ -144,7 +144,10 @@ is about to go away — the editor sheet after a save, for instance. Progress th
 comes from the flight list's `/api/refresh/active` poll and the APNs push, not
 from a stream nobody is looking at. (It can also answer **200 `already_fresh`**;
 the pack-params gate that stops that from happening right after a parameter edit
-is described in `freshness-markers.md`, under "Tiered Refresh Gate".)
+is described in `freshness-markers.md`, under "Tiered Refresh Gate".) A refresh
+started while the same user already has one running is held behind it rather than
+refused (#1103, up to 3 per user): the 202 carries `waiting_for_own: true`, and the
+stream's first event is a `progress` with stage `waiting_for_own` and its label.
 
 ### Live observation layer: sync on `live_updated_at`, not `fetch_timestamp` (#637)
 

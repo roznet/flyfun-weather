@@ -225,6 +225,45 @@ class TestFlightsAPI:
         assert data["target_date"] == _FUTURE_DEPARTURE_DATE
         assert data["departure_time"].startswith(f"{_FUTURE_DEPARTURE_DATE}T09:00:00")
 
+    @staticmethod
+    def _agent_create(client, minutes=0, altitude=8000, reuse=True, duration=4.5):
+        dep = _FUTURE_DEPARTURE_DT + timedelta(minutes=minutes)
+        body = {
+            "waypoints": ["EGTK", "LFPB", "LSGS"],
+            "departure_time": dep.isoformat(),
+            "cruise_altitude_ft": altitude,
+            "flight_duration_hours": duration,
+        }
+        if reuse:
+            body["reuse_existing"] = True
+        return client.post("/api/flights", json=body)
+
+    def test_agent_create_reuses_matching_flight(self, client):
+        """#1103: same waypoints and altitude, departure within 15 min, another
+        duration estimate: the existing flight comes back, nothing is created."""
+        first = self._agent_create(client)
+        assert first.status_code == 201
+        assert first.json()["reused"] is False
+        again = self._agent_create(client, minutes=10, duration=4.0)
+        assert again.status_code == 201
+        assert again.json()["id"] == first.json()["id"]
+        assert again.json()["reused"] is True
+        assert len(client.get("/api/flights").json()) == 1
+
+    def test_agent_create_outside_the_match_makes_a_new_flight(self, client):
+        first = self._agent_create(client).json()["id"]
+        later = self._agent_create(client, minutes=20).json()
+        higher = self._agent_create(client, altitude=10000).json()
+        assert later["reused"] is False and later["id"] != first
+        assert higher["reused"] is False and higher["id"] != first
+        assert len(client.get("/api/flights").json()) == 3
+
+    def test_app_create_never_reuses(self, client):
+        """Without the flag (the apps) a near-identical flight is still created."""
+        first = self._agent_create(client, reuse=False).json()["id"]
+        second = self._agent_create(client, minutes=10, reuse=False).json()
+        assert second["reused"] is False and second["id"] != first
+
     def test_create_flight_beyond_horizon_saves_pending_coverage(self, client):
         """A flight past the dual-model horizon (but within the booking cap) is
         now allowed and comes back with a ``coverage`` block."""
@@ -1369,6 +1408,106 @@ class TestRefreshEndpoint:
             assert "already in progress" in resp.json()["detail"]
         finally:
             refresh_registry.unregister(sample_flight.id)
+
+    @patch("weatherbrief.pipeline.execute_briefing")
+    @patch("weatherbrief.airports._load_airport_model")
+    def test_second_refresh_waits_behind_the_users_running_one(
+        self, mock_load, mock_execute, client, sample_flight,
+    ):
+        """#1103: leg 2 created while leg 1 refreshes is queued, not refused,
+        and starts by itself when leg 1 ends."""
+        import time
+
+        from airport_mocks import TEST_AIRPORTS, mock_model
+        from weatherbrief.api.packs import refresh_registry
+
+        mock_load.return_value = mock_model(TEST_AIRPORTS)
+        mock_execute.side_effect = RuntimeError("test stub — pipeline skipped")
+        client.app.state.db_path = "/fake/db"
+        refresh_registry.try_register("zz-other-leg", triggered_by="user", user_id=DEV_USER_ID)
+        try:
+            resp = client.post(f"/api/flights/{sample_flight.id}/packs/refresh")
+            assert resp.status_code == 202, resp.text
+            data = resp.json()
+            assert data["status"] == "queued"
+            assert data["waiting_for_own"] is True
+            assert "Waiting for your other briefing refresh" in data["message"]
+            assert refresh_registry.is_waiting_for_own(sample_flight.id)
+            mock_execute.assert_not_called()
+        finally:
+            refresh_registry.unregister("zz-other-leg")
+        for _ in range(30):
+            if not refresh_registry._entries.get(sample_flight.id):
+                break
+            time.sleep(0.1)
+        else:
+            refresh_registry.unregister(sample_flight.id)
+            pytest.fail("held refresh did not start when the first one ended")
+        mock_execute.assert_called_once()
+
+    @patch("weatherbrief.pipeline.execute_briefing")
+    @patch("weatherbrief.airports._load_airport_model")
+    @patch("weatherbrief.api.packs.SessionLocal")
+    def test_refresh_stream_waiting_behind_own_says_so(
+        self, mock_sl, mock_load, mock_execute, client, app_db, sample_flight,
+    ):
+        """#1103: a held stream refresh first sends a progress event whose label
+        every client already shows, then runs when the other one ends."""
+        import threading
+
+        from airport_mocks import TEST_AIRPORTS, mock_model
+        from weatherbrief.api.packs import WAITING_FOR_OWN_LABEL, refresh_registry
+
+        mock_sl.side_effect = app_db
+        mock_load.return_value = mock_model(TEST_AIRPORTS)
+        mock_execute.side_effect = RuntimeError("test stub — pipeline skipped")
+        client.app.state.db_path = "/fake/db"
+        refresh_registry.try_register("zz-other-leg", triggered_by="user", user_id=DEV_USER_ID)
+        timer = threading.Timer(0.5, refresh_registry.unregister, args=("zz-other-leg",))
+        timer.start()
+        try:
+            resp = client.post(f"/api/flights/{sample_flight.id}/packs/refresh/stream")
+        finally:
+            timer.join()
+            refresh_registry.unregister("zz-other-leg")
+            refresh_registry.unregister(sample_flight.id)
+        events = [
+            json.loads(ln[6:]) for ln in resp.text.splitlines() if ln.startswith("data: ")
+        ]
+        assert events[0]["type"] == "progress"
+        assert events[0]["stage"] == "waiting_for_own"
+        assert events[0]["label"] == WAITING_FOR_OWN_LABEL
+        assert events[-1]["type"] == "error"  # the stubbed pipeline ran after the wait
+        mock_execute.assert_called_once()
+
+    @patch("weatherbrief.api.packs.SessionLocal")
+    def test_refresh_stream_over_cap_is_429_and_logged(
+        self, mock_sl, client, app_db, sample_flight, caplog,
+    ):
+        """#1103: the stream path logs LIMIT_HIT like the queued path."""
+        import logging
+
+        from weatherbrief.api.packs import refresh_registry
+
+        mock_sl.side_effect = app_db  # the stream endpoint opens its own session
+        client.app.state.db_path = "/fake/db"
+        others = [f"zz-other-{i}" for i in range(refresh_registry.MAX_PER_USER_ADMITTED)]
+        for fid in others:
+            refresh_registry.try_register(
+                fid, triggered_by="user", user_id=DEV_USER_ID, wait_behind_own=True,
+            )
+        try:
+            with caplog.at_level(logging.INFO, logger="weatherbrief.api.limits"):
+                resp = client.post(f"/api/flights/{sample_flight.id}/packs/refresh/stream")
+            assert resp.status_code == 429
+            assert "in progress or waiting" in resp.json()["detail"]
+            assert any(
+                "LIMIT_HIT" in r.getMessage() and "refresh_in_progress" in r.getMessage()
+                for r in caplog.records
+            )
+        finally:
+            for fid in others:
+                refresh_registry.unregister(fid)
 
     def _gate_pack(self, flight_id, days_out):
         from weatherbrief.models import BriefingPackMeta

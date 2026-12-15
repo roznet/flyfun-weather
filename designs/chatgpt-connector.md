@@ -111,6 +111,21 @@ beyond the forecast horizon, skip the refresh and return `briefing.status` =
 runs the sync `interpret_route` / `create_flight` handlers via
 `asyncio.to_thread` so the route resolution doesn't block the event loop.
 
+**No duplicate flights, no forced re-runs (#1103).** Both connectors create with
+`reuse_existing=True` on `CreateFlightRequest`: when the pilot already has a
+future flight on the same waypoints and cruise altitude departing within 15 min
+(`REUSE_DEPARTURE_TOLERANCE`; duration, ceiling and description not compared),
+`POST /api/flights` returns that flight with `reused: true` instead of creating
+one, and the connector adds `reused` plus a `note` and still calls refresh, which
+the gate usually answers `already_fresh` at no cost. The apps never set the flag.
+A refresh answering `already_fresh` / `realtime` gets
+`views.ALREADY_FRESH_NEXT_STEP` appended to the gate's reason ("call get_briefing,
+do not create a new flight to force a refresh"): before it, an assistant told only
+"1 of 2 models updated" re-created the same trip 8 times. The `briefing` block of
+both creates comes from `views.auto_refresh_status`, which also reports a leg
+queued behind the pilot's other refresh (`waiting_for_own`, ~4 min). Output-only
+changes: no GPT Action re-import needed.
+
 The operation **descriptions** (docstrings) mirror the MCP tool docstrings,
 including the "drill in before answering / cross-check is not a downgrade signal"
 guidance, so the GPT behaves like the Claude connector. The same guardrails are

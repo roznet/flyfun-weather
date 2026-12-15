@@ -235,6 +235,19 @@ def list_flights(
 # POST /agent/v1/flights  — create_flight (+ auto-refresh)
 # ---------------------------------------------------------------------------
 
+def _accepted_dict(accepted: Any) -> dict[str, Any]:
+    """A refresh handler's answer as a dict (RefreshAccepted or a raw response)."""
+    if hasattr(accepted, "model_dump"):
+        return accepted.model_dump()
+    body = getattr(accepted, "body", None)
+    if isinstance(body, (bytes, bytearray)):
+        try:
+            return json.loads(body)
+        except ValueError:
+            return {}
+    return dict(accepted) if isinstance(accepted, dict) else {}
+
+
 @router.post("/flights", operation_id="createFlight")
 async def create_flight(
     body: CreateFlightInput,
@@ -288,6 +301,7 @@ async def create_flight(
             flight_duration_hours=body.flight_duration_hours,
             cruise_altitude_ft=body.cruise_altitude_ft,
             description=body.description,
+            reuse_existing=True,  # #1103: same rule as the MCP tool
         )
     except ValidationError as e:
         # Built in-process, so a bad departure_time or an over-long resolved
@@ -326,15 +340,11 @@ async def create_flight(
         }
     else:
         try:
-            await packs_api.refresh_briefing(
+            accepted = await packs_api.refresh_briefing(
                 flight_id=flight_id, request=request, force=False, as_of_date=None,
                 user_id=user_id, db=db,
             )
-            refresh_status = {
-                "status": "processing",
-                "estimated_seconds": 120,
-                "message": "Briefing is being generated. Call get_briefing in ~2 minutes.",
-            }
+            refresh_status = views.auto_refresh_status(_accepted_dict(accepted))
         except HTTPException as e:
             if e.status_code == 409:
                 refresh_status = {"status": "already_in_progress"}
@@ -355,7 +365,10 @@ async def create_flight(
         },
         "route": route_summary,
         "briefing": refresh_status,
+        "reused": flight.reused,
     }
+    if flight.reused:
+        result["note"] = views.REUSED_FLIGHT_NOTE
     # Top-level so the GPT relays it rather than leaving it buried in `route`;
     # same wording as the MCP tool.
     dropped = route_summary["skipped"] + route_summary["off_route"]
@@ -507,15 +520,16 @@ async def refresh_briefing(
         raise
 
     # RefreshAccepted: status is "queued" | "already_fresh" | "realtime".
-    data = accepted.model_dump() if hasattr(accepted, "model_dump") else dict(accepted)
+    data = _accepted_dict(accepted)
+    status = data.get("status", "queued")
     resp: dict[str, Any] = {
-        "status": data.get("status", "queued"),
+        "status": status,
         "flight_id": flight_id,
-        "message": data.get("message", ""),
+        "message": views.refresh_result_message(status, data.get("message")),
         "web_url": _flight_web_url(flight_id),
     }
-    if resp["status"] == "queued":
-        resp["estimated_seconds"] = 120
+    if status == "queued":
+        resp["estimated_seconds"] = 240 if data.get("waiting_for_own") else 120
     return resp
 
 

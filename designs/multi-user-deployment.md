@@ -235,10 +235,12 @@ Every refresh logged to `briefing_usage` with timing metrics (`elapsed_seconds`,
 | Resource | Limit | Notes |
 |----------|-------|-------|
 | Refresh queue depth (server) | 5 | `MAX_QUEUE_DEPTH`; returns 503 when full; scheduler bypasses queue limit |
-| Concurrent refreshes (per user) | 1 | `MAX_PER_USER`; returns 429 when exceeded. Below the executor's 2 workers, so one user can never hold every worker, and their refused requests never take queue slots from anyone else |
+| Concurrent refreshes (per user) | 1 running, 3 admitted | `MAX_PER_USER` caps what one user has *running*: below the executor's 2 workers, so one user can never hold every worker. The two user refresh endpoints (queued and stream) admit up to `MAX_PER_USER_ADMITTED` = 3 per user (#1103): a second or third refresh is held in the owner's lane (`try_register(wait_behind_own=True)` + `start_or_hold`) and handed to the executor when the running one ends, oldest first. Held refreshes don't count toward `MAX_QUEUE_DEPTH`, so they never take queue room from anyone else. Past 3: 429, logged as `LIMIT_HIT limit=refresh_in_progress` on both endpoints. Trip legs, scheduler and resume runs don't wait: a trip leg is still refused (`busy`) while its owner has one running or held |
 | Heavy generation (PDF + Skew-T) | 3 concurrent | Single combined `threading.Semaphore(3)` in `api/throttle.py`; returns 503 |
 | PDF render rate | 10/hr | `pdf_limiter` sliding window (WeasyPrint is very heavy) |
 | Skew-T / hodograph render rate | 60/hr | `plot_limiter` sliding window (combined budget) |
+
+A held refresh shows as `queued` with stage `waiting_for_own` ("Waiting for your other briefing refresh to finish") on `/refresh/status`; on the stream it is the first `progress` event, a label every client already renders, so no client change was needed. The queued endpoint answers `waiting_for_own: true` and the MCP / ChatGPT connectors quote ~4 min instead of ~2. Its `queue_wait_seconds` includes the hold. The daily refresh quota counts admitted jobs, so it holds for requests made one after another; requests in the same instant can each pass it (at most the admitted cap), the trade-off accepted for not refusing back-to-back legs.
 
 `RefreshRegistry` (in-memory, mirrored into `briefing_refresh_jobs` so an interrupted refresh survives a restart — see [refresh-durability.md](./refresh-durability.md)) tracks active refreshes by flight and user, queue depth, and timing. Each `RefreshEntry` carries `user_id` for per-user accounting. `GET /api/admin/metrics` returns live queue state + 24h/7d/30d timing statistics. `GET /api/refresh/stats` returns 7-day average refresh time (public, used by frontend progress hint).
 

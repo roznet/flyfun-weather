@@ -86,11 +86,15 @@ class WeatherbriefClient:
         flight_duration_hours: float | None = None,
         description: str | None = None,
         raw_route: str | None = None,
+        reuse_existing: bool = False,
     ) -> dict:
         body: dict[str, Any] = {
             "waypoints": waypoints,
             "departure_time": departure_time,
         }
+        if reuse_existing:
+            # #1103: return the pilot's matching future flight instead of a duplicate.
+            body["reuse_existing"] = True
         if raw_route:
             body["raw_route"] = raw_route
         if description:

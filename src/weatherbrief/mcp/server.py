@@ -33,6 +33,9 @@ from pydantic import AnyHttpUrl, Field
 
 from weatherbrief.connectors.views import (
     CONVECTIVE_NOTE as _CONVECTIVE_NOTE,
+    REUSED_FLIGHT_NOTE,
+    auto_refresh_status as _auto_refresh_status,
+    refresh_result_message,
     advisory_detail as _advisory_detail,
     alternates_hook as _alternates_hook,
     assessment_note as _assessment_note,
@@ -459,6 +462,12 @@ def create_flight(
     The briefing generation takes ~2 minutes. The response includes the
     flight details and a processing status. Call get_briefing after a
     couple of minutes to retrieve the results.
+
+    If the pilot already has this flight (same route and altitude, departure
+    within 15 minutes), it is returned with ``reused: true`` instead of a
+    duplicate. Never create a flight again to get a fresher briefing.
+    Several legs can be created back to back: a leg created while another
+    briefing is running waits for it and starts automatically.
     """
     try:
         client = _get_client()
@@ -500,12 +509,14 @@ def create_flight(
                 cruise_altitude_ft=cruise_altitude_ft,
                 flight_duration_hours=flight_duration_hours,
                 description=description,
+                reuse_existing=True,
             )
         except httpx.HTTPStatusError as e:
             return _error_result(f"Failed to create flight: {e.response.text}", e.response.status_code)
 
         flight_id = flight["id"]
         coverage = flight.get("coverage")
+        reused = bool(flight.get("reused"))
 
         if coverage:
             # Saved beyond the forecast horizon — no model reaches the date yet.
@@ -527,12 +538,8 @@ def create_flight(
             # Auto-trigger briefing refresh
             refresh_status = {"status": "not_triggered"}
             try:
-                client.refresh_briefing(flight_id)
-                refresh_status = {
-                    "status": "processing",
-                    "estimated_seconds": 120,
-                    "message": "Briefing is being generated. Call get_briefing in ~2 minutes.",
-                }
+                accepted = client.refresh_briefing(flight_id)
+                refresh_status = _auto_refresh_status(accepted)
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 409:
                     refresh_status = {"status": "already_in_progress"}
@@ -555,7 +562,10 @@ def create_flight(
         },
         "route": route_summary,
         "briefing": refresh_status,
+        "reused": reused,
     }
+    if reused:
+        result["note"] = REUSED_FLIGHT_NOTE
     # Top-level so the agent relays it rather than leaving it buried in `route`.
     dropped = route_summary["skipped"] + route_summary["off_route"]
     if dropped:
@@ -765,7 +775,9 @@ def refresh_briefing(
 
     Checks model freshness first — if all data is current, returns
     the existing briefing without re-running the pipeline. This is
-    safe to call repeatedly without wasting resources.
+    safe to call repeatedly without wasting resources. ``already_fresh``
+    means the briefing is current: call get_briefing, and do not create
+    a new flight to force a refresh.
 
     The refresh takes ~2 minutes. Call get_briefing to check results.
     """
@@ -799,16 +811,16 @@ def refresh_briefing(
                 }
             return _error_result(f"Refresh failed: {e.response.text}", code)
 
-    # API returns {"status": "queued"|"already_fresh", "flight_id": ..., "message": ...}
+    # API returns {"status": "queued"|"already_fresh"|"realtime", "flight_id": ..., "message": ...}
     status = result.get("status", "queued")
     resp: dict[str, Any] = {
         "status": status,
         "flight_id": flight_id,
-        "message": result.get("message", ""),
+        "message": refresh_result_message(status, result.get("message")),
         "web_url": _flight_web_url(flight_id),
     }
     if status == "queued":
-        resp["estimated_seconds"] = 120
+        resp["estimated_seconds"] = 240 if result.get("waiting_for_own") else 120
     return resp
 
 
