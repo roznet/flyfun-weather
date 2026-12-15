@@ -33,6 +33,7 @@ from weatherbrief.atmos3d.centres import find_centres
 from weatherbrief.atmos3d.clouds import (
     CLOUD_MIN_PCT,
     cloud_pct_for_scene,
+    SHADE_OWN_LAYER_SHARE,
     SHADE_PATH_KGM2,
     cloud_phase,
     cloud_shade,
@@ -71,9 +72,10 @@ Q_SHADE = Quant("uint8", 0.004)      # 0 lit – 1 darkest (codes 0–250)
 SFIP_RULE = "sfip-paper"
 #: ``rules.shade`` of a step carrying ``shade_<p>`` (#1100).
 SHADE_RULE = {
-    "from": "cloud water + ice path above the level (clwc + ciwc, sum of q dp/g)",
+    "from": "cloud water + ice path above the level plus a share of its own layer (clwc + ciwc, sum of q dp/g)",
     "curve": "1 - exp(-W / W0)",
     "w0_kg_m2": SHADE_PATH_KGM2,
+    "own_layer_share": SHADE_OWN_LAYER_SHARE,
 }
 
 

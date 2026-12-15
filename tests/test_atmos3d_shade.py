@@ -18,6 +18,7 @@ from weatherbrief.atmos3d.clouds import (
     PHASE_LIQUID,
     PHASE_MIXED,
     PHASE_NONE,
+    SHADE_OWN_LAYER_SHARE,
     SHADE_PATH_KGM2,
     cloud_shade,
     condensate_path_above,
@@ -28,13 +29,14 @@ from weatherbrief.atmos3d.icon import condensate_phase
 from weatherbrief.models import IcingRisk
 
 
-def test_path_above_sums_the_layers_above_not_the_level_itself():
+def test_path_above_sums_the_layers_above_plus_half_the_level_itself():
     shape = (1,)
     q = {300: np.full(shape, 1e-4), 500: np.full(shape, 2e-4), 700: np.full(shape, 0.0)}
     path = condensate_path_above(q, shape)
     # Layers: 300 → 200–400 hPa (half spacing outwards at the top), 500 → 400–600.
-    assert path[300][0] == 0.0
-    assert path[500][0] == pytest.approx(1e-4 * 20000 / G0)
+    assert SHADE_OWN_LAYER_SHARE == 0.5
+    assert path[300][0] == pytest.approx(0.5 * 1e-4 * 20000 / G0)
+    assert path[500][0] == pytest.approx((1e-4 * 20000 + 0.5 * 2e-4 * 20000) / G0)
     assert path[700][0] == pytest.approx((1e-4 * 20000 + 2e-4 * 20000) / G0)
 
 
@@ -64,7 +66,7 @@ def test_shade_only_in_drawn_cloud_and_nodata_where_cover_is_unknown():
     out = cloud_shade(clwc, {}, cc, frame.LEVELS, shape)
     assert set(out) == set(frame.LEVELS)
     assert out[850][0] > 0.0 and out[850][1] == 0.0 and np.isnan(out[850][2])
-    assert out[700][0] == 0.0          # nothing above the deck itself
+    assert 0.0 < out[700][0] < out[850][0]   # the deck itself: only half its own layer
     assert cloud_shade({}, {}, cc, frame.LEVELS, shape) == {}
 
 

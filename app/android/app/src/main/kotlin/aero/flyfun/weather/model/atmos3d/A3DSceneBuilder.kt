@@ -21,7 +21,7 @@ object A3DStyle {
     /** Puff grey for shade 0 (lit) and 1 (deep cloud above), one range for every model (web
      *  `SHADE_GREY_LIT` / `SHADE_GREY_DARK`, #1100). */
     const val SHADE_GREY_LIT = 0.97f
-    const val SHADE_GREY_DARK = 0.5f
+    const val SHADE_GREY_DARK = 0.35f
 
     /** The grey of one puff (web `puffGrey`): from the level's server shade where the step has it,
      *  else the height rule of steps built before #1100. */

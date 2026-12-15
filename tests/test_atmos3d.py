@@ -644,12 +644,13 @@ def test_build_step_content(built):
     assert _codes(arrays["icing_850"]) == {0.0}
     assert {f"icing_{p}" for p in frame.ICING_LEVELS} <= set(arrays)
     assert "icing_300" not in arrays
-    # Shade (#1100): the 700 hPa deck has nothing above it; the 850 deck sits
-    # under the 700 deck's 0.11 g/kg over 100 hPa = 0.112 kg/m² → 1 − e^(−0.374).
+    # Shade (#1100): the 700 hPa deck has nothing above it, only half its own
+    # 0.11 g/kg over 100 hPa = 0.056 kg/m² → 1 − e^(−0.187); the 850 deck (no
+    # condensate of its own) sits under the whole 0.112 kg/m² → 1 − e^(−0.374).
     assert header["rules"]["shade"]["w0_kg_m2"] == pytest.approx(0.3)
     assert {f"shade_{p}" for p in frame.LEVELS} == {k for k in arrays if k.startswith("shade_")}
     cloud = arrays["cc_850"] >= 30
-    assert _codes(arrays["shade_700"]) == {0.0}
+    np.testing.assert_allclose(arrays["shade_700"][arrays["cc_700"] >= 30], 0.170, atol=0.004)
     np.testing.assert_allclose(arrays["shade_850"][cloud], 0.312, atol=0.004)
     assert np.isnan(arrays["shade_850"][np.isnan(arrays["cc_850"])]).all()   # NW corner
     # The low: one closed L near 52N 5E.

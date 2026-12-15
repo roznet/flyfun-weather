@@ -400,13 +400,13 @@ def test_icon_step_cloud_water_from_model_levels(icon_built):
     assert {f"icing_{p}" for p in frame.ICING_LEVELS} <= set(arrays)
     assert _codes(arrays["icing_850"]) == {0.0}
     assert _codes(arrays["icing_700"]) - {0.0}
-    # Shade: nothing above the 300 hPa top deck; the 700 deck under it a little;
-    # the 850 deck under both more. Only in drawn cloud, 0 elsewhere.
+    # Shade: the 300 hPa top deck only by half its own layer; the 700 deck under
+    # it more; the 850 deck under both more still. Only in drawn cloud, 0 elsewhere.
     assert {f"shade_{p}" for p in frame.LEVELS} == {k for k in arrays if k.startswith("shade_")}
     cloud = arrays["cc_850"] >= 30
-    assert _codes(arrays["shade_300"]) == {0.0}
+    s300 = np.nanmean(arrays["shade_300"][cloud])
     s700, s850 = np.nanmean(arrays["shade_700"][cloud]), np.nanmean(arrays["shade_850"][cloud])
-    assert 0.0 < s700 < s850 < 1.0
+    assert 0.0 < s300 < s700 < s850 < 1.0
     assert np.isnan(arrays["shade_850"][~cloud]).all()   # only above 70.5°N
     assert np.nanmax(arrays["shade_500"]) == 0.0
     assert header["provenance"]["missing"] == []

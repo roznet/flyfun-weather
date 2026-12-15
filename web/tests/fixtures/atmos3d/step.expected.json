@@ -539,7 +539,8 @@
    "rate_gap_h": 3,
    "shade": {
     "curve": "1 - exp(-W / W0)",
-    "from": "cloud water + ice path above the level (clwc + ciwc, sum of q dp/g)",
+    "from": "cloud water + ice path above the level plus a share of its own layer (clwc + ciwc, sum of q dp/g)",
+    "own_layer_share": 0.5,
     "w0_kg_m2": 0.3
    }
   },
