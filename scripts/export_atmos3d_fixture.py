@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from weatherbrief.atmos3d.build import (
-    Q_CLOUD, Q_CODE, Q_HEIGHT, Q_MSL, Q_OMEGA, Q_RATE, Q_WIND,
+    Q_CLOUD, Q_CODE, Q_HEIGHT, Q_MSL, Q_OMEGA, Q_RATE, Q_SHADE, Q_WIND, SHADE_RULE,
 )
 from weatherbrief.atmos3d.encode import decode_step, encode_step
 
@@ -75,6 +75,13 @@ def build() -> tuple[bytes, str]:
         if k == 0:
             sev[0, 0] = np.nan
         arrays.append((f"icing_{L}", sev, Q_CODE))
+    # Cloud shade (#1100) on 925 and 850 hPa: 700 hPa has none, so a reader
+    # keeps the height grey there. Nodata in one cell.
+    for k, L in enumerate(LEVELS[:2]):
+        shade = _grid(eu, lambda i, j, k=k: ((i * 4 + j) / 11.0) * (1.0 - 0.4 * k))
+        if k == 1:
+            shade[2, 3] = np.nan
+        arrays.append((f"shade_{L}", shade, Q_SHADE))
     header = {
         "model": "ecmwf",
         "init": "2026-12-12T00:00:00Z",
@@ -104,7 +111,7 @@ def build() -> tuple[bytes, str]:
         },
         "rules": {"cloud_min_pct": 30.0, "column_min_top_ft": 18000.0,
                   "heights": "m MSL on the model's own ground (z at sp)", "rate_gap_h": 3,
-                  "icing": "sfip-paper"},
+                  "icing": "sfip-paper", "shade": SHADE_RULE},
         "provenance": {"a1": "fixture", "a2": "fixture", "prev_a1": "fixture",
                        "hewson": None, "wide_msl": "ecmwf-open-data"},
     }

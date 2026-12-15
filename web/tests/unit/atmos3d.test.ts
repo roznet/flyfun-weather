@@ -13,7 +13,9 @@ import {
   type Grid,
 } from '../../ts/visualization/atmos3d/step-data';
 import { legendHtml, runDetailsHtml, stampHtml } from '../../ts/visualization/atmos3d/legend';
-import { ICING_PROXY, icingCode, icingTint } from '../../ts/visualization/atmos3d/layers/clouds';
+import {
+  ICING_PROXY, SHADE_GREY_DARK, SHADE_GREY_LIT, icingCode, icingTint, puffGrey,
+} from '../../ts/visualization/atmos3d/layers/clouds';
 import type { DayAvailability, ForecastMapResponse } from '../../ts/adapters/maps-adapter';
 
 const fixture = (name: string): Buffer => readFileSync(new URL(`../fixtures/atmos3d/${name}`, import.meta.url));
@@ -80,6 +82,18 @@ describe('StepData and geometry helpers', () => {
     expect(S.G).toEqual({ lat0: 45, lon0: 0, dlat: 1, dlon: 1, nlat: 3, nlon: 4 });
     expect(S.frontLines(925)).toHaveLength(1);
     expect(S.frontLines(500)).toEqual([]);
+  });
+
+  it('reads the server cloud shade and greys puffs by it (#1100)', () => {
+    expect(S.shade.map((x) => x !== null)).toEqual([true, true, false]);
+    expect(S.shade[0]![0]).toBe(0);
+    expect(S.shade[0]![11]).toBeCloseTo(1, 5);
+    expect(Number.isNaN(S.shade[1]![11])).toBe(true);
+    expect(puffGrey(S.shade[0], 0, 500)).toBeCloseTo(SHADE_GREY_LIT, 5);
+    expect(puffGrey(S.shade[0], 11, 500)).toBeCloseTo(SHADE_GREY_DARK, 5);
+    // No shade at the level, or nodata in the cell: the height rule.
+    expect(puffGrey(S.shade[2], 0, 9000)).toBeCloseTo(1, 5);
+    expect(puffGrey(S.shade[1], 11, 0)).toBeCloseTo(0.76, 5);
   });
 
   it('reads the SFIP icing severity where the step carries it (#1087)', () => {
@@ -335,6 +349,17 @@ describe('stamp and legend', () => {
     expect(l).toContain('cumulonimbus');
     expect(l).toContain('SFIP (Belo-Pereira 2015)');
     expect(l).not.toContain('Icing proxy');
+    expect(l).toContain('Grey: darker the more cloud water');
+  });
+
+  it('legend gives ICON its SFIP icing once the step has cloud water (#1100)', () => {
+    const icon = legendHtml({ ...S.header, model: 'icon' }, defaultSettings());
+    expect(icon).toContain('SFIP (Belo-Pereira 2015), ICON-EU');
+    expect(icon).toContain('without vertical motion');
+    expect(icon).toContain('up to about 300 hPa');
+    expect(icon).not.toContain('not available');
+    const { shade: _s, ...rules } = S.header.rules;
+    expect(legendHtml({ ...S.header, rules }, defaultSettings())).toContain('Grey by height');
   });
 
   it('legend falls back to the proxy for older steps and says ICON has none', () => {

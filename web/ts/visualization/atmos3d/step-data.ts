@@ -63,6 +63,9 @@ export class StepData {
   readonly icing: (Float32Array | null)[];
   /** The step grades icing with SFIP (`rules.icing`); else only the proxy bit. */
   readonly sfipIcing: boolean;
+  /** Cloud shade 0 (lit) – 1 (darkest) per drawn level (#1100): cloud water
+   *  above the puff, set by the server. Null for steps built before it. */
+  readonly shade: (Float32Array | null)[];
   readonly u = new Map<number, Float32Array>();
   readonly v = new Map<number, Float32Array>();
 
@@ -88,6 +91,7 @@ export class StepData {
     this.phase = this.levels.map((L) => a.get(`phase_${L}`) ?? null);
     this.icing = this.levels.map((L) => a.get(`icing_${L}`) ?? null);
     this.sfipIcing = this.icing.some((x) => x !== null);
+    this.shade = this.levels.map((L) => a.get(`shade_${L}`) ?? null);
     for (const L of h.wind_levels ?? []) {
       const u = a.get(`u_${L}`);
       const v = a.get(`v_${L}`);

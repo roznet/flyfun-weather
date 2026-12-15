@@ -82,12 +82,22 @@ nonisolated enum A3DLegend {
         let gate = h?.fronts?.gate ?? "default"
         let icon = (h?.model ?? model) == "icon"
         let m = icon ? "ICON-EU" : "ECMWF"
-        let icing = icon
-            ? "Not available for ICON-EU. Cloud phase there comes from temperature alone (liquid above 0 °C, ice below "
-                + "−20 °C, mixed between), which would mark nearly all mid-level cloud, so no cell is tinted. Switch to "
-                + "ECMWF for the proxy; the graded icing card on the route stays the authority."
-            : "Cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded "
-                + "icing card on the route stays the authority."
+        // ICON carries the proxy since #1100 (model-level cloud water); a step built without it
+        // says so (`rules.icing_proxy: false`), as does nothing drawn for ICON.
+        let noProxy = icon && (h == nil || (h?.rules["icing_proxy"] as? Bool) == false)
+        let icing = noProxy
+            ? "Not available for ICON-EU at this step: it was built without ICON's cloud water, so cloud phase comes "
+                + "from temperature alone (liquid above 0 °C, ice below −20 °C, mixed between), which would mark "
+                + "nearly all mid-level cloud, and no cell is tinted. Switch to ECMWF for the proxy; the graded icing "
+                + "card on the route stays the authority."
+            : "Cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase)"
+                + (icon ? ", from ICON-EU model-level cloud water" : "")
+                + ". A proxy only: the graded icing card on the route stays the authority."
+        let shade = h?.rules["shade"] != nil
+            ? " Grey: darker the more cloud water and ice lies above the puff, between it and the sun, so deep fronts "
+                + "and showers show grey cores and bases while their tops and thin layers stay white"
+                + (icon ? " (ICON-EU counts cloud up to about 300 hPa only)." : ".")
+            : " Grey by height (darker low, lit high)."
         return [
             A3DLegendItem(
                 swatches: [0x34505f, 0x5f6b52, 0x7d7356], title: "Ground",
@@ -120,7 +130,7 @@ nonisolated enum A3DLegend {
                 text: "\(m) cloud fraction cc ≥ \(s.cloudMin) % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at "
                     + "the level's height. Size and opacity by aviation cover: FEW (< 38 %) faint, SCT (38–62 %) small "
                     + "separate puffs, BKN (63–87 %) large puffs merging with gaps, OVC (≥ 88 %) fusing into a near-solid "
-                    + "deck. \"Show cells\" draws the raw boxes instead."
+                    + "deck." + shade + " \"Show cells\" draws the raw boxes instead."
             ),
             A3DLegendItem(
                 swatches: [0x959ba1, 0x6f767d, 0x474e56], title: "Convection column (CB)",

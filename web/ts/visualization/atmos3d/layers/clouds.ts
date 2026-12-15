@@ -1,7 +1,8 @@
 /** Cloud puffs (one per cell and level with cover ≥ the threshold), the raw
  *  voxel view, and the icing tint: the SFIP-paper severity (`icing_<p>`,
- *  #1087) when the step carries it, else the older proxy (phase bit 2). Both
- *  set by the server. */
+ *  #1087) when the step carries it, else the older proxy (phase bit 2). Puff
+ *  grey from the server's `shade_<p>` (#1100, cloud water above the puff),
+ *  else by height. All set by the server. */
 
 import * as THREE from 'three';
 import { KM_PER_UNIT, px, pz } from '../step-data';
@@ -71,6 +72,20 @@ export function icingCode(
   return !Number.isNaN(p) && ((p | 0) & ICING_BIT) ? ICING_PROXY : 0;
 }
 
+/** Puff grey for shade 0 (nothing above: lit) and 1 (deep cloud above). One
+ *  range for every model (#1100); a first curve, tuned on real cases. The
+ *  same numbers on iOS and Android (`A3DStyle`). */
+export const SHADE_GREY_LIT = 0.97;
+export const SHADE_GREY_DARK = 0.5;
+
+/** The grey of one puff: from the level's shade where the step has it, else
+ *  the height rule of steps built before #1100 (darker low, lit high). */
+export function puffGrey(shade: Float32Array | null, q: number, h: number): number {
+  const v = shade ? shade[q] : NaN;
+  if (!Number.isNaN(v)) return SHADE_GREY_LIT - (SHADE_GREY_LIT - SHADE_GREY_DARK) * Math.min(1, Math.max(0, v));
+  return 0.76 + 0.24 * Math.min(1, h / 9000);
+}
+
 export interface CloudLayer {
   group: THREE.Group;
   points: THREE.Points;
@@ -99,7 +114,7 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
   let k = 0;
   let seen = 0;
   for (let l = 0; l < L; l++) {
-    const gh = S.gh[l]; const cc = S.cc[l]; const ph = S.phase[l]; const sev = S.icing[l];
+    const gh = S.gh[l]; const cc = S.cc[l]; const ph = S.phase[l]; const sev = S.icing[l]; const sh = S.shade[l];
     const below = l > 0 ? S.gh[l - 1] : null;
     const above = l < L - 1 ? S.gh[l + 1] : null;
     for (let i = 0; i < G.nlat; i++) {
@@ -118,7 +133,7 @@ export function buildClouds(ctx: BuildCtx): CloudLayer {
         const jo = lo + (hash(j, i + l * 3) - 0.5) * G.dlon;
         const jh = h + (hash(q, l) - 0.5) * (upB - lowB) * 0.6;
         pos[k * 3] = px(jo); pos[k * 3 + 1] = ctx.Y(jl, jo, jh); pos[k * 3 + 2] = pz(jl);
-        const grey = 0.76 + 0.24 * Math.min(1, jh / 9000);
+        const grey = puffGrey(sh, q, jh);
         const band = coverBand(c);
         col.set([grey, grey, grey * 1.01, band.alpha], k * 4);
         psize[k] = band.size;

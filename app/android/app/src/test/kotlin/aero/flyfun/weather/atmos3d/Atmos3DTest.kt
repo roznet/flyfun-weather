@@ -19,6 +19,7 @@ import aero.flyfun.weather.model.atmos3d.A3DRoute3D
 import aero.flyfun.weather.model.atmos3d.A3DRouteRef
 import aero.flyfun.weather.model.atmos3d.A3DSceneBuilder
 import aero.flyfun.weather.model.atmos3d.A3DSettings
+import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DStepData
 import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DWind
@@ -403,6 +404,19 @@ class Atmos3DTest {
         assertTrue(rows.contains("1,234 cloud cells ≥ 50 %"))
         assertTrue(rows.contains("Airports loading…"))
         assertTrue(A3DLegend.notes(h, null).isEmpty())
+    }
+
+    @Test
+    fun `the server cloud shade greys puffs and the legend says so`() {
+        // #1100: levels or cells without shade keep the height rule.
+        val s = step()
+        assertEquals(listOf(true, true, false), s.shade.map { it != null })
+        assertEquals(A3DStyle.SHADE_GREY_LIT, A3DStyle.puffGrey(s.shade[0], 0, 500.0), 1e-5f)
+        assertEquals(A3DStyle.SHADE_GREY_DARK, A3DStyle.puffGrey(s.shade[0], 11, 500.0), 1e-5f)
+        assertEquals(1f, A3DStyle.puffGrey(s.shade[2], 0, 9000.0), 1e-5f)
+        assertEquals(0.76f, A3DStyle.puffGrey(s.shade[1], 11, 0.0), 1e-5f)
+        val puff = A3DLegend.items(s.header, A3DSettings()).first { it.title == "Cloud puff" }.text
+        assertTrue(puff.contains("Grey: darker the more cloud water"))
     }
 
     @Test

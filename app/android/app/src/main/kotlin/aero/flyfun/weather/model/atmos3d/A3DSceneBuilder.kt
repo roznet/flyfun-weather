@@ -18,6 +18,21 @@ import kotlin.math.sqrt
  */
 
 object A3DStyle {
+    /** Puff grey for shade 0 (lit) and 1 (deep cloud above), one range for every model (web
+     *  `SHADE_GREY_LIT` / `SHADE_GREY_DARK`, #1100). */
+    const val SHADE_GREY_LIT = 0.97f
+    const val SHADE_GREY_DARK = 0.5f
+
+    /** The grey of one puff (web `puffGrey`): from the level's server shade where the step has it,
+     *  else the height rule of steps built before #1100. */
+    fun puffGrey(shade: FloatArray?, q: Int, h: Double): Float {
+        val v = shade?.get(q)
+        if (v != null && !v.isNaN()) {
+            return SHADE_GREY_LIT - (SHADE_GREY_LIT - SHADE_GREY_DARK) * v.coerceIn(0f, 1f)
+        }
+        return (0.76 + 0.24 * min(1.0, h / 9000)).toFloat()
+    }
+
     /** Pressure dip, scene units per hPa (web `RELIEF_UNITS_PER_HPA`). */
     const val RELIEF_UNITS_PER_HPA = 0.7
     const val ISOBAR_STEP_HPA = 4
@@ -433,7 +448,7 @@ class A3DSceneBuilder(
         val icingOn = settings.on(A3DLayer.ICING)
         var seen = 0
         for (l in 0 until nl) {
-            val gh = s.gh[l]; val cc = s.cc[l]; val ph = s.phase[l]
+            val gh = s.gh[l]; val cc = s.cc[l]; val ph = s.phase[l]; val sh = s.shade[l]
             val below = if (l > 0) s.gh[l - 1] else null
             val above = if (l < nl - 1) s.gh[l + 1] else null
             for (i in 0 until g.nlat) {
@@ -451,7 +466,7 @@ class A3DSceneBuilder(
                     val jo = lo + (a3dHash(j.toDouble(), (i + l * 3).toDouble()) - 0.5) * g.dlon
                     val jh = hh + (a3dHash(q.toDouble(), l.toDouble()) - 0.5) * (upB - lowB) * 0.6
                     pos.add3(p.px(jo), h.y(jl, jo, jh), p.pz(jl))
-                    val grey = (0.76 + 0.24 * min(1.0, jh / 9000)).toFloat()
+                    val grey = A3DStyle.puffGrey(sh, q, jh)
                     val band = A3DStyle.coverBand(c.toDouble())
                     val phv = ph?.get(q)
                     val ice = phv != null && !phv.isNaN() && (phv.toInt() and ICING_BIT) != 0

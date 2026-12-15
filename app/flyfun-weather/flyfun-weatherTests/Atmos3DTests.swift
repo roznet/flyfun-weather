@@ -212,6 +212,19 @@ import Foundation
         #expect(A3DLegend.airportTip(dot, borrowedHour: 18).hasSuffix("(ECMWF 18Z)"))
     }
 
+    /// #1100: the server's cloud shade greys puffs; levels or cells without it keep the height rule.
+    @Test func cloudShadeGreysPuffsFromTheServer() throws {
+        let step = try A3DDecoder.decode(try fixture())
+        let s = try A3DStepData(step)
+        #expect(s.shade.map { $0 != nil } == [true, true, false])
+        #expect(abs(A3DStyle.puffGrey(s.shade[0], 0, 500) - A3DStyle.shadeGreyLit) < 1e-5)
+        #expect(abs(A3DStyle.puffGrey(s.shade[0], 11, 500) - A3DStyle.shadeGreyDark) < 1e-5)
+        #expect(abs(A3DStyle.puffGrey(s.shade[2], 0, 9000) - 1) < 1e-5)
+        #expect(abs(A3DStyle.puffGrey(s.shade[1], 11, 0) - 0.76) < 1e-5)
+        let puff = { (h: A3DHeader?) in A3DLegend.items(h, A3DSettings()).first { $0.title == "Cloud puff" }?.text ?? "" }
+        #expect(puff(step.header).contains("Grey: darker the more cloud water"))
+    }
+
     @Test func airportSlotIsTheNearestEcmwfHourWithinSixHours() {
         let now = A3DTime.ms("2026-12-12T08:00:00Z")!
         let days = [A3DLegend.DayEntry(day: 0, available: true, hours: [6, 12, 18], models: ["ecmwf", "gfs"])]

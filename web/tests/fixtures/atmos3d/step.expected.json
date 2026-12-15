@@ -224,6 +224,34 @@
    5.0,
    5.0
   ],
+  "shade_850": [
+   0.0,
+   0.056,
+   0.108,
+   0.164,
+   0.22,
+   0.272,
+   0.328,
+   0.38,
+   0.436,
+   0.492,
+   0.544,
+   null
+  ],
+  "shade_925": [
+   0.0,
+   0.092,
+   0.18,
+   0.272,
+   0.364,
+   0.456,
+   0.544,
+   0.636,
+   0.728,
+   0.82,
+   0.908,
+   1.0
+  ],
   "tp": [
    0.0,
    0.3,
@@ -508,7 +536,12 @@
    "column_min_top_ft": 18000.0,
    "heights": "m MSL on the model's own ground (z at sp)",
    "icing": "sfip-paper",
-   "rate_gap_h": 3
+   "rate_gap_h": 3,
+   "shade": {
+    "curve": "1 - exp(-W / W0)",
+    "from": "cloud water + ice path above the level (clwc + ciwc, sum of q dp/g)",
+    "w0_kg_m2": 0.3
+   }
   },
   "step": 12,
   "towers": [

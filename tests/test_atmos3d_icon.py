@@ -40,7 +40,10 @@ from weatherbrief.atmos3d.inbox import ingest_inbox  # noqa: E402
 from weatherbrief.fetch.grib import icon_eu_fetch as ief  # noqa: E402
 from weatherbrief.fetch.grib import icon_grid  # noqa: E402
 from weatherbrief.fetch.grib.icon_grid import IconNativeGrid  # noqa: E402
-from weatherbrief.hewson.grib_source import read_native_field_on_lattice  # noqa: E402
+from weatherbrief.hewson.grib_source import (  # noqa: E402
+    read_native_field_on_lattice,
+    read_native_levels_on_lattice,
+)
 
 from test_atmos3d import INIT  # noqa: E402
 
@@ -87,9 +90,12 @@ def _centres():
     )
 
 
-def _native_msg(values) -> bytes:
+def _native_msg(values, level: int | None = None) -> bytes:
     gid = eccodes.codes_grib_new_from_samples("GRIB2")
     try:
+        if level is not None:   # a model level, set before the grid section
+            eccodes.codes_set_string(gid, "typeOfLevel", "generalVerticalLayer")
+            eccodes.codes_set(gid, "level", level)
         eccodes.codes_set_string(gid, "centre", "edzw")
         eccodes.codes_set(gid, "gridDefinitionTemplateNumber", 101)
         eccodes.codes_set(gid, "numberOfGridUsed", 47)
@@ -107,7 +113,9 @@ def _value(key, hour, la, lo):
     if kind == "pl":
         z = _z_std(level)
         const = {
-            "t": 288.15 - 0.0065 * z, "relhum": 70.0, "u": 10.0, "v": -5.0,
+            "t": 288.15 - 0.0065 * z,
+            # 700 hPa near saturation, so the SFIP volume (#1100) has a cell.
+            "relhum": 98.0 if level == 700 else 70.0, "u": 10.0, "v": -5.0,
             "fi": z * icon_mod.G0, "clc": 60.0 if level in (850, 700, 300) else 0.0,
             "omega": 0.1,
         }[var]
@@ -135,6 +143,31 @@ def _value(key, hour, la, lo):
     raise KeyError(var)
 
 
+def _ml_pressure_hpa(level: int) -> float:
+    """Synthetic model levels: 35 at 300 hPa down to 74 at 1013 hPa."""
+    return 300.0 + (level - 35) * (1013.0 - 300.0) / 39.0
+
+
+def _ml_value(var: str, level: int, la) -> np.ndarray:
+    """QC liquid 0.3 g/kg at 780–920 hPa, QC + QI 0.2 g/kg each at 650–750,
+    QI 0.1 g/kg at the top (≤ 330 hPa); nothing elsewhere."""
+    p = _ml_pressure_hpa(level)
+    if var == "p":
+        return np.full(la.shape, p * 100.0)
+    if var == "qc":
+        v = 3e-4 if 780 < p < 920 else 2e-4 if 650 < p < 750 else 0.0
+    else:
+        v = 2e-4 if 650 < p < 750 else 1e-4 if p <= 330 else 0.0
+    return np.full(la.shape, v)
+
+
+def _ml_blob(var: str, la) -> bytes:
+    """The whole column in a shuffled order, as concurrent downloads leave it."""
+    levels = list(range(35, 75))
+    np.random.default_rng(3).shuffle(levels)
+    return b"".join(_native_msg(_ml_value(var, k, la), level=k) for k in levels)
+
+
 @pytest.fixture(scope="module")
 def icon_cache(tmp_path_factory):
     """``DATA_DIR`` with the grid and every planned file of a 3-step run."""
@@ -149,6 +182,9 @@ def icon_cache(tmp_path_factory):
     for hour, by_key in run.files.items():
         for key, (_url, name) in by_key.items():
             (run.cache_dir / name).write_bytes(_native_msg(_value(key, hour, lat, lon)))
+    for hour, by_var in run.ml_files.items():
+        for var, name in by_var.items():
+            (run.cache_dir / name).write_bytes(_ml_blob(var, lat))
     mp.undo()
     return data, run
 
@@ -312,7 +348,6 @@ def test_icon_step_content(icon_built):
     assert header["model"] == "icon" and header["step"] == 6
     assert header["provenance"]["source"] == "icon-eu-dwd"
     assert header["provenance"]["wide_msl"] == "icon-eu"
-    assert header["rules"]["icing_proxy"] is False
     assert header["rules"]["rate_gap_h"] == 1       # hourly to 78 h: f005 → f006
     lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
     la, lo = np.meshgrid(lat, lon, indexing="ij")
@@ -333,12 +368,6 @@ def test_icon_step_content(icon_built):
     assert len(header["towers"]) == 1
     t = header["towers"][0]
     assert 8900 < t["top_m"] < 9100 and t["base_m"] == pytest.approx(800, abs=30)
-    # Phase from temperature, no icing bit: 850 liquid, 700 mixed, 300 ice.
-    assert _codes(arrays["phase_850"]) == {float(PHASE_LIQUID)}
-    assert _codes(arrays["phase_700"]) == {float(PHASE_MIXED)}
-    assert _codes(arrays["phase_300"]) == {float(PHASE_ICE)}
-    assert _codes(arrays["phase_500"]) == {float(PHASE_NONE)}
-    assert not any(int(v) & ICING_BIT for v in _codes(arrays["phase_700"]))
     assert np.nanmax(arrays["cc_850"]) == 60.0
     # ptype from WW.
     assert set(np.unique(arrays["ptype"][storm])) == {1.0}
@@ -350,6 +379,112 @@ def test_icon_step_content(icon_built):
     assert np.isnan(wide[:, 0]).all() and np.isfinite(wide[0, frame.WIDE_LON.size // 2])
     assert np.nanmax(arrays["w_700"]) == pytest.approx(0.1, abs=0.03)
     assert np.nanmax(arrays["u_850"]) == 10.0
+
+
+def test_icon_step_cloud_water_from_model_levels(icon_built):
+    """#1100: phase, icing proxy, SFIP icing and shade from QC/QI/P."""
+    _, out = icon_built
+    header, arrays = decode_step((run_dir(INIT, out, "icon") / step_name(6)).read_bytes())
+    rules = header["rules"]
+    assert rules["condensate"].startswith("model-level QC/QI")
+    assert rules["icing"] == "sfip-paper" and "full_no_vv" in rules["icing_omega"]
+    assert rules["shade"]["w0_kg_m2"] == pytest.approx(0.3)
+    assert "icing_proxy" not in rules
+    # Phase from condensate: 850 liquid, 700 mixed (with the proxy bit, −4.6 °C),
+    # 300 ice; 500 has no condensate (and no cloud).
+    assert _codes(arrays["phase_850"]) == {float(PHASE_LIQUID)}
+    assert _codes(arrays["phase_700"]) == {float(PHASE_MIXED | ICING_BIT)}
+    assert _codes(arrays["phase_300"]) == {float(PHASE_ICE)}
+    assert _codes(arrays["phase_500"]) == {float(PHASE_NONE)}
+    # SFIP-paper on the mixed 700 hPa cloud (RH 98 %, no ω); none at 850 (+5.6 °C).
+    assert {f"icing_{p}" for p in frame.ICING_LEVELS} <= set(arrays)
+    assert _codes(arrays["icing_850"]) == {0.0}
+    assert _codes(arrays["icing_700"]) - {0.0}
+    # Shade: nothing above the 300 hPa top deck; the 700 deck under it a little;
+    # the 850 deck under both more. Only in drawn cloud, 0 elsewhere.
+    assert {f"shade_{p}" for p in frame.LEVELS} == {k for k in arrays if k.startswith("shade_")}
+    cloud = arrays["cc_850"] >= 30
+    assert _codes(arrays["shade_300"]) == {0.0}
+    s700, s850 = np.nanmean(arrays["shade_700"][cloud]), np.nanmean(arrays["shade_850"][cloud])
+    assert 0.0 < s700 < s850 < 1.0
+    assert np.isnan(arrays["shade_850"][~cloud]).all()   # only above 70.5°N
+    assert np.nanmax(arrays["shade_500"]) == 0.0
+    assert header["provenance"]["missing"] == []
+
+
+def test_icon_without_model_levels_keeps_the_temperature_rules(icon_cache, tmp_path, monkeypatch):
+    """A step whose columns are missing: temperature phase, no icing bit, no
+    icing or shade arrays, and the header says the condensate is missing."""
+    from weatherbrief.tasks import standalone_grib
+
+    monkeypatch.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    data, _ = icon_cache
+    local = tmp_path / "data"
+    shutil.copytree(data, local)
+    gone = icon_mod.plan_run(INIT, _HOURS, local)
+    for var, name in gone.ml_files[3].items():
+        (gone.cache_dir / name).unlink()
+    asked: list = []
+    monkeypatch.setattr(standalone_grib, "_icon_native_grid_ready", lambda *a: True)
+    monkeypatch.setattr(
+        icon_mod, "fetch_model_level_column",
+        lambda init, hour, var, session: asked.append((hour, var)),
+    )
+    r = build_run(model="icon", init=INIT, output_dir=tmp_path / "out",
+                  hewson_dir=tmp_path / "h", hours=_HOURS, workers=1,
+                  icon_data_dir=local, session=_DWD_UP, now=INIT + timedelta(hours=8))
+    assert not r.failed
+    assert sorted(asked) == [(3, "p"), (3, "qc"), (3, "qi")]
+    out = run_dir(INIT, tmp_path / "out", "icon")
+    assert json.loads((out / MANIFEST_NAME).read_text())["files_missing"] == 3
+    header, arrays = decode_step((out / step_name(3)).read_bytes())
+    assert header["rules"]["condensate"] == "missing"
+    assert header["rules"]["icing_proxy"] is False and "icing" not in header["rules"]
+    assert header["provenance"]["missing"] == ["ml_qc", "ml_qi", "ml_p"]
+    assert _codes(arrays["phase_700"]) == {float(PHASE_MIXED)}
+    assert not any(k.startswith(("icing_", "shade_")) for k in arrays)
+    # The other steps still have them.
+    _, a6 = decode_step((out / step_name(6)).read_bytes())
+    assert "shade_850" in a6 and "icing_700" in a6
+
+
+def test_condensate_switch_off_plans_no_model_levels(monkeypatch, tmp_path):
+    monkeypatch.setenv(icon_mod.CONDENSATE_ENV, "0")
+    assert icon_mod.plan_run(INIT, _HOURS, tmp_path).ml_files == {}
+    monkeypatch.delenv(icon_mod.CONDENSATE_ENV)
+    run = icon_mod.plan_run(INIT, _HOURS, tmp_path)
+    assert set(run.ml_files) == set(_HOURS)
+    # The briefing's whole-column cache names (shared with the route decode).
+    assert run.ml_files[3]["qc"] == "f003_ICON_EU_N_QC.grib2"
+
+
+def test_model_level_fetch_caches_each_column(icon_cache, tmp_path, monkeypatch):
+    data, _ = icon_cache
+    run = icon_mod.plan_run(INIT, (3,), tmp_path)
+    run.cache_dir.mkdir(parents=True)
+    lat, _lon = _centres()
+    monkeypatch.setattr(
+        icon_mod, "fetch_model_level_column",
+        lambda init, hour, var, session: None if var == "qi" else _ml_blob(var, lat),
+    )
+    stored = icon_mod.fetch_model_levels(run, run.ml_missing(), session=None)
+    assert stored > 0
+    assert run.ml_missing() == [(3, "qi")]
+
+
+def test_native_levels_read_by_level_not_position(icon_cache):
+    data, run = icon_cache
+    path = run.ml_path(3, "p")
+    got = read_native_levels_on_lattice(
+        path, frame.EUROPE_LAT, frame.EUROPE_LON, require_lat_max=icon_mod.ICON_REQUIRED_LAT_MAX,
+    )
+    assert sorted(got) == list(range(35, 75))
+    assert np.nanmean(got[35]) == pytest.approx(30000.0, rel=1e-4)
+    assert np.nanmean(got[74]) == pytest.approx(101300.0, rel=1e-4)
+    # A level twice in one file is refused.
+    lat, _ = _centres()
+    twice = _native_msg(_ml_value("p", 40, lat), level=40) * 2
+    assert read_native_levels_on_lattice(twice, frame.EUROPE_LAT, frame.EUROPE_LON) is None
 
 
 def test_icon_step0_has_no_rate(icon_built):
