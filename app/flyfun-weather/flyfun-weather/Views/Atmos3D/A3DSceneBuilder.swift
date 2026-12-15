@@ -107,6 +107,20 @@ nonisolated enum A3DStyle {
 
     /// three.js PointsMaterial size of the cloud puffs (x the band size).
     static let cloudPuffSize: Float = 4.2
+
+    /// Puff grey for shade 0 (lit) and 1 (deep cloud above), one range for every model (web
+    /// `SHADE_GREY_LIT` / `SHADE_GREY_DARK`, #1100).
+    static let shadeGreyLit: Float = 0.97
+    static let shadeGreyDark: Float = 0.5
+
+    /// The grey of one puff (web `puffGrey`): from the level's server shade where the step has it,
+    /// else the height rule of steps built before #1100.
+    static func puffGrey(_ shade: [Float]?, _ q: Int, _ h: Double) -> Float {
+        if let shade, !shade[q].isNaN {
+            return shadeGreyLit - (shadeGreyLit - shadeGreyDark) * min(1, max(0, shade[q]))
+        }
+        return Float(0.76 + 0.24 * min(1, h / 9000))
+    }
 }
 
 /// Height functions of one build (web `BuildCtx`).
@@ -467,7 +481,7 @@ nonisolated final class A3DSceneBuilder {
         let icingOn = settings.on(.icing)
         var seen = 0
         for l in 0..<nl {
-            let gh = s.gh[l], cc = s.cc[l], ph = s.phase[l]
+            let gh = s.gh[l], cc = s.cc[l], ph = s.phase[l], sh = s.shade[l]
             let below: [Float]? = l > 0 ? s.gh[l - 1] : nil
             let above: [Float]? = l < nl - 1 ? s.gh[l + 1] : nil
             for i in 0..<g.nlat {
@@ -487,7 +501,7 @@ nonisolated final class A3DSceneBuilder {
                     let jo = lo + (a3dHash(Double(j), Double(i + l * 3)) - 0.5) * g.dlon
                     let jh = hh + (a3dHash(Double(q), Double(l)) - 0.5) * (upB - lowB) * 0.6
                     pos.add3(p.px(jo), h.y(jl, jo, jh), p.pz(jl))
-                    let grey = Float(0.76 + 0.24 * min(1, jh / 9000))
+                    let grey = A3DStyle.puffGrey(sh, q, jh)
                     let band = A3DStyle.coverBand(Double(c))
                     var ice = false
                     if let ph { let v = ph[q]; ice = !v.isNaN && (Int(v) & Self.icingBit) != 0 }

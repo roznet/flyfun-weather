@@ -14,6 +14,14 @@ Stored per level as one byte: bits 0–1 phase, bit 2 icing proxy.
   formulation pinned to ``paper`` whatever ``WB_SFIP`` says, in cells with
   ``cc`` ≥ :data:`CLOUD_MIN_PCT`. Stored as ``icing_<p>`` next to the proxy
   bit, which stays for older readers.
+
+* **Shade** (#1100): how much cloud lies **above** a drawn level, between
+  the puff and the sun. The condensate path above the level,
+  W = Σ (``clwc`` + ``ciwc``) × Δp / g over the column levels above it
+  (kg/m²; the level's own layer is not counted, so a thin single deck stays
+  lit), mapped to 0 (lit) – 1 (darkest) by ``1 − exp(−W / W0)``. Stored as
+  ``shade_<p>`` only in drawn cloud cells (0 elsewhere, so it compresses
+  away). A first curve: Brice tunes :data:`SHADE_PATH_KGM2` on real cases.
 """
 
 from __future__ import annotations
@@ -36,6 +44,12 @@ ICING_T_MIN_C = -20.0
 # Cloud below this cover is not sent (the client draws from 30 % up).
 CLOUD_MIN_PCT = 30.0
 ICING_BIT = 1 << 2
+
+G0 = 9.80665
+#: Condensate path above a puff (kg/m²) at which it reaches 63 % of full
+#: shade. 0.3 kg/m²: a thin stratocumulus deck (~0.05–0.1) above shades a
+#: little (~15–30 %), a deep frontal or shower column (≥ 1) nearly fully.
+SHADE_PATH_KGM2 = 0.3
 
 
 def cloud_phase(clwc: np.ndarray | None, ciwc: np.ndarray | None) -> np.ndarray:
@@ -122,3 +136,72 @@ def icing_severity(
     with np.errstate(invalid="ignore"):
         in_cloud = cc >= CLOUD_MIN_PCT
     return np.where(np.isfinite(cc), np.where(in_cloud, sev, 0).astype(np.float64), np.nan)
+
+
+def condensate_path_above(
+    condensate_kgkg: dict[int, np.ndarray], shape: tuple[int, ...],
+) -> dict[int, np.ndarray]:
+    """Cloud water + ice path above every level of ``condensate_kgkg`` (kg/m²).
+
+    ``condensate_kgkg`` maps pressure (hPa) to ``clwc + ciwc`` on that level.
+    Each level stands for the layer between the midpoints to its neighbours
+    (the top and bottom levels extend half a spacing outwards). The path above
+    level p sums the layers of the levels with lower pressure, not p's own.
+    NaN condensate (outside the model, above ICON's model-level top) counts as
+    none: the path is what the model says is there.
+    """
+    levels = sorted(condensate_kgkg)          # top (low pressure) first
+    out: dict[int, np.ndarray] = {}
+    if not levels:
+        return out
+    p = np.asarray(levels, np.float64)
+    if p.size == 1:
+        edges = np.array([p[0], p[0]])
+    else:
+        mid = (p[1:] + p[:-1]) / 2
+        edges = np.concatenate(([p[0] - (mid[0] - p[0])], mid, [p[-1] + (p[-1] - mid[-1])]))
+    dp_pa = np.diff(edges) * 100.0
+    total = np.zeros(shape)
+    for k, L in enumerate(levels):
+        out[L] = total.copy()
+        q = np.nan_to_num(np.asarray(condensate_kgkg[L], np.float64), nan=0.0)
+        total = total + np.maximum(q, 0.0) * dp_pa[k] / G0
+    return out
+
+
+def shade_from_path(path_kgm2: np.ndarray) -> np.ndarray:
+    """0 (lit) – 1 (darkest) from the path above: ``1 − exp(−W / W0)``."""
+    w = np.maximum(np.asarray(path_kgm2, np.float64), 0.0)
+    return 1.0 - np.exp(-w / SHADE_PATH_KGM2)
+
+
+def cloud_shade(
+    clwc: dict[int, np.ndarray],
+    ciwc: dict[int, np.ndarray],
+    cc_pct: dict[int, np.ndarray],
+    drawn_levels,
+    shape: tuple[int, ...],
+) -> dict[int, np.ndarray]:
+    """``shade_<p>`` per drawn level: in drawn cloud cells, 0 elsewhere, NaN where cover is unknown.
+
+    ``clwc``/``ciwc`` are kg/kg per column level (either may lack a level:
+    it then adds nothing). Empty when the model gives no condensate at all.
+    """
+    levels = set(clwc) | set(ciwc)
+    if not levels:
+        return {}
+    zero = np.zeros(shape)
+    cond = {
+        L: np.nan_to_num(clwc.get(L, zero), nan=0.0) + np.nan_to_num(ciwc.get(L, zero), nan=0.0)
+        for L in levels
+    }
+    above = condensate_path_above(cond, shape)
+    out: dict[int, np.ndarray] = {}
+    for L in drawn_levels:
+        if L not in above or L not in cc_pct:
+            continue
+        cc = np.asarray(cc_pct[L], np.float64)
+        with np.errstate(invalid="ignore"):
+            in_cloud = cc >= CLOUD_MIN_PCT
+        out[L] = np.where(np.isfinite(cc), np.where(in_cloud, shade_from_path(above[L]), 0.0), np.nan)
+    return out

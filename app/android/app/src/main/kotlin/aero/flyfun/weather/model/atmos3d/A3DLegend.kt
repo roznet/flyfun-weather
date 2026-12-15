@@ -4,6 +4,7 @@ import aero.flyfun.weather.model.ForecastDayEntry
 import aero.flyfun.weather.model.ForecastMapResponse
 import aero.flyfun.weather.model.IsoTime
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import java.text.NumberFormat
 import java.time.Instant
@@ -78,13 +79,25 @@ object A3DLegend {
         val gate = h?.fronts?.gate ?: "default"
         val icon = (h?.model ?: model) == "icon"
         val m = if (icon) "ICON-EU" else "ECMWF"
-        val icing = if (icon) {
-            "Not available for ICON-EU. Cloud phase there comes from temperature alone (liquid above 0 °C, ice below " +
-                "−20 °C, mixed between), which would mark nearly all mid-level cloud, so no cell is tinted. Switch to " +
-                "ECMWF for the proxy; the graded icing card on the route stays the authority."
+        // ICON carries the proxy since #1100 (model-level cloud water); a step built without it
+        // says so (`rules.icing_proxy: false`), as does nothing drawn for ICON.
+        val noProxy = icon && (h == null || (h.rules["icing_proxy"] as? JsonPrimitive)?.booleanOrNull == false)
+        val icing = if (noProxy) {
+            "Not available for ICON-EU at this step: it was built without ICON's cloud water, so cloud phase comes " +
+                "from temperature alone (liquid above 0 °C, ice below −20 °C, mixed between), which would mark " +
+                "nearly all mid-level cloud, and no cell is tinted. Switch to ECMWF for the proxy; the graded icing " +
+                "card on the route stays the authority."
         } else {
-            "Cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase). A proxy only: the graded " +
-                "icing card on the route stays the authority."
+            "Cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase)" +
+                (if (icon) ", from ICON-EU model-level cloud water" else "") +
+                ". A proxy only: the graded icing card on the route stays the authority."
+        }
+        val shade = if (h?.rules?.containsKey("shade") == true) {
+            " Grey: darker the more cloud water and ice lies above the puff, between it and the sun, so deep fronts " +
+                "and showers show grey cores and bases while their tops and thin layers stay white" +
+                (if (icon) " (ICON-EU counts cloud up to about 300 hPa only)." else ".")
+        } else {
+            " Grey by height (darker low, lit high)."
         }
         return listOf(
             A3DLegendItem(
@@ -118,7 +131,7 @@ object A3DLegend {
                 "$m cloud fraction cc ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at " +
                     "the level's height. Size and opacity by aviation cover: FEW (< 38 %) faint, SCT (38–62 %) small " +
                     "separate puffs, BKN (63–87 %) large puffs merging with gaps, OVC (≥ 88 %) fusing into a near-solid " +
-                    "deck. \"Show cells\" draws the raw boxes instead.",
+                    "deck." + shade + " \"Show cells\" draws the raw boxes instead.",
             ),
             A3DLegendItem(
                 listOf(0x959ba1, 0x6f767d, 0x474e56), "Convection column (CB)",

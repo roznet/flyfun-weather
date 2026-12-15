@@ -24,10 +24,22 @@ Differences from ECMWF, each recorded in the step header:
   the model's ground, as ECMWF's ``deg0l`` of 0 m AGL would be.
 * ``degm10l`` is derived from the ``T``/``FI`` column (highest −10 °C
   crossing above the model's ground); ICON publishes no such field.
-* ``phase_<p>`` comes from temperature where ``CLC`` ≥ 30 %: liquid above
-  0 °C, ice below −20 °C, mixed between. No icing-proxy bit: on temperature
-  alone it would tint nearly all mid-level cloud (the P0 finding that made
-  ECMWF's proxy need liquid water), so ICON's phase carries none.
+* **Cloud water from model levels** (#1100): ``QC``, ``QI`` and ``P`` on the
+  briefing's model-level slice (levels 35–74, about 300–1000 hPa), as the
+  briefing's whole-column blobs (same cache keys, so hours a briefing
+  already pulled are reused), sampled at the nearest native cell and put on
+  the 13 column levels with the briefing's log-pressure interpolation
+  (``icon_eu_levels.interpolate_columns_to_pressure_levels``). With them
+  ICON goes through ECMWF's code: phase from condensate (with the proxy
+  bit), SFIP-paper ``icing_<p>`` without the ω term (``full_no_vv``, as
+  briefings) and ``shade_<p>``. Nothing above the slice's top (about
+  300 hPa): cirrus up there does not darken the shade.
+* A step without those blobs (``WB_ATMOS3D_ICON_CONDENSATE=0``, a failed
+  download, or past the model-level horizon) keeps the #1077 rules:
+  ``phase_<p>`` from temperature where ``CLC`` ≥ 30 % (liquid above 0 °C,
+  ice below −20 °C, mixed between), no icing-proxy bit (on temperature
+  alone it would tint nearly all mid-level cloud), no ``icing_<p>`` and no
+  ``shade_<p>``; ``rules.condensate`` says which.
 * ``ptype`` maps the ``WW`` weather code onto WMO 4.201 (ECMWF's codes).
 * ``wide_msl`` is ICON's own ``PMSL`` wherever ICON-EU reaches, nodata
   outside it (the far north-west of the wide frame). Never ECMWF's.
@@ -36,6 +48,8 @@ Differences from ECMWF, each recorded in the step header:
 from __future__ import annotations
 
 import logging
+import os
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -45,6 +59,9 @@ import numpy as np
 from weatherbrief.atmos3d import frame
 from weatherbrief.atmos3d.clouds import (
     CLOUD_MIN_PCT,
+    cloud_phase,
+    icing_proxy,
+    icing_severity,
     PHASE_ICE,
     PHASE_LIQUID,
     PHASE_MIXED,
@@ -56,6 +73,7 @@ from weatherbrief.atmos3d.clouds import (
 from weatherbrief.atmos3d.fields import IncompleteStepError, StepFields
 from weatherbrief.atmos3d.heights import model_orography_m
 from weatherbrief.atmos3d.rates import rate_mm_h
+from weatherbrief.hewson.grib_source import read_native_levels_on_lattice
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +100,25 @@ SFC_VARS: tuple[str, ...] = (
 )
 ACCUM_VARS: tuple[str, ...] = ("tot_prec", "rain_con", "snow_con")
 _REQUIRED_SFC = ("pmsl", "ps")
+# Model-level cloud water (#1100): the briefing's whole-column blobs.
+ML_VARS: tuple[str, ...] = ("qc", "qi", "p")
+CONDENSATE_ENV = "WB_ATMOS3D_ICON_CONDENSATE"
+# Column downloads in flight at once, and each one's level pool: 4 × 5 = 20,
+# the per-session connection budget the briefing prefetch keeps to.
+ML_OUTER_WORKERS = 4
+ML_INNER_WORKERS = 5
+
+
+def condensate_enabled() -> bool:
+    """Model-level ``QC``/``QI``/``P`` fetched for 3D (default on; ``=0`` is the rollback)."""
+    return os.environ.get(CONDENSATE_ENV, "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def model_levels() -> list[int]:
+    """The briefing's model-level slice (35–74, about 300–1000 hPa)."""
+    from weatherbrief.fetch.grib.icon_eu_fetch import ICON_EU
+
+    return list(range(ICON_EU.level_min, ICON_EU.level_max + 1))
 
 # Temperature phase (no condensate fields on pressure levels).
 PHASE_LIQUID_ABOVE_C = 0.0
@@ -250,9 +287,25 @@ class IconRun:
     cache_dir: Path
     # hour -> {(kind, var, level): (url, cache filename)}
     files: dict[int, dict[tuple, tuple[str, str]]] = field(default_factory=dict)
+    # hour -> {model-level var: cache filename of its whole-column blob} (#1100)
+    ml_files: dict[int, dict[str, str]] = field(default_factory=dict)
 
     def all_files(self) -> list[tuple[str, str]]:
         return [f for by_key in self.files.values() for f in by_key.values()]
+
+    def ml_path(self, hour: int, var: str) -> Path | None:
+        from weatherbrief.fetch.grib.cache import is_cached
+
+        name = self.ml_files.get(hour, {}).get(var)
+        if name is None or not is_cached(self.cache_dir, name):
+            return None
+        return self.cache_dir / name
+
+    def ml_missing(self) -> list[tuple[int, str]]:
+        return [
+            (h, v) for h, by_var in self.ml_files.items() for v in by_var
+            if self.ml_path(h, v) is None
+        ]
 
     def path(self, hour: int, key: tuple) -> Path | None:
         from weatherbrief.fetch.grib.cache import is_cached
@@ -265,11 +318,20 @@ class IconRun:
 
 def plan_run(init: datetime, hours, data_dir: Path) -> IconRun:
     """The files of every step (and each step's predecessor accumulations)."""
-    from weatherbrief.fetch.grib.cache import cache_dir_for_run
-    from weatherbrief.fetch.grib.icon_eu_fetch import ICON_EU
+    from weatherbrief.fetch.grib.cache import cache_dir_for_run, cache_key
+    from weatherbrief.fetch.grib.icon_eu_fetch import (
+        ICON_EU,
+        icon_eu_model_level_max_hour,
+        icon_model_level_var_legacy_label,
+    )
 
     run = IconRun(init, cache_dir_for_run(data_dir, init.strftime("%Y%m%d"), init.hour, model=ICON_EU.slug))
+    ml_max = icon_eu_model_level_max_hour(init.hour, ICON_EU)
     for h in hours:
+        if condensate_enabled() and h <= ml_max:
+            run.ml_files[h] = {
+                v: cache_key(h, icon_model_level_var_legacy_label(ICON_EU, v)) for v in ML_VARS
+            }
         run.files.setdefault(h, {}).update({
             k: (_url(k[0], k[1], init, h, k[2]), _cache_name(k[0], k[1], h, k[2]))
             for k in step_keys()
@@ -318,7 +380,11 @@ def resolve_init(now: datetime, session, hours) -> datetime | None:
 
 
 def fetch_run(run: IconRun, session, data_dir: Path) -> int:
-    """Download what the cache lacks (grid first); the number of files still missing."""
+    """Download what the cache lacks (grid first); the number of files still missing.
+
+    Model-level blobs count one per (hour, variable): the column is cached
+    whole or not at all (``fetch_icon_eu_per_variable``).
+    """
     from weatherbrief.fetch.grib.cache import is_cached
     from weatherbrief.fetch.grib.icon_eu_fetch import ICON_EU
     from weatherbrief.tasks.standalone_grib import (
@@ -328,18 +394,73 @@ def fetch_run(run: IconRun, session, data_dir: Path) -> int:
 
     files = run.all_files()
     missing = [f for f in files if not is_cached(run.cache_dir, f[1])]
-    if not missing:
+    ml_missing = run.ml_missing()
+    if not missing and not ml_missing:
         return 0
     d, c = run.init.strftime("%Y%m%d"), run.init.hour
     if not _icon_native_grid_ready(ICON_EU, d, c, session, data_dir):
         logger.error("atmos3d icon: native grid of %s%02dz not available", d, c)
-        return len(missing)
+        return len(missing) + len(ml_missing)
     run.cache_dir.mkdir(parents=True, exist_ok=True)
-    _download_icon_files(
-        run.cache_dir, missing, session,
-        f"atmos3d ICON-EU {d}{c:02d}z ({len(run.files)} steps)",
+    if missing:
+        _download_icon_files(
+            run.cache_dir, missing, session,
+            f"atmos3d ICON-EU {d}{c:02d}z ({len(run.files)} steps)",
+        )
+    if ml_missing:
+        fetch_model_levels(run, ml_missing, session)
+    return (
+        sum(1 for f in files if not is_cached(run.cache_dir, f[1]))
+        + len(run.ml_missing())
     )
-    return sum(1 for f in files if not is_cached(run.cache_dir, f[1]))
+
+
+def fetch_model_level_column(init: datetime, hour: int, var: str, session) -> bytes | None:
+    """One variable's whole model-level column at ``hour`` (all levels or None)."""
+    from weatherbrief.fetch.grib.icon_eu_fetch import ICON_EU, fetch_icon_eu_per_variable
+
+    got = fetch_icon_eu_per_variable(
+        init.strftime("%Y%m%d"), init.hour, hour, levels=model_levels(),
+        variables=[var], session=session, max_workers=ML_INNER_WORKERS, variant=ICON_EU,
+    )
+    return got.get(var)
+
+
+def fetch_model_levels(run: IconRun, wanted: list[tuple[int, str]], session) -> int:
+    """Download and cache the ``(hour, var)`` columns; bytes stored.
+
+    Logged with volume and time, the numbers ``designs/atmos3d.md`` records
+    from the mini (#1100).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from weatherbrief.fetch.grib.cache import put_cached
+
+    t0 = time.monotonic()
+
+    def one(item: tuple[int, str]) -> int:
+        hour, var = item
+        try:
+            data = fetch_model_level_column(run.init, hour, var, session)
+            if not data:
+                return 0
+            put_cached(run.cache_dir, run.ml_files[hour][var], data)
+            return len(data)
+        except Exception:  # a full disk, a dropped connection: this column only
+            logger.warning("atmos3d icon: f%03d %s column failed", hour, var, exc_info=True)
+            return 0
+
+    with ThreadPoolExecutor(max_workers=ML_OUTER_WORKERS) as pool:
+        sizes = list(pool.map(one, wanted))
+    stored = sum(sizes)
+    failed = sum(1 for n in sizes if n == 0)
+    (logger.warning if failed else logger.info)(
+        "atmos3d icon %s: model-level QC/QI/P %d/%d columns (%d levels each), "
+        "%.1f MB in %.0fs",
+        run.init.strftime("%Y%m%d%Hz"), len(wanted) - failed, len(wanted),
+        len(model_levels()), stored / 1e6, time.monotonic() - t0,
+    )
+    return stored
 
 
 # ---------------------------------------------------------------------------
@@ -357,10 +478,16 @@ class IconStepJob:
     fronts: dict
     fronts_status: str
     hewson_name: str | None
+    #: Model-level var -> its cached whole-column blob (#1100).
+    ml_files: dict[str, Path] = field(default_factory=dict)
+    #: Whether the run planned model levels for this hour (else the step is
+    #: past the horizon or condensate is switched off: not "missing").
+    ml_planned: bool = False
 
 
 def step_job(run: IconRun, hour: int, fronts: dict, status: str, hewson: str | None) -> IconStepJob:
     files = {k: p for k in step_keys() if (p := run.path(hour, k)) is not None}
+    ml_files = {v: p for v in ML_VARS if (p := run.ml_path(hour, v)) is not None}
     prev = previous_hour(hour)
     prev_files: dict[str, Path] = {}
     if prev is not None:
@@ -370,6 +497,7 @@ def step_job(run: IconRun, hour: int, fronts: dict, status: str, hewson: str | N
     return IconStepJob(
         init=run.init, hour=hour, files=files, prev_files=prev_files,
         prev_hour=prev, fronts=fronts, fronts_status=status, hewson_name=hewson,
+        ml_files=ml_files, ml_planned=hour in run.ml_files,
     )
 
 
@@ -426,6 +554,61 @@ def read_icon_fields(job: IconStepJob) -> StepFields:
     return StepFields(surface=surface, levels=levels)
 
 
+def read_condensate(job: IconStepJob) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]] | None:
+    """``(clwc, ciwc)`` in kg/kg on the column levels, or None.
+
+    From the hour's ``QC``/``QI``/``P`` whole-column blobs, each lattice
+    point at its nearest native cell, every column interpolated in log
+    pressure by the briefing's ``interpolate_columns_to_pressure_levels``
+    (non-negative bound, no extrapolation: a level below the model's lowest
+    or above its top is NaN). None when a blob is missing or unreadable, or
+    the three do not hold the same full set of levels.
+    """
+    from weatherbrief.fetch.grib.icon_eu_levels import (
+        bounds_for_field,
+        interpolate_columns_to_pressure_levels,
+    )
+
+    if any(v not in job.ml_files for v in ML_VARS):
+        return None
+    lat, lon = frame.EUROPE_LAT, frame.EUROPE_LON
+    cols: dict[str, dict[int, np.ndarray]] = {}
+    for v in ML_VARS:
+        got = read_native_levels_on_lattice(
+            job.ml_files[v], lat, lon, require_lat_max=ICON_REQUIRED_LAT_MAX,
+        )
+        if got is None:
+            logger.warning("atmos3d icon f%03d: %s column unreadable, no condensate", job.hour, v)
+            return None
+        cols[v] = got
+    want = set(model_levels())
+    if any(set(c) != want for c in cols.values()):
+        logger.warning(
+            "atmos3d icon f%03d: model-level columns hold %s levels, want %d; no condensate",
+            job.hour, {v: len(c) for v, c in cols.items()}, len(want),
+        )
+        return None
+    order = sorted(want)
+    p_pa = np.stack([cols["p"][k].ravel() for k in order], axis=1)
+    targets = list(frame.COLUMN_LEVELS)
+    bounds = bounds_for_field("cloud_liquid_water_kg_kg")
+    out: list[dict[int, np.ndarray]] = []
+    for v in ("qc", "qi"):
+        q = np.stack([cols[v][k].ravel() for k in order], axis=1)
+        rows = interpolate_columns_to_pressure_levels(p_pa, q, targets, bounds=bounds)
+        out.append({
+            L: np.array([r.get(L, np.nan) for r in rows], np.float64).reshape(lat.size, lon.size)
+            for L in targets
+        })
+    return out[0], out[1]
+
+
+def condensate_phase(clwc: np.ndarray, ciwc: np.ndarray, t_k: np.ndarray, cc_pct: np.ndarray) -> np.ndarray:
+    """ECMWF's phase from condensate; the temperature rule where it is NaN."""
+    known = np.isfinite(clwc) | np.isfinite(ciwc)
+    return np.where(known, cloud_phase(clwc, ciwc), temperature_phase(t_k, cc_pct)).astype(np.uint8)
+
+
 def _rate(curr: dict, prev: dict, var_sets: tuple[tuple[str, ...], ...], gap: int, shape) -> np.ndarray:
     """mm/h of the sum of ``vars`` (kg/m² ≡ mm accumulated); NaN if any is missing."""
     for vars_ in var_sets:
@@ -462,14 +645,39 @@ def icon_scene(job: IconStepJob):
         (frame.WIDE_LAT.size, frame.WIDE_LON.size), np.nan,
     )
 
+    cond = read_condensate(job)
+    if cond is not None:
+        for L in frame.COLUMN_LEVELS:
+            f.levels[L]["clwc"], f.levels[L]["ciwc"] = cond[0][L], cond[1][L]
     cc_pct: dict[int, np.ndarray] = {}
     phase: dict[int, np.ndarray] = {}
     for L in frame.LEVELS:
         cc = f.level(L, "cc")
         cc_pct[L] = cloud_pct_for_scene(cc) if cc is not None else nan
-        if cc is not None:
-            ph = temperature_phase(f.levels[L]["t"], cc_pct[L])
-            phase[L] = phase_on_cover(phase_byte(ph, np.zeros(ph.shape, dtype=bool)), cc_pct[L])
+        if cc is None:
+            continue
+        t = f.levels[L]["t"]
+        if cond is not None:
+            ph = condensate_phase(cond[0][L], cond[1][L], t, cc_pct[L])
+            ice = icing_proxy(ph, t, np.nan_to_num(cc_pct[L], nan=0.0))
+        else:
+            ph = temperature_phase(t, cc_pct[L])
+            ice = np.zeros(ph.shape, dtype=bool)
+        phase[L] = phase_on_cover(phase_byte(ph, ice), cc_pct[L])
+    icing: dict[int, np.ndarray] = {}
+    shade: dict[int, np.ndarray] = {}
+    if cond is not None:
+        from weatherbrief.atmos3d.build import column_shade
+
+        # No ω: briefings score ICON SFIP without it (``full_no_vv``).
+        icing = {
+            L: icing_severity(
+                lv["t"], lv.get("r"), lv["clwc"], lv["ciwc"], None, lv["gh"], cc_pct[L],
+            )
+            for L in frame.ICING_LEVELS
+            for lv in (f.levels[L],)
+        }
+        shade = column_shade(f, cc_pct, ground.shape)
     wind = {
         (comp, L): arr
         for L in frame.WIND_LEVELS for comp in ("u", "v")
@@ -484,6 +692,24 @@ def icon_scene(job: IconStepJob):
     ]
     if job.prev_hour is not None:
         missing += [f"{v}_prev" for v in ACCUM_VARS if v not in job.prev_files]
+    if job.ml_planned:
+        missing += [f"ml_{v}" for v in ML_VARS if v not in job.ml_files]
+    if cond is not None:
+        from weatherbrief.atmos3d.build import SFIP_RULE, SHADE_RULE
+
+        cond_rules = {
+            "condensate": "model-level QC/QI (levels 35-74, top about 300 hPa) on pressure levels",
+            "phase": "condensate (clwc/ciwc), as ECMWF; temperature where the level has none",
+            "icing": SFIP_RULE,
+            "icing_omega": "none (SFIP without the vertical-motion term, as briefings: full_no_vv)",
+            "shade": {**SHADE_RULE, "top": "ICON model level 35 (about 300 hPa); nothing above"},
+        }
+    else:
+        cond_rules = {
+            "condensate": "none" if not job.ml_planned else "missing",
+            "phase": "temperature (liquid > 0 °C, ice < -20 °C, mixed between)",
+            "icing_proxy": False,
+        }
     return Scene(
         msl_hpa=s["pmsl"] / 100.0,
         wide_msl_hpa=wide_hpa,
@@ -508,9 +734,10 @@ def icon_scene(job: IconStepJob):
             "prev_hour": job.prev_hour,
             "missing": missing,
         },
+        icing=icing,
+        shade=shade,
         rules={
-            "phase": "temperature (liquid > 0 °C, ice < -20 °C, mixed between)",
-            "icing_proxy": False,
+            **cond_rules,
             "degm10l": (
                 "derived from the T/FI column; none if the column never reaches "
                 "-10 °C below its top level (not distinguishable from no cold air)"

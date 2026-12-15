@@ -33,7 +33,9 @@ from weatherbrief.atmos3d.centres import find_centres
 from weatherbrief.atmos3d.clouds import (
     CLOUD_MIN_PCT,
     cloud_pct_for_scene,
+    SHADE_PATH_KGM2,
     cloud_phase,
+    cloud_shade,
     icing_proxy,
     icing_severity,
     phase_byte,
@@ -63,9 +65,16 @@ Q_CODE = Quant("uint8", 1.0)         # phase byte, ptype
 Q_WIND = Quant("int8", 0.5)          # m/s, clamps at ±63.5
 Q_RATE = Quant("uint8", 0.1)         # mm/h, clamps at 25.4
 Q_OMEGA = Quant("int8", 0.05)        # Pa/s
+Q_SHADE = Quant("uint8", 0.004)      # 0 lit – 1 darkest (codes 0–250)
 
 #: ``rules.icing`` of a step carrying ``icing_<p>`` (#1087).
 SFIP_RULE = "sfip-paper"
+#: ``rules.shade`` of a step carrying ``shade_<p>`` (#1100).
+SHADE_RULE = {
+    "from": "cloud water + ice path above the level (clwc + ciwc, sum of q dp/g)",
+    "curve": "1 - exp(-W / W0)",
+    "w0_kg_m2": SHADE_PATH_KGM2,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +218,9 @@ class Scene:
     #: SFIP-paper severity 0–3 per level (``clouds.icing_severity``); empty
     #: when the model has no cloud water (ICON).
     icing: dict[int, np.ndarray] = field(default_factory=dict)
+    #: Cloud shade 0–1 per drawn level (``clouds.cloud_shade``); empty when
+    #: the step has no condensate.
+    shade: dict[int, np.ndarray] = field(default_factory=dict)
 
 
 def ecmwf_scene(job: StepJob) -> Scene:
@@ -255,6 +267,12 @@ def ecmwf_scene(job: StepJob) -> Scene:
         for L in frame.WIND_LEVELS for comp in ("u", "v")
         if (arr := f.level(L, comp)) is not None
     }
+    shade = column_shade(f, cc_pct, ground.shape)
+    rules: dict = {}
+    if icing:
+        rules["icing"] = SFIP_RULE
+    if shade:
+        rules["shade"] = SHADE_RULE
     return Scene(
         msl_hpa=s["msl"] / 100.0,
         wide_msl_hpa=wide.msl_pa / 100.0,
@@ -281,8 +299,17 @@ def ecmwf_scene(job: StepJob) -> Scene:
         mucape=s.get("mucape"),
         lightning=lightning,
         icing=icing,
-        rules={"icing": SFIP_RULE} if icing else {},
+        shade=shade,
+        rules=rules,
     )
+
+
+def column_shade(f, cc_pct: dict[int, np.ndarray], shape) -> dict[int, np.ndarray]:
+    """``shade_<p>`` of a step from its ``clwc``/``ciwc`` on the column levels."""
+    def on(var: str) -> dict[int, np.ndarray]:
+        return {L: a for L in frame.COLUMN_LEVELS if (a := f.level(L, var)) is not None}
+
+    return cloud_shade(on("clwc"), on("ciwc"), cc_pct, frame.LEVELS, shape)
 
 
 def build_step(job: StepJob | IconStepJob) -> bytes:
@@ -341,6 +368,10 @@ def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
     for L in frame.ICING_LEVELS:
         if L in scene.icing:
             arrays.append((f"icing_{L}", scene.icing[L], Q_CODE))
+    # After icing, for the same reason (#1100).
+    for L in frame.LEVELS:
+        if L in scene.shade:
+            arrays.append((f"shade_{L}", scene.shade[L], Q_SHADE))
 
     valid = job.init + timedelta(hours=job.hour)
     header = {

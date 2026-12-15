@@ -59,6 +59,8 @@ nonisolated final class A3DStepData: @unchecked Sendable {
     let gh: [[Float]]
     let cc: [[Float]]
     let phase: [[Float]?]
+    /// Cloud shade 0 (lit) – 1 (darkest) per drawn level (#1100), nil for steps built before it.
+    let shade: [[Float]?]
     let u: [Int: [Float]]
     let v: [Int: [Float]]
 
@@ -79,6 +81,7 @@ nonisolated final class A3DStepData: @unchecked Sendable {
         gh = levels.map { a["gh_\($0)"]! }
         cc = levels.map { a["cc_\($0)"]! }
         phase = levels.map { a["phase_\($0)"] }
+        shade = levels.map { a["shade_\($0)"] }
         var uu: [Int: [Float]] = [:], vv: [Int: [Float]] = [:]
         for l in header.windLevels {
             if let ul = a["u_\(l)"], let vl = a["v_\(l)"] { uu[l] = ul; vv[l] = vl }
@@ -89,7 +92,7 @@ nonisolated final class A3DStepData: @unchecked Sendable {
         // read out of bounds while drawing, so it is malformed here.
         let n = grid.nlat * grid.nlon
         guard grid.nlat >= 2, grid.nlon >= 2 else { throw A3DFormatError("3D step: Europe lattice too small") }
-        let onGrid: [[Float]?] = [msl, zs, deg0, degm10, tp, ptype] + gh + cc + phase + Array(uu.values) + Array(vv.values)
+        let onGrid: [[Float]?] = [msl, zs, deg0, degm10, tp, ptype] + gh + cc + phase + shade + Array(uu.values) + Array(vv.values)
         guard onGrid.allSatisfy({ $0 == nil || $0!.count == n }) else { throw A3DFormatError("3D step: an array does not match the Europe lattice") }
         if let wide, wide.count != wideGrid.nlat * wideGrid.nlon || wideGrid.nlat < 2 || wideGrid.nlon < 2 {
             throw A3DFormatError("3D step: wide_msl does not match the wide frame")

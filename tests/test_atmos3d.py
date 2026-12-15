@@ -644,6 +644,14 @@ def test_build_step_content(built):
     assert _codes(arrays["icing_850"]) == {0.0}
     assert {f"icing_{p}" for p in frame.ICING_LEVELS} <= set(arrays)
     assert "icing_300" not in arrays
+    # Shade (#1100): the 700 hPa deck has nothing above it; the 850 deck sits
+    # under the 700 deck's 0.11 g/kg over 100 hPa = 0.112 kg/m² → 1 − e^(−0.374).
+    assert header["rules"]["shade"]["w0_kg_m2"] == pytest.approx(0.3)
+    assert {f"shade_{p}" for p in frame.LEVELS} == {k for k in arrays if k.startswith("shade_")}
+    cloud = arrays["cc_850"] >= 30
+    assert _codes(arrays["shade_700"]) == {0.0}
+    np.testing.assert_allclose(arrays["shade_850"][cloud], 0.312, atol=0.004)
+    assert np.isnan(arrays["shade_850"][np.isnan(arrays["cc_850"])]).all()   # NW corner
     # The low: one closed L near 52N 5E.
     lows = [c for c in header["centres"] if c["kind"] == "L" and not c["outside"]]
     assert len(lows) == 1 and abs(lows[0]["lat"] - 52.0) < 0.5
@@ -658,8 +666,9 @@ def test_step0_has_no_rate_and_the_file_stays_small(built):
     data = (run_dir(INIT, out) / step_name(0)).read_bytes()
     _, arrays = decode_step(data)
     assert np.isnan(arrays["cp"]).all()
-    # ~1.8 MB raw on the 147 × 229 lattice (#1086; 1.3 MB at 99 rows).
-    assert len(data) < 2_200_000
+    # ~2.4 MB raw on the 147 × 229 lattice with shade_<p> (#1100; 1.8 MB
+    # before it, 1.3 MB at 99 rows). Mostly zeros: gzip takes it away.
+    assert len(data) < 2_600_000
 
 
 def test_build_stitches_nordic_and_leaves_the_north_west_corner_empty(built):

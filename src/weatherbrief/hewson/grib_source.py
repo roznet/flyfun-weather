@@ -432,40 +432,89 @@ def read_native_field_on_lattice(
     model's northern edge, so a wrong or truncated grid is still refused.
     """
     from weatherbrief.fetch.grib.grib_reader import iter_messages
-    from weatherbrief.fetch.grib.icon_grid import find_grid, lattice_nearest_cells
 
     lat = np.asarray(lat, float)
     lon = np.asarray(lon, float)
     for msg in iter_messages(source):
         if not msg.uuid:
             continue
-        key = (msg.uuid, lat.tobytes(), lon.tobytes())
-        cells = _LATTICE_CELLS.get(key)
-        if cells is None:
-            grid = find_grid(msg.uuid, source if not isinstance(source, (bytes, bytearray)) else None)
-            if grid is None:
-                return None
-            cells = lattice_nearest_cells(grid, lat, lon)
-            _LATTICE_CELLS[key] = cells
-        inside = cells >= 0
-        must = (
-            np.ones(cells.size, dtype=bool) if require_all
-            else None if require_lat_max is None
-            else np.repeat(lat <= require_lat_max + 1e-6, lon.size)
+        return _native_message_on_lattice(
+            msg, source, lat, lon, require_all=require_all, require_lat_max=require_lat_max,
         )
-        if must is not None and not inside[must].all():
-            logger.warning(
-                "ICON native field: grid %s misses %d of %d lattice points",
-                msg.uuid, int((~inside & must).sum()), int(must.sum()),
-            )
-            return None
-        values = msg.native_values()
-        if values is None or (inside.any() and values.size <= cells.max()):
-            return None
-        out = np.full(cells.size, np.nan)
-        out[inside] = values[cells[inside]]
-        return out.reshape(lat.size, lon.size)
     return None
+
+
+def read_native_levels_on_lattice(
+    source: Path | str | bytes,
+    lat: np.ndarray,
+    lon: np.ndarray,
+    *,
+    require_lat_max: float | None = None,
+) -> dict[int, np.ndarray] | None:
+    """Every native-grid message of a multi-level file, by its level, on the lattice.
+
+    For ICON's whole-column model-level blobs (one variable, every level of
+    the briefing slice concatenated in download order, #705/#1100): each
+    message is placed by its GRIB ``level``, never by its position. Sampling
+    and the ``require_lat_max`` rule are those of
+    :func:`read_native_field_on_lattice` (points beyond the grid are NaN).
+    None when no message is native, the grid is missing or refused, or a
+    level appears twice (a blob written twice into one file is not trusted).
+    """
+    from weatherbrief.fetch.grib.grib_reader import iter_messages
+
+    lat = np.asarray(lat, float)
+    lon = np.asarray(lon, float)
+    out: dict[int, np.ndarray] = {}
+    for msg in iter_messages(source):
+        if not msg.uuid:
+            continue
+        level = int(round(msg.level))
+        if level in out:
+            logger.warning("ICON native levels: level %d twice in one file, refused", level)
+            return None
+        arr = _native_message_on_lattice(
+            msg, source, lat, lon, require_all=False, require_lat_max=require_lat_max,
+        )
+        if arr is None:
+            return None
+        out[level] = arr
+    return out or None
+
+
+def _native_message_on_lattice(
+    msg, source, lat: np.ndarray, lon: np.ndarray, *,
+    require_all: bool, require_lat_max: float | None,
+) -> np.ndarray | None:
+    """One native message at the lattice's nearest cells (the rules above)."""
+    from weatherbrief.fetch.grib.icon_grid import find_grid, lattice_nearest_cells
+
+    key = (msg.uuid, lat.tobytes(), lon.tobytes())
+    cells = _LATTICE_CELLS.get(key)
+    if cells is None:
+        grid = find_grid(msg.uuid, source if not isinstance(source, (bytes, bytearray)) else None)
+        if grid is None:
+            return None
+        cells = lattice_nearest_cells(grid, lat, lon)
+        _LATTICE_CELLS[key] = cells
+    inside = cells >= 0
+    must = (
+        np.ones(cells.size, dtype=bool) if require_all
+        else None if require_lat_max is None
+        else np.repeat(lat <= require_lat_max + 1e-6, lon.size)
+    )
+    if must is not None and not inside[must].all():
+        logger.warning(
+            "ICON native field: grid %s misses %d of %d lattice points",
+            msg.uuid, int((~inside & must).sum()), int(must.sum()),
+        )
+        return None
+    values = msg.native_values()
+    if values is None or (inside.any() and values.size <= cells.max()):
+        return None
+    out = np.full(cells.size, np.nan)
+    out[inside] = values[cells[inside]]
+    return out.reshape(lat.size, lon.size)
 
 
 # (uuid, lat bytes, lon bytes) -> lattice cells; a handful of lattices per process.

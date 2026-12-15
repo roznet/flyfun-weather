@@ -8956,7 +8956,8 @@ every 3 h). Where ICON differs, the choice:
 - **−10 °C level.** ICON has no `degm10l`: the highest −10 °C crossing of the
   `T`/`FI` column above the ground, linear in height; the ground if the lowest
   level above it is already colder; none if the column never gets that cold.
-- **Phase, no icing proxy.** No condensate on pressure levels: phase from
+- **Phase, no icing proxy** (superseded by §101 for steps with model-level
+  cloud water; still the rule for a step built without it). No condensate on pressure levels: phase from
   temperature in cells drawn as cloud (`CLC` ≥ 30 %): liquid above 0 °C, ice
   below −20 °C, mixed between. The icing bit is never set for ICON: on
   temperature alone it would mark nearly all mid-level cloud (§96 rejected
@@ -9036,9 +9037,8 @@ feeds an advisory, and the route icing card stays the authority.
 - **Kept:** the phase byte's proxy bit is still written, so phones (PR 1091,
   reading the proxy) and older readers keep working; the web draws the proxy
   only for steps without any `icing_<p>`.
-- **ICON:** unchanged, no icing (its pressure-level files carry no
-  condensate, §97). Model-level `QC`/`QI` is the upgrade path (issue #1087,
-  "Deferred").
+- **ICON:** done in §101 (#1100): model-level `QC`/`QI` give ICON the same
+  volume, scored without ω.
 
 ## 100. Observed radar heights: an echo top is not a cloud top (#1093)
 
@@ -9066,3 +9066,47 @@ volumes along the route in height: echo cells, echo top (18 dBZ) and core top
   usual echo-top convention.
 - **Display only.** No advisory, grade, live alert or digest sentence reads
   these heights. A later step that wants to may only after a corpus check.
+
+## 101. 3D Synoptic cloud shade, and ICON cloud water from model levels (#1100)
+
+**Date:** 2026-12-15 · **Code:** `atmos3d/clouds.py` (`cloud_shade`), `atmos3d/icon.py` (`read_condensate`) · **Design:** [atmos3d.md](./atmos3d.md)
+
+Display only, both models: nothing feeds an advisory or the route.
+
+- **Shade = cloud above, not cloud thickness.** Cloud droplets scatter all
+  wavelengths alike, so cloud is white; it looks dark where little light gets
+  through, i.e. under a large optical depth (∝ condensate path). The scene is
+  mostly seen from above, where a thick cloud's top is its brightest part, so
+  the cue is how much cloud lies **above** a puff, between it and the sun:
+  W = Σ (`clwc` + `ciwc`) Δp / g over the column levels above (kg/m², the
+  level's own layer left out so a single thin deck stays white), shade
+  = 1 − exp(−W / W0), W0 = 0.3 kg/m². Deep fronts and showers read as grey
+  cores and bases, tops and thin layer cloud stay white. Grid-mean condensate
+  (what both models give), no droplet size, no sun angle: a picture cue, not
+  radiative transfer.
+- **First curve, Brice tunes it** (decided 12-15): one saturating curve and
+  one grey range (0.97 lit → 0.5 darkest, clients' `SHADE_GREY_*`) for both
+  models, so a difference between ECMWF and ICON is weather, not method.
+  Precipitation (rain, snow) does not count, only cloud water and ice.
+- **ICON cloud water from model levels.** ICON's pressure-level files carry
+  no condensate (§97), so the build fetches the briefing's model-level
+  `QC`/`QI`/`P` (levels 35–74) and interpolates them in log pressure onto
+  the 3D levels with the briefing's own function. Same cache keys as
+  briefings, so the two share hours. ICON then goes through ECMWF's code:
+  phase from condensate (replacing the temperature phase), the proxy bit,
+  SFIP-paper `icing_<p>` and `shade_<p>`.
+- **ICON SFIP without ω** (decided 12-15), as briefings score ICON
+  (`full_no_vv`): no `OMEGA` per level is fetched. Parity: on the same level
+  inputs the grid and the route scalar give the same severity cell by cell
+  (`tests/test_atmos3d_shade.py`). Two input differences from the route
+  remain: the 3D build reads ICON's pressure-level `RELHUM` where the route
+  derives RH from model-level `qv`, and the cloud gate is the cell's
+  cover ≥ 30 % (§99), not the route's layers.
+- **No cloud above about 300 hPa for ICON** (decided 12-15): the briefing
+  slice tops out at model level 35. Cirrus above it does not darken ICON
+  puffs, and ICON's 250/200 hPa levels have no condensate (phase there falls
+  back to temperature). ECMWF counts its 250/200 hPa `clwc`/`ciwc`, so in
+  deep cirrus ICON can look slightly lighter than ECMWF; accepted to keep
+  one download slice for both uses.
+- **Missing columns are not "no cloud".** A step without them keeps the
+  §97 rules and says so in its header (`rules.condensate: "missing"`).

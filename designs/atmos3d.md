@@ -5,7 +5,7 @@
 > Synoptic picker names (ICON for `icon`, ECMWF otherwise). Build plan and P0 findings:
 > [plans/synoptic-3d.md](./plans/synoptic-3d.md). Meteorology rules:
 > [meteorology-decisions.md §96](./meteorology-decisions.md), ICON's §97,
-> the SFIP icing volume §99 (#1087).
+> the SFIP icing volume §99 (#1087), cloud shade and ICON cloud water §101 (#1100).
 
 ## Purpose
 
@@ -13,7 +13,7 @@ One compact binary file per model step (0–117 h every 3 h, the Hewson steps;
 models `ecmwf` and `icon`, `frame.MODELS`)
 holding everything the 3D scene draws: pressure (Europe and a wide frame), H/L
 centres, model ground, freezing and −10 °C levels, cloud cover / phase / icing
-proxy on 10 levels, SFIP icing severity on 7 (ECMWF), wind on 6, precipitation rates and type, 700 hPa omega,
+proxy and cloud shade on 10 levels, SFIP icing severity on 7, wind on 6, precipitation rates and type, 700 hPa omega,
 convective towers and Hewson fronts placed at height with level links and
 symbols. Nothing is derived on the client (architecture principle: phones and
 web draw server-built data only).
@@ -27,7 +27,8 @@ compute node (mini), after `python -m weatherbrief.hewson precompute`:
       → <DATA_DIR>/atmos3d/ecmwf/<init>/fHHH.a3d … manifest.json (written last)
   python -m weatherbrief.atmos3d build --model icon     (ICON-EU, WB_ICON_FEED=v1)
     ICON-EU GRIB cache (<DATA_DIR>/.cache/grib/icon-eu/, downloads what it
-    lacks from DWD) + hewson/icon NPZ → <DATA_DIR>/atmos3d/icon/<init>/…
+    lacks from DWD, incl. the briefing's model-level QC/QI/P columns, #1100)
+    + hewson/icon NPZ → <DATA_DIR>/atmos3d/icon/<init>/…
   rsync --delete <DATA_DIR>/atmos3d/ → droplet:$HOST_ATMOS3D_INBOX
 droplet: run_atmos3d_ingest_loop (scheduler.py, every 10 min)
   inbox.ingest_inbox → <DATA_DIR>/atmos3d/<model>/<init>/ (whole run, one rename)
@@ -44,10 +45,10 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 |---|---|
 | `frame.py` | Europe lattice 35–71.5°N × 17.5°W–39.5°E (147 × 229, #1086; the name stays, it is the header key), wide 35–72°N × 45°W–40°E (149 × 341), levels, steps, 48 h retention |
 | `fields.py` | a1/a2 on the Europe lattice via `hewson.grib_source.read_lattice_vars(partial=True)` (Europe + Nordic stitched), warns on nodata outside the NW corner |
-| `icon.py` | ICON-EU: run choice, file plan + download into the GRIB cache, native fields on the lattices, `degm10l`, temperature phase, `WW` → ptype |
+| `icon.py` | ICON-EU: run choice, file plan + download into the GRIB cache, native fields on the lattices, model-level `QC`/`QI`/`P` → `clwc`/`ciwc` on the column levels (#1100), `degm10l`, phase (condensate, temperature fallback), `WW` → ptype |
 | `heights.py` | model ground (`decode.model_surface_height_m_grid`), sentinels, AGL→MSL |
 | `rates.py` | `cp`/`tp` rates over the real step gap |
-| `clouds.py` | phase, icing proxy, the stored phase byte, `icing_severity` (SFIP-paper on the grid, cell-cover gate) |
+| `clouds.py` | phase, icing proxy, the stored phase byte, `icing_severity` (SFIP-paper on the grid, cell-cover gate), `cloud_shade` (condensate path above, #1100) |
 | `centres.py` | H/L finder |
 | `convection.py` | towers through the native firing gate; `tower_risk` = the briefing's native tier |
 | `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
@@ -58,7 +59,9 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 | `cli.py` | `build`, `ingest`, `list`, `inspect` |
 
 Library pieces added for it (reuse them, don't copy): `read_native_field_on_lattice`
-(a one-field ICON file at the nearest native cell, optionally partial) and
+(a one-field ICON file at the nearest native cell, optionally partial),
+`read_native_levels_on_lattice` (every message of a whole-column model-level blob,
+keyed by its GRIB level, never its position, #1100) and
 `icon_grid.lattice_nearest_cells` (#1077), `read_lattice_vars`
 (any vars, pressure or single level; `read_lattice_fields` is now a call of
 it; `partial=True` stitches regular sub-grids point by point, exact match,
@@ -87,7 +90,8 @@ arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 | `tp`, `cp` | uint8 | 0.1 mm/h, clamps 25.4; nodata at step 0 |
 | `ptype` | uint8 | WMO 4.201 code |
 | `w_700` | int8 | 0.05 Pa/s |
-| `icing_<p>` (1000–400 hPa, `frame.ICING_LEVELS`; ECMWF only) | uint8 | SFIP-paper severity 0 none, 1 light, 2 moderate, 3 severe; written last |
+| `icing_<p>` (1000–400 hPa, `frame.ICING_LEVELS`; ECMWF, ICON since #1100) | uint8 | SFIP-paper severity 0 none, 1 light, 2 moderate, 3 severe; after the arrays above |
+| `shade_<p>` (the 10 drawn levels, #1100) | uint8 | 0.004: cloud shade 0 lit – 1 darkest (codes 0–250), only in cells with `cc` ≥ 30 %, 0 elsewhere; written last |
 
 `icing_<p>` (#1087) comes from `sfip.sfip_paper_grid`, the NumPy twin of the
 route's `compute_sfip_level(mode="paper")` (parity-tested cell by cell in
@@ -98,6 +102,16 @@ The phase byte's proxy bit is still written, so older readers (and phones
 until they read the array) keep drawing the proxy. Size not yet measured on a
 real run; a smooth synthetic field with 16 % icing cells gzips to ~13 KB for
 the 7 arrays, ~3 % of a step. **To record from the first mini run.**
+
+`shade_<p>` (#1100, §101): the condensate path above the level,
+W = Σ (`clwc` + `ciwc`) Δp / g over the column levels with lower pressure
+(each level stands for the layer between the midpoints to its neighbours;
+the level's own layer is not counted, so a single thin deck stays lit),
+shade = 1 − exp(−W / 0.3 kg/m²) (`clouds.SHADE_PATH_KGM2`, a first curve for
+Brice to tune on real cases). Header `rules.shade` gives the curve and W0.
+Adds ~0.6 MB raw per step on the synthetic run (2.4 MB, test limit 2.6 MB),
+almost all zeros outside cloud. **Gzipped size delta (issue estimate
+30–60 KB per step) to record from the first mini run, for both models.**
 
 Size, measured on the first real run (ECMWF 2026-12-12 00Z, Mac mini, 99-row
 lattice): ~1.3 MB raw and **308–346 KB gzipped per step** (target ≤ 300 KB),
@@ -184,6 +198,32 @@ day it was built, so a bump must never orphan them.
   that differ (phase from temperature, no icing proxy, partial wide `msl`):
   §97. The header says so (`rules.phase`, `rules.icing_proxy: false`,
   `provenance.source`, `provenance.wide_msl: "icon-eu"`).
+- **ICON cloud water (#1100).** Per step up to the model-level horizon
+  (`icon_eu_model_level_max_hour`: 120 h on 00/12Z, so all 40 steps), the
+  briefing's whole-column blobs `QC`, `QI`, `P` on model levels 35–74 (about
+  300–1000 hPa, the briefing slice: Brice's call, nothing higher), under the
+  briefing's own cache keys (`icon_model_level_var_legacy_label`,
+  `f003_ICON_EU_N_QC.grib2`), so a briefing and the 3D build share hours.
+  Fetched with `fetch_icon_eu_per_variable` (all 40 levels or nothing),
+  4 columns at a time × 5 level downloads; the CLI log line
+  `model-level QC/QI/P n/120 columns (40 levels each), X MB in Ys` gives the
+  volume. Read with `read_native_levels_on_lattice` (nearest native cell),
+  interpolated per lattice column to the 13 column levels by the briefing's
+  `interpolate_columns_to_pressure_levels` (log p, ≥ 0, no extrapolation:
+  250/200 hPa are NaN, 300 hPa where level 35 reaches it). Then ECMWF's code:
+  `cloud_phase` (temperature where a level has no condensate), the proxy bit,
+  SFIP-paper `icing_<p>` **without ω** (as briefings score ICON,
+  `full_no_vv`; ICON's `OMEGA` 700 is not used for it) and `shade_<p>`.
+  Header: `rules.condensate`, `rules.phase`, `rules.icing`,
+  `rules.icing_omega`, `rules.shade` (with the ~300 hPa top). A step without
+  the columns keeps the #1077 rules (`rules.condensate: "missing"` and
+  `rules.icing_proxy: false`, `provenance.missing` lists `ml_qc`…; counted
+  in the manifest's `files_missing`). Rollback:
+  `WB_ATMOS3D_ICON_CONDENSATE=0` plans no columns (`condensate: "none"`).
+  Estimated cost (issue): ~89 KB per level-hour for `QC`, so 3 vars × 40
+  levels × 40 steps ≈ 250–400 MB and 4,800 files per run; reading adds
+  120 native decodes per step. **Volume, time and size delta to record
+  from Brice's first mini run** (`build --model icon` + `inspect`).
 - **ECMWF output did not change** with the `Scene` refactor: the steps of the
   test run hash the same before and after (#1077).
 
@@ -220,7 +260,8 @@ imports its types, so 2D users never download three.js. Bundled, so no CSP chang
 
 The model follows the Synoptic picker (`atmos3dModel`: `icon` → ICON-EU,
 anything else → ECMWF); one manifest is cached per model. The legend names the
-model and, for ICON, says there is no icing proxy and towers are one grey.
+model and, for ICON, that towers are one grey (and, for an ICON step built
+before #1100, that it has no icing).
 
 | File | Role |
 |---|---|
@@ -268,7 +309,15 @@ Choices:
   moderate mid blue, severe deep indigo, each with a minimum opacity rising
   with severity); a level without the array (300 hPa up) stays untinted. A step
   without any `icing_<p>` (archived runs) falls back to the proxy bit's single
-  pale blue. The legend follows `rules.icing`; ICON says it has none.
+  pale blue. The legend follows `rules.icing` for both models (ICON since
+  #1100, its line says "without vertical motion"); an ICON step built without
+  cloud water (`rules.icing_proxy: false`) says it has none.
+- **Puff grey** (#1100, `puffGrey` in `layers/clouds.ts`): from `shade_<p>`,
+  0.97 (lit) down to 0.5 (deep cloud above), one range for both models,
+  before the icing tint. A level or cell without shade (steps built before
+  it) keeps the height rule `0.76 + 0.24 × min(1, h / 9000)`. The voxel
+  ("cells") view keeps its cover grey. Same numbers on iOS / Android
+  (`A3DStyle.puffGrey`).
 - **URL**: `syn.mode`, `syn.l3d` (overrides of the defaults, "precip,-fronts"),
   `syn.wind3d` (0 = off), `syn.cloud3d`, `syn.vex`. The 3D camera is not in the
   URL; it is linked to the 2D map only on the relief basemap (next section).
@@ -363,7 +412,10 @@ Layout, the same on both platforms:
   `A3DConvection`, `A3DWind`, `A3DLegend`): step -> engine-neutral `A3DBatch`es
   (positions, linear colours, indices or point sizes, blend / depth / cull, draw
   order) and 2D labels. iOS and Android are line-for-line ports: on the fixture
-  they produce identical batches.
+  they produce identical batches. Puffs are greyed by `shade_<p>`
+  (`A3DStyle.puffGrey`, #1100); icing is still the phase byte's proxy bit,
+  which ICON steps now carry too (from model-level cloud water). `icing_<p>`
+  on phones is the #1087 follow-up, not done.
 - Renderer (`A3DMetalRenderer` / `A3DGlRenderer`): uploads batches, draws opaque
   first then transparent by order, steps wind and lightning, renders on demand
   (loops only while a flight, the wind, lightning or falling precipitation moves).
