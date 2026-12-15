@@ -32,6 +32,7 @@ from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl, Field
 
 from weatherbrief.connectors.views import (
+    refresh_estimate_seconds,
     CONVECTIVE_NOTE as _CONVECTIVE_NOTE,
     REUSED_FLIGHT_NOTE,
     auto_refresh_status as _auto_refresh_status,
@@ -820,7 +821,7 @@ def refresh_briefing(
         "web_url": _flight_web_url(flight_id),
     }
     if status == "queued":
-        resp["estimated_seconds"] = 240 if result.get("waiting_for_own") else 120
+        resp["estimated_seconds"] = refresh_estimate_seconds(result)
     return resp
 
 

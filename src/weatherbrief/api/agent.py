@@ -529,7 +529,7 @@ async def refresh_briefing(
         "web_url": _flight_web_url(flight_id),
     }
     if status == "queued":
-        resp["estimated_seconds"] = 240 if data.get("waiting_for_own") else 120
+        resp["estimated_seconds"] = views.refresh_estimate_seconds(data)
     return resp
 
 

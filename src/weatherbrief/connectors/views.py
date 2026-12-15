@@ -111,6 +111,17 @@ def refresh_result_message(status: str, message: str | None) -> str:
     return message
 
 
+#: Seconds an agent is told to wait before get_briefing: a refresh that starts
+#: now, and one queued behind the pilot's other running refresh (#1103).
+REFRESH_ESTIMATE_SECONDS = 120
+WAITING_FOR_OWN_ESTIMATE_SECONDS = 240
+
+
+def refresh_estimate_seconds(data: dict) -> int:
+    """The ``estimated_seconds`` of a queued refresh answer."""
+    return WAITING_FOR_OWN_ESTIMATE_SECONDS if data.get("waiting_for_own") else REFRESH_ESTIMATE_SECONDS
+
+
 def auto_refresh_status(data: dict) -> dict[str, Any]:
     """create_flight's ``briefing`` block from the refresh it triggered.
 
@@ -124,7 +135,7 @@ def auto_refresh_status(data: dict) -> dict[str, Any]:
         if data.get("waiting_for_own"):
             return {
                 "status": "processing",
-                "estimated_seconds": 240,
+                "estimated_seconds": WAITING_FOR_OWN_ESTIMATE_SECONDS,
                 "message": (
                     "Briefing is queued behind the pilot's other briefing refresh "
                     "and starts when it ends. Call get_briefing in ~4 minutes."
@@ -132,7 +143,7 @@ def auto_refresh_status(data: dict) -> dict[str, Any]:
             }
         return {
             "status": "processing",
-            "estimated_seconds": 120,
+            "estimated_seconds": REFRESH_ESTIMATE_SECONDS,
             "message": "Briefing is being generated. Call get_briefing in ~2 minutes.",
         }
     return {
