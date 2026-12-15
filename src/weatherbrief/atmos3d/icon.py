@@ -58,6 +58,9 @@ import numpy as np
 
 from weatherbrief.atmos3d import frame
 from weatherbrief.atmos3d.clouds import (
+    SFIP_RULE,
+    SHADE_RULE,
+    column_shade,
     CLOUD_MIN_PCT,
     cloud_phase,
     icing_proxy,
@@ -442,7 +445,8 @@ def fetch_model_levels(run: IconRun, wanted: list[tuple[int, str]], session) -> 
         hour, var = item
         try:
             data = fetch_model_level_column(run.init, hour, var, session)
-            if not data:
+            if not data:   # DWD has no file (yet, or purged): this column only
+                logger.warning("atmos3d icon: f%03d %s column empty", hour, var)
                 return 0
             put_cached(run.cache_dir, run.ml_files[hour][var], data)
             return len(data)
@@ -667,8 +671,6 @@ def icon_scene(job: IconStepJob):
     icing: dict[int, np.ndarray] = {}
     shade: dict[int, np.ndarray] = {}
     if cond is not None:
-        from weatherbrief.atmos3d.build import column_shade
-
         # No ω: briefings score ICON SFIP without it (``full_no_vv``).
         icing = {
             L: icing_severity(
@@ -695,8 +697,6 @@ def icon_scene(job: IconStepJob):
     if job.ml_planned:
         missing += [f"ml_{v}" for v in ML_VARS if v not in job.ml_files]
     if cond is not None:
-        from weatherbrief.atmos3d.build import SFIP_RULE, SHADE_RULE
-
         cond_rules = {
             "condensate": "model-level QC/QI (levels 35-74, top about 300 hPa) on pressure levels",
             "phase": "condensate (clwc/ciwc), as ECMWF; temperature where the level has none",

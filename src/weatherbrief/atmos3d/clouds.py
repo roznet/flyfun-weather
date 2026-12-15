@@ -31,6 +31,7 @@ import logging
 import numpy as np
 
 from weatherbrief.analysis.sounding.sfip import sfip_paper_grid
+from weatherbrief.atmos3d import frame
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,16 @@ G0 = 9.80665
 SHADE_PATH_KGM2 = 0.3
 #: Share of the puff's own layer counted in its path (0: only what lies above).
 SHADE_OWN_LAYER_SHARE = 0.5
+
+#: ``rules.icing`` of a step carrying ``icing_<p>`` (#1087).
+SFIP_RULE = "sfip-paper"
+#: ``rules.shade`` of a step carrying ``shade_<p>`` (#1100).
+SHADE_RULE = {
+    "from": "cloud water + ice path above the level plus a share of its own layer (clwc + ciwc, sum of q dp/g)",
+    "curve": "1 - exp(-W / W0)",
+    "w0_kg_m2": SHADE_PATH_KGM2,
+    "own_layer_share": SHADE_OWN_LAYER_SHARE,
+}
 
 
 def cloud_phase(clwc: np.ndarray | None, ciwc: np.ndarray | None) -> np.ndarray:
@@ -209,3 +220,11 @@ def cloud_shade(
             in_cloud = cc >= CLOUD_MIN_PCT
         out[L] = np.where(np.isfinite(cc), np.where(in_cloud, shade_from_path(above[L]), 0.0), np.nan)
     return out
+
+
+def column_shade(f, cc_pct: dict[int, np.ndarray], shape) -> dict[int, np.ndarray]:
+    """``shade_<p>`` of a step from its ``clwc``/``ciwc`` on the column levels."""
+    def on(var: str) -> dict[int, np.ndarray]:
+        return {L: a for L in frame.COLUMN_LEVELS if (a := f.level(L, var)) is not None}
+
+    return cloud_shade(on("clwc"), on("ciwc"), cc_pct, frame.LEVELS, shape)
