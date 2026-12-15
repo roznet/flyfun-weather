@@ -1,0 +1,4 @@
+- 3D Synoptic view: see your flight's route drawn through the weather in 3D. Open it from the cross-section of your briefing.
+- 3D Synoptic view: rain and snow now fall from the clouds, denser and faster where it is heavier.
+- 3D Synoptic view: clouds are shaded by the cloud around them, so thick layers stand out from thin ones.
+- Fixes and stability improvements.
