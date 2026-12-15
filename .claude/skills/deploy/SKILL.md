@@ -27,7 +27,9 @@ One call, read-only. It fetches origin and compares **the server's commit → `o
   old code — pull first); unpushed local commits are a warning (they don't deploy);
 - alembic: single head at `origin/main` (§D9), the server's revision, pending migrations,
   and the **MySQL rehearsal** of them from the server's revision (§D11);
-- disk, nav.db local vs server, the **standalone cycle** state (§D7), each node's drift.
+- disk, nav.db local vs server, the **standalone cycle** state (§D7), the **forecast ingest
+  window** (07:00–08:20 / 19:00–20:20Z) and whether its slot is already done (§D12), each
+  node's drift.
 
 Its last lines are `SERVER_SHA=` and `LOCAL_SHA=`: use those two everywhere below.
 
@@ -42,6 +44,13 @@ How to read it:
 - `standalone cycle` warn (running, or due within 5 min) → *"A standalone verification cycle
   appears to be running. Deploying now will interrupt it. Wait or proceed?"* `unknown` → say
   the log couldn't be read; ask.
+- `ingest window` — the window is deliberately conservative (the artifact usually lands
+  ~HH:16), so never just say "we're in the window, wait": report what the check found.
+  `ok` *in the window* → *"We're in the 07:00Z ingest window, but this slot's ingest is done
+  (ingested … at 07:16Z) and the loop is idle — safe to deploy."* `warn` → the slot is
+  still waiting or computing: say so and offer to wait until it finishes (re-run preflight)
+  or the window ends; a restart resumes the slot, so proceeding is the user's call.
+  `unknown` → say the log couldn't be read; ask.
 - A node warn never blocks (unreachable `lan_only` = expected away from home; "WRONG MACHINE"
   = never update through it). Name it in the summary (§D4).
 

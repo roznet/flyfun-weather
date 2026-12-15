@@ -285,3 +285,22 @@ in the pre-flight summary rather than letting an absent check read as a green on
 **Ordering.** The rebuild lands before `alembic upgrade head`, so any migration failure is an
 outage window, not a safe abort. That is the reason this check is a pre-flight gate: by the time
 the migration fails on the server, the new code is already serving.
+
+## §D12 — Forecast-snapshot ingest window
+
+The droplet's forecast fetch loop (`scheduler.py` `run_forecast_fetch_loop`) waits from each
+fetch hour (`FORECAST_FETCH_HOURS_UTC` = 07, 19) for up to `_ARTIFACT_WAIT_MAX_SECONDS`
+(80 min) for the Mac mini's `eu-*.sqlite` artifact, then falls back to a local cycle. A restart
+used to drop the slot silently. Since c012bc74 the loop **resumes** a slot that is in its window
+and has no `verification_cycles` row, so a restart in the window is a delay, not a loss.
+
+The window (07:00–08:20 / 19:00–20:20Z) is conservative: the artifact typically lands ~HH:16
+and is ingested at once. So preflight's `ingest window` check does not stop at the clock. Inside
+the window it looks for a `Forecast fetch: sleeping …` line stamped at or after HH:00, which the
+loop logs only once the slot is done (ingested, computed locally, or found done at startup):
+- found → `ok`, with the ingested file and time: "in the window, but this slot is done";
+- not found → `warn`: still waiting or computing; wait (re-run preflight) or accept the resume;
+- no forecast-fetch line at all → `unknown`: the log couldn't be read.
+
+The constants are duplicated in `deploy.py` (it runs outside the venv); keep them in step with
+`FORECAST_FETCH_HOURS_UTC` and `_ARTIFACT_WAIT_MAX_SECONDS`.

@@ -52,6 +52,53 @@ def test_completed_cycle_is_ok():
     assert deploy.cycle_state(lines, now=NOW)[0] == "ok"
 
 
+# --- forecast ingest window (deploy-notes §D12) --------------------------------------------
+
+MORNING = datetime(2026, 12, 15, 7, 28, tzinfo=timezone.utc)
+
+
+def _at(hh: int, mm: int) -> str:
+    return datetime(2026, 12, 15, hh, mm, tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def test_outside_window_is_ok_without_reading_the_log():
+    st, ev = deploy.ingest_state([], now=datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc))
+    assert st == "ok" and "outside" in ev
+
+
+def test_in_window_but_slot_ingested_is_ok_and_says_so():
+    # 2026-12-15: artifact landed 07:16, loop went back to sleep; window runs to 08:20.
+    lines = [f"{_at(6, 59)} Forecast fetch: sleeping 60s until next fetch hour",
+             f"{_at(7, 16)} Ingested off-box snapshots from eu-20261215_071504Z.sqlite "
+             "(inserted=56329 skipped=0) — skipping the local forecast cycle",
+             f"{_at(7, 17)} Forecast fetch: sleeping 41937s until next fetch hour"]
+    st, ev = deploy.ingest_state(lines, now=MORNING)
+    assert st == "ok"
+    assert "07:00Z ingest window" in ev and "done" in ev and "eu-20261215_071504Z.sqlite" in ev
+
+
+def test_in_window_with_only_the_pre_slot_sleep_is_still_waiting():
+    # The sleeping line logged before HH:00 is the wait INTO the slot, not its end.
+    lines = [f"{_at(6, 59)} Forecast fetch: sleeping 60s until next fetch hour"]
+    assert deploy.ingest_state(lines, now=MORNING)[0] == "warn"
+
+
+def test_in_window_after_a_resume_is_waiting_until_it_sleeps_again():
+    lines = [f"{_at(7, 5)} Forecast fetch: resuming the 07:00Z slot interrupted by a restart (5 min in)"]
+    assert deploy.ingest_state(lines, now=MORNING)[0] == "warn"
+
+
+def test_in_window_with_no_lines_is_could_not_tell():
+    assert deploy.ingest_state([], now=MORNING)[0] == "unknown"
+
+
+def test_evening_window_and_its_end():
+    lines = [f"{_at(19, 20)} Forecast fetch: sleeping 40000s until next fetch hour"]
+    st, ev = deploy.ingest_state(lines, now=datetime(2026, 12, 15, 19, 30, tzinfo=timezone.utc))
+    assert st == "ok" and "19:00Z" in ev and "slot completed" in ev
+    assert deploy.ingest_state([], now=datetime(2026, 12, 15, 20, 20, tzinfo=timezone.utc))[0] == "ok"
+
+
 # --- parsing helpers ----------------------------------------------------------------------
 
 def test_parse_ts_handles_docker_nanoseconds_and_naive_as_utc():

@@ -11,11 +11,12 @@
 
 preflight fetches origin, resolves both anchors (LOCAL_SHA = origin/main, SERVER_SHA = the
 server's HEAD; never the local working tree), and in one ssh reads the server's HEAD, disk,
-alembic revision, nav.db timestamp and recent standalone-cycle log lines. It lists the
+alembic revision, nav.db timestamp, recent standalone-cycle and forecast-fetch log lines. It lists the
 commits and changed areas, says which test suites the change needs (it does not run them),
 checks the local alembic head count, rehearses pending migrations on a scratch MySQL
 (.claude/skills/deploy/mysql_migration_check.py, from the server's current revision),
-compares nav.db, reads the cycle state (deploy-notes §D7) and each node's drift.
+compares nav.db, reads the cycle state (deploy-notes §D7), whether a forecast ingest
+window is open and its slot already done (§D12), and each node's drift.
 
 verify proves the new code is live, not just a healthy container on the right SHA
 (the 2026-08-26 race): server HEAD, container health, the running container's image is
@@ -37,7 +38,7 @@ import sqlite3
 import subprocess
 import sys
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -71,6 +72,16 @@ CYCLE_START = re.compile(r"Standalone \w+ cycle: launching subprocess")
 CYCLE_END = re.compile(r"Standalone verification cycle (complete|failed)")
 SLEEP = re.compile(r"Standalone verification: sleeping (\d+)s")
 CYCLE_GREP = "Standalone .* cycle: launching|Standalone verification cycle|Standalone verification: sleeping"
+# Forecast-snapshot ingest window (deploy-notes §D12): mirrors FORECAST_FETCH_HOURS_UTC
+# (tasks/standalone_verification.py) and _ARTIFACT_WAIT_MAX_SECONDS (scheduler.py) --
+# hard-coded because this script runs outside the venv. The loop logs "Forecast fetch:
+# sleeping" only once a slot is done (ingested, computed locally, or found done at
+# startup), so such a line at/after HH:00 means this slot is finished.
+FETCH_HOURS_UTC = (7, 19)
+INGEST_WINDOW_S = 4800
+FETCH_SLEEP = re.compile(r"Forecast fetch: sleeping (\d+)s")
+FETCH_INGESTED = re.compile(r"Ingested off-box snapshots from (\S+) \(inserted=(\d+)")
+INGEST_GREP = "Forecast fetch:|Ingested off-box snapshots"
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
@@ -157,6 +168,41 @@ def cycle_state(lines: list[str], now: datetime | None = None) -> tuple[str, str
     return OK, f"idle, next cycle in {left / 3600:.1f} h"
 
 
+def ingest_state(lines: list[str], now: datetime | None = None) -> tuple[str, str]:
+    """(status, evidence) for the forecast-snapshot ingest window (deploy-notes §D12).
+
+    The window is conservative: the artifact usually lands ~HH:16, so inside it the
+    question is whether this slot's ingest already finished -- not just the clock.
+    """
+    now = now or datetime.now(timezone.utc)
+    slot = next((s for h in FETCH_HOURS_UTC
+                 for s in [now.replace(hour=h, minute=0, second=0, microsecond=0)]
+                 if s <= now < s + timedelta(seconds=INGEST_WINDOW_S)), None)
+    if slot is None:
+        return OK, "outside the forecast ingest window"
+    end = slot + timedelta(seconds=INGEST_WINDOW_S)
+    where = f"in the {slot:%H:%M}Z ingest window (until {end:%H:%M}Z)"
+    rows = []
+    for ln in lines:
+        ts, _, msg = ln.partition(" ")
+        t = parse_ts(ts)
+        if t:
+            rows.append((t, msg))
+    if not rows:
+        return UNKNOWN, f"{where}; no forecast-fetch line in the log: cannot tell"
+    after = [(t, m) for t, m in rows if t >= slot]
+    done = [(t, m) for t, m in after if FETCH_SLEEP.search(m)]
+    how = "slot completed"
+    for t, m in reversed(after):
+        if mi := FETCH_INGESTED.search(m):
+            how = f"ingested {mi.group(1)} ({mi.group(2)} rows) at {t:%H:%M}Z"
+            break
+    if done:
+        return OK, f"{where}, but this slot is done: {how}, loop idle until the next fetch hour"
+    return WARN, (f"{where} and this slot has not finished (waiting for the node's artifact "
+                  "or running the local cycle); a restart resumes it, but wait if you can")
+
+
 def test_plan(changed: list[str]) -> list[tuple[str, str]]:
     plan = [("pytest", "venv/bin/python -m pytest tests/ --ignore=tests/test_llm_digest.py -q")]
     if any(f.startswith("web/") for f in changed):
@@ -204,6 +250,7 @@ echo @@df; df -P / | tail -1
 echo @@alembic; docker exec {q(ctr)} alembic current 2>/dev/null | tail -1
 echo @@navdb; docker exec {q(ctr)} python3 -c "import sqlite3,os;print(sqlite3.connect(os.environ['AIRPORTS_DB']).execute(\\"select updated_at from model_metadata where key='statistics'\\").fetchone()[0])" 2>&1 | tail -1
 echo @@cycle; docker logs -t --since 26h {q(ctr)} 2>&1 | grep -E {q(CYCLE_GREP)} | tail -20
+echo @@ingest; docker logs -t --since 13h {q(ctr)} 2>&1 | grep -E {q(INGEST_GREP)} | tail -10
 echo @@end
 """
     r = remote(ssh, script)
@@ -309,6 +356,10 @@ echo @@end
     # Standalone cycle
     st, ev = cycle_state([ln for ln in s["cycle"].splitlines() if ln.strip()])
     rep.add("standalone cycle", st, "", ev)
+
+    # Forecast ingest window
+    st, ev = ingest_state([ln for ln in s.get("ingest", "").splitlines() if ln.strip()])
+    rep.add("ingest window", st, "", ev)
 
     # Nodes
     for node in hosts.load_hosts(hosts.DEFAULT_HOSTS_FILE).get("nodes", []):
