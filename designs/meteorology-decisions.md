@@ -9078,15 +9078,19 @@ Display only, both models: nothing feeds an advisory or the route.
   through, i.e. under a large optical depth (∝ condensate path). The scene is
   mostly seen from above, where a thick cloud's top is its brightest part, so
   the cue is how much cloud lies **above** a puff, between it and the sun:
-  W = Σ (`clwc` + `ciwc`) Δp / g over the column levels above (kg/m², the
-  level's own layer left out so a single thin deck stays white), shade
+  W = Σ (`clwc` + `ciwc`) Δp / g over the column levels above plus half the
+  level's own layer (kg/m²), shade
   = 1 − exp(−W / W0), W0 = 0.3 kg/m². Deep fronts and showers read as grey
   cores and bases, tops and thin layer cloud stay white. Grid-mean condensate
   (what both models give), no droplet size, no sun angle: a picture cue, not
   radiative transfer.
 - **First curve, Brice tunes it** (decided 12-15): one saturating curve and
-  one grey range (0.97 lit → 0.5 darkest, clients' `SHADE_GREY_*`) for both
+  one grey range (0.97 lit → 0.35 darkest, clients' `SHADE_GREY_*`) for both
   models, so a difference between ECMWF and ICON is weather, not method.
+  **Tuned 12-15** on ECMWF 12-15 12Z: with the own layer left out and 0.5 as
+  the darkest grey, the 3D view looked all white (the grey sat at 925–700 hPa
+  under lit tops). Now half the own layer counts (a thick deck greys at its
+  own level, a thin one barely) and the darkest grey is 0.35.
   Precipitation (rain, snow) does not count, only cloud water and ice.
 - **ICON cloud water from model levels.** ICON's pressure-level files carry
   no condensate (§97), so the build fetches the briefing's model-level

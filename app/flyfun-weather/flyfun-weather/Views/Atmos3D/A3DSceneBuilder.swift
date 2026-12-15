@@ -111,7 +111,7 @@ nonisolated enum A3DStyle {
     /// Puff grey for shade 0 (lit) and 1 (deep cloud above), one range for every model (web
     /// `SHADE_GREY_LIT` / `SHADE_GREY_DARK`, #1100).
     static let shadeGreyLit: Float = 0.97
-    static let shadeGreyDark: Float = 0.5
+    static let shadeGreyDark: Float = 0.35
 
     /// The grey of one puff (web `puffGrey`): from the level's server shade where the step has it,
     /// else the height rule of steps built before #1100.

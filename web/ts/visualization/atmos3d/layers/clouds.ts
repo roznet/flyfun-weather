@@ -76,7 +76,7 @@ export function icingCode(
  *  range for every model (#1100); a first curve, tuned on real cases. The
  *  same numbers on iOS and Android (`A3DStyle`). */
 export const SHADE_GREY_LIT = 0.97;
-export const SHADE_GREY_DARK = 0.5;
+export const SHADE_GREY_DARK = 0.35;
 
 /** The grey of one puff: from the level's shade where the step has it, else
  *  the height rule of steps built before #1100 (darker low, lit high). */

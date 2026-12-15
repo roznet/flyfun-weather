@@ -18,8 +18,8 @@ Stored per level as one byte: bits 0–1 phase, bit 2 icing proxy.
 * **Shade** (#1100): how much cloud lies **above** a drawn level, between
   the puff and the sun. The condensate path above the level,
   W = Σ (``clwc`` + ``ciwc``) × Δp / g over the column levels above it
-  (kg/m²; the level's own layer is not counted, so a thin single deck stays
-  lit), mapped to 0 (lit) – 1 (darkest) by ``1 − exp(−W / W0)``. Stored as
+  (kg/m²; plus half the level's own layer, :data:`SHADE_OWN_LAYER_SHARE`,
+  so a thick deck greys a little at its own level), mapped to 0 (lit) – 1 (darkest) by ``1 − exp(−W / W0)``. Stored as
   ``shade_<p>`` only in drawn cloud cells (0 elsewhere, so it compresses
   away). A first curve: Brice tunes :data:`SHADE_PATH_KGM2` on real cases.
 """
@@ -50,6 +50,8 @@ G0 = 9.80665
 #: shade. 0.3 kg/m²: a thin stratocumulus deck (~0.05–0.1) above shades a
 #: little (~15–30 %), a deep frontal or shower column (≥ 1) nearly fully.
 SHADE_PATH_KGM2 = 0.3
+#: Share of the puff's own layer counted in its path (0: only what lies above).
+SHADE_OWN_LAYER_SHARE = 0.5
 
 
 def cloud_phase(clwc: np.ndarray | None, ciwc: np.ndarray | None) -> np.ndarray:
@@ -146,7 +148,8 @@ def condensate_path_above(
     ``condensate_kgkg`` maps pressure (hPa) to ``clwc + ciwc`` on that level.
     Each level stands for the layer between the midpoints to its neighbours
     (the top and bottom levels extend half a spacing outwards). The path above
-    level p sums the layers of the levels with lower pressure, not p's own.
+    level p sums the layers of the levels with lower pressure plus
+    :data:`SHADE_OWN_LAYER_SHARE` of p's own layer.
     NaN condensate (outside the model, above ICON's model-level top) counts as
     none: the path is what the model says is there.
     """
@@ -163,9 +166,10 @@ def condensate_path_above(
     dp_pa = np.diff(edges) * 100.0
     total = np.zeros(shape)
     for k, L in enumerate(levels):
-        out[L] = total.copy()
         q = np.nan_to_num(np.asarray(condensate_kgkg[L], np.float64), nan=0.0)
-        total = total + np.maximum(q, 0.0) * dp_pa[k] / G0
+        layer = np.maximum(q, 0.0) * dp_pa[k] / G0
+        out[L] = total + SHADE_OWN_LAYER_SHARE * layer
+        total = total + layer
     return out
 
 

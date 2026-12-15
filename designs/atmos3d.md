@@ -105,10 +105,12 @@ the 7 arrays, ~3 % of a step. **To record from the first mini run.**
 
 `shade_<p>` (#1100, §101): the condensate path above the level,
 W = Σ (`clwc` + `ciwc`) Δp / g over the column levels with lower pressure
-(each level stands for the layer between the midpoints to its neighbours;
-the level's own layer is not counted, so a single thin deck stays lit),
+(each level stands for the layer between the midpoints to its neighbours)
+plus half the level's own layer (`clouds.SHADE_OWN_LAYER_SHARE`, so a thick
+deck greys at its own level; decided 12-15 after a look at 12-15 12Z),
 shade = 1 − exp(−W / 0.3 kg/m²) (`clouds.SHADE_PATH_KGM2`, a first curve for
-Brice to tune on real cases). Header `rules.shade` gives the curve and W0.
+Brice to tune on real cases). Header `rules.shade` gives the curve, W0 and
+`own_layer_share` (steps built before it counted none of their own layer).
 Adds ~0.6 MB raw per step on the synthetic run (2.4 MB, test limit 2.6 MB),
 almost all zeros outside cloud. **Gzipped size delta (issue estimate
 30–60 KB per step) to record from the first mini run, for both models.**
@@ -313,7 +315,8 @@ Choices:
   #1100, its line says "without vertical motion"); an ICON step built without
   cloud water (`rules.icing_proxy: false`) says it has none.
 - **Puff grey** (#1100, `puffGrey` in `layers/clouds.ts`): from `shade_<p>`,
-  0.97 (lit) down to 0.5 (deep cloud above), one range for both models,
+  0.97 (lit) down to 0.35 (deep cloud above; 0.5 at first, darkened 12-15
+  because the shade hardly showed), one range for both models,
   before the icing tint. A level or cell without shade (steps built before
   it) keeps the height rule `0.76 + 0.24 × min(1, h / 9000)`. The voxel
   ("cells") view keeps its cover grey. Same numbers on iOS / Android
