@@ -7,6 +7,7 @@ import aero.flyfun.weather.model.atmos3d.A3DCull
 import aero.flyfun.weather.model.atmos3d.A3DPaper
 import aero.flyfun.weather.model.atmos3d.A3DPrimitive
 import aero.flyfun.weather.model.atmos3d.A3DSprite
+import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DWind
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
@@ -27,7 +28,7 @@ import kotlin.math.min
  * [A3DBuiltScene] the way the web's three.js scene does: unlit vertex colours, 1 px lines,
  * size-attenuated textured points, linear fog, alpha blending in draw order, and the linear ->
  * sRGB step at output. Renders on demand: a frame is drawn when something changed, and the loop
- * keeps going only while a flight, the wind or lightning animates.
+ * keeps going only while a flight, the wind, lightning or falling precipitation animates.
  */
 class A3DGlRenderer(
     private val camera: A3DCamera,
@@ -36,7 +37,8 @@ class A3DGlRenderer(
     private val onFrame: (fps: Int) -> Unit,
 ) : GLSurfaceView.Renderer {
 
-    private class Gpu(val pos: Int, val col: Int, val size: Int, val idx: Int, var count: Int, var revision: Int)
+    /** `fall`: falling precipitation's (span, seed, speed, tail) per vertex (#1099), else 0. */
+    private class Gpu(val pos: Int, val col: Int, val size: Int, val idx: Int, val fall: Int, var count: Int, var revision: Int)
 
     @Volatile private var pending: A3DBuiltScene? = null
     @Volatile private var pendingClear = false
@@ -54,6 +56,11 @@ class A3DGlRenderer(
 
     private var meshProg = 0
     private var pointProg = 0
+    private var fallProg = 0
+
+    /** Clock of the falling precipitation (#1099); held at 0 with reduced motion. */
+    private val fallT0 = SystemClock.uptimeMillis()
+    private var fallTime = 0f
     private val tex = IntArray(2)
     private var maxPointSize = 256f
     private var lastMs = 0L
@@ -75,6 +82,7 @@ class A3DGlRenderer(
         gpu.clear() // a new context: every buffer is gone
         meshProg = program(MESH_VS, MESH_FS)
         pointProg = program(POINT_VS, POINT_FS)
+        fallProg = program(FALL_VS, MESH_FS)
         GLES30.glGenTextures(2, tex, 0)
         upload(tex[0], softTexture())
         upload(tex[1], discTexture())
@@ -119,6 +127,9 @@ class A3DGlRenderer(
             fx.update(now.toDouble())
             if (fx.active) animating = true
         }
+        // Falling precipitation: only the time uniform changes (#1099).
+        fallTime = if (reducedMotion) 0f else (((now - fallT0) / 1000.0) % A3DStyle.PRECIP_TIME_WRAP_S).toFloat()
+        if (!reducedMotion && (scene?.dropCount ?: 0) > 0 && "precip" in visible) animating = true
 
         val bg = A3DColour.linear(A3DPaper.BG_HEX)
         val bgOut = A3DColour.srgb8(bg)
@@ -155,7 +166,8 @@ class A3DGlRenderer(
         val g = gpuFor(b) ?: return
         if (g.count == 0) return
         val points = b.primitive == A3DPrimitive.POINTS
-        val prog = if (points) pointProg else meshProg
+        val falling = g.fall != 0
+        val prog = if (points) pointProg else if (falling) fallProg else meshProg
         GLES30.glUseProgram(prog)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(prog, "uMvp"), 1, false, vp, 0)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(prog, "uView"), 1, false, view, 0)
@@ -169,6 +181,10 @@ class A3DGlRenderer(
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (b.sprite == A3DSprite.DISC) tex[1] else tex[0])
             GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "uTex"), 0)
+        }
+        if (falling) {
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "uTime"), fallTime)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "uSway"), b.fallSway)
         }
         // State: depth, blending, culling.
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -201,6 +217,10 @@ class A3DGlRenderer(
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, g.size)
             GLES30.glEnableVertexAttribArray(2)
             GLES30.glVertexAttribPointer(2, 1, GLES30.GL_FLOAT, false, 0, 0)
+        } else if (falling) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, g.fall)
+            GLES30.glEnableVertexAttribArray(2)
+            GLES30.glVertexAttribPointer(2, 4, GLES30.GL_FLOAT, false, 0, 0)
         } else {
             GLES30.glDisableVertexAttribArray(2)
             GLES30.glVertexAttrib1f(2, 1f)
@@ -233,8 +253,8 @@ class A3DGlRenderer(
             return have
         }
         if (b.positions.isEmpty()) return null
-        val ids = IntArray(4)
-        GLES30.glGenBuffers(4, ids, 0)
+        val ids = IntArray(5)
+        GLES30.glGenBuffers(5, ids, 0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[0])
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, b.positions.size * 4, floats(b.positions), GLES30.GL_DYNAMIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[1])
@@ -244,6 +264,11 @@ class A3DGlRenderer(
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[2])
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, sizes.size * 4, floats(sizes), GLES30.GL_STATIC_DRAW)
         }
+        val fall = b.fall
+        if (fall != null) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[4])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, fall.size * 4, floats(fall), GLES30.GL_STATIC_DRAW)
+        }
         val idx = b.indices
         if (idx != null) {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ids[3])
@@ -251,7 +276,9 @@ class A3DGlRenderer(
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-        val g = Gpu(ids[0], ids[1], if (sizes != null) ids[2] else 0, if (idx != null) ids[3] else 0, idx?.size ?: b.vertexCount, b.revision)
+        val g = Gpu(ids[0], ids[1], if (sizes != null) ids[2] else 0, if (idx != null) ids[3] else 0,
+            if (fall != null) ids[4] else 0, idx?.size ?: b.vertexCount, b.revision,
+        )
         gpu[b] = g
         return g
     }
@@ -263,7 +290,7 @@ class A3DGlRenderer(
         while (it.hasNext()) {
             val (b, g) = it.next()
             if (b === keep) continue
-            GLES30.glDeleteBuffers(4, intArrayOf(g.pos, g.col, g.size, g.idx), 0)
+            GLES30.glDeleteBuffers(5, intArrayOf(g.pos, g.col, g.size, g.idx, g.fall), 0)
             it.remove()
         }
     }
@@ -377,6 +404,32 @@ void main() {
     vec3 c = vCol.rgb * uTint.rgb;
     c = mix(c, uFog, smoothstep(uFogRange.x, uFogRange.y, vDepth));
     outColor = vec4(toSrgb(c), vCol.a * uTint.a);
+}
+"""
+
+        /** Falling precipitation (#1099): aPos is the drop's ground point, aFall = (span, seed,
+         *  speed, tail). Same formula as the web's precip.ts and iOS's A3DMetalRenderer. */
+        private const val FALL_VS = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec4 aCol;
+layout(location = 2) in vec4 aFall;
+uniform mat4 uMvp;
+uniform mat4 uView;
+uniform float uTime;
+uniform float uSway;
+out vec4 vCol;
+out float vDepth;
+void main() {
+    vec3 q = aPos;
+    float ph = fract(aFall.y + uTime * aFall.z / max(aFall.x, 1e-4));
+    float head = q.y + aFall.x * (1.0 - ph);
+    q.y = min(q.y + aFall.x, head + aFall.w);
+    q.x += uSway * sin(uTime * 1.3 + aFall.y * 6.2832);
+    q.z += uSway * sin(uTime * 0.9 + aFall.y * 4.7);
+    vec4 v = uView * vec4(q, 1.0);
+    vDepth = -v.z;
+    vCol = aCol;
+    gl_Position = uMvp * vec4(q, 1.0);
 }
 """
 

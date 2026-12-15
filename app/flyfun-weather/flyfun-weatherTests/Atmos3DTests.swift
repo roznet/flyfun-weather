@@ -117,6 +117,32 @@ import Foundation
         #expect(wind.active)
     }
 
+    /// Falling precipitation (#1099): the same drops as the web's `precipDrops` on the shared
+    /// fixture, flat paper (dip and terrain off), vex 60 (web tests/unit/atmos3d-precip.test.ts).
+    @Test func precipDropsMatchTheWeb() throws {
+        let s = try A3DStepData(try A3DDecoder.decode(try fixture()))
+        var settings = A3DSettings()
+        settings.layers.remove(.dip)
+        settings.layers.remove(.terrain)
+        settings.vex = 60
+        let built = A3DSceneBuilder(s, settings: settings, basemap: nil, dots: []).build()
+        let precip = built.batches.filter { $0.layer == "precip" }
+        #expect(built.dropCount == 24)
+        #expect(precip.map { $0.vertexCount }.reduce(0, +) == 48)
+        let steady = try #require(precip.first { $0.fallSway == 0 })
+        #expect(steady.vertexCount == 12)
+        let want: [Float] = [2.325, 0.5764, 4.5, 0, 2.325, 0.5764, 4.5, 1.1625]
+        let fall = try #require(steady.fall)
+        for (k, w) in want.enumerated() { #expect(abs(fall[k] - w) < 1e-3, "fall[\(k)]") }
+        let spans = precip.flatMap { b in stride(from: 0, to: b.fall!.count, by: 4).map { Double(b.fall![$0]) } }
+        #expect(abs(spans.reduce(0, +) - 178.2) < 1e-2)
+        for b in precip {
+            #expect(b.fall!.count == b.vertexCount * 4)
+            #expect(b.positions.allSatisfy { $0.isFinite })
+        }
+        #expect(A3DStyle.dropsPerCell(0.4) == 0 && A3DStyle.dropsPerCell(2.5) == 6 && A3DStyle.dropsPerCell(12) == 12)
+    }
+
     // MARK: Choice, links, legend
 
     @Test func choosesTheNewestRunAtTheValidTime() throws {

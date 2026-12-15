@@ -38,6 +38,12 @@ class A3DBatch(
     val order: Int = 0,
     /** Fronts: the level this batch belongs to; null for bands between levels. */
     val frontLevel: Int? = null,
+    /** Falling precipitation (#1099), lines only: (span, seed, speed, tail) per vertex, scene
+     *  units; the positions are the drop's ground point. The renderer's shader places each vertex
+     *  from these and the time, so nothing is uploaded per frame. Null for other batches. */
+    val fall: FloatArray? = null,
+    /** Sideways sway of a falling batch, scene units (snow types), 0 for none. */
+    val fallSway: Float = 0f,
 ) {
     /** Colour multiplier (rgb) and opacity factor (a), changed per frame by lightning. */
     val tint: FloatArray = floatArrayOf(1f, 1f, 1f, 1f)
@@ -84,4 +90,6 @@ class A3DBuiltScene(
     val heightAt: (Double, Double, Double) -> Double,
     /** The flight's ends and drawn heights, for the route cameras (#1089); null without a route. */
     val routeFrame: A3DRouteFrame? = null,
+    /** Falling drops drawn (#1099); the renderer keeps its loop running while they are shown. */
+    val dropCount: Int = 0,
 )

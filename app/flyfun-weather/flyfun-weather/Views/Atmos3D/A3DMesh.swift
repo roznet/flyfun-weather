@@ -36,6 +36,12 @@ nonisolated final class A3DBatch: @unchecked Sendable {
     let order: Int
     /// Fronts: the level this batch belongs to; nil for bands between levels.
     let frontLevel: Int?
+    /// Falling precipitation (#1099), lines only: (span, seed, speed, tail) per vertex, scene
+    /// units; the positions are the drop's ground point. The renderer's shader places each
+    /// vertex from these and the time, so nothing is uploaded per frame. Nil for other batches.
+    let fall: [Float]?
+    /// Sideways sway of a falling batch, scene units (snow types), 0 for none.
+    let fallSway: Float
 
     /// Colour multiplier (rgb) and opacity factor (a), changed per frame by lightning.
     var tint = SIMD4<Float>(1, 1, 1, 1)
@@ -48,7 +54,7 @@ nonisolated final class A3DBatch: @unchecked Sendable {
         _ layer: String, _ primitive: A3DPrimitive, positions: [Float], colors: [Float], indices: [UInt32]? = nil,
         pointSizes: [Float]? = nil, sprite: A3DSprite? = nil, transparent: Bool = false, depthWrite: Bool = true,
         depthTest: Bool = true, cull: A3DCull = .none, additive: Bool = false, alphaTest: Float = 0, order: Int = 0,
-        frontLevel: Int? = nil
+        frontLevel: Int? = nil, fall: [Float]? = nil, fallSway: Float = 0
     ) {
         self.layer = layer
         self.primitive = primitive
@@ -65,6 +71,8 @@ nonisolated final class A3DBatch: @unchecked Sendable {
         self.alphaTest = alphaTest
         self.order = order
         self.frontLevel = frontLevel
+        self.fall = fall
+        self.fallSway = fallSway
     }
 }
 
@@ -97,6 +105,8 @@ nonisolated final class A3DBuiltScene: @unchecked Sendable {
     let airportPositions: [Float]
     let airports: [A3DAirportDot]
     let puffCount: Int
+    /// Falling drops drawn (#1099); the renderer keeps its loop running while they are shown.
+    let dropCount: Int
     /// The height function the wind layer places its ribbons with.
     let heightAt: @Sendable (Double, Double, Double) -> Double
     /// The flight's ends and drawn heights, for the route cameras (#1089); nil without a route.
@@ -104,7 +114,7 @@ nonisolated final class A3DBuiltScene: @unchecked Sendable {
 
     init(
         batches: [A3DBatch], labels: [A3DLabel], lightning: A3DLightning?, airportPositions: [Float],
-        airports: [A3DAirportDot], puffCount: Int, heightAt: @escaping @Sendable (Double, Double, Double) -> Double,
+        airports: [A3DAirportDot], puffCount: Int, dropCount: Int = 0, heightAt: @escaping @Sendable (Double, Double, Double) -> Double,
         routeFrame: A3DRouteFrame? = nil
     ) {
         self.routeFrame = routeFrame
@@ -114,6 +124,7 @@ nonisolated final class A3DBuiltScene: @unchecked Sendable {
         self.airportPositions = airportPositions
         self.airports = airports
         self.puffCount = puffCount
+        self.dropCount = dropCount
         self.heightAt = heightAt
     }
 }

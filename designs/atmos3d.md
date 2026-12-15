@@ -323,6 +323,11 @@ Choices:
 - Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
   900 with reduced motion). The loop draws only while something moves and stops
   when the tab or the 2D view is shown.
+- **Precipitation falls** (`layers/precip.ts`, rules in "Falling precipitation"
+  below): `onBeforeCompile` on `LineBasicMaterial` (vertex colours, fog and the
+  handover fades kept), a `fall` attribute and a shared `uTime` uniform that
+  `PrecipFx` (the group's `userData.fx`, like `LightningFx`) sets each frame.
+  `frustumCulled = false`: the geometry's bounds sit on the ground.
 
 Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step.a3d`,
 written by the server's encoder (`scripts/export_atmos3d_fixture.py`;
@@ -361,7 +366,10 @@ Layout, the same on both platforms:
   they produce identical batches.
 - Renderer (`A3DMetalRenderer` / `A3DGlRenderer`): uploads batches, draws opaque
   first then transparent by order, steps wind and lightning, renders on demand
-  (loops only while a flight, the wind or lightning moves).
+  (loops only while a flight, the wind, lightning or falling precipitation moves).
+  A batch with `fall` (precipitation) goes through a third vertex program
+  (`a3dFallVertex` / `FALL_VS`, the mesh fragment stage) with the fall buffer at
+  slot / attribute 2 and `anim` / `uTime`, `uSway` uniforms.
 - Screen (`Atmos3DView` / `Atmos3DScreen`): labels as a 2D overlay projected each
   frame; one finger rotates, two pan and pinch, tap picks an airport (24 pt), double
   tap flies in; presets, layers sheet, legend with run details and fps, step picker
@@ -396,6 +404,43 @@ or forged file, and build every layer; `Atmos3DModelSwitchTests.swift` /
 `Atmos3DModelSwitchTest.kt` drive the view model through a model switch with a
 fake API. The renderers and screens need a device:
 frame rate, gestures and screenshot parity with the web are checked by hand.
+
+## Falling precipitation (#1099)
+
+Same rules and numbers on web (`layers/precip.ts`), iOS and Android
+(`A3DSceneBuilder.buildPrecip`, `A3DStyle`). Clients only, no format change.
+
+- **Stateless, in the vertex shader.** One line segment per drop. The builder
+  writes the drop's ground point as the position and `fall` = (span, seed,
+  speed, tail) in scene units per vertex (tail 0 on the head vertex), once per
+  step. The shader: `head = ground + span × (1 − fract(seed + t × speed / span))`,
+  tail vertex `min(top, head + tail)`; snow types add `sway × sin(t·1.3 + seed·2π)`
+  in x and `sway × sin(t·0.9 + seed·4.7)` in z. Each frame only the time uniform
+  changes (wrapped at 3600 s for float precision: one jump an hour). No compute
+  shader, so GLES 3.0, Metal and WebGL alike.
+- **Column**: lowest level with cloud ≥ 30 % (1500 m fallback, as before), at
+  least 300 m above the model ground (`PRECIP_MIN_SPAN_M`; the base can sit at or
+  under the ground in the mountains).
+- **Density** by rate band: 3 drops per lattice cell below 2.5 mm/h, 6 to 7.6,
+  12 above (heavy = 4× light; the old static streaks were `min(5, ceil(rate))` × 3
+  segments). Whole-scene cap 30,000 drops, thinned evenly (every n-th, like the
+  puffs). Showers are not denser: the step carries no convective rate.
+- **Speed and look by `ptype`**, in metres of drawn height per second (× `vs`, so
+  a drop crosses a column in the same time at any exaggeration): rain and freezing
+  rain 1500 m/s with a 400 m streak; snow and wet snow 300 (1/5) with 120 / 150 m
+  dashes and a 0.15-unit sway; rain/snow mix 800, 250 m, sway; ice pellets 1800,
+  150 m; freezing drizzle 600, 150 m. Streaks are capped at half the column.
+  Colours unchanged (`PTYPE`), opacity 0.75. Steady and swaying types are two
+  batches (sway is a per-batch uniform).
+- **Reduced motion**: time held at 0, so the same drops stand still (not the old
+  three-segment streaks; one code path) and the loop does not run for them.
+- **Loop**: runs while the precip layer is shown and has drops (web
+  `Atmos3DScene.precip()`, phones `dropCount`), like wind and lightning.
+
+Tests: `web/tests/unit/atmos3d-precip.test.ts` (bands, column, cap, only a
+uniform changes) and the same fixture numbers (24 drops, 6 steady, the first
+drop's `fall`, the summed spans) in `Atmos3DTests.precipDropsMatchTheWeb` and
+`Atmos3DTest` "precip drops match the web".
 
 ## Flight route in the 3D view (#1089, Phase A)
 

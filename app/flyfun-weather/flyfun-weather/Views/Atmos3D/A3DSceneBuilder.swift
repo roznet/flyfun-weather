@@ -18,6 +18,36 @@ nonisolated enum A3DStyle {
     static let maxPuffs = 40_000
     static let precipMinMmH: Float = 0.5
 
+    /// Falling precipitation (#1099, web `layers/precip.ts`): drops per lattice cell by rate band
+    /// (mm/h): light below 2.5, moderate 2.5-7.6, heavy above 7.6 (4x light).
+    static let precipBands: [(minMmH: Float, drops: Int)] = [(precipMinMmH, 3), (2.5, 6), (7.6, 12)]
+    /// Whole-scene cap; above it every n-th drop is kept, evenly (like the puffs).
+    static let maxDrops = 30_000
+    /// Per type: fall speed and streak length in metres of the drawn height, and whether it
+    /// sways. Snow at 1/5 of rain.
+    static let precipFall: [Int: (speedM: Double, tailM: Double, sway: Bool)] = [
+        1: (1500, 400, false), // rain
+        3: (1500, 400, false), // freezing rain
+        5: (300, 120, true), // snow
+        6: (300, 150, true), // wet snow
+        7: (800, 250, true), // rain/snow mix
+        8: (1800, 150, false), // ice pellets
+        12: (600, 150, false), // freezing drizzle
+    ]
+    /// Sideways sway of the snow types, scene units.
+    static let precipSwayUnits: Float = 0.15
+    /// Shortest column a drop falls through, metres.
+    static let precipMinSpanM = 300.0
+    static let precipOpacity: Float = 0.75
+    /// The shader's time wraps here, seconds (float precision; one jump an hour).
+    static let precipTimeWrapS = 3600.0
+
+    static func dropsPerCell(_ rate: Float) -> Int {
+        var n = 0
+        for b in precipBands where rate >= b.minMmH { n = b.drops }
+        return n
+    }
+
     /// Cloud cover in aviation bands: puff size (x base) and opacity (web `COVER_BANDS`).
     struct CoverBand: Sendable {
         let name: String
@@ -122,6 +152,7 @@ nonisolated final class A3DSceneBuilder {
     private var labels: [A3DLabel] = []
     private let p = A3DProjection.self
     private var puffs = 0
+    private var drops = 0
     private var lightning: A3DLightning?
     private var airportPositions: [Float] = []
     /// The flight drawn in the scene (#1089), and the view's aspect its camera frames it for.
@@ -169,7 +200,7 @@ nonisolated final class A3DSceneBuilder {
         let hh = h
         return A3DBuiltScene(
             batches: batches, labels: labels, lightning: lightning, airportPositions: airportPositions,
-            airports: dots, puffCount: puffs, heightAt: { la, lo, m in hh.y(la, lo, m) }, routeFrame: routeFrame
+            airports: dots, puffCount: puffs, dropCount: drops, heightAt: { la, lo, m in hh.y(la, lo, m) }, routeFrame: routeFrame
         )
     }
 
@@ -531,40 +562,60 @@ nonisolated final class A3DSceneBuilder {
         ))
     }
 
+    /// Falling drops (#1099): one line per drop, from the lowest cloud level (>= 30 %) to the
+    /// ground. Positions hold (x, ground, z); `fall` holds (span, seed, speed, tail) per vertex and
+    /// the renderer's shader moves the drop with time (web `precipDrops`).
     private func buildPrecip() {
         guard let tp = s.tp else { return }
         let g = s.grid
         let w = g.nlon
-        var pos: [Float] = [], col: [Float] = []
+        var n = 0
+        for r in tp { n += A3DStyle.dropsPerCell(r) }
+        let keepEvery = max(1, (n + A3DStyle.maxDrops - 1) / A3DStyle.maxDrops)
+        var seen = 0
+        var sets: [Bool: (pos: [Float], fall: [Float], col: [Float])] = [false: ([], [], []), true: ([], [], [])]
+        let vs = h.vs
         for i in 0..<g.nlat {
             for j in 0..<w {
                 let k = i * w + j
-                let r = tp[k]
-                if !(r >= A3DStyle.precipMinMmH) { continue }
+                let nd = A3DStyle.dropsPerCell(tp[k])
+                if nd == 0 { continue }
                 let la = g.lat0 + Double(i) * g.dlat, lo = g.lon0 + Double(j) * g.dlon
                 var top = Double.nan
                 for l in s.levels.indices where s.cc[l][k] >= 30 { top = Double(s.gh[l][k]); break }
                 if top.isNaN { top = 1500 }
                 var code = 1
                 if let pt = s.ptype { let v = pt[k]; code = v.isNaN ? 1 : Int(v.rounded()) }
-                let pt = A3DStyle.ptype[code] ?? A3DStyle.ptype[1]!
-                let c = A3DColour.linear(pt.hex)
-                let n = min(5, Int(Double(r).rounded(.up)))
-                for q in 0..<n {
+                if A3DStyle.ptype[code] == nil { code = 1 }
+                let f = A3DStyle.precipFall[code]!
+                let c = A3DColour.linear(A3DStyle.ptype[code]!.hex)
+                var bucket = sets[f.sway]!
+                for q in 0..<nd {
+                    defer { seen += 1 }
+                    if seen % keepEvery != 0 { continue }
                     let jl = la + (a3dHash(Double(k), Double(q)) - 0.5) * g.dlat
                     let jo = lo + (a3dHash(Double(q), Double(k)) - 0.5) * g.dlon
                     let x = p.px(jo), z = p.pz(jl)
-                    let g0 = h.ground(jl, jo), y1 = h.y(jl, jo, top)
-                    for st in 0..<3 {
-                        pos.add3(x, g0 + (y1 - g0) * (Double(st) / 3 + 0.04), z)
-                        pos.add3(x, g0 + (y1 - g0) * (Double(st) / 3 + 0.22), z)
-                        col.add4(c.x, c.y, c.z, 0.75); col.add4(c.x, c.y, c.z, 0.75)
-                    }
+                    let g0 = h.ground(jl, jo)
+                    let span = max(h.y(jl, jo, top) - g0, A3DStyle.precipMinSpanM * vs)
+                    let seed = a3dHash(Double(q) + 0.5, Double(k) + 0.5)
+                    let speed = f.speedM * vs
+                    let tail = min(f.tailM * vs, span / 2)
+                    bucket.pos.add3(x, g0, z); bucket.pos.add3(x, g0, z)
+                    bucket.fall += [Float(span), Float(seed), Float(speed), 0, Float(span), Float(seed), Float(speed), Float(tail)]
+                    bucket.col.add4(c.x, c.y, c.z, A3DStyle.precipOpacity); bucket.col.add4(c.x, c.y, c.z, A3DStyle.precipOpacity)
+                    drops += 1
                 }
+                sets[f.sway] = bucket
             }
         }
-        if pos.isEmpty { return }
-        batches.append(A3DBatch("precip", .lines, positions: pos, colors: col, transparent: true, order: 0))
+        for sway in [false, true] {
+            guard let bucket = sets[sway], !bucket.pos.isEmpty else { continue }
+            batches.append(A3DBatch(
+                "precip", .lines, positions: bucket.pos, colors: bucket.col, transparent: true, order: 0,
+                fall: bucket.fall, fallSway: sway ? A3DStyle.precipSwayUnits : 0
+            ))
+        }
     }
 
     private func buildAirports() {

@@ -2,7 +2,8 @@
  *
  * Ported from the P0 viewer (look, camera and layers judged good there). A night
  * scene in both site themes. Renders on demand: the loop only draws when the
- * camera moves, a preset flies, or wind ribbons animate, and stops entirely
+ * camera moves, a preset flies, or wind ribbons, lightning or falling
+ * precipitation animate, and stops entirely
  * while the view is hidden. */
 
 import * as THREE from 'three';
@@ -17,7 +18,8 @@ import { buildCentres, buildIsobars, buildPaper, type Basemap } from './layers/p
 import { buildFronts } from './layers/fronts';
 import { buildCells, buildClouds, tintIcing, type CloudLayer } from './layers/clouds';
 import { LightningFx, buildConvection } from './layers/convection';
-import { buildAirports, buildPrecip, buildSheet } from './layers/surfaces';
+import { buildAirports, buildSheet } from './layers/surfaces';
+import { PrecipFx, buildPrecip } from './layers/precip';
 import { WindLayer } from './layers/wind';
 import { buildRoute, routeHeights } from './layers/route';
 import { departureMs, routeOrbits, type Route3D } from './route';
@@ -679,8 +681,16 @@ export class Atmos3DScene {
     return fx?.active && g?.visible ? fx : null;
   }
 
+  /** The falling precipitation (#1099), when it is shown and has drops. */
+  private precip(): PrecipFx | null {
+    const g = this.groups.precip;
+    const fx = g?.userData.fx as PrecipFx | undefined;
+    return fx?.active && g?.visible ? fx : null;
+  }
+
   private animating(): boolean {
-    return !!this.goal || this.relief !== this.reliefGoal || (!!this.S && this.settings.wind > 0 && this.wind.active) || !!this.lightning();
+    return !!this.goal || this.relief !== this.reliefGoal || (!!this.S && this.settings.wind > 0 && this.wind.active)
+      || !!this.lightning() || !!this.precip();
   }
 
   private frame(now: number): void {
@@ -709,6 +719,7 @@ export class Atmos3DScene {
       this.dirty = true;
     }
     if (this.lightning()?.update(now)) this.dirty = true;
+    if (this.precip()?.update(now)) this.dirty = true;
     // The return flight is over once the camera is there and the ground flat;
     // resolved after this frame is drawn, so the last frame is that picture.
     const arrived = this.returnDone && !this.goal && this.relief === this.reliefGoal;
