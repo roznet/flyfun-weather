@@ -43,9 +43,11 @@ class FakeClient:
         self.create_kwargs = kwargs
         return self._flight
 
+    refresh_answer = {"status": "queued"}
+
     def refresh_briefing(self, flight_id):
         self.refresh_called = True
-        return {"status": "processing"}
+        return self.refresh_answer
 
 
 @pytest.fixture
@@ -197,3 +199,57 @@ def test_interpret_connection_error_is_returned(patch_client):
     )
     assert "interpret" in res["error"]
     assert client.create_kwargs is None
+
+
+# --- #1103: reuse an existing flight, already_fresh guidance -----------------
+
+
+def test_create_flight_asks_the_server_to_reuse(patch_client):
+    client = patch_client(_flight())
+    res = server.create_flight(
+        route="EGTK LSGS", departure_time="2026-08-05T09:00:00+00:00",
+        flight_duration_hours=2.0,
+    )
+    assert client.create_kwargs["reuse_existing"] is True
+    assert res["reused"] is False
+    assert "note" not in res
+    assert res["briefing"]["status"] == "processing"
+
+
+def test_reused_flight_is_flagged_and_reports_a_current_briefing(patch_client):
+    client = patch_client(_flight(reused=True))
+    client.refresh_answer = {"status": "already_fresh", "message": "Only 1 of 2 models updated."}
+    res = server.create_flight(
+        route="EGTK LSGS", departure_time="2026-08-05T09:10:00+00:00",
+        flight_duration_hours=2.0,
+    )
+    assert res["reused"] is True
+    assert "already had this flight" in res["note"]
+    assert res["briefing"]["status"] == "already_fresh"
+    assert "Only 1 of 2 models updated." in res["briefing"]["message"]
+    assert "Do not create a new flight" in res["briefing"]["message"]
+
+
+def test_leg_queued_behind_another_says_so(patch_client):
+    client = patch_client(_flight())
+    client.refresh_answer = {"status": "queued", "waiting_for_own": True}
+    res = server.create_flight(
+        route="EGTK LSGS", departure_time="2026-08-05T09:00:00+00:00",
+        flight_duration_hours=2.0,
+    )
+    assert res["briefing"]["status"] == "processing"
+    assert res["briefing"]["estimated_seconds"] == 240
+    assert "queued behind" in res["briefing"]["message"]
+
+
+def test_refresh_already_fresh_tells_the_agent_what_to_do(patch_client):
+    client = patch_client(_flight())
+    client.refresh_answer = {
+        "status": "already_fresh",
+        "message": "only 1 of 2 covering models updated for a D-1 flight",
+    }
+    res = server.refresh_briefing(flight_id="egtk_lsgs-2026-08-05-54cd")
+    assert res["status"] == "already_fresh"
+    assert res["message"].startswith("only 1 of 2 covering models")
+    assert "call get_briefing" in res["message"]
+    assert "Do not create a new flight" in res["message"]

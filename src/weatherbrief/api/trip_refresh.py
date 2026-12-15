@@ -6,7 +6,10 @@ Enqueueing N legs at once is not merely impolite to other users — it fails
 outright. ``_RefreshRegistry.try_register`` **rejects** rather than queues:
 ``MAX_PER_USER = 1`` refuses the second leg with ``UserQueueLimitError``, and
 ``_refresh_executor`` is a ``ThreadPoolExecutor(max_workers=2)`` for the whole
-process, so every leg after the first would be refused.
+process, so every leg after the first would be refused. (The user refresh
+endpoints can hold a second refresh behind the first, #1103
+``wait_behind_own``; trip legs deliberately don't, this driver already
+serialises them.)
 
 So: **one leg in flight at a time**. Admit exactly one into the registry,
 submit the next only when the previous finishes. That

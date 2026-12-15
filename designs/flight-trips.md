@@ -126,7 +126,7 @@ A naive N-leg fan-out **fails outright**, not merely impolitely:
 
 | Constant | Value | Effect on a 3-leg fan-out |
 |---|---|---|
-| `_RefreshRegistry.MAX_PER_USER` | 1 | leg 2 refused with `UserQueueLimitError` |
+| `_RefreshRegistry.MAX_PER_USER` | 1 | leg 2 refused with `UserQueueLimitError` (trip legs never use the #1103 `wait_behind_own` lane, which only the user refresh endpoints take) |
 | `_RefreshRegistry.MAX_QUEUE_DEPTH` | 5 | global cap across all users |
 | `_refresh_executor` | `max_workers=2` | **two refresh slots for the whole process** |
 

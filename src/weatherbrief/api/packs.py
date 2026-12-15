@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -132,6 +133,9 @@ class RefreshEntry(BaseModel):
     queued_at: str = ""  # ISO timestamp
     queued_at_mono: float = 0.0  # monotonic clock for accurate elapsed measurement
     refreshing_at_mono: float | None = None
+    # True while the refresh is admitted but held back behind the same user's
+    # running one (issue #1103): it is not yet in the executor.
+    waiting_for_own: bool = False
 
 
 class UserQueueLimitError(Exception):
@@ -160,10 +164,21 @@ class _RefreshRegistry:
     #: One active refresh per user. The executor has two workers, so a cap
     #: of two let one user hold both; at one, every user's refresh can start
     #: beside someone else's, and one user can never fill the queue alone.
-    # One active refresh per user. This is also what makes the daily refresh
-    # quota exact under concurrency: two requests can both pass the quota
-    # check, but only one registers; the other is refused here.
+    # One *running* refresh per user. The user endpoints may admit more behind
+    # it (``MAX_PER_USER_ADMITTED``); those wait in the owner's lane and never
+    # take a second worker. The daily refresh quota counts admitted jobs, so it
+    # holds for requests made one after another; two requests in the same
+    # instant can both pass the quota check (at most the admitted cap).
     MAX_PER_USER = 1
+
+    #: How many refreshes one user may have admitted at once when the caller
+    #: lets them wait (issue #1103): the one running plus the ones held behind
+    #: it. A held refresh is not in the executor and does not count toward
+    #: ``MAX_QUEUE_DEPTH``, so waiting costs other users nothing; it starts
+    #: only when the user's running one ends, keeping ``MAX_PER_USER`` as the
+    #: cap on what one user has *running*. Sized for a 3-leg day created back
+    #: to back.
+    MAX_PER_USER_ADMITTED = 3
 
     #: Trigger classes that bypass the queue-depth and per-user caps. The
     #: scheduler is a system actor, and a resume is finishing work the user
@@ -205,6 +220,13 @@ class _RefreshRegistry:
         # can yield to interactive work (issue #490). None until the first
         # refresh of the process has finished.
         self._idle_since: float | None = None
+        # Issue #1103 per-user lane. ``_released`` holds the flights whose run
+        # is in (or handed to) the executor; ``_held`` maps a flight waiting
+        # behind its owner's running refresh to the callable that starts it.
+        # An entry registered with ``wait_behind_own`` sits in neither until
+        # its endpoint calls ``start_or_hold``.
+        self._released: set[str] = set()
+        self._held: dict[str, Callable[[], object]] = {}
 
     def touch_watch(self, flight_id: str) -> None:
         """Record a UI watch-contact for ``flight_id`` (stream keepalive/status poll)."""
@@ -225,6 +247,7 @@ class _RefreshRegistry:
         source: str | None = None,
         as_of_date: date | None = None,
         attempt: int = 1,
+        wait_behind_own: bool = False,
     ) -> RefreshEntry | None:
         """Atomically register a refresh.
 
@@ -232,7 +255,15 @@ class _RefreshRegistry:
         Raises ``QueueFullError`` when the queue depth exceeds the cap
         (``UNCAPPED_TRIGGERS`` bypass it).
         Raises ``UserQueueLimitError`` when a user already has
-        ``MAX_PER_USER`` active refreshes.
+        ``MAX_PER_USER`` active refreshes — or, with ``wait_behind_own``,
+        ``MAX_PER_USER_ADMITTED``.
+
+        ``wait_behind_own`` (issue #1103, the two user refresh endpoints) lets
+        a user's second refresh in instead of refusing it. The caller must then
+        start it through :meth:`start_or_hold`, which runs it at once or holds
+        it until the user's running refresh ends. Every other caller (trip
+        legs, scheduler, resume) starts its own run and is treated as running
+        from registration.
 
         ``source``, ``as_of_date`` and ``attempt`` are recorded on the durable
         job row only — they carry the attribution and retry count a resume
@@ -242,14 +273,26 @@ class _RefreshRegistry:
             if flight_id in self._entries:
                 return None
             if triggered_by not in self.UNCAPPED_TRIGGERS:
-                if len(self._entries) >= self.MAX_QUEUE_DEPTH:
-                    raise QueueFullError(len(self._entries))
+                user_count = 0
                 if user_id is not None:
                     user_count = sum(
                         1 for e in self._entries.values() if e.user_id == user_id
                     )
-                    if user_count >= self.MAX_PER_USER:
+                will_wait = user_count >= self.MAX_PER_USER
+                if will_wait:
+                    if not wait_behind_own:
                         raise UserQueueLimitError(user_id, user_count, self.MAX_PER_USER)
+                    if user_count >= self.MAX_PER_USER_ADMITTED:
+                        raise UserQueueLimitError(
+                            user_id, user_count, self.MAX_PER_USER_ADMITTED,
+                        )
+                else:
+                    # Only runs headed for the executor count toward the queue
+                    # depth: a held refresh waits in its owner's lane and takes
+                    # no one else's place.
+                    depth = len(self._entries) - len(self._held)
+                    if depth >= self.MAX_QUEUE_DEPTH:
+                        raise QueueFullError(depth)
             now_mono = time.monotonic()
             entry = RefreshEntry(
                 flight_id=flight_id,
@@ -260,6 +303,8 @@ class _RefreshRegistry:
                 queued_at_mono=now_mono,
             )
             self._entries[flight_id] = entry
+            if not wait_behind_own:
+                self._released.add(flight_id)
 
         # Durable mirror outside the lock — the registry lock is polled by the
         # GRIB warm loop and must never be held across DB I/O.
@@ -278,6 +323,69 @@ class _RefreshRegistry:
                 with self._lock:
                     self._job_ids[flight_id] = job_id
         return entry
+
+    def start_or_hold(self, flight_id: str, start: Callable[[], object]) -> bool:
+        """Start a ``wait_behind_own`` refresh now, or hold it behind its owner's.
+
+        ``start`` hands the run to the executor. It is called at once (outside
+        the lock) when the owner has fewer than ``MAX_PER_USER`` refreshes
+        running; otherwise it is kept and called by :meth:`unregister` when
+        the owner's running refresh ends. Returns True when started now, False
+        when held. A held run's queue wait (``get_timing``) includes the hold.
+        """
+        with self._lock:
+            entry = self._entries.get(flight_id)
+            if entry is None:
+                return False
+            running = sum(
+                1 for fid in self._released
+                if fid != flight_id
+                and (e := self._entries.get(fid)) is not None
+                and e.user_id == entry.user_id
+            )
+            if entry.user_id is not None and running >= self.MAX_PER_USER:
+                self._held[flight_id] = start
+                entry.waiting_for_own = True
+                entry.stage = "waiting_for_own"
+                return False
+            self._released.add(flight_id)
+        self._call_start(flight_id, start)
+        return True
+
+    def is_waiting_for_own(self, flight_id: str) -> bool:
+        with self._lock:
+            return flight_id in self._held
+
+    def _call_start(self, flight_id: str, start: Callable[[], object]) -> None:
+        try:
+            start()
+        except Exception as exc:  # executor shut down: close the entry, don't leak it
+            logger.error("Could not start refresh for %s", flight_id, exc_info=True)
+            self.mark_outcome(flight_id, "failed", f"could not start: {exc}")
+            self.unregister(flight_id)
+
+    def _next_held_locked(self, user_id: str | None) -> tuple[str, Callable[[], object]] | None:
+        """Pop the oldest held refresh of ``user_id`` if it may run now."""
+        if user_id is None:
+            return None
+        running = sum(
+            1 for fid in self._released
+            if (e := self._entries.get(fid)) is not None and e.user_id == user_id
+        )
+        if running >= self.MAX_PER_USER:
+            return None
+        held = [
+            self._entries[fid] for fid in self._held
+            if fid in self._entries and self._entries[fid].user_id == user_id
+        ]
+        if not held:
+            return None
+        nxt = min(held, key=lambda e: e.queued_at_mono)
+        start = self._held.pop(nxt.flight_id)
+        nxt.waiting_for_own = False
+        nxt.stage = None
+        self._released.add(nxt.flight_id)
+        return nxt.flight_id, start
 
     def set_refreshing(self, flight_id: str) -> None:
         with self._lock:
@@ -360,8 +468,12 @@ class _RefreshRegistry:
             self._heartbeats.pop(flight_id, None)
             job_id = self._job_ids.pop(flight_id, None)
             outcome = self._outcomes.pop(flight_id, None)
+            self._released.discard(flight_id)
+            self._held.pop(flight_id, None)
             if removed is not None and not self._entries:
                 self._idle_since = time.monotonic()
+            # The owner's lane may now have room for the next held refresh.
+            nxt = self._next_held_locked(removed.user_id) if removed is not None else None
         if self._durable and job_id is not None:
             from weatherbrief.storage import refresh_jobs
 
@@ -369,6 +481,8 @@ class _RefreshRegistry:
                 "failed", "refresh ended without recording an outcome",
             )
             refresh_jobs.record_finished(job_id, status, error)
+        if nxt is not None:
+            self._call_start(*nxt)
 
     # An entry older than this no longer counts as "active" for idle_seconds:
     # real refreshes finish in ~3-5 min and even a deep queue drains well
@@ -1606,6 +1720,7 @@ _STAGE_LABELS: dict[str, str] = {
     "briefing_ready": "Briefing ready",
     "llm_digest": "Generating AI digest",
     "live_observations": "Updating live observations",
+    "waiting_for_own": "Waiting for your other briefing refresh to finish",
 }
 
 _STAGE_PROGRESS: dict[str, float] = {
@@ -2573,6 +2688,8 @@ class RefreshAccepted(BaseModel):
     mode: Literal["realtime", "none"] | None = None
     reason: str | None = None
     eta_useful: str | None = None  # ISO wallclock of next useful model update
+    # Queued behind the same user's running refresh; starts when it ends (#1103).
+    waiting_for_own: bool = False
     observations: RouteObservations | None = None  # updated obs (realtime mode)
     sigmets: RouteSigmets | None = None  # updated SIGMETs (realtime mode)
     delta: RefreshDelta | None = None  # worsening summary (realtime mode)
@@ -2787,20 +2904,12 @@ async def refresh_briefing(
             flight_id, triggered_by="user", user_id=user_id,
             source=_normalize_source(source),
             as_of_date=as_of_time.date() if as_of_time else None,
+            wait_behind_own=True,
         )
     except QueueFullError:
         raise HTTPException(status_code=503, detail="Server busy, too many queued refreshes")
     except UserQueueLimitError as exc:
-        from weatherbrief.api.limits import log_limit_hit
-
-        log_limit_hit(
-            "refresh_in_progress", user_id, f"{exc.current_count} of {exc.limit}",
-            flight=flight_id, source=source,
-        )
-        raise HTTPException(
-            status_code=429,
-            detail=f"You already have {exc.current_count} refresh(es) in progress (limit {exc.limit}). Wait for one to finish.",
-        )
+        raise _user_refresh_limit(exc, user_id, flight_id, source)
     if entry is None:
         raise HTTPException(status_code=409, detail="Refresh already in progress")
 
@@ -2877,16 +2986,50 @@ async def refresh_briefing(
         finally:
             refresh_registry.unregister(flight_id)
 
-    asyncio.get_event_loop().run_in_executor(_refresh_executor, run_pipeline)
+    started = refresh_registry.start_or_hold(
+        flight_id, lambda: _refresh_executor.submit(run_pipeline),
+    )
 
     return RefreshAccepted(
         status="queued",
         flight_id=flight_id,
-        message="Briefing refresh queued. Poll get_briefing or refresh/status for progress.",
+        message=(
+            "Briefing refresh queued. Poll get_briefing or refresh/status for progress."
+            if started else
+            f"{WAITING_FOR_OWN_LABEL}: this briefing refresh is queued and starts "
+            "when it ends. Poll get_briefing or refresh/status for progress."
+        ),
+        waiting_for_own=not started,
     )
 
 
 _refresh_executor = ThreadPoolExecutor(max_workers=2)
+
+#: Shown while a user's refresh waits behind their own running one (#1103).
+WAITING_FOR_OWN_LABEL = _STAGE_LABELS["waiting_for_own"]
+
+
+def _user_refresh_limit(
+    exc: UserQueueLimitError, user_id: str, flight_id: str, source: str | None,
+) -> HTTPException:
+    """The 429 for a user over their refresh cap, logged as a ``LIMIT_HIT``.
+
+    Shared by the queued and streaming endpoints so both are counted (#1103:
+    the stream path used to refuse without logging, hiding app-side hits).
+    """
+    from weatherbrief.api.limits import log_limit_hit
+
+    log_limit_hit(
+        "refresh_in_progress", user_id, f"{exc.current_count} of {exc.limit}",
+        flight=flight_id, source=source,
+    )
+    return HTTPException(
+        status_code=429,
+        detail=(
+            f"You already have {exc.current_count} refresh(es) in progress or waiting "
+            f"(limit {exc.limit}). Wait for one to finish."
+        ),
+    )
 
 
 @router.post("/refresh/stream")
@@ -3092,6 +3235,7 @@ async def refresh_briefing_stream(
                 flight_id, triggered_by="user", user_id=user_id,
                 source=_normalize_source(source),
                 as_of_date=as_of_time.date() if as_of_time else None,
+                wait_behind_own=True,
             )
         except QueueFullError:
             async def busy_generator() -> AsyncGenerator[str, None]:
@@ -3105,10 +3249,7 @@ async def refresh_briefing_stream(
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
         except UserQueueLimitError as exc:
-            raise HTTPException(
-                status_code=429,
-                detail=f"You already have {exc.current_count} refresh(es) in progress (limit {exc.limit}). Wait for one to finish.",
-            )
+            raise _user_refresh_limit(exc, user_id, flight_id, source)
         if entry is None:
             async def duplicate_generator() -> AsyncGenerator[str, None]:
                 event = {"type": "error", "message": "Refresh already in progress"}
@@ -3268,7 +3409,19 @@ async def refresh_briefing_stream(
         finally:
             refresh_registry.unregister(flight_id)
 
-    loop.run_in_executor(_refresh_executor, run_pipeline)
+    started = refresh_registry.start_or_hold(
+        flight_id, lambda: _refresh_executor.submit(run_pipeline),
+    )
+    if not started:
+        # Held behind this user's running refresh (#1103). Every client shows a
+        # progress event's label, so this needs no client change.
+        queue.put_nowait({
+            "type": "progress",
+            "stage": "waiting_for_own",
+            "detail": None,
+            "label": WAITING_FOR_OWN_LABEL,
+            "progress": 0.0,
+        })
 
     # Long pipeline phases (fetch, LLM digest) can run 30-60s without emitting a
     # progress event. A POST stream that sits idle that long gets reaped by Safari

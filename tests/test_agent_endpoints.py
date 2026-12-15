@@ -606,6 +606,38 @@ def test_create_flight_beyond_horizon_is_pending_not_refreshed(
     assert create_env == []
 
 
+def test_create_flight_reuses_the_pilots_matching_flight(client, app_db, create_env):
+    """#1103: the GPT re-creating the same trip gets the existing flight back."""
+    first = _create(client, "EGTK DCT LFPB").json()
+    again = client.post("/agent/v1/flights", json={
+        "route": "EGTK DCT LFPB",
+        "departure_time": (_DEP + timedelta(minutes=10)).isoformat(),
+        "flight_duration_hours": 1.2,
+    }).json()
+    assert first["reused"] is False
+    assert again["reused"] is True
+    assert again["flight"]["id"] == first["flight"]["id"]
+    assert "already had this flight" in again["note"]
+    assert len(client.get("/agent/v1/flights").json()["flights"]) == 1
+
+
+def test_refresh_already_fresh_tells_the_gpt_what_to_do(client, app_db, monkeypatch):
+    from weatherbrief.api import packs as packs_api
+
+    flight = _seed_flight(app_db)
+
+    async def _fresh(*, flight_id, **kwargs):
+        return packs_api.RefreshAccepted(
+            status="already_fresh", flight_id=flight_id,
+            message="only 1 of 2 covering models updated",
+        )
+
+    monkeypatch.setattr(packs_api, "refresh_briefing", _fresh)
+    data = client.post(f"/agent/v1/flights/{flight.id}/briefing/refresh").json()
+    assert data["status"] == "already_fresh"
+    assert "Do not create a new flight" in data["message"]
+
+
 # --- Debrief replay and recap (#711) -------------------------------------------
 
 

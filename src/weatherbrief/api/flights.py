@@ -130,6 +130,12 @@ class CreateFlightRequest(BaseModel):
     # a leg that is not part of it. The edit panel offers an un-ticked
     # "Keep in trip …" checkbox that sets this.
     trip_id: str | None = Field(default=None, max_length=16)
+    # Agent connectors only (MCP, ChatGPT; #1103): when the caller already has
+    # a future flight on the same waypoints and altitude departing within
+    # ``REUSE_DEPARTURE_TOLERANCE``, return that flight (``reused=True``)
+    # instead of creating a duplicate. The apps never set it: a pilot who
+    # presses Create means to create.
+    reuse_existing: bool = False
 
     @field_validator("departure_time")
     @classmethod
@@ -257,6 +263,9 @@ class FlightResponse(BaseModel):
     # pending-coverage summary card. None once the flight is within range.
     coverage: CoveragePending | None = None
     role: Literal["owner", "subscriber"] = "owner"
+    # True only on a create with ``reuse_existing`` that returned an existing
+    # flight instead of a new one (#1103).
+    reused: bool = False
     owner_display_name: str | None = None  # set when role == "subscriber"
     is_subscribed: bool = False  # True when the viewer has subscribed to this flight
     debrief: DebriefResponse | None = None  # owned past flights only
@@ -407,6 +416,64 @@ def _find_same_flight(
         q = q.filter(FlightRow.id != exclude_id)
     row = q.first()
     return row[0] if row else None
+
+
+#: How far apart two departures may be and still be "the same flight" for an
+#: agent create with ``reuse_existing`` (#1103). An assistant re-creating a
+#: trip tends to re-type the time; 15 min is well inside one forecast hour.
+REUSE_DEPARTURE_TOLERANCE = timedelta(minutes=15)
+
+
+def _find_reusable_flight(
+    db: Session,
+    *,
+    user_id: str,
+    waypoints: list[str],
+    departure_time: datetime,
+    cruise_altitude_ft: int,
+) -> str | None:
+    """The caller's future flight an agent create should reuse, if any.
+
+    Same owner, same waypoints in the same order, same cruise altitude, a
+    departure within :data:`REUSE_DEPARTURE_TOLERANCE`, and not yet departed.
+    Duration, ceiling, profile and description are not compared: an agent
+    re-estimating the duration is still asking for the same flight. With
+    several matches the closest departure wins, then the newest flight.
+    """
+    from weatherbrief.db.models import FlightRow
+
+    dep = ensure_utc(departure_time)
+    now = datetime.now(timezone.utc)
+    rows = (
+        db.query(FlightRow)
+        .filter(
+            FlightRow.user_id == user_id,
+            FlightRow.departure_time >= dep - REUSE_DEPARTURE_TOLERANCE,
+            FlightRow.departure_time <= dep + REUSE_DEPARTURE_TOLERANCE,
+            FlightRow.departure_time >= now,
+            FlightRow.cruise_altitude_ft == cruise_altitude_ft,
+        )
+        .all()
+    )
+    want = [w.upper().strip() for w in waypoints]
+    matches = []
+    for row in rows:
+        try:
+            stored = [str(w).upper().strip() for w in json.loads(row.waypoints_json or "[]")]
+        except (TypeError, ValueError):
+            continue
+        if stored == want:
+            matches.append(row)
+    if not matches:
+        return None
+    best = min(
+        matches,
+        key=lambda r: (
+            abs((ensure_utc(r.departure_time) - dep).total_seconds()),
+            -(ensure_utc(r.created_at).timestamp() if r.created_at else 0.0),
+        ),
+    )
+    return best.id
 
 
 def _is_admin_or_dev(request: Request, db: Session) -> bool:
@@ -1069,6 +1136,19 @@ def create_flight(
     # the caller's flights: refuse, as when the ID was derived from them.
     # Serialised per user so two concurrent creates can't both pass.
     _serialize_user_flight_writes(db, user_id)
+    if req.reuse_existing and waypoints:
+        reuse_id = _find_reusable_flight(
+            db,
+            user_id=user_id,
+            waypoints=waypoints,
+            departure_time=departure_time,
+            cruise_altitude_ft=cruise_altitude_ft,
+        )
+        if reuse_id is not None:
+            logger.info("Agent create for %s reused flight %s", user_id, reuse_id)
+            resp = _flight_to_response(load_flight(db, reuse_id), db, viewer_id=user_id)
+            resp.reused = True
+            return resp
     existing_id = _find_same_flight(
         db,
         user_id=user_id,

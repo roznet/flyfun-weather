@@ -154,3 +154,98 @@ class TestIdleSeconds:
         )
         registry.try_register("live", user_id="user-b")
         assert registry.idle_seconds() == 0.0
+
+
+class TestWaitBehindOwn:
+    """Issue #1103: a user's second refresh waits instead of being refused."""
+
+    def _admit(self, registry, flight_id, user_id="user-a"):
+        entry = registry.try_register(flight_id, user_id=user_id, wait_behind_own=True)
+        assert entry is not None
+        started: list[str] = []
+        now = registry.start_or_hold(flight_id, lambda: started.append(flight_id))
+        return now, started
+
+    def test_second_refresh_is_held_then_started_when_first_ends(self, registry):
+        now1, started1 = self._admit(registry, "leg-1")
+        now2, started2 = self._admit(registry, "leg-2")
+        assert now1 is True and started1 == ["leg-1"]
+        assert now2 is False and started2 == []
+        assert registry.is_waiting_for_own("leg-2")
+        held = registry.get("leg-2")
+        assert held.waiting_for_own and held.stage == "waiting_for_own"
+
+        registry.unregister("leg-1")
+        assert started2 == ["leg-2"]
+        assert not registry.is_waiting_for_own("leg-2")
+        assert registry.get("leg-2").stage is None
+        registry.unregister("leg-2")
+
+    def test_held_refreshes_start_oldest_first_one_at_a_time(self, registry):
+        order: list[str] = []
+        for fid in ("leg-1", "leg-2", "leg-3"):
+            registry.try_register(fid, user_id="user-a", wait_behind_own=True)
+            registry.start_or_hold(fid, lambda fid=fid: order.append(fid))
+        assert order == ["leg-1"]
+        registry.unregister("leg-1")
+        assert order == ["leg-1", "leg-2"]
+        registry.unregister("leg-2")
+        assert order == ["leg-1", "leg-2", "leg-3"]
+        registry.unregister("leg-3")
+
+    def test_admitted_cap(self, registry):
+        assert registry.MAX_PER_USER_ADMITTED == 3
+        for i in range(registry.MAX_PER_USER_ADMITTED):
+            self._admit(registry, f"leg-{i}")
+        with pytest.raises(UserQueueLimitError) as exc_info:
+            registry.try_register("leg-x", user_id="user-a", wait_behind_own=True)
+        assert exc_info.value.limit == registry.MAX_PER_USER_ADMITTED
+        assert exc_info.value.current_count == registry.MAX_PER_USER_ADMITTED
+
+    def test_callers_that_do_not_wait_are_still_refused(self, registry):
+        """Trip legs and other own-run callers keep the old refusal."""
+        self._admit(registry, "leg-1")
+        with pytest.raises(UserQueueLimitError) as exc_info:
+            registry.try_register("trip-leg", triggered_by="trip", user_id="user-a")
+        assert exc_info.value.limit == registry.MAX_PER_USER
+
+    def test_waits_behind_a_running_trip_leg(self, registry):
+        registry.try_register("trip-leg", triggered_by="trip", user_id="user-a")
+        now, started = self._admit(registry, "leg-1")
+        assert now is False
+        registry.unregister("trip-leg")
+        assert started == ["leg-1"]
+        registry.unregister("leg-1")
+
+    def test_held_refreshes_take_no_queue_room_from_others(self, registry):
+        self._admit(registry, "a-1")
+        self._admit(registry, "a-2")
+        self._admit(registry, "a-3")
+        # Four other users fill the rest of the executor-bound queue.
+        for i in range(registry.MAX_QUEUE_DEPTH - 1):
+            assert registry.try_register(f"o-{i}", user_id=f"other-{i}") is not None
+        with pytest.raises(QueueFullError):
+            registry.try_register("o-extra", user_id="other-extra")
+
+    def test_other_users_are_not_held(self, registry):
+        self._admit(registry, "a-1")
+        now, started = self._admit(registry, "b-1", user_id="user-b")
+        assert now is True and started == ["b-1"]
+
+    def test_unregistering_a_held_refresh_starts_nothing(self, registry):
+        self._admit(registry, "leg-1")
+        _, started2 = self._admit(registry, "leg-2")
+        registry.unregister("leg-2")  # e.g. its setup failed
+        assert started2 == []
+        assert not registry.is_waiting_for_own("leg-2")
+        registry.unregister("leg-1")
+        assert started2 == []
+
+    def test_a_start_that_raises_closes_the_entry(self, registry):
+        registry.try_register("leg-1", user_id="user-a", wait_behind_own=True)
+
+        def _boom():
+            raise RuntimeError("executor shut down")
+
+        assert registry.start_or_hold("leg-1", _boom) is True
+        assert registry.get("leg-1") is None

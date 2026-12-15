@@ -77,6 +77,70 @@ def assessment_note(assessment: str | None) -> str | None:
     return None
 
 
+#: Appended to a refresh that changed nothing worth a new run (#1103). An agent
+#: told only the gate's reason ("only 1 of 2 covering models updated") once
+#: re-created the same trip 8 times to force a new briefing; a new flight
+#: re-runs the same model runs, so it never gets fresher data.
+ALREADY_FRESH_NEXT_STEP = (
+    "The existing briefing is current for the latest model runs: call "
+    "get_briefing for it. Do not create a new flight to force a refresh: a new "
+    "flight re-runs the same model runs and only clutters the pilot's list."
+)
+
+#: Sent when create_flight returned a flight the pilot already had (#1103).
+REUSED_FLIGHT_NOTE = (
+    "The pilot already had this flight (same route and altitude, departure "
+    "within 15 minutes), so it was reused instead of creating a duplicate. "
+    "Its departure time is the stored one shown here. Call get_briefing for "
+    "its briefing; to change the time or altitude, ask the pilot to edit it."
+)
+
+#: Statuses the refresh endpoint answers when no full pipeline run started.
+_NO_NEW_RUN_STATUSES = frozenset({"already_fresh", "realtime"})
+
+
+def refresh_result_message(status: str, message: str | None) -> str:
+    """The message an agent gets back from a refresh, with the next step.
+
+    ``already_fresh`` / ``realtime`` keep the gate's own reason and add
+    :data:`ALREADY_FRESH_NEXT_STEP`; every other status is returned as is.
+    """
+    message = message or ""
+    if status in _NO_NEW_RUN_STATUSES:
+        return f"{message} {ALREADY_FRESH_NEXT_STEP}".strip()
+    return message
+
+
+def auto_refresh_status(data: dict) -> dict[str, Any]:
+    """create_flight's ``briefing`` block from the refresh it triggered.
+
+    ``data`` is the refresh endpoint's answer. A new flight always runs; a
+    reused one (#1103) goes through the refresh gate and is often already
+    current, which must not read as "processing". A refresh queued behind the
+    pilot's other running refresh gets the longer wait.
+    """
+    status = data.get("status", "queued")
+    if status == "queued":
+        if data.get("waiting_for_own"):
+            return {
+                "status": "processing",
+                "estimated_seconds": 240,
+                "message": (
+                    "Briefing is queued behind the pilot's other briefing refresh "
+                    "and starts when it ends. Call get_briefing in ~4 minutes."
+                ),
+            }
+        return {
+            "status": "processing",
+            "estimated_seconds": 120,
+            "message": "Briefing is being generated. Call get_briefing in ~2 minutes.",
+        }
+    return {
+        "status": status,
+        "message": refresh_result_message(status, data.get("message")),
+    }
+
+
 def briefing_freshness_status(freshness: dict) -> dict[str, Any]:
     """Map a ``/packs/freshness`` payload to the connector's status + stale note.
 
