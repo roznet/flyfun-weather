@@ -21,7 +21,6 @@ import aero.flyfun.weather.model.atmos3d.A3DSceneBuilder
 import aero.flyfun.weather.model.atmos3d.A3DSettings
 import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DStepData
-import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DWind
 import aero.flyfun.weather.model.atmos3d.Atmos3DLink
 import aero.flyfun.weather.model.atmos3d.Atmos3DLru
