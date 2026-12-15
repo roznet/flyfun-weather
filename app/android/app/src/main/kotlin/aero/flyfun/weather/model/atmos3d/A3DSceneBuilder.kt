@@ -30,6 +30,43 @@ object A3DStyle {
     const val MAX_PUFFS = 40_000
     const val PRECIP_MIN_MM_H = 0.5
 
+    /** Falling precipitation (#1099, web `layers/precip.ts`): drops per lattice cell by rate band
+     *  (mm/h): light below 2.5, moderate 2.5-7.6, heavy above 7.6 (4x light). */
+    val PRECIP_BANDS = listOf(PRECIP_MIN_MM_H to 3, 2.5 to 6, 7.6 to 12)
+
+    /** Whole-scene cap; above it every n-th drop is kept, evenly (like the puffs). */
+    const val MAX_DROPS = 30_000
+
+    /** Per type: fall speed and streak length in metres of the drawn height, and whether it sways. */
+    data class Fall(val speedM: Double, val tailM: Double, val sway: Boolean)
+
+    /** Snow at 1/5 of rain. */
+    val PRECIP_FALL = mapOf(
+        1 to Fall(1500.0, 400.0, false), // rain
+        3 to Fall(1500.0, 400.0, false), // freezing rain
+        5 to Fall(300.0, 120.0, true), // snow
+        6 to Fall(300.0, 150.0, true), // wet snow
+        7 to Fall(800.0, 250.0, true), // rain/snow mix
+        8 to Fall(1800.0, 150.0, false), // ice pellets
+        12 to Fall(600.0, 150.0, false), // freezing drizzle
+    )
+
+    /** Sideways sway of the snow types, scene units. */
+    const val PRECIP_SWAY_UNITS = 0.15f
+
+    /** Shortest column a drop falls through, metres. */
+    const val PRECIP_MIN_SPAN_M = 300.0
+    const val PRECIP_OPACITY = 0.75f
+
+    /** The shader's time wraps here, seconds (float precision; one jump an hour). */
+    const val PRECIP_TIME_WRAP_S = 3600.0
+
+    fun dropsPerCell(rate: Float): Int {
+        var n = 0
+        for ((minMmH, drops) in PRECIP_BANDS) if (rate >= minMmH) n = drops
+        return n
+    }
+
     /** Cloud cover in aviation bands: puff size (x base) and opacity (web `COVER_BANDS`). */
     data class CoverBand(val name: String, val minPct: Int, val size: Float, val alpha: Float)
 
@@ -122,6 +159,7 @@ class A3DSceneBuilder(
     private val labels = ArrayList<A3DLabel>()
     private val p = A3DProjection
     private var puffs = 0
+    private var drops = 0
     private var lightning: A3DLightning? = null
     private var airportPositions = FloatArray(0)
 
@@ -137,7 +175,7 @@ class A3DSceneBuilder(
         buildPrecip()
         buildAirports()
         val routeFrame = buildRoute()
-        return A3DBuiltScene(batches, labels, lightning, airportPositions, dots, puffs, { la, lo, m -> h.y(la, lo, m) }, routeFrame)
+        return A3DBuiltScene(batches, labels, lightning, airportPositions, dots, puffs, { la, lo, m -> h.y(la, lo, m) }, routeFrame, drops)
     }
 
     // --- route (web layers/route.ts, #1089) ---------------------------------------------------
@@ -488,40 +526,59 @@ class A3DSceneBuilder(
         )
     }
 
+    /** Falling drops (#1099): one line per drop, from the lowest cloud level (>= 30 %) to the
+     *  ground. Positions hold (x, ground, z); `fall` holds (span, seed, speed, tail) per vertex and
+     *  the renderer's shader moves the drop with time (web `precipDrops`). */
     private fun buildPrecip() {
         val tp = s.tp ?: return
         val g = s.grid
         val w = g.nlon
-        val pos = FloatBuf()
-        val col = FloatBuf()
+        var n = 0
+        for (r in tp) n += A3DStyle.dropsPerCell(r)
+        val keepEvery = max(1, (n + A3DStyle.MAX_DROPS - 1) / A3DStyle.MAX_DROPS)
+        var seen = 0
+        val sets = mapOf(false to Triple(FloatBuf(), FloatBuf(), FloatBuf()), true to Triple(FloatBuf(), FloatBuf(), FloatBuf()))
+        val vs = h.vs
         for (i in 0 until g.nlat) {
             for (j in 0 until w) {
                 val k = i * w + j
-                val r = tp[k]
-                if (!(r >= A3DStyle.PRECIP_MIN_MM_H)) continue
+                val nd = A3DStyle.dropsPerCell(tp[k])
+                if (nd == 0) continue
                 val la = g.lat0 + i * g.dlat; val lo = g.lon0 + j * g.dlon
                 var top = Double.NaN
                 for (l in s.levels.indices) if (s.cc[l][k] >= 30) { top = s.gh[l][k].toDouble(); break }
                 if (top.isNaN()) top = 1500.0
-                val code = s.ptype?.get(k)?.let { if (it.isNaN()) 1 else it.roundToInt() } ?: 1
-                val pt = A3DStyle.PTYPE[code] ?: A3DStyle.PTYPE.getValue(1)
-                val c = A3DColour.linear(pt.second)
-                val n = min(5, ceil(r.toDouble()).toInt())
-                for (q in 0 until n) {
+                var code = s.ptype?.get(k)?.let { if (it.isNaN()) 1 else it.roundToInt() } ?: 1
+                if (A3DStyle.PTYPE[code] == null) code = 1
+                val f = A3DStyle.PRECIP_FALL.getValue(code)
+                val c = A3DColour.linear(A3DStyle.PTYPE.getValue(code).second)
+                val (pos, fall, col) = sets.getValue(f.sway)
+                for (q in 0 until nd) {
+                    if (seen++ % keepEvery != 0) continue
                     val jl = la + (a3dHash(k.toDouble(), q.toDouble()) - 0.5) * g.dlat
                     val jo = lo + (a3dHash(q.toDouble(), k.toDouble()) - 0.5) * g.dlon
                     val x = p.px(jo); val z = p.pz(jl)
-                    val g0 = h.ground(jl, jo); val y1 = h.y(jl, jo, top)
-                    for (st in 0 until 3) {
-                        pos.add3(x, g0 + (y1 - g0) * (st / 3.0 + 0.04), z)
-                        pos.add3(x, g0 + (y1 - g0) * (st / 3.0 + 0.22), z)
-                        col.add4(c[0], c[1], c[2], 0.75f); col.add4(c[0], c[1], c[2], 0.75f)
-                    }
+                    val g0 = h.ground(jl, jo)
+                    val span = max(h.y(jl, jo, top) - g0, A3DStyle.PRECIP_MIN_SPAN_M * vs)
+                    val seed = a3dHash(q + 0.5, k + 0.5)
+                    val speed = f.speedM * vs
+                    val tail = min(f.tailM * vs, span / 2)
+                    pos.add3(x, g0, z); pos.add3(x, g0, z)
+                    fall.add4(span.toFloat(), seed.toFloat(), speed.toFloat(), 0f)
+                    fall.add4(span.toFloat(), seed.toFloat(), speed.toFloat(), tail.toFloat())
+                    col.add4(c[0], c[1], c[2], A3DStyle.PRECIP_OPACITY); col.add4(c[0], c[1], c[2], A3DStyle.PRECIP_OPACITY)
+                    drops++
                 }
             }
         }
-        if (pos.isEmpty) return
-        batches += A3DBatch("precip", A3DPrimitive.LINES, pos.toArray(), col.toArray(), transparent = true, order = 0)
+        for (sway in listOf(false, true)) {
+            val (pos, fall, col) = sets.getValue(sway)
+            if (pos.isEmpty) continue
+            batches += A3DBatch(
+                "precip", A3DPrimitive.LINES, pos.toArray(), col.toArray(), transparent = true, order = 0,
+                fall = fall.toArray(), fallSway = if (sway) A3DStyle.PRECIP_SWAY_UNITS else 0f,
+            )
+        }
     }
 
     private fun buildAirports() {

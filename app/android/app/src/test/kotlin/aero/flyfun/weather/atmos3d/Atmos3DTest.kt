@@ -20,6 +20,7 @@ import aero.flyfun.weather.model.atmos3d.A3DRouteRef
 import aero.flyfun.weather.model.atmos3d.A3DSceneBuilder
 import aero.flyfun.weather.model.atmos3d.A3DSettings
 import aero.flyfun.weather.model.atmos3d.A3DStepData
+import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DWind
 import aero.flyfun.weather.model.atmos3d.Atmos3DLink
 import aero.flyfun.weather.model.atmos3d.Atmos3DLru
@@ -309,6 +310,32 @@ class Atmos3DTest {
         assertTrue(built.labels.any { it.text.startsWith("CB FL") })
         assertTrue(built.labels.any { it.text == "L 989 · centre outside frame" })
         assertEquals(3, built.airportPositions.size)
+    }
+
+    /** Falling precipitation (#1099): the same drops as the web's `precipDrops` on the shared
+     *  fixture, flat paper (dip and terrain off), vex 60 (web tests/unit/atmos3d-precip.test.ts). */
+    @Test
+    fun `precip drops match the web`() {
+        val s = step()
+        val layers = A3DSettings().layers - A3DLayer.DIP - A3DLayer.TERRAIN
+        val built = A3DSceneBuilder(s, A3DSettings(layers = layers, vex = 60), null, emptyList()).build()
+        val precip = built.batches.filter { it.layer == "precip" }
+        assertEquals(24, built.dropCount)
+        assertEquals(48, precip.sumOf { it.vertexCount })
+        val steady = precip.first { it.fallSway == 0f }
+        assertEquals(12, steady.vertexCount)
+        val want = floatArrayOf(2.325f, 0.5764f, 4.5f, 0f, 2.325f, 0.5764f, 4.5f, 1.1625f)
+        val fall = steady.fall!!
+        for (k in want.indices) assertEquals("fall[$k]", want[k], fall[k], 1e-3f)
+        val spans = precip.flatMap { b -> (0 until b.fall!!.size step 4).map { b.fall!![it].toDouble() } }
+        assertEquals(178.2, spans.sum(), 1e-2)
+        for (b in precip) {
+            assertEquals(b.vertexCount * 4, b.fall!!.size)
+            assertTrue(b.positions.all { it.isFinite() })
+        }
+        assertEquals(0, A3DStyle.dropsPerCell(0.4f))
+        assertEquals(6, A3DStyle.dropsPerCell(2.5f))
+        assertEquals(12, A3DStyle.dropsPerCell(12f))
     }
 
     @Test

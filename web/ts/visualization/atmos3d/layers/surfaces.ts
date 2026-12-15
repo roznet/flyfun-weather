@@ -1,10 +1,11 @@
-/** Freezing-level and −10 °C sheets, precipitation streaks, airport dots. */
+/** Freezing-level and −10 °C sheets, precipitation types, airport dots
+ *  (the falling precipitation itself is `precip.ts`, #1099). */
 
 import * as THREE from 'three';
 import type { AirportDot } from '../airports';
 import { px, pz } from '../step-data';
 import { flightCategoryColor } from '../../scales';
-import { hash, latticeMesh, lineMat, positions, type BuildCtx } from './common';
+import { latticeMesh, lineMat, positions, type BuildCtx } from './common';
 
 /** A translucent sheet at a height field (m MSL) on the Europe lattice. */
 export function buildSheet(ctx: BuildCtx, F: Float32Array | null, colour: number): THREE.Group {
@@ -33,50 +34,6 @@ export const PTYPE: Record<number, [string, string]> = {
   12: ['freezing drizzle', '#ff3b8a'],
 };
 export const PRECIP_MIN_MM_H = 0.5;
-
-/** Streaks from the lowest cloud level (≥ 30 %) to the ground, where the rate
- *  over the last step reaches 0.5 mm/h; colour by `ptype`, never blended. */
-export function buildPrecip(ctx: BuildCtx): THREE.Group {
-  const { S } = ctx;
-  const g = new THREE.Group();
-  if (!S.tp) return g;
-  const G = S.G; const W = G.nlon;
-  const pos: number[] = []; const col: number[] = [];
-  const c3 = new THREE.Color();
-  for (let i = 0; i < G.nlat; i++) {
-    for (let j = 0; j < W; j++) {
-      const k = i * W + j;
-      const r = S.tp[k];
-      if (!(r >= PRECIP_MIN_MM_H)) continue;
-      const la = G.lat0 + i * G.dlat; const lo = G.lon0 + j * G.dlon;
-      let top = NaN;
-      for (let l = 0; l < S.levels.length; l++) if (S.cc[l][k] >= 30) { top = S.gh[l][k]; break; }
-      if (Number.isNaN(top)) top = 1500;
-      const code = S.ptype ? Math.round(S.ptype[k]) : 1;
-      const pt = PTYPE[code] ?? PTYPE[1];
-      c3.set(pt[1]);
-      const n = Math.min(5, Math.ceil(r));
-      for (let q = 0; q < n; q++) {
-        const jl = la + (hash(k, q) - 0.5) * G.dlat;
-        const jo = lo + (hash(q, k) - 0.5) * G.dlon;
-        const x = px(jo); const z = pz(jl);
-        const g0 = ctx.ground(jl, jo); const y1 = ctx.Y(jl, jo, top);
-        for (let s = 0; s < 3; s++) {
-          const a = g0 + (y1 - g0) * (s / 3 + 0.04);
-          const b = g0 + (y1 - g0) * (s / 3 + 0.22);
-          pos.push(x, a, z, x, b, z);
-          col.push(c3.r, c3.g, c3.b, c3.r, c3.g, c3.b);
-        }
-      }
-    }
-  }
-  if (pos.length) {
-    const geo = positions(pos);
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75 })));
-  }
-  return g;
-}
 
 /** Airport dots in the web map's flight-category colours; returns the Points
  *  object for picking (index = row in `dots`). */

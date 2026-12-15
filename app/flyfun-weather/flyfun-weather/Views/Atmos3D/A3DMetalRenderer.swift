@@ -6,13 +6,15 @@ import UIKit
 /// `A3DBuiltScene` the way the web's three.js scene does: unlit vertex colours, 1 px lines,
 /// size-attenuated textured points, linear fog, alpha blending in draw order, and the linear ->
 /// sRGB step at output (the drawable is a plain, non-sRGB format, so blending happens on sRGB
-/// values exactly as WebGL does). Renders on demand: the view is paused unless a flight, the wind
-/// or lightning animates. Same pipeline as the Android `A3DGlRenderer.kt`.
+/// values exactly as WebGL does). Renders on demand: the view is paused unless a flight, the wind,
+/// lightning or falling precipitation animates. Same pipeline as the Android `A3DGlRenderer.kt`.
 final class A3DMetalRenderer: NSObject, MTKViewDelegate {
     private struct Gpu {
         let pos: MTLBuffer
         let col: MTLBuffer
         let size: MTLBuffer?
+        /// Falling precipitation (#1099): (span, seed, speed, tail) per vertex.
+        let fall: MTLBuffer?
         let idx: MTLBuffer?
         let count: Int
         var revision: Int
@@ -26,6 +28,8 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         var fog: SIMD4<Float>
         /// fog near, fog far, point scale (half the drawable height), alpha test.
         var params: SIMD4<Float>
+        /// Falling precipitation: time (s), sideways sway (scene units), unused, unused.
+        var anim: SIMD4<Float>
     }
 
     private static let fogNear: Float = 380
@@ -52,6 +56,8 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
     /// Called after every drawn frame with the measured frame rate (labels follow the camera).
     var onFrame: ((Int) -> Void)?
 
+    /// Clock of the falling precipitation (#1099); held at 0 with reduced motion.
+    private let fallT0 = CACurrentMediaTime()
     private var lastTime = CACurrentMediaTime()
     private var frames = 0
     private var fpsT0 = CACurrentMediaTime()
@@ -126,6 +132,9 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
             _ = fx.update(now * 1000)
             if fx.active { animating = true }
         }
+        // Falling precipitation: only the time uniform changes (#1099).
+        let fallTime: Float = reducedMotion ? 0 : Float((now - fallT0).truncatingRemainder(dividingBy: A3DStyle.precipTimeWrapS))
+        if !reducedMotion, (scene?.dropCount ?? 0) > 0, visible.contains("precip") { animating = true }
 
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
@@ -139,7 +148,7 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
             for b in list {
                 if b.layer != "base" && !visible.contains(b.layer) { continue }
                 if b.tint.w <= 0 { continue }
-                draw(b, enc, vp: vp, view: vw, fog: SIMD4(bg.x, bg.y, bg.z, 0))
+                draw(b, enc, vp: vp, view: vw, fog: SIMD4(bg.x, bg.y, bg.z, 0), time: fallTime)
             }
         }
         enc.endEncoding()
@@ -157,11 +166,13 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         view.isPaused = !animating
     }
 
-    private func draw(_ b: A3DBatch, _ enc: MTLRenderCommandEncoder, vp: A3DMat4, view: A3DMat4, fog: SIMD4<Float>) {
+    private func draw(_ b: A3DBatch, _ enc: MTLRenderCommandEncoder, vp: A3DMat4, view: A3DMat4, fog: SIMD4<Float>, time: Float) {
         guard let g = gpuFor(b), g.count > 0 else { return }
         let points = b.primitive == .points
+        let falling = g.fall != nil
         let blend = b.additive ? "add" : (b.transparent ? "alpha" : "opaque")
-        guard let pipe = pipelines[(points ? "point-" : "mesh-") + blend] else { return }
+        let kind = points ? "point-" : (falling ? "fall-" : "mesh-")
+        guard let pipe = pipelines[kind + blend] else { return }
         enc.setRenderPipelineState(pipe)
         enc.setDepthStencilState(depthState(test: b.depthTest, write: b.depthWrite))
         switch b.cull {
@@ -171,11 +182,12 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         }
         var u = Uniforms(
             mvp: Self.columns(vp), view: Self.columns(view), tint: b.tint, fog: fog,
-            params: SIMD4(Self.fogNear, Self.fogFar, Float(camera.height / 2), b.alphaTest)
+            params: SIMD4(Self.fogNear, Self.fogFar, Float(camera.height / 2), b.alphaTest),
+            anim: SIMD4(time, b.fallSway, 0, 0)
         )
         enc.setVertexBuffer(g.pos, offset: 0, index: 0)
         enc.setVertexBuffer(g.col, offset: 0, index: 1)
-        enc.setVertexBuffer(g.size ?? g.pos, offset: 0, index: 2)
+        enc.setVertexBuffer(g.fall ?? g.size ?? g.pos, offset: 0, index: 2)
         enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 3)
         enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 3)
         if points {
@@ -213,11 +225,15 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
               let col = b.colors.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) })
         else { return nil }
         let size = b.pointSizes.flatMap { s in s.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) } }
+        let fall = b.fall.flatMap { f -> MTLBuffer? in
+            f.isEmpty ? nil : f.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
+        }
+        if b.fall != nil && fall == nil { return nil }
         let idx = b.indices.flatMap { i -> MTLBuffer? in
             i.isEmpty ? nil : i.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
         }
         if b.indices != nil && idx == nil { return nil }
-        let g = Gpu(pos: pos, col: col, size: size, idx: idx, count: b.indices?.count ?? b.vertexCount, revision: b.revision)
+        let g = Gpu(pos: pos, col: col, size: size, fall: fall, idx: idx, count: b.indices?.count ?? b.vertexCount, revision: b.revision)
         gpu[key] = g
         return g
     }
@@ -245,6 +261,7 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         let fns: [String: (String, String)] = [
             "mesh": ("a3dMeshVertex", "a3dMeshFragment"),
             "point": ("a3dPointVertex", "a3dPointFragment"),
+            "fall": ("a3dFallVertex", "a3dMeshFragment"),
         ]
         for (kind, (vs, fs)) in fns {
             for blend in ["opaque", "alpha", "add"] {
@@ -321,6 +338,7 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         float4 tint;
         float4 fog;
         float4 params; // fog near, fog far, point scale, alpha test
+        float4 anim;   // time (s), sway (scene units), -, -
     };
 
     struct VOut {
@@ -344,6 +362,30 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
                               const device float4 *col [[buffer(1)]],
                               constant Uniforms &u [[buffer(3)]]) {
         float4 p = float4(float3(pos[vid]), 1.0);
+        VOut o;
+        o.position = u.mvp * p;
+        o.depth = -(u.view * p).z;
+        o.color = col[vid];
+        o.pointSize = 1.0;
+        return o;
+    }
+
+    // Falling precipitation (#1099): pos is the drop's ground point, fall = (span, seed, speed,
+    // tail). Same formula as the web's precip.ts and Android's A3DGlRenderer.
+    vertex VOut a3dFallVertex(uint vid [[vertex_id]],
+                              const device packed_float3 *pos [[buffer(0)]],
+                              const device float4 *col [[buffer(1)]],
+                              const device float4 *fall [[buffer(2)]],
+                              constant Uniforms &u [[buffer(3)]]) {
+        float3 q = float3(pos[vid]);
+        float4 f = fall[vid];
+        float t = u.anim.x;
+        float ph = fract(f.y + t * f.z / max(f.x, 1e-4));
+        float head = q.y + f.x * (1.0 - ph);
+        q.y = min(q.y + f.x, head + f.w);
+        q.x += u.anim.y * sin(t * 1.3 + f.y * 6.2832);
+        q.z += u.anim.y * sin(t * 0.9 + f.y * 4.7);
+        float4 p = float4(q, 1.0);
         VOut o;
         o.position = u.mvp * p;
         o.depth = -(u.view * p).z;
