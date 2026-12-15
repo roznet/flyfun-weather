@@ -1,0 +1,3 @@
+- 3D Synoptic view: see your flight's route drawn through the 3D atmosphere. Open it from your briefing or the 3D button on the cross-section.
+- 3D clouds are now shaded, with rain and snow falling from them by intensity.
+- Fixes and stability improvements.
