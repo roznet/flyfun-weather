@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import threading
+import time
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -48,18 +49,39 @@ COVER_WINDOW_S = 1.5 * 3600
 NOT_COVERED_NOTE = "3D weather is kept for 2 days: this flight's is no longer available."
 
 
+#: The newest run's step valid times per model, re-read at most this often
+#: (the check runs on every briefing open; a run lands twice a day).
+_COVER_TTL_S = 60.0
+_cover_cache: dict[str, tuple[float, list[float]]] = {}
+_cover_lock = threading.Lock()
+
+
+def _newest_run_valids(model: str) -> list[float]:
+    now = time.monotonic()
+    with _cover_lock:
+        hit = _cover_cache.get(model)
+        if hit and now - hit[0] < _COVER_TTL_S:
+            return hit[1]
+    runs = list_runs(model=model)
+    valids: list[float] = []
+    for step in (runs[0].get("steps") or []) if runs else []:
+        try:
+            valids.append(parse_iso_z(step["valid"]).timestamp())
+        except (KeyError, ValueError, TypeError):
+            continue
+    with _cover_lock:
+        _cover_cache[model] = (now, valids)
+    return valids
+
+
 def runs_cover(valid_epoch_s: float, models=None) -> bool:
-    """Whether any served 3D run (any model) has a step within
-    ``COVER_WINDOW_S`` of ``valid_epoch_s``. Reads the run manifests on disk."""
+    """Whether the NEWEST served run of some model has a step within
+    ``COVER_WINDOW_S`` of ``valid_epoch_s``: the run every client opens the
+    route view on (step nearest departure in the newest run), so "covered"
+    and the opened step follow one rule (#1098 review)."""
     for model in models or MODELS:
-        for run in list_runs(model=model):
-            for step in run.get("steps") or []:
-                try:
-                    v = parse_iso_z(step["valid"]).timestamp()
-                except (KeyError, ValueError, TypeError):
-                    continue
-                if abs(v - valid_epoch_s) <= COVER_WINDOW_S:
-                    return True
+        if any(abs(v - valid_epoch_s) <= COVER_WINDOW_S for v in _newest_run_valids(model)):
+            return True
     return False
 
 

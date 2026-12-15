@@ -171,6 +171,8 @@ export class Atmos3DView {
   /** The flight drawn in the scene (#1089); the camera flies to it once. */
   private route: Route3D | null = null;
   private routeFlyPending = false;
+  /** The route view turned the pressure dip off: dropping the route turns it back on. */
+  private routeTurnedDipOff = false;
   private readonly routeChip: HTMLDivElement;
 
   constructor(container: HTMLElement, private readonly opts: Atmos3DViewOptions) {
@@ -445,8 +447,18 @@ export class Atmos3DView {
     this.route = R;
     this.routeFlyPending = !!R && R.samples.length > 1;
     if (R && opts.dipOff && this.settings.layers.dip) {
+      this.routeTurnedDipOff = true;
       this.update({ ...this.settings, layers: { ...this.settings.layers, dip: false } });
       this.renderHud();
+    } else if (!R && this.routeTurnedDipOff) {
+      // Dropping the route gives back the dip it turned off (#1098 review), so the
+      // URL and a reload match the view before the route; a dip the pilot turned
+      // off again by hand stays as they left it only while the route is shown.
+      this.routeTurnedDipOff = false;
+      if (!this.settings.layers.dip) {
+        this.update({ ...this.settings, layers: { ...this.settings.layers, dip: true } });
+        this.renderHud();
+      }
     }
     this.scene?.setRoute(R);
     this.renderPresets();

@@ -96,13 +96,24 @@ def _write_run(root, model, init, valids):
 def test_coverage_from_served_runs(tmp_path, monkeypatch):
     from weatherbrief.api.packs import route_3d_coverage
 
+    import weatherbrief.api.atmos3d as a3
     import weatherbrief.atmos3d.build as b
     monkeypatch.setattr(b, "resolve_output_dir", lambda output_dir=None: tmp_path)
+    monkeypatch.setattr(a3, "_cover_cache", {})
+    # An older run covers 12-14 21Z; only the newest run counts (the view opens on it).
+    _write_run(tmp_path, "ecmwf", "2026-12-14T12:00:00Z", ["2026-12-14T18:00:00Z", "2026-12-14T21:00:00Z"])
     _write_run(tmp_path, "ecmwf", "2026-12-15T00:00:00Z",
                ["2026-12-15T00:00:00Z", "2026-12-15T03:00:00Z", "2026-12-15T06:00:00Z"])
+    assert route_3d_coverage("2026-12-14T21:00:00Z")["atmos3d_covered"] is False
     assert route_3d_coverage("2026-12-15T07:30:00Z")["atmos3d_covered"] is True   # 1.5 h from 06Z
     assert route_3d_coverage("2026-12-15T04:00:00+00:00")["atmos3d_covered"] is True
     gone = route_3d_coverage("2026-12-15T07:31:00Z")
     assert gone["atmos3d_covered"] is False and "2 days" in gone["atmos3d_note"]
     assert route_3d_coverage("2026-12-11T09:00:00Z")["atmos3d_covered"] is False
     assert route_3d_coverage(None)["atmos3d_covered"] is False
+
+
+def test_corrupt_flight_path_gives_a_note_not_an_error():
+    out = build_route_3d({"departure_time": "2026-12-14T09:00:00Z", "flight_path": {"profile": "bad"},
+                          "analyses": [{"lat": 50.0, "lon": 1.0, "distance_from_origin_nm": 0.0}]})
+    assert out["samples"] == [] and "could not be read" in out["note"]

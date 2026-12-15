@@ -425,7 +425,11 @@ stitched across steps.
   length limit). "Route: above" at 50°. Framing uses drawn heights: the pressure
   dip moves the floor ±14 units (a 1033 hPa high is half of FL310 at ×60).
 - **Pressure dip off** by default with a route (the link's `syn.l3d` wins); kept on
-  for the plain Synoptic view. ×60 stays the default.
+  for the plain Synoptic view; the chip's × turns it back on (web). ×60 stays the default.
+- **Coverage = the newest run:** `/route-3d`'s `atmos3d_covered` is true when the
+  newest run of a model has a step within 1.5 h of departure — the run every client
+  opens on — so a greyed-out button and the opened step follow one rule. Older runs
+  are not counted (60 s cache of the newest runs' valid times).
 - **Entry:** "Weather around the route in 3D" on the briefing's cross-section →
   `maps.html?tab=synoptic&syn.mode=3d&syn.route=<flight>/<pack ts>`
   (`route3dMapUrl`). A chip shows "scene 09:00Z · aircraft at +0:40" with × to drop

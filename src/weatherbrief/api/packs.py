@@ -3882,7 +3882,12 @@ def build_route_3d(manifest: dict) -> dict:
     if not raw:
         out["note"] = "This briefing has no climb and descent profile (built before November 2026)."
         return out
-    path = FlightPath.model_validate(raw)
+    try:
+        path = FlightPath.model_validate(raw)
+    except ValueError:  # pydantic ValidationError: a corrupt stored path
+        logger.warning("route-3d: unreadable flight_path in a pack; drawing no route")
+        out["note"] = "This briefing's climb and descent profile could not be read."
+        return out
     route = [(a["lat"], a["lon"], a.get("distance_from_origin_nm") or 0.0) for a in manifest.get("analyses") or []]
     samples = geo_samples(path, route)
     out.update(
