@@ -67,6 +67,7 @@
   "flightDetail.copyShareLinkFallback": "Copiez ce lien pour le partager :",
   "flightDetail.copyShareLinkTitle": "Briefing de vol",
   "flightDetail.sharingPrivateNote": "Les vols privés ne sont pas visibles des abonnés. Basculez dans les paramètres pour partager.",
+  "flightDetail.levelPlanNote": "Niveaux prévus : {plan}. Modifier l'altitude fait voler toute la route à ce niveau ; modifiez les groupes vitesse/niveau de la route pour garder les paliers.",
   "flights.form.errorDate": "Veuillez saisir une date.",
   "flights.form.tzLocal": "local",
   "flights.form.errorWaypoints": "La route doit comporter au moins 2 points de passage séparés par des espaces (ex. EGTK POGOL LFQA LSGS).",

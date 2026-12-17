@@ -67,6 +67,7 @@
   "flightDetail.copyShareLinkFallback": "Copy this link to share:",
   "flightDetail.copyShareLinkTitle": "Flight briefing",
   "flightDetail.sharingPrivateNote": "Private flights aren't visible to subscribers. Toggle in settings to share.",
+  "flightDetail.levelPlanNote": "Planned levels: {plan}. Changing the altitude flies the whole route at it; edit the route's speed/level groups to keep steps.",
   "flights.form.errorDate": "Please enter a date.",
   "flights.form.tzLocal": "local",
   "flights.form.errorWaypoints": "Route must be at least 2 waypoints separated by spaces (e.g. EGTK POGOL LFQA LSGS).",

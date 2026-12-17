@@ -1396,6 +1396,7 @@ html {
 .route-summary { font-weight: 600; }
 .date-summary { color: var(--text-muted); font-size: 0.9rem; }
 .alt-summary { color: var(--text-muted); font-size: 0.9rem; font-family: monospace; }
+.alt-summary.alt-unreached { color: var(--amber); }
 .briefing-route { color: var(--text-muted); font-size: 0.8rem; }
 
 .toolbar-end-group {

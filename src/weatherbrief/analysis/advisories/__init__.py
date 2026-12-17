@@ -156,11 +156,15 @@ class RouteContext:
 
     @property
     def highest_cruise_level_ft(self) -> float:
-        """The highest planned level flown (#1106); ``cruise_altitude_ft`` when single-level."""
+        """The highest level actually flown (#1106); ``cruise_altitude_ft`` when single-level.
+
+        Stepped flights use only ``reached_ft``: the requested initial level
+        can sit above the ceiling or be out of reach on a short first leg.
+        """
         path = self.flight_path
-        if path is None or not path.stepped:
+        if path is None or not path.stepped or not path.levels:
             return float(self.cruise_altitude_ft)
-        return max([float(self.cruise_altitude_ft)] + [lv.reached_ft for lv in path.levels])
+        return max(lv.reached_ft for lv in path.levels)
 
     @property
     def mean_cruise_level_ft(self) -> float:

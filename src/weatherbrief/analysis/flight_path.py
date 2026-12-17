@@ -1006,7 +1006,7 @@ def resolve_level_changes(
                 found = j
                 break
         if found is None:
-            logging.getLogger(__name__).info(
+            logging.getLogger(__name__).warning(
                 "flight path: level change at %s not on the route, ignored", wanted,
             )
             continue

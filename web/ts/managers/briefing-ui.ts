@@ -98,7 +98,7 @@ export function renderHeader(
   const alt = formatLevelPlan(flight.cruise_altitude_ft, flight.level_changes);
   const unreached = unreachedLevelNotes(flightPath?.levels);
   const unreachedHtml = unreached.length
-    ? `<span class="alt-summary alt-unreached" style="color:var(--amber,#b45309);">${escapeHtml(unreached.join('; '))}</span>`
+    ? `<span class="alt-summary alt-unreached">${escapeHtml(unreached.join('; '))}</span>`
     : '';
 
   const routeHtml = compactRoute

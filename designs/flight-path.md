@@ -98,7 +98,8 @@ level, otherwise the entered altitude flies to the first change; `BILGO/N0120F15
   "not recognized".
 - **Place:** `RouteConfig.level_changes` → `route_flight_path(level_changes=)`
   → `resolve_level_changes` matches each waypoint to the next route point (or
-  analysis) with that `waypoint_icao`; a change not on the route is dropped.
+  analysis) with that `waypoint_icao`; a change not on the route is dropped
+  (logged as a warning).
 - **Fly (`_compute_stepped_path`): the lower of two curves.** Forward: from
   the departure field each change starts at its point at the aircraft's
   climb or descent rate; a change that comes before the level is reached
@@ -123,7 +124,8 @@ level, otherwise the entered altitude flies to the first change; `BILGO/N0120F15
   (the reached level in force there; the scalar when single-level, so those
   flights are unchanged). The point analysis (`analyze_all_route_points`)
   evaluates winds, temperatures and altitude advisories at that level too.
-  Whole-route choices use `highest_cruise_level_ft` (cost-model top) or
+  Whole-route choices use `highest_cruise_level_ft` (cost-model top: the
+  highest `reached_ft`, never the requested initial level) or
   `mean_cruise_level_ft` (distance-weighted: cruise TAS, the altitude a
   mitigation searches around). Levels are read whenever a path exists,
   shadow mode included: the plan is the pilot's, not a modelling choice.

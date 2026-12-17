@@ -67,6 +67,7 @@
   "flightDetail.copyShareLinkFallback": "Kopiere diesen Link zum Teilen:",
   "flightDetail.copyShareLinkTitle": "Flugbriefing",
   "flightDetail.sharingPrivateNote": "Private Flüge sind für Abonnenten nicht sichtbar. In den Einstellungen umschalten, um zu teilen.",
+  "flightDetail.levelPlanNote": "Geplante Flughöhen: {plan}. Eine Änderung der Flughöhe gilt für die ganze Route; um Stufen zu behalten, die Geschwindigkeits-/Höhengruppen der Route bearbeiten.",
   "flights.form.errorDate": "Bitte geben Sie ein Datum ein.",
   "flights.form.tzLocal": "lokal",
   "flights.form.errorWaypoints": "Die Route muss aus mindestens 2 Wegpunkten bestehen, getrennt durch Leerzeichen (z. B. EGTK POGOL LFQA LSGS).",

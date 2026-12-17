@@ -90,6 +90,23 @@ def test_step_climb_cut_short_by_the_next_change():
     assert path.levels[2].reached
 
 
+@pytest.mark.parametrize("levels", [
+    [(100.0, 15000.0), (110.0, 8000.0)],  # descent curve wins right after a cut-short climb
+    [(250.0, 4000.0)],                     # step descent late in the route
+    [(100.0, 15000.0), (200.0, 8000.0)],
+])
+def test_stepped_times_have_no_jump_where_the_curves_cross(levels):
+    # The time along the route switches between the forward and the backward
+    # curve; no wind and no planned duration, so no rescale hides a jump.
+    path = compute_flight_path(DIST, 10000, HP, 0, 0, levels=levels)
+    pts = path.profile
+    assert all(b[2] > a[2] for a, b in zip(pts, pts[1:]))
+    assert pts[-1][2] == pytest.approx(path.duration_h * 3600, abs=1)
+    speeds = [(b[0] - a[0]) / ((b[2] - a[2]) / 3600) for a, b in zip(pts, pts[1:])]
+    assert min(speeds) >= HP.climb_ias_kt - 1
+    assert max(speeds) <= 220
+
+
 def test_stepped_slice_parts():
     path = compute_flight_path(DIST, 10000, HP, 0, 0, levels=[(100.0, 15000.0), (200.0, 8000.0)])
     cell = path.slice(95, 105)
