@@ -573,6 +573,22 @@ export class Atmos3DView {
     return this.scene?.view() ?? null;
   }
 
+  /** The camera as a `cam` string (see camera.ts; the talks embed, #1114);
+   *  null without WebGL. */
+  camera(): string | null {
+    return this.scene?.cameraString() ?? null;
+  }
+
+  /** Move the camera to a `cam` string: fly, or jump with `jump` (and always
+   *  under reduced motion). Cancels the pending fly to the route. False when
+   *  the value is invalid, names a preset this step lacks, or there is no
+   *  WebGL. */
+  setCamera(cam: string, opts: { jump?: boolean } = {}): boolean {
+    if (!this.scene?.setCameraString(cam, !!opts.jump)) return false;
+    this.routeFlyPending = false;
+    return true;
+  }
+
   /** Run the render loop only while the view is on screen. */
   setActive(on: boolean): void {
     if (on) this.scene?.start(); else this.scene?.stop();

@@ -24,6 +24,7 @@ import { WindLayer } from './layers/wind';
 import { SeasonalLayer } from './layers/seasonal';
 import { buildRoute, routeHeights } from './layers/route';
 import { departureMs, routeOrbits, type Route3D } from './route';
+import { camOrbit, formatCam, parseCam, type PresetName } from './camera';
 
 const RELIEF_UNITS_PER_HPA = 0.7;
 /** Fog of the normal view; eased out while a camera handed over from the 2D
@@ -35,7 +36,7 @@ const TILT_HOLD_MS = 450;
 /** Longest the 3D → 2D return flight may take before the switch goes ahead. */
 const RETURN_MAX_MS = 4000;
 
-export type PresetName = 'Overview' | 'Lowest low' | 'Longest front near the view centre' | 'Route: side' | 'Route: above';
+export type { PresetName };
 
 export class Atmos3DScene {
   readonly canvas: HTMLCanvasElement;
@@ -386,6 +387,37 @@ export class Atmos3DScene {
     this.kick();
   }
 
+  /** Go to an orbit at once, no flight (a slide opening on its camera). */
+  jump(o: Orbit): void {
+    window.clearTimeout(this.tiltTimer);
+    this.tiltTimer = 0;
+    this.tiltPending = false;
+    this.goal = null;
+    Object.assign(this.orb, o);
+    this.kick();
+  }
+
+  /** The camera as a `cam` string (camera.ts): where it is going when a
+   *  flight runs, so a value read mid-flight is the framing asked for. */
+  cameraString(): string {
+    return formatCam(this.goal ?? this.orb, this.cam.aspect || 1, this.settings.vex);
+  }
+
+  /** Move to a `cam` string (camera.ts): fly there, or jump with `jump` and
+   *  always under reduced motion. Presets are the current step's, as the
+   *  buttons give them. False, with nothing moved, when the value is not a
+   *  camera or names a preset this step does not have. */
+  setCameraString(value: string, jump = false): boolean {
+    const spec = parseCam(value);
+    if (!spec) return false;
+    this.resize();
+    const o = 'preset' in spec ? this.presets()[spec.preset] : camOrbit(spec, this.cam.aspect || 1, this.settings.vex);
+    if (!o) return false;
+    if (jump || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) this.jump(o);
+    else this.fly(o);
+    return true;
+  }
+
   /** Open straight above (lat, lon) showing `widthKm` across, flat (heights
    *  at 0), as the 2D relief map showed it, with only the ground and the 2D
    *  map's fronts (`frontLevel`, null when off); once a step is drawn, tilt to
@@ -726,7 +758,12 @@ export class Atmos3DScene {
         const d = this.goal[k] - this.orb[k];
         if (Math.abs(d) > 1e-3) { this.orb[k] += d * 0.08; done = false; }
       }
-      if (done) this.goal = null;
+      if (done) {
+        // Land exactly on the goal (the ease stops within 1e-3), so a camera
+        // read back after a flight is the one asked for (#1114).
+        Object.assign(this.orb, this.goal);
+        this.goal = null;
+      }
       this.dirty = true;
     }
     if (this.relief !== this.reliefGoal) {
