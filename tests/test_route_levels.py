@@ -8,6 +8,7 @@ from weatherbrief.route_levels import (
     group_level_ft,
     is_speed_level_group,
     level_changes_for_flight,
+    place_level_changes,
     parse_route_levels,
 )
 
@@ -86,6 +87,16 @@ def test_level_changes_for_flight_keeps_route_points_only():
     # the destination.
     assert initial == 8000
     assert [(c.waypoint, c.level_ft) for c in changes] == [("LFPB", 12000)]
+
+
+def test_place_level_changes_reports_a_change_on_a_point_not_on_the_route():
+    # LZY is a typo (dropped by the resolver): its change is lost, and said so.
+    # A change at the destination or repeating the level is not "unplaced".
+    placed = place_level_changes(
+        "EGTF OCK BIG/N0120F080 LZY/N0120F100 REM LFQB/N0120F050", ["EGTF", "OCK", "BIG", "REM", "LFQB"], 8000,
+    )
+    assert placed.changes == []
+    assert [(c.waypoint, c.level_ft) for c in placed.unplaced] == [("LZY", 10000)]
 
 
 def test_level_changes_for_flight_drops_a_change_to_the_cruise_level():

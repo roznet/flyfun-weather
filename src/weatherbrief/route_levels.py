@@ -106,31 +106,54 @@ def parse_route_levels(raw_route: str | None, departure: str | None = None) -> R
     return out
 
 
-def level_changes_for_flight(
-    raw_route: str | None, waypoints: list[str], cruise_altitude_ft: int,
-) -> tuple[int | None, list[LevelChange]]:
-    """``(initial_ft, changes)`` to store on a flight saved with ``raw_route``.
+@dataclass
+class PlacedLevels:
+    """The level plan placed on a flight's waypoints."""
 
-    Changes are kept only at points the flight's waypoint list still has
-    (after resolution), and not at the destination (nothing is flown after
-    it). A change equal to the level in force before it is dropped.
+    initial_ft: int | None = None
+    #: Changes kept: at a flight waypoint, before the destination.
+    changes: list[LevelChange] = field(default_factory=list)
+    #: Changes whose point is not on the flight (an unrecognised or off-route
+    #: token, e.g. a typo): lost with it, so the route preview says so.
+    unplaced: list[LevelChange] = field(default_factory=list)
+
+
+def place_level_changes(
+    raw_route: str | None, waypoints: list[str], cruise_altitude_ft: int,
+) -> PlacedLevels:
+    """The route string's levels placed on the flight's (resolved) waypoints.
+
+    Changes are kept only at points the waypoint list still has, in order, and
+    not at the destination (nothing is flown after it). A change equal to the
+    level in force before it is dropped. A change at a point the list lacks is
+    reported in ``unplaced``.
     """
     wps = [w.upper() for w in waypoints]
     levels = parse_route_levels(raw_route, wps[0] if wps else None)
-    initial = levels.initial_ft
-    current = initial if initial is not None else cruise_altitude_ft
-    kept: list[LevelChange] = []
+    out = PlacedLevels(initial_ft=levels.initial_ft)
+    current = out.initial_ft if out.initial_ft is not None else cruise_altitude_ft
     pos = 1
     for ch in levels.changes:
         try:
             j = wps.index(ch.waypoint.upper(), pos)
         except ValueError:
+            if ch.waypoint.upper() not in wps:
+                out.unplaced.append(ch)
             continue
         if j >= len(wps) - 1:
             continue
         pos = j + 1
         if ch.level_ft == current:
             continue
-        kept.append(ch)
+        out.changes.append(ch)
         current = ch.level_ft
-    return initial, kept
+    return out
+
+
+def level_changes_for_flight(
+    raw_route: str | None, waypoints: list[str], cruise_altitude_ft: int,
+) -> tuple[int | None, list[LevelChange]]:
+    """``(initial_ft, changes)`` to store on a flight saved with ``raw_route``
+    (see ``place_level_changes``)."""
+    placed = place_level_changes(raw_route, waypoints, cruise_altitude_ft)
+    return placed.initial_ft, placed.changes

@@ -1476,6 +1476,9 @@ class InterpretRouteResponse(BaseModel):
     # route with the flight stores the same plan.
     initial_level_ft: int | None = None
     level_changes: list[LevelChange] = []
+    # Level changes on a token that did not resolve (a typo such as ``LZY/N0120F100``):
+    # lost with it, so the preview says so rather than flying the route flat.
+    unplaced_level_changes: list[LevelChange] = []
 
 
 @router.post("/interpret-route", response_model=InterpretRouteResponse)
@@ -1508,7 +1511,7 @@ def interpret_route(
     """
     from euro_aip.models.field15 import parse_field15, TokenKind
 
-    from weatherbrief.route_levels import is_speed_level_group, level_changes_for_flight
+    from weatherbrief.route_levels import is_speed_level_group, place_level_changes
     from weatherbrief.airports import (
         get_timezone,
         is_known_waypoint,
@@ -1601,11 +1604,10 @@ def interpret_route(
                 for wp in resolved
             ]
 
-    initial_level_ft, level_changes = None, []
+    initial_level_ft, level_changes, unplaced = None, [], []
     if interpreted:
-        initial_level_ft, level_changes = level_changes_for_flight(
-            req.raw_route, interpreted, 0,
-        )
+        placed = place_level_changes(req.raw_route, interpreted, 0)
+        initial_level_ft, level_changes, unplaced = placed.initial_ft, placed.changes, placed.unplaced
     return InterpretRouteResponse(
         original_tokens=original_tokens,
         interpreted=interpreted,
@@ -1614,6 +1616,7 @@ def interpret_route(
         waypoints=waypoint_infos,
         initial_level_ft=initial_level_ft,
         level_changes=level_changes,
+        unplaced_level_changes=unplaced,
     )
 
 

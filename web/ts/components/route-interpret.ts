@@ -190,6 +190,16 @@ function showRouteConfirmPopup(
             : levelChanges.map((c) => `${formatAlt(c.level_ft)} at ${c.waypoint}`).join(', '))}</span>
         </div>`
       : '';
+    // A level change on a token that did not resolve is lost with it: say
+    // so, or the route silently flies flat at the entered altitude.
+    const unplaced = resp.unplaced_level_changes ?? [];
+    const unplacedRow = unplaced.length > 0
+      ? `
+        <div style="margin-bottom:0.5rem;color:var(--amber,#b45309);" data-unplaced-levels>
+          <span class="info-label">Level change ignored:</span>
+          <span>${unplaced.map((c) => `${escapeHtml(formatAlt(c.level_ft))} at <code>${escapeHtml(c.waypoint)}</code>`).join(', ')} (point not on the route)</span>
+        </div>`
+      : '';
     // Hide the "Route entered" row when the raw input is just the
     // resolved waypoints (no DCT/airways/etc) — saves a redundant line
     // when showRoutePopup is opened on a flight without a stored
@@ -240,6 +250,7 @@ function showRouteConfirmPopup(
           <span>${interpretedHtml}</span>
         </div>
         ${levelsRow}
+        ${unplacedRow}
         ${skippedRow}
         ${offRouteRow}
         ${mapBlock}

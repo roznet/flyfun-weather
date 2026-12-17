@@ -95,8 +95,11 @@ level, otherwise the entered altitude flies to the first change; `BILGO/N0120F15
   A plan change makes PATCH return `refetch_needed` (a recalculation would
   keep the stored path). `compute_flight_params_hash` adds the plan only when
   there is one, so single-level flights keep their hash. `interpret-route`
-  returns `initial_level_ft` + `level_changes`; `N0120VFR` is no longer
-  "not recognized".
+  returns `initial_level_ft` + `level_changes`, plus `unplaced_level_changes`
+  (a change on a token that did not resolve, e.g. a typo, lost with it: the
+  web preview shows "Level change ignored" in amber); one walk,
+  `route_levels.place_level_changes`, serves it and the saved flight.
+  `N0120VFR` is no longer "not recognized".
 - **Place:** `RouteConfig.level_changes` → `route_flight_path(level_changes=)`
   → `resolve_level_changes` matches each waypoint to the next route point (or
   analysis) with that `waypoint_icao`; a change not on the route is dropped

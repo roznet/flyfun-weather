@@ -3313,3 +3313,17 @@ class TestFlightLevelChanges:
         assert data["skipped"] == []
         assert data["initial_level_ft"] == 8000
         assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]
+        assert data["unplaced_level_changes"] == []
+
+    @patch("weatherbrief.airports._load_airport_model")
+    def test_interpret_route_reports_a_level_change_lost_with_an_unknown_point(self, mock_load, client):
+        mock_load.return_value = mock_model(TEST_AIRPORTS)
+        client.app.state.db_path = "/fake/db"
+        resp = client.post("/api/flights/interpret-route", json={
+            "raw_route": "EGTK DCT ZZZZ/N0120F120 DCT LSGS",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["skipped"] == ["ZZZZ"]
+        assert data["level_changes"] == []
+        assert data["unplaced_level_changes"] == [{"waypoint": "ZZZZ", "level_ft": 12000}]

@@ -378,6 +378,8 @@ export interface InterpretRouteResponse {
   initial_level_ft?: number | null;
   /** #1106: WPT/N0120F150 level changes, on the interpreted waypoints. */
   level_changes?: { waypoint: string; level_ft: number }[];
+  /** Level changes on a token that did not resolve (e.g. a typo): lost with it. */
+  unplaced_level_changes?: { waypoint: string; level_ft: number }[];
 }
 
 export async function interpretRoute(rawRoute: string): Promise<InterpretRouteResponse> {
