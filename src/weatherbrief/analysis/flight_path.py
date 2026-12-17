@@ -31,6 +31,7 @@ and is meant to be tuned (decision of 2026-11-17: "we can tweak rates later").
 
 from __future__ import annotations
 
+import bisect
 import math
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -41,6 +42,8 @@ from weatherbrief.models.flight_path import (
     FlightPath,
     FlightPathPoint,
     HeadwindGrid,
+    LevelChange,
+    PathLevel,
 )
 
 # Integration step (ft) and the floor below which the groundspeed never falls.
@@ -348,8 +351,16 @@ def compute_flight_path(
     planned_duration_h: float | None = None,
     wind_at: HeadwindFn | None = None,
     wind_grid: HeadwindGrid | None = None,
+    levels: Sequence[tuple[float, float]] | None = None,
+    level_waypoints: Sequence[str | None] | None = None,
 ) -> FlightPath:
     """The flight path over the route points at ``distances_nm`` (route order).
+
+    ``levels`` (#1106) is a stepped plan: ``(start_nm, level_ft)`` in route
+    order, a change starting at its distance (``cruise_ft`` from 0 nm unless a
+    level starts there); ``level_waypoints`` names each level's point. One
+    level (or none) is the single-level path, exactly as before #1106. See
+    ``_compute_stepped_path`` for how an unreachable plan is flown.
 
     ``point_indices`` (default ``0..n-1``) label the points. ``planned_duration_h``
     (the flight's duration, the pilot's when overwritten) scales the path's
@@ -369,6 +380,15 @@ def compute_flight_path(
     total = float(distances_nm[-1]) if distances_nm else 0.0
     dep = max(float(dep_elev_ft or 0.0), 0.0)
     arr = max(float(arr_elev_ft or 0.0), 0.0)
+
+    plan = _normalise_levels(levels, float(cruise_ft), total)
+    if len(plan) > 1:
+        return _compute_stepped_path(
+            distances_nm, float(cruise_ft), plan, perf, dep, arr, ias, total,
+            point_indices=point_indices, planned_duration_h=planned_duration_h,
+            wind_at=wind_at, wind_grid=wind_grid, level_waypoints=level_waypoints,
+        )
+
     cruise = max(float(cruise_ft), dep, arr)
 
     climb = _integrate_vertical(
@@ -465,6 +485,282 @@ def compute_flight_path(
     return path
 
 
+def _normalise_levels(
+    levels: Sequence[tuple[float, float]] | None, cruise_ft: float, total_nm: float,
+) -> list[tuple[float, float, int]]:
+    """``(start_nm, level_ft, source_index)`` from 0 nm, in route order, one per change.
+
+    ``source_index`` is the level's position in ``levels`` (-1: the initial
+    ``cruise_ft``). A level starting at 0 nm replaces the initial one; levels
+    at or past the destination, and a change to the level already in force,
+    are dropped.
+    """
+    plan: list[tuple[float, float, int]] = [(0.0, float(cruise_ft), -1)]
+    if not levels:
+        return plan
+    ordered = sorted(
+        ((max(float(d), 0.0), float(a), i) for i, (d, a) in enumerate(levels)),
+        key=lambda x: (x[0], x[2]),
+    )
+    for d, a, i in ordered:
+        if total_nm > 0 and d >= total_nm - 1e-6:
+            continue
+        if d <= 1e-6:
+            plan[0] = (0.0, a, i)
+            continue
+        if abs(plan[-1][1] - a) < 1e-6:
+            continue
+        if abs(plan[-1][0] - d) < 1e-6:
+            plan[-1] = (d, a, i)
+            continue
+        plan.append((d, a, i))
+    # A change back to the level in force after a same-point replacement.
+    merged = [plan[0]]
+    for entry in plan[1:]:
+        if abs(entry[1] - merged[-1][1]) < 1e-6:
+            continue
+        merged.append(entry)
+    return merged
+
+
+def _interp_col(samples: list[tuple[float, float, float]], x: float, col: int) -> float:
+    """Linear interpolation of column ``col`` of distance-sorted samples at ``x`` (clamped)."""
+    xs = [p[0] for p in samples]
+    if x <= xs[0]:
+        return samples[0][col]
+    if x >= xs[-1]:
+        return samples[-1][col]
+    j = bisect.bisect_left(xs, x)
+    x0, x1 = xs[j - 1], xs[j]
+    v0, v1 = samples[j - 1][col], samples[j][col]
+    if x1 <= x0:
+        return v1
+    return v0 + (v1 - v0) * (x - x0) / (x1 - x0)
+
+
+def _forward_stepped(
+    plan: list[tuple[float, float, int]], total: float, perf: AircraftPerformance,
+    dep: float, ias: float, headwind: HeadwindFn, step_level: bool,
+) -> list[tuple[float, float, float]]:
+    """The climb-limited curve: the plan flown forward from the departure.
+
+    Each level change starts at its point and climbs or descends at the
+    aircraft's rates; when the next change (or the route's end) comes first,
+    the next one starts from the altitude reached. Dense samples
+    ``(distance_nm, altitude_ft, time_s)``.
+    """
+    out = [(0.0, dep, 0.0)]
+    d, a, t = 0.0, dep, 0.0
+    for k, (_start, level, _src) in enumerate(plan):
+        seg_end = plan[k + 1][0] if k + 1 < len(plan) else total
+        while abs(level - a) > 1e-6 and d < seg_end - 1e-9:
+            up = level > a
+            step = min(STEP_FT, abs(level - a))
+            mid = a + step / 2 if up else a - step / 2
+            if up:
+                gs = max(climb_tas_kt(perf, mid) - headwind(d, mid), MIN_GROUNDSPEED_KT)
+                rate = climb_rate_fpm(perf, mid)
+            else:
+                gs = max(descent_tas_kt(perf, ias, mid) - headwind(d, mid), MIN_GROUNDSPEED_KT)
+                rate = descent_rate_fpm(perf, gs)
+            dt_min = step / rate
+            dd = gs * dt_min / 60.0
+            if d + dd > seg_end:
+                f = (seg_end - d) / dd
+                a = a + (step * f if up else -step * f)
+                t += dt_min * 60.0 * f
+                d = seg_end
+                out.append((d, a, t))
+                break
+            d += dd
+            t += dt_min * 60.0
+            a = a + step if up else a - step
+            out.append((d, a, t))
+        if d < seg_end - 1e-9:
+            tas = cruise_tas_kt(perf, ias, a)
+            if not step_level:
+                t += (seg_end - d) / max(tas, MIN_GROUNDSPEED_KT) * 3600.0
+                d = seg_end
+                out.append((d, a, t))
+            else:
+                while d < seg_end - 1e-9:
+                    step_nm = min(LEVEL_STEP_NM, seg_end - d)
+                    gs = max(tas - headwind(d + step_nm / 2, a), MIN_GROUNDSPEED_KT)
+                    t += step_nm / gs * 3600.0
+                    d += step_nm
+                    out.append((d, a, t))
+    return out
+
+
+#: Altitude change below which a piece of a stepped path counts as level.
+_LEVEL_EPS_FT = 0.05
+
+
+def _thin_path(samples: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    """Keep the turning points, every ``PROFILE_KEEP_FT`` in climbs and descents,
+    and every ``LEVEL_STEP_NM`` at a level (where a wind may vary), plus both ends."""
+    if len(samples) <= 2:
+        return list(samples)
+
+    def sign(p, q):
+        da = q[1] - p[1]
+        return 0 if abs(da) <= _LEVEL_EPS_FT else (1 if da > 0 else -1)
+
+    kept = [samples[0]]
+    for i in range(1, len(samples) - 1):
+        prev, cur, nxt = samples[i - 1], samples[i], samples[i + 1]
+        last = kept[-1]
+        s_in, s_out = sign(prev, cur), sign(cur, nxt)
+        if s_in != s_out:
+            kept.append(cur)
+        elif s_in != 0 and abs(cur[1] - last[1]) >= PROFILE_KEEP_FT - 1e-6:
+            kept.append(cur)
+        elif s_in == 0 and cur[0] - last[0] >= LEVEL_STEP_NM - 1e-6:
+            kept.append(cur)
+    kept.append(samples[-1])
+    return kept
+
+
+def _compute_stepped_path(
+    distances_nm: Sequence[float], cruise_ft: float, plan: list[tuple[float, float, int]],
+    perf: AircraftPerformance, dep: float, arr: float, ias: float, total: float, *,
+    point_indices: Sequence[int] | None, planned_duration_h: float | None,
+    wind_at: HeadwindFn | None, wind_grid: HeadwindGrid | None,
+    level_waypoints: Sequence[str | None] | None,
+) -> FlightPath:
+    """A path through several planned cruise levels (#1106): the lower of two curves.
+
+    * **Forward (what the aircraft can climb to):** from the departure field,
+      each change starts at its point at the aircraft's climb or descent rate
+      in the wind (``_forward_stepped``). A requested level is capped at the
+      aircraft's ceiling and floored at the field elevations.
+    * **Backward (what it can still get down from):** from the destination
+      field, integrated back at the descent rate: the highest altitude at each
+      distance from which the destination is still reachable.
+    * **The path is the lower of the two at every distance.** Their crossing
+      is the real top of descent: a level that cannot be reached before the
+      next change or the descent is flown as high as it can be, and the path
+      always starts and ends at the airports.
+
+    Each level records ``requested_ft`` and ``reached_ft`` (``PathLevel``).
+    """
+    headwind = wind_at or _no_wind
+    ceiling = float(perf.ceiling_ft)
+    floor = max(dep, arr)
+    flown_plan = [(d, max(min(a, ceiling), floor), i) for d, a, i in plan]
+
+    fwd = _forward_stepped(flown_plan, total, perf, dep, ias, headwind, wind_at is not None)
+    top = max(a for _, a, _ in flown_plan)
+    back = _integrate_vertical(
+        arr, top, lambda a, gs: descent_rate_fpm(perf, gs),
+        lambda a: descent_tas_kt(perf, ias, a),
+        lambda d, a: headwind(total - d, a),
+    )
+    # Backward curve in route order: (x, altitude, back_time).
+    bwd = sorted(((total - db, a, tb) for db, a, tb in back), key=lambda p: p[0])
+    b_start = bwd[0][0]
+
+    def b_alt(x: float) -> float:
+        return math.inf if x < b_start - 1e-9 else _interp_col(bwd, x, 1)
+
+    grid = []
+    for x in sorted([p[0] for p in fwd] + [p[0] for p in bwd]):
+        if 0.0 <= x <= total and (not grid or x - grid[-1] > 1e-7):
+            grid.append(x)
+    if not grid or grid[0] > 0:
+        grid.insert(0, 0.0)
+    if grid[-1] < total:
+        grid.append(total)
+    # Insert the crossings of the two curves.
+    xs: list[float] = [grid[0]]
+    for x0, x1 in zip(grid, grid[1:]):
+        g0 = _interp_col(fwd, x0, 1) - b_alt(x0)
+        g1 = _interp_col(fwd, x1, 1) - b_alt(x1)
+        if math.isfinite(g0) and math.isfinite(g1) and g0 * g1 < 0:
+            xc = x0 + (x1 - x0) * g0 / (g0 - g1)
+            if x0 < xc < x1:
+                xs.append(xc)
+        xs.append(x1)
+
+    dense: list[tuple[float, float, float]] = []
+    t = 0.0
+    for k, x in enumerate(xs):
+        alt = min(_interp_col(fwd, x, 1), b_alt(x))
+        if k > 0:
+            x0 = xs[k - 1]
+            mid = (x0 + x) / 2
+            if _interp_col(fwd, mid, 1) <= b_alt(mid):
+                t += _interp_col(fwd, x, 2) - _interp_col(fwd, x0, 2)
+            else:
+                t += _interp_col(bwd, x0, 2) - _interp_col(bwd, x, 2)
+        if dense and abs(x - dense[-1][0]) < 1e-9:
+            continue
+        dense.append((x, alt, t))
+    # Ends on the fields exactly.
+    dense[0] = (0.0, dep, 0.0)
+    dense[-1] = (total, arr, dense[-1][2])
+
+    profile = [[round(d, 3), round(a, 1), round(ts, 1)] for d, a, ts in _thin_path(dense)]
+    duration_s = profile[-1][2]
+
+    # Planned levels: requested vs the level the path flies in each stretch.
+    levels: list[PathLevel] = []
+    for k, (start, _flown, src) in enumerate(flown_plan):
+        end = flown_plan[k + 1][0] if k + 1 < len(flown_plan) else total
+        requested = plan[k][1]
+        alts = [a for d, a, _ in dense if start - 1e-9 <= d <= end + 1e-9]
+        alts += [_interp_alt(dense, start), _interp_alt(dense, end)]
+        reached = min(alts, key=lambda a: (abs(a - requested), -a))
+        wp = None
+        if src >= 0 and level_waypoints is not None and src < len(level_waypoints):
+            wp = level_waypoints[src]
+        levels.append(PathLevel(
+            start_nm=round(start, 3), end_nm=round(end, 3),
+            requested_ft=round(requested, 1), reached_ft=round(reached, 1), waypoint=wp,
+        ))
+
+    # First top of climb (end of the initial climb), last top of descent
+    # (start of the final descent), highest altitude.
+    i = 0
+    while i < len(dense) - 1 and dense[i + 1][1] > dense[i][1] + 1e-6:
+        i += 1
+    toc = dense[i][0]
+    j = len(dense) - 1
+    while j > 0 and dense[j - 1][1] > dense[j][1] + 1e-6:
+        j -= 1
+    tod = max(dense[j][0], toc)
+    peak = max(a for _, a, _ in dense)
+
+    scale = 1.0
+    if planned_duration_h and planned_duration_h > 0 and duration_s > 0:
+        scale = planned_duration_h * 3600.0 / duration_s
+
+    path = FlightPath(
+        performance=perf, cruise_altitude_ft=float(cruise_ft), cruise_ias_kt=float(ias),
+        departure_elevation_ft=dep, arrival_elevation_ft=arr,
+        total_distance_nm=total, toc_nm=round(toc, 3), tod_nm=round(tod, 3),
+        cruise_reached=all(lv.reached for lv in levels), peak_ft=round(peak, 1),
+        duration_h=duration_s / 3600.0, time_scale=scale, profile=profile,
+        wind="consensus" if wind_at is not None else "still_air", wind_grid=wind_grid,
+        levels=levels,
+    )
+    indices = list(point_indices) if point_indices is not None else list(range(len(distances_nm)))
+    path.points = [
+        FlightPathPoint(
+            point_index=idx, distance_nm=float(d),
+            altitude_ft=round(path.altitude_at(d), 1),
+            time_offset_s=round(path.time_at_s(d), 1),
+            phase=path.phase_at(d),
+        )
+        for idx, d in zip(indices, distances_nm)
+    ]
+    return path
+
+
+def _interp_alt(samples: list[tuple[float, float, float]], x: float) -> float:
+    return _interp_col(samples, x, 1)
+
+
 def recompute_for_cruise(
     path: FlightPath, cruise_ft: float, *, wind_grid: HeadwindGrid | None = None,
 ) -> FlightPath:
@@ -477,9 +773,13 @@ def recompute_for_cruise(
     ``wind_grid`` replaces the stored grid (a pre-#1007 path given its wind).
     """
     grid = wind_grid if wind_grid is not None else path.wind_grid
-    if abs(cruise_ft - path.cruise_altitude_ft) < 1e-6 and grid is path.wind_grid:
+    same_cruise = abs(cruise_ft - path.cruise_altitude_ft) < 1e-6
+    if same_cruise and grid is path.wind_grid:
         return path
     planned_h = path.duration_h * path.time_scale if path.time_scale != 1.0 else None
+    # A stepped plan (#1106) survives only at its own cruise: another cruise
+    # (altitude table row, cruise override) flies the whole flight at it.
+    keep_plan = same_cruise and path.stepped
     return compute_flight_path(
         [p.distance_nm for p in path.points], cruise_ft, path.performance,
         path.departure_elevation_ft, path.arrival_elevation_ft,
@@ -487,6 +787,8 @@ def recompute_for_cruise(
         point_indices=[p.point_index for p in path.points],
         planned_duration_h=planned_h,
         wind_grid=grid,
+        levels=[(lv.start_nm, lv.requested_ft) for lv in path.levels] if keep_plan else None,
+        level_waypoints=[lv.waypoint for lv in path.levels] if keep_plan else None,
     )
 
 
@@ -543,8 +845,13 @@ def build_flight_path(
     tracks_deg: Sequence[float] | None = None,
     departure_time: datetime | None = None,
     times: Sequence[datetime] | None = None,
+    levels: Sequence[tuple[float, float]] | None = None,
+    level_waypoints: Sequence[str | None] | None = None,
 ) -> FlightPath | None:
     """The briefing's path over its route points, or None when it cannot be built.
+
+    ``levels`` / ``level_waypoints``: a stepped plan (#1106), see
+    ``compute_flight_path``.
 
     ``elevation`` (an ``ElevationProfile``) gives the departure and arrival
     field elevations (sea level when unknown). ``performance`` None is the
@@ -575,6 +882,7 @@ def build_flight_path(
             distances_nm, cruise_ft, perf, dep, arr,
             cruise_ias_kt=cruise_ias_kt, point_indices=point_indices,
             planned_duration_h=planned_duration_h,
+            levels=levels, level_waypoints=level_waypoints,
         )
     except Exception:
         logging.getLogger(__name__).warning("flight path: build failed", exc_info=True)
@@ -592,6 +900,7 @@ def build_flight_path(
             distances_nm, cruise_ft, path.performance, dep, arr,
             cruise_ias_kt=cruise_ias_kt, point_indices=point_indices,
             planned_duration_h=planned_duration_h, wind_grid=grid,
+            levels=levels, level_waypoints=level_waypoints,
         )
     except Exception:
         logging.getLogger(__name__).warning("flight path: route wind grid failed, still air", exc_info=True)
@@ -613,7 +922,7 @@ def _headwind_grid(
         return None
     # Up to the higher of cruise and the ceiling, so the altitude table's rows
     # (recomputed at other cruise levels) read the same grid.
-    top = max(float(cruise_ft), path.performance.ceiling_ft)
+    top = max([float(cruise_ft), path.performance.ceiling_ft] + [lv.requested_ft for lv in path.levels])
     samples = list(zip(point_indices, distances_nm, tracks_deg, times))
     return route_headwind_grid(cross_sections, samples, top)
 
@@ -628,8 +937,12 @@ def route_flight_path(
     planned_duration_h: float | None = None,
     cross_sections=None,
     departure_time: datetime | None = None,
+    level_changes: Sequence[LevelChange] | None = None,
 ) -> FlightPath | None:
     """The path over a route's points for an aircraft equipage, unless ``WB_FLIGHT_PATH=off``.
+
+    ``level_changes`` (#1106, ``RouteConfig.level_changes``) are placed on the
+    route at their waypoints (``resolve_level_changes``).
 
     ``route_points`` are ``RoutePoint``s (``distance_from_origin_nm``,
     ``lat`` / ``lon``), indexed by position; ``equipage`` an
@@ -651,6 +964,7 @@ def route_flight_path(
 
             logging.getLogger(__name__).info("flight path: route points have no coordinates, still air")
             tracks = None
+    levels, names = resolve_level_changes(route_points, level_changes)
     return build_flight_path(
         [float(rp.distance_from_origin_nm or 0.0) for rp in route_points],
         list(range(len(route_points))),
@@ -662,7 +976,47 @@ def route_flight_path(
         cross_sections=cross_sections,
         tracks_deg=tracks,
         departure_time=departure_time,
+        levels=levels, level_waypoints=names,
     )
+
+
+def resolve_level_changes(
+    points, level_changes: Sequence[LevelChange] | None,
+) -> tuple[list[tuple[float, float]] | None, list[str | None] | None]:
+    """``(levels, names)`` for ``compute_flight_path`` from waypoint level changes (#1106).
+
+    ``points`` are route points or analyses in route order (``waypoint_icao``,
+    ``distance_from_origin_nm``). Each change is placed at the next point
+    named like its waypoint, after the previous change's; a change whose
+    waypoint is not on the route is dropped (logged). ``(None, None)`` when
+    there is no change to place.
+    """
+    if not level_changes:
+        return None, None
+    import logging
+
+    levels: list[tuple[float, float]] = []
+    names: list[str | None] = []
+    pos = 0
+    for ch in level_changes:
+        wanted = (ch.waypoint or "").upper()
+        found = None
+        for j in range(pos, len(points)):
+            icao = getattr(points[j], "waypoint_icao", None)
+            if icao and icao.upper() == wanted:
+                found = j
+                break
+        if found is None:
+            logging.getLogger(__name__).info(
+                "flight path: level change at %s not on the route, ignored", wanted,
+            )
+            continue
+        pos = found + 1
+        levels.append((float(points[found].distance_from_origin_nm or 0.0), float(ch.level_ft)))
+        names.append(wanted)
+    if not levels:
+        return None, None
+    return levels, names
 
 
 def analyses_flight_path(
@@ -675,8 +1029,13 @@ def analyses_flight_path(
     cruise_speed_ias_kt: float | None = None,
     planned_duration_h: float | None = None,
     cross_sections=None,
+    level_changes: Sequence[LevelChange] | None = None,
 ) -> FlightPath | None:
     """The path for a recalculation: the stored one at this cruise, else built anew.
+
+    A stored path keeps its own planned levels (#1106) at its cruise and
+    flies flat at any other; ``level_changes`` places a stepped plan only
+    when the path is built anew (no stored path).
 
     The stored path keeps its wind grid (``recompute_for_cruise``). For packs
     built before #1005 (no stored path) the path is built from the analyses'
@@ -698,10 +1057,12 @@ def analyses_flight_path(
         return recompute_for_cruise(stored, cruise_ft, wind_grid=grid)
     if not analyses:
         return None
+    levels, names = resolve_level_changes(analyses, level_changes)
     return build_flight_path(
         [float(a.distance_from_origin_nm or 0.0) for a in analyses],
         [a.point_index for a in analyses],
         cruise_ft,
+        levels=levels, level_waypoints=names,
         elevation=elevation,
         performance=getattr(equipage, "performance", None),
         cruise_ias_kt=cruise_speed_ias_kt,

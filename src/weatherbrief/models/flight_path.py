@@ -91,6 +91,44 @@ class AircraftPerformance(BaseModel):
     turbo: bool = False
 
 
+class LevelChange(BaseModel):
+    """A planned cruise level change, starting at a route point (#1106).
+
+    From an ICAO speed / level group (``BILGO/N0120F150``): the change begins
+    at ``waypoint``. Stored on the flight (``Flight.level_changes``) and on the
+    route config; the path builder places it on the route.
+    """
+
+    waypoint: str
+    level_ft: int
+
+
+class PathLevel(BaseModel):
+    """One planned cruise level of a stepped path (#1106) and what was flown.
+
+    ``start_nm`` / ``end_nm`` are where the level is in force (from the change
+    point to the next one, or the route ends). ``reached_ft`` is the level the
+    path actually flies there: lower than ``requested_ft`` when the aircraft
+    cannot climb to it before the next change or the descent to the
+    destination, or when it is above the aircraft's ceiling.
+    """
+
+    start_nm: float
+    end_nm: float
+    requested_ft: float
+    reached_ft: float
+    # The route point the level starts at; None for the initial level.
+    waypoint: str | None = None
+
+    @property
+    def reached(self) -> bool:
+        return abs(self.reached_ft - self.requested_ft) < LEVEL_REACHED_TOLERANCE_FT
+
+
+#: A planned level within this many feet of the flown one counts as reached.
+LEVEL_REACHED_TOLERANCE_FT = 50.0
+
+
 class FlightPathPoint(BaseModel):
     """The path at one route point."""
 
@@ -132,6 +170,10 @@ class FlightPath(BaseModel):
     # winds, an old pack, or the new-flight duration estimate).
     wind: PathWind = "still_air"
     wind_grid: HeadwindGrid | None = None
+    # The planned levels of a stepped path (#1106), in route order; empty for
+    # a single-level flight (``cruise_altitude_ft`` throughout). The first
+    # level starts at 0 nm and is ``cruise_altitude_ft``.
+    levels: list[PathLevel] = Field(default_factory=list)
 
     # --- reading the path -------------------------------------------------
 
@@ -162,7 +204,47 @@ class FlightPath(BaseModel):
         """Seconds after departure at a route distance, scaled to the planned duration."""
         return self._interp(distance_nm, 2) * self.time_scale
 
+    @property
+    def stepped(self) -> bool:
+        """True when the path flies more than one planned level (#1106)."""
+        return len(self.levels) > 1
+
+    def level_ft_at(self, distance_nm: float) -> float:
+        """The cruise level in force at a route distance (#1106).
+
+        The reached level of the planned level whose stretch holds the
+        distance (a change applies from its point on). A single-level path is
+        ``cruise_altitude_ft`` everywhere, as before #1106.
+        """
+        if not self.stepped:
+            return self.cruise_altitude_ft
+        for lv in reversed(self.levels):
+            if distance_nm >= lv.start_nm - 1e-6:
+                return lv.reached_ft
+        return self.levels[0].reached_ft
+
+    def _slope_phase(self, distance_nm: float) -> FlightPhase:
+        """Phase from the profile's slope just after ``distance_nm`` (stepped paths)."""
+        prof = self.profile
+        if not prof:
+            return "cruise"
+        dists = [p[0] for p in prof]
+        d = min(max(distance_nm, dists[0]), dists[-1])
+        j = bisect.bisect_right(dists, d + 1e-9)
+        if j >= len(prof):
+            j = len(prof) - 1
+        if j <= 0:
+            j = 1
+        da = prof[j][1] - prof[j - 1][1]
+        if da > 1e-6:
+            return "climb"
+        if da < -1e-6:
+            return "descent"
+        return "cruise"
+
     def phase_at(self, distance_nm: float) -> FlightPhase:
+        if self.stepped:
+            return self._slope_phase(distance_nm)
         if distance_nm < self.toc_nm - 1e-6:
             return "climb"
         if distance_nm > self.tod_nm + 1e-6:
@@ -183,6 +265,8 @@ class FlightPath(BaseModel):
         level distance at cruise / peak.
         """
         lo_nm, hi_nm = min(lo_nm, hi_nm), max(lo_nm, hi_nm)
+        if self.stepped:
+            return self._stepped_slice(lo_nm, hi_nm)
         toc, tod = self.toc_nm, self.tod_nm
         climb = descent = None
         level_nm = 0.0
@@ -209,6 +293,64 @@ class FlightPath(BaseModel):
             climb=climb, level_nm=level_nm, level_ft=self.peak_ft, descent=descent,
         )
 
+    def _stepped_slice(self, lo_nm: float, hi_nm: float) -> "PathSlice":
+        """``slice`` for a stepped path (#1106): walk the profile's pieces.
+
+        Every climbing piece in the stretch joins one climb part (its band the
+        union, its minutes the sum), every descending piece one descent part,
+        and the level pieces give ``level_nm``. ``level_ft`` is the altitude of
+        the longest level piece: a stretch holding two levels also holds the
+        climb or descent between them, whose band spans both.
+        """
+        prof = self.profile
+        pieces: list[tuple[float, float, float, float, float, float]] = []
+        for (d0, a0, t0), (d1, a1, t1) in zip(prof, prof[1:]):
+            if d1 <= lo_nm or d0 >= hi_nm or d1 <= d0:
+                continue
+            c0, c1 = max(d0, lo_nm), min(d1, hi_nm)
+            if c1 <= c0:
+                continue
+            f0, f1 = (c0 - d0) / (d1 - d0), (c1 - d0) / (d1 - d0)
+            pieces.append((
+                c0, c1, a0 + (a1 - a0) * f0, a0 + (a1 - a0) * f1,
+                t0 + (t1 - t0) * f0, t0 + (t1 - t0) * f1,
+            ))
+        parts: dict[str, list[float]] = {}
+        level_nm = 0.0
+        level_by_alt: dict[float, float] = {}
+        for c0, c1, b0, b1, s0, s1 in pieces:
+            if abs(b1 - b0) <= 1e-6:
+                level_nm += c1 - c0
+                key = round(b0, 1)
+                level_by_alt[key] = level_by_alt.get(key, 0.0) + (c1 - c0)
+                continue
+            phase = "climb" if b1 > b0 else "descent"
+            p = parts.get(phase)
+            lo_a, hi_a = min(b0, b1), max(b0, b1)
+            if p is None:
+                parts[phase] = [c0, c1, lo_a, hi_a, max(s1 - s0, 0.0)]
+            else:
+                p[0] = min(p[0], c0)
+                p[1] = max(p[1], c1)
+                p[2] = min(p[2], lo_a)
+                p[3] = max(p[3], hi_a)
+                p[4] += max(s1 - s0, 0.0)
+        verts = {
+            ph: VerticalPart(
+                phase=ph, lo_nm=v[0], hi_nm=v[1], base_ft=v[2], top_ft=v[3],
+                minutes=v[4] / 60.0,
+            )
+            for ph, v in parts.items()
+        }
+        if level_by_alt:
+            level_ft = max(level_by_alt.items(), key=lambda kv: (kv[1], kv[0]))[0]
+        else:
+            level_ft = self.altitude_at((lo_nm + hi_nm) / 2)
+        return PathSlice(
+            climb=verts.get("climb"), level_nm=level_nm, level_ft=level_ft,
+            descent=verts.get("descent"),
+        )
+
 
 class FlightPathSummary(BaseModel):
     """The path in a few numbers, on the advisories manifest (digest, MCP)."""
@@ -222,6 +364,9 @@ class FlightPathSummary(BaseModel):
     cruise_reached: bool = True
     duration_h: float
     wind: PathWind = "still_air"
+    # The planned levels of a stepped flight (#1106), requested vs reached;
+    # empty for a single-level flight.
+    levels: list[PathLevel] = Field(default_factory=list)
 
     @classmethod
     def of(cls, path: "FlightPath", live: bool) -> "FlightPathSummary":
@@ -230,6 +375,7 @@ class FlightPathSummary(BaseModel):
             tod_nm=path.tod_nm, total_distance_nm=path.total_distance_nm,
             peak_ft=path.peak_ft, cruise_reached=path.cruise_reached,
             duration_h=path.duration_h * path.time_scale, wind=path.wind,
+            levels=list(path.levels),
         )
 
 

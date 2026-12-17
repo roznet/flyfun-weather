@@ -3197,3 +3197,85 @@ def test_move_flight_rejects_hostile_route(client, sample_flight, waypoints):
 def test_route_distance_rejects_hostile_route(client, waypoints):
     resp = client.post("/api/flights/route-distance", json={"waypoints": waypoints})
     assert resp.status_code == 422
+
+
+class TestFlightLevelChanges:
+    """Cruise level changes from the route's ICAO speed / level groups (#1106)."""
+
+    STEPPED = "EGTK/N0120F080 DCT LFPB/N0120F120 DCT LSGS"
+
+    def _create(self, client, raw, alt=6000):
+        resp = client.post("/api/flights", json={
+            "waypoints": ["EGTK", "LFPB", "LSGS"],
+            "raw_route": raw,
+            "cruise_altitude_ft": alt,
+            "departure_time": _FUTURE_DEPARTURE_ISO,
+        })
+        assert resp.status_code == 201, resp.text
+        return resp.json()
+
+    def test_create_with_qualified_route_stores_the_plan(self, client):
+        data = self._create(client, self.STEPPED)
+        # The route's initial level wins over the altitude field.
+        assert data["cruise_altitude_ft"] == 8000
+        assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]
+
+    def test_create_without_groups_has_no_plan(self, client):
+        data = self._create(client, "EGTK DCT LFPB DCT LSGS")
+        assert data["cruise_altitude_ft"] == 6000
+        assert data["level_changes"] == []
+
+    def test_altitude_edit_flattens_the_plan(self, client):
+        flight = self._create(client, self.STEPPED)
+        resp = client.patch(f"/api/flights/{flight['id']}", json={"cruise_altitude_ft": 9000})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["cruise_altitude_ft"] == 9000
+        assert data["level_changes"] == []
+
+    def test_unrelated_edit_keeps_the_plan(self, client):
+        flight = self._create(client, self.STEPPED)
+        resp = client.patch(f"/api/flights/{flight['id']}", json={"flight_duration_hours": 2.5})
+        assert resp.status_code == 200
+        assert resp.json()["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]
+
+    def test_route_edit_rederives_the_plan_and_needs_a_full_refresh(self, client):
+        flight = self._create(client, "EGTK DCT LFPB DCT LSGS")
+        resp = client.patch(f"/api/flights/{flight['id']}", json={
+            "waypoints": ["EGTK", "LFPB", "LSGS"],
+            "raw_route": "EGTK DCT LFPB/N0120F100 DCT LSGS",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 10000}]
+        assert data["invalidation"] == "refetch_needed"
+
+    def test_params_hash_unchanged_for_a_single_level_flight(self):
+        from weatherbrief.models import LevelChange
+        from weatherbrief.storage.flights import compute_flight_params_hash
+
+        base = Flight(
+            id="f", user_id="u", route_name="r", waypoints=["EGTK", "LSGS"],
+            departure_time=_FUTURE_DEPARTURE, created_at=_FUTURE_DEPARTURE,
+        )
+        payload = json.dumps({
+            "waypoints": ["EGTK", "LSGS"],
+            "departure": _FUTURE_DEPARTURE.isoformat(),
+            "alt": 8000, "ceil": 18000, "dur": 0.0,
+        }, sort_keys=True)
+        assert compute_flight_params_hash(base) == hashlib.sha256(payload.encode()).hexdigest()[:32]
+        stepped = base.model_copy(update={"level_changes": [LevelChange(waypoint="LSGS", level_ft=9000)]})
+        assert compute_flight_params_hash(stepped) != compute_flight_params_hash(base)
+
+    @patch("weatherbrief.airports._load_airport_model")
+    def test_interpret_route_reports_levels_and_accepts_vfr_groups(self, mock_load, client):
+        mock_load.return_value = mock_model(TEST_AIRPORTS)
+        client.app.state.db_path = "/fake/db"
+        resp = client.post("/api/flights/interpret-route", json={
+            "raw_route": "N0120F080 EGTK DCT LFPB/N0120F120 N0120VFR LSGS",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["skipped"] == []
+        assert data["initial_level_ft"] == 8000
+        assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]

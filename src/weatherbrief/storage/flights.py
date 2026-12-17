@@ -30,6 +30,7 @@ from weatherbrief.models import (
     BriefingPackMeta,
     Diagnostic,
     Flight,
+    LevelChange,
     FlightProfile,
 )
 from weatherbrief import paths
@@ -119,6 +120,10 @@ def _flight_to_row(flight: Flight, user_id: str) -> FlightRow:
         last_auto_refresh_at=flight.last_auto_refresh_at,
         raw_route=flight.raw_route,
         parser_version=flight.parser_version,
+        level_changes_json=(
+            json.dumps([c.model_dump() for c in flight.level_changes])
+            if flight.level_changes else None
+        ),
         share_code=flight.share_code,
         created_at=flight.created_at,
     )
@@ -150,9 +155,21 @@ def _row_to_flight(row: FlightRow) -> Flight:
         last_auto_refresh_at=row.last_auto_refresh_at,
         raw_route=row.raw_route,
         parser_version=row.parser_version,
+        level_changes=_load_level_changes(row.level_changes_json),
         share_code=row.share_code,
         created_at=row.created_at,
     )
+
+
+def _load_level_changes(raw: str | None) -> list[LevelChange]:
+    """The stored level plan (#1106); empty on NULL or an unreadable value."""
+    if not raw:
+        return []
+    try:
+        return [LevelChange.model_validate(c) for c in json.loads(raw)]
+    except (ValueError, TypeError):
+        logger.warning("flights: unreadable level_changes_json, ignored", exc_info=True)
+        return []
 
 
 def _profile_to_row(profile: FlightProfile, user_id: str) -> FlightProfileRow:
@@ -455,6 +472,12 @@ def compute_flight_params_hash(flight: Flight) -> str:
             "alt": flight.cruise_altitude_ft,
             "ceil": flight.flight_ceiling_ft,
             "dur": flight.flight_duration_hours,
+            # Only when stepped (#1106), so a single-level flight's hash, and
+            # so its packs' freshness, is unchanged.
+            **(
+                {"levels": [[c.waypoint.upper(), c.level_ft] for c in flight.level_changes]}
+                if flight.level_changes else {}
+            ),
         },
         sort_keys=True,
     )

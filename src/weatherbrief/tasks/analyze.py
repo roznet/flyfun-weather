@@ -497,6 +497,7 @@ def run_analysis(
                 equipage=equipage, cruise_speed_ias_kt=cruise_speed_ias_kt,
                 planned_duration_h=route.flight_duration_hours,
                 cross_sections=cross_sections, departure_time=target_dt,
+                level_changes=route.level_changes,
             )
             rp_analyses = analyze_all_route_points(
                 cross_sections, route_points, target_dt,

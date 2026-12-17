@@ -15,6 +15,7 @@ from weatherbrief.debriefs.taxonomy import (
     OutcomeValue,
 )
 from weatherbrief.models.diagnostic import Diagnostic
+from weatherbrief.models.flight_path import LevelChange
 
 
 class FlightProfile(BaseModel):
@@ -81,6 +82,11 @@ class Flight(BaseModel):
     # re-derive job spot flights that would benefit from a newer parser.
     # NULL whenever raw_route is NULL.
     parser_version: str | None = None
+    # Planned cruise level changes along the route (#1106), from the ICAO
+    # speed / level groups of ``raw_route`` (``BILGO/N0120F150``). The first
+    # level is ``cruise_altitude_ft``. Empty = one level. Set when a route
+    # string is saved; an altitude edit alone clears it (flattens the flight).
+    level_changes: list[LevelChange] = Field(default_factory=list)
     # Short share token for /s/{code} redirect. Generated at save_flight
     # time when missing — only ever NULL for direct FlightRow construction
     # in tests.

@@ -1070,6 +1070,7 @@ def run_time_scan(
             equipage=equipage, cruise_speed_ias_kt=cruise_speed_ias_kt,
             planned_duration_h=duration,
             cross_sections=sections, departure_time=t,
+            level_changes=route.level_changes,
         )
 
     base_path = _scan_path(dep)

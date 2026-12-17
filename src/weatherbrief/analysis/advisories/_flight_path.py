@@ -86,8 +86,11 @@ def path_rate_limit(ctx: RouteContext) -> tuple[float, float] | None:
         return None
     climb_nm = path.toc_nm
     descent_nm = path.total_distance_nm - path.tod_nm
-    climb_ft = path.peak_ft - path.departure_elevation_ft
-    descent_ft = path.peak_ft - path.arrival_elevation_ft
+    # The initial climb and the final descent: on a single-level path both
+    # meet the peak; on a stepped one (#1106) they end at the first level and
+    # start from the last.
+    climb_ft = path.altitude_at(path.toc_nm) - path.departure_elevation_ft
+    descent_ft = path.altitude_at(path.tod_nm) - path.arrival_elevation_ft
     climb_g = climb_ft / climb_nm if climb_nm > 0 and climb_ft > 0 else None
     descent_g = descent_ft / descent_nm if descent_nm > 0 and descent_ft > 0 else None
     if climb_g is None and descent_g is None:
