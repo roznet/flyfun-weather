@@ -383,10 +383,14 @@ Choices:
   `frustumCulled = false`: the geometry's bounds sit on the ground.
 - **Seasonal visitor** (#1111, web only): on steps whose valid time is 24 or
   25 December (UTC) a small primitive-built model (`layers/seasonal.ts`, its own
-  ambient + directional light touching only its Lambert materials) flies at the
-  300 hPa height, carried by that level's `u`/`v` plus a slow random wander
-  (`seasonal-path.ts`, pure, unit-tested); within 4° of the lattice edge or off
-  the data it ignores the wind and turns back. Size follows camera distance;
+  ambient + directional light touching only its Lambert materials) flies flat,
+  2 km above the step's highest weather (`seasonalCruiseM`: top level's `gh`
+  anywhere, every tower top) so nothing hides him, about 300 km long at the
+  overview, on a random wandering path at a steady 0.6°/s (`seasonal-path.ts`,
+  pure, unit-tested; kicks scaled by √dt so the meander is frame-rate free). It
+  does not follow the wind: a December jet outran it and pinned it on the
+  downwind edge. Over the 8° next to the lattice edge the pull home grows
+  smoothly, so there is no line to flicker across. Size follows camera distance;
   hidden while the handover heights ease; parked and still with reduced motion.
   A layer-list button (only on those days) hides it, kept in `localStorage`
   (`a3d.seasonal`), not in the URL; one legend line says it is not weather.

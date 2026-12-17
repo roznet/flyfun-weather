@@ -10,13 +10,14 @@
 import * as THREE from 'three';
 import { px, pz, type StepData } from '../step-data';
 import {
-  SEASONAL_FALLBACK_M, isSeasonalDay, seasonalLevel, seasonalStart, seasonalStep, type SeasonalState,
+  isSeasonalDay, seasonalCruiseM, seasonalStart, seasonalStep, type SeasonalState,
 } from '../seasonal-path';
 import { disposeTree, type Textures } from './common';
 
 /** Model length is about 6.5 model units; at the overview (camera distance
- *  250) one model unit is this many scene units (1 unit = 20 km). */
-const SIZE_AT_OVERVIEW = 0.9;
+ *  250) one model unit is this many scene units (1 unit = 20 km): about
+ *  300 km nose to tail, big enough to spot at a glance. */
+const SIZE_AT_OVERVIEW = 2.4;
 const TRAIL = 48;
 /** Seconds between trail points. */
 const TRAIL_DT = 0.06;
@@ -145,7 +146,8 @@ export class SeasonalLayer {
   private trailAcc = 0;
   private s: SeasonalState | null = null;
   private S: StepData | null = null;
-  private level: number | null = null;
+  /** The step's cruise height, m (above all its weather). */
+  private cruiseM = 0;
   private Y: (lat: number, lon: number, m: number) => number = () => 0;
   private t = 0;
   /** Today's step is on 24 / 25 Dec. */
@@ -218,7 +220,8 @@ export class SeasonalLayer {
     this.Y = Y;
     this.day = !!S && isSeasonalDay(S.header.valid);
     if (!S || !this.day) return;
-    this.level = seasonalLevel(S.u.keys());
+    const top = S.levels.length ? S.levelIndex(Math.min(...S.levels)) : -1;
+    this.cruiseM = seasonalCruiseM(top >= 0 ? S.gh[top] : null, (S.header.towers ?? []).map((t) => t.top_m));
     const G = S.G;
     const s = this.s;
     const inside = s && s.lat >= G.lat0 && s.lat <= G.lat0 + (G.nlat - 1) * G.dlat
@@ -231,20 +234,7 @@ export class SeasonalLayer {
   }
 
   private height(lat: number, lon: number): number {
-    const S = this.S!;
-    const L = this.level;
-    const i = L == null ? -1 : S.levelIndex(L);
-    let m = SEASONAL_FALLBACK_M;
-    if (i >= 0) {
-      const G = S.G;
-      const gh = S.gh[i];
-      // Nearest cell, enough for a sled.
-      const r = Math.round((lat - G.lat0) / G.dlat);
-      const c = Math.round((lon - G.lon0) / G.dlon);
-      const h = r >= 0 && r < G.nlat && c >= 0 && c < G.nlon ? gh[r * G.nlon + c] : NaN;
-      if (Number.isFinite(h)) m = h;
-    }
-    return this.Y(lat, lon, m);
+    return this.Y(lat, lon, this.cruiseM);
   }
 
   /** Move and pose for this frame. Returns whether anything changed. */
@@ -252,9 +242,7 @@ export class SeasonalLayer {
     if (!this.active || !this.s) return false;
     if (this.still) { this.place(); return false; }
     this.t += dt;
-    const S = this.S!;
-    const L = this.level;
-    seasonalStep(this.s, S.G, L == null ? null : S.u.get(L) ?? null, L == null ? null : S.v.get(L) ?? null, dt);
+    seasonalStep(this.s, this.S!.G, dt);
     this.place();
     // Trail: a point every TRAIL_DT at the sled, fading with age.
     this.trailAcc += dt;

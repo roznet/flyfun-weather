@@ -116,6 +116,6 @@ export function legendHtml(h: A3DHeader | null, s: Scene3DSettings): string {
 ${icing}
 <li><b>Precip:</b> streaks where the rate over the last step reaches 0.5 mm/h, from the lowest cloud level to the ground; colour by <code>ptype</code>: <span style="color:#4f8fe6">rain</span>, snow (white), <span style="color:#b6d6f2">wet snow / mix</span>, <span style="color:#ff3b8a">freezing</span>, <span style="color:#c58cff">ice pellets</span>.</li>
 <li><b>Pressure dip</b> (exaggerated): the ground sinks below 1013 hPa and rises above it, so lows sit in hollows (at ×60, 1 hPa ≈ 230 m of drawn height). Never a height; everything else is drawn on the dipped ground. The ground is shaded by slope (light from the north-west), so hollows and mountains read as relief.</li>
-${isSeasonalDay(h?.valid) ? `<li>🎅 <b>Seasonal visitor</b> (24 and 25 December only), not weather: he rides ${M}'s wind at FL300 (300 hPa, or the highest wind level this step carries), near the jet stream, so he drifts with it, and turns back at the edge of the data. The 🎅 button in the layer list hides him.</li>
+${isSeasonalDay(h?.valid) ? `<li>🎅 <b>Seasonal visitor</b> (24 and 25 December only), not weather: he flies a random path above all the weather drawn and turns back at the edge of the data. The 🎅 button in the layer list hides him.</li>
 ` : ''}</ul>`;
 }

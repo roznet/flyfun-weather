@@ -4,14 +4,22 @@ import * as THREE from 'three';
 import { decodeA3D } from '../../ts/visualization/atmos3d/decode';
 import { StepData, type Grid } from '../../ts/visualization/atmos3d/step-data';
 import {
-  SEASONAL_EDGE_DEG, SEASONAL_LEVEL, isSeasonalDay, seasonalLevel, seasonalStart, seasonalStep,
+  SEASONAL_CLEARANCE_M, SEASONAL_FALLBACK_M, angleTo, isSeasonalDay, seasonalCruiseM, seasonalEdgeness,
+  seasonalStart, seasonalStep,
 } from '../../ts/visualization/atmos3d/seasonal-path';
 import { SeasonalLayer } from '../../ts/visualization/atmos3d/layers/seasonal';
 
 const G: Grid = { lat0: 35, lon0: -17.5, dlat: 0.25, dlon: 0.25, nlat: 99, nlon: 229 };
-const field = (v: number): Float32Array => new Float32Array(G.nlat * G.nlon).fill(v);
 /** A deterministic "random" source. */
-const seq = (): (() => number) => { let x = 0.37; return () => (x = (x * 9301 + 49297) % 233280 / 233280); };
+const seq = (): (() => number) => {
+  let a = 0x2f6b9e1d; // mulberry32, seeded
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
 
 describe('seasonal visitor day gate (#1111)', () => {
   it('flies on steps valid on 24 and 25 December, UTC only', () => {
@@ -23,49 +31,54 @@ describe('seasonal visitor day gate (#1111)', () => {
     expect(isSeasonalDay(null)).toBe(false);
     expect(isSeasonalDay('not a date')).toBe(false);
   });
-
-  it('rides 300 hPa when the step has it, else the highest wind level', () => {
-    expect(seasonalLevel([925, 850, 300, 250])).toBe(SEASONAL_LEVEL);
-    expect(seasonalLevel([925, 850, 500])).toBe(500);
-    expect(seasonalLevel([])).toBeNull();
-  });
 });
 
 describe('seasonal visitor flight (#1111)', () => {
-  it('drifts with the wind', () => {
+  it('flies at a steady pace along his heading', () => {
     const s = seasonalStart(G);
     const lon0 = s.lon;
-    // Strong westerly, no wander.
-    seasonalStep(s, G, field(60), field(0), 1, () => 0.5);
+    // Heading east, no wander.
+    seasonalStep(s, G, 1, () => 0.5);
     expect(s.lon).toBeGreaterThan(lon0 + 0.5);
     expect(s.track).toBeGreaterThan(0);
   });
 
-  it('never leaves the lattice in a gale, and turns back from the edges', () => {
+  it('never leaves the lattice, roams inside it and never flickers at an edge', () => {
+    // Before #1111's follow-up he rode the 300 hPa wind; a December jet pinned
+    // him on the downwind edge, the sled flipping round every frame.
     const s = seasonalStart(G);
     const rand = seq();
     const latMax = G.lat0 + (G.nlat - 1) * G.dlat;
     const lonMax = G.lon0 + (G.nlon - 1) * G.dlon;
     let inner = 0;
+    let pinned = 0;
+    let flips = 0;
+    let minLon = s.lon, maxLon = s.lon;
     for (let i = 0; i < 20_000; i++) {
-      seasonalStep(s, G, field(90), field(-40), 0.03, rand);
+      const before = s.track;
+      seasonalStep(s, G, 1 / 60, rand);
       expect(s.lat).toBeGreaterThanOrEqual(G.lat0);
       expect(s.lat).toBeLessThanOrEqual(latMax);
       expect(s.lon).toBeGreaterThanOrEqual(G.lon0);
       expect(s.lon).toBeLessThanOrEqual(lonMax);
-      if (s.lon < lonMax - SEASONAL_EDGE_DEG && s.lat > G.lat0 + SEASONAL_EDGE_DEG) inner++;
+      const e = seasonalEdgeness(G, s.lat, s.lon);
+      if (e < 0.5) inner++;
+      if (e > 0.9) pinned++;
+      if (Math.abs(angleTo(before, s.track)) > 0.2) flips++;
+      minLon = Math.min(minLon, s.lon); maxLon = Math.max(maxLon, s.lon);
     }
-    // He keeps coming back inside rather than pinning on the downwind edge.
-    expect(inner).toBeGreaterThan(5_000);
+    expect(inner).toBeGreaterThan(15_000);
+    expect(pinned).toBeLessThan(1_000);
+    expect(flips).toBe(0);
+    // He covers the map rather than circling one spot.
+    expect(maxLon - minLon).toBeGreaterThan(20);
   });
 
-  it('keeps flying (on his own airspeed) where the step has no wind data', () => {
-    const s = seasonalStart(G);
-    const nan = field(Number.NaN);
-    const before = { lat: s.lat, lon: s.lon };
-    for (let i = 0; i < 50; i++) seasonalStep(s, G, nan, nan, 0.05, () => 0.5);
-    expect(Number.isFinite(s.lat) && Number.isFinite(s.lon)).toBe(true);
-    expect(Math.hypot(s.lat - before.lat, s.lon - before.lon)).toBeGreaterThan(0);
+  it('cruises above the highest cloud level and every tower top', () => {
+    const gh = new Float32Array([11800, Number.NaN, 12350, 11900]);
+    expect(seasonalCruiseM(gh, [9000, 10500])).toBe(12350 + SEASONAL_CLEARANCE_M);
+    expect(seasonalCruiseM(gh, [13600, Number.NaN])).toBe(13600 + SEASONAL_CLEARANCE_M);
+    expect(seasonalCruiseM(null, [])).toBe(SEASONAL_FALLBACK_M + SEASONAL_CLEARANCE_M);
   });
 });
 

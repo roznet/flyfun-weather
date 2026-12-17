@@ -1,28 +1,28 @@
 /** Seasonal visitor (#1111): the pure parts, no three.js (unit-tested).
  *
  * On steps whose valid time falls on 24 or 25 December (UTC), the 3D scene
- * flies a small seasonal visitor. It rides the step's own wind at `SEASONAL_LEVEL` plus a
- * slow random wander, and turns back towards the middle of the lattice when
- * it nears an edge or leaves the data. Seasonal fun only: nothing here is
- * weather, and the legend says so. */
+ * flies a seasonal visitor above all the weather on a random wandering path,
+ * eased back towards the middle of the lattice as it nears an edge. It does
+ * not follow the wind: a December jet outruns any display speed slow enough
+ * to follow and pinned him on the downwind edge. Seasonal fun only: nothing
+ * here is weather, and the legend says so. */
 
-import { bilinear, type Grid } from './step-data';
+import type { Grid } from './step-data';
 
-/** Pressure level ridden (FL300, near the jet). Falls back to the highest
- *  wind level the step carries. */
-export const SEASONAL_LEVEL = 300;
-/** Height used when the step has no geopotential at the ridden level, m. */
+/** Height used when the step has no cloud level, m. */
 export const SEASONAL_FALLBACK_M = 9000;
-/** Display speed: degrees per (m/s · s). Slower than the wind ribbons so he
- *  can be followed: 50 m/s crosses Europe in about a minute. */
-export const SEASONAL_SPEED = 0.012;
-/** Own airspeed added along his heading, m/s, so he never stalls in a calm. */
-export const SEASONAL_AIRSPEED = 25;
-/** How fast the heading wanders, rad/s (random walk). */
+/** Clearance above the step's highest weather (cloud levels, tower tops), m. */
+export const SEASONAL_CLEARANCE_M = 2000;
+/** Ground speed, degrees of latitude per second: Europe in about 90 s. */
+export const SEASONAL_DEG_PER_S = 0.6;
+/** How much the heading wanders: a random walk with kicks scaled by √dt, so
+ *  the meander is the same at any frame rate (heading spread ≈ 0.5·√t rad). */
 export const SEASONAL_WANDER = 0.9;
-/** Distance from the lattice edge, degrees, inside which he turns back. */
-export const SEASONAL_EDGE_DEG = 4;
-/** Turn rate towards the middle when near an edge, rad/s. */
+/** Margin from the lattice edge, degrees, over which he is eased back: the
+ *  pull home grows from nothing at the margin to full at the edge, so there is
+ *  no line he flickers across. */
+export const SEASONAL_EDGE_DEG = 8;
+/** Turn rate towards the middle at the edge itself, rad/s. */
 export const SEASONAL_TURN = 1.6;
 /** localStorage key: '0' when the user hid him. */
 export const SEASONAL_STORAGE_KEY = 'a3d.seasonal';
@@ -35,16 +35,14 @@ export function isSeasonalDay(validIso: string | null | undefined): boolean {
   return d.getUTCMonth() === 11 && (d.getUTCDate() === 24 || d.getUTCDate() === 25);
 }
 
-/** The level the visitor rides: `SEASONAL_LEVEL` if the step has its wind, else the
- *  highest (lowest pressure) wind level it has, else null (no wind: he only
- *  wanders). */
-export function seasonalLevel(windLevels: Iterable<number>): number | null {
-  let best: number | null = null;
-  for (const L of windLevels) {
-    if (L === SEASONAL_LEVEL) return L;
-    if (best === null || L < best) best = L;
-  }
-  return best;
+/** The one height he flies at on a step, m: `SEASONAL_CLEARANCE_M` above the
+ *  highest weather drawn anywhere (the top level's geopotential, every tower
+ *  top), so no cloud or anvil ever hides him wherever he goes. */
+export function seasonalCruiseM(topGh: ArrayLike<number> | null, towerTops: Iterable<number>): number {
+  let top = SEASONAL_FALLBACK_M;
+  if (topGh) for (let i = 0; i < topGh.length; i++) if (topGh[i] > top) top = topGh[i];
+  for (const t of towerTops) if (Number.isFinite(t) && t > top) top = t;
+  return top + SEASONAL_CLEARANCE_M;
 }
 
 export interface SeasonalState {
@@ -69,6 +67,15 @@ export function seasonalStart(G: Grid): SeasonalState {
   };
 }
 
+/** How far into the edge margin a point is: 0 at `SEASONAL_EDGE_DEG` or more
+ *  from every side, 1 on the edge. Longitude margins in degrees of longitude. */
+export function seasonalEdgeness(G: Grid, lat: number, lon: number): number {
+  const latMax = G.lat0 + (G.nlat - 1) * G.dlat;
+  const lonMax = G.lon0 + (G.nlon - 1) * G.dlon;
+  const near = Math.min(lat - G.lat0, latMax - lat, lon - G.lon0, lonMax - lon);
+  return Math.min(1, Math.max(0, 1 - near / SEASONAL_EDGE_DEG));
+}
+
 /** Smallest signed angle from a to b, radians. */
 export function angleTo(a: number, b: number): number {
   let d = (b - a) % (2 * Math.PI);
@@ -77,49 +84,34 @@ export function angleTo(a: number, b: number): number {
   return d;
 }
 
-/** Advance one frame. `u`/`v` are the ridden level's wind (null: none);
- *  `rand` returns [0, 1) (injected for tests). Mutates and returns `s`. */
+/** Advance one frame. `rand` returns [0, 1) (injected for tests). Mutates
+ *  and returns `s`. */
 export function seasonalStep(
-  s: SeasonalState, G: Grid, u: ArrayLike<number> | null, v: ArrayLike<number> | null, dt: number,
-  rand: () => number = Math.random,
+  s: SeasonalState, G: Grid, dt: number, rand: () => number = Math.random,
 ): SeasonalState {
   const latMax = G.lat0 + (G.nlat - 1) * G.dlat;
   const lonMax = G.lon0 + (G.nlon - 1) * G.dlon;
   const midLat = (G.lat0 + latMax) / 2;
   const midLon = (G.lon0 + lonMax) / 2;
-  let wu = u ? bilinear(u, G, s.lat, s.lon) : 0;
-  let wv = v ? bilinear(v, G, s.lat, s.lon) : 0;
-  const noData = Number.isNaN(wu) || Number.isNaN(wv);
-  if (noData) { wu = 0; wv = 0; }
-  const nearEdge = noData
-    || s.lat < G.lat0 + SEASONAL_EDGE_DEG || s.lat > latMax - SEASONAL_EDGE_DEG
-    || s.lon < G.lon0 + SEASONAL_EDGE_DEG || s.lon > lonMax - SEASONAL_EDGE_DEG;
-  if (nearEdge) {
-    // Turn his own heading towards the middle (cos(lat) for east-west).
+  // 0 well inside, rising to 1 at the edge.
+  const edge = seasonalEdgeness(G, s.lat, s.lon);
+  if (edge > 0) {
+    // Turn towards the middle (cos(lat) for east-west), harder the closer he
+    // is; the wander fades out as the pull takes over.
     const home = Math.atan2((midLon - s.lon) * Math.cos((s.lat * Math.PI) / 180), midLat - s.lat);
     const d = angleTo(s.heading, home);
-    s.heading += Math.sign(d) * Math.min(Math.abs(d), SEASONAL_TURN * dt);
-  } else {
-    s.heading += (rand() - 0.5) * 2 * SEASONAL_WANDER * dt;
+    s.heading += Math.sign(d) * Math.min(Math.abs(d), SEASONAL_TURN * edge * dt);
   }
-  // Near an edge the wind may push him out faster than he turns: only his
-  // airspeed carries him there, at double speed, until he is back inside.
-  const wk = nearEdge ? 0 : 1;
-  const air = nearEdge ? SEASONAL_AIRSPEED * 2 : SEASONAL_AIRSPEED;
-  const ve = wu * wk + air * Math.sin(s.heading);
-  const vn = wv * wk + air * Math.cos(s.heading);
-  s.lat += vn * SEASONAL_SPEED * dt;
-  s.lon += (ve * SEASONAL_SPEED * dt) / Math.max(0.2, Math.cos((s.lat * Math.PI) / 180));
-  // Never far outside the lattice, whatever happens.
+  s.heading += (rand() - 0.5) * 2 * SEASONAL_WANDER * (1 - edge) * Math.sqrt(Math.max(0, dt));
+  const step = SEASONAL_DEG_PER_S * dt;
+  s.lat += Math.cos(s.heading) * step;
+  s.lon += (Math.sin(s.heading) * step) / Math.max(0.2, Math.cos((s.lat * Math.PI) / 180));
+  // Never outside the lattice, whatever happens.
   s.lat = Math.min(latMax, Math.max(G.lat0, s.lat));
   s.lon = Math.min(lonMax, Math.max(G.lon0, s.lon));
-  if (Math.hypot(ve, vn) > 0.1) {
-    const track = Math.atan2(ve, vn);
-    const d = angleTo(s.track, track);
-    // Eased so the sled does not snap round when the wind changes.
-    const turn = d * Math.min(1, dt * 3);
-    s.track += turn;
-    s.turn = dt > 0 ? turn / dt : 0;
-  }
+  // The sled follows the heading, eased so it does not snap round.
+  const turn = angleTo(s.track, s.heading) * Math.min(1, dt * 3);
+  s.track += turn;
+  s.turn = dt > 0 ? turn / dt : 0;
   return s;
 }
