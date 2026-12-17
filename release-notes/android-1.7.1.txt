@@ -1,0 +1,2 @@
+- Step altitudes: plan a flight with level changes along the route (e.g. a climb after the first leg) and every advisory reads the level you'll be at on that segment. Your flight list shows each level in turn.
+- Fixes and stability improvements.
