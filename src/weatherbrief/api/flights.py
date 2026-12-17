@@ -402,6 +402,14 @@ def _level_changes_json(changes: list[LevelChange] | None) -> str | None:
     return json.dumps([c.model_dump() for c in changes]) if changes else None
 
 
+def _level_plan_filter(flight_row, level_changes: list[LevelChange] | None):
+    """SQL condition: the flight's stored level plan equals ``level_changes``."""
+    plan_json = _level_changes_json(level_changes)
+    if plan_json is None:
+        return flight_row.level_changes_json.is_(None)
+    return flight_row.level_changes_json == plan_json
+
+
 def _find_same_flight(
     db: Session,
     *,
@@ -434,11 +442,7 @@ def _find_same_flight(
         FlightRow.flight_ceiling_ft == flight_ceiling_ft,
         FlightRow.flight_duration_hours == flight_duration_hours,
     )
-    plan_json = _level_changes_json(level_changes)
-    q = q.filter(
-        FlightRow.level_changes_json.is_(None) if plan_json is None
-        else FlightRow.level_changes_json == plan_json
-    )
+    q = q.filter(_level_plan_filter(FlightRow, level_changes))
     if exclude_id is not None:
         q = q.filter(FlightRow.id != exclude_id)
     row = q.first()
@@ -458,11 +462,13 @@ def _find_reusable_flight(
     waypoints: list[str],
     departure_time: datetime,
     cruise_altitude_ft: int,
+    level_changes: list[LevelChange] | None = None,
 ) -> str | None:
     """The caller's future flight an agent create should reuse, if any.
 
-    Same owner, same waypoints in the same order, same cruise altitude, a
-    departure within :data:`REUSE_DEPARTURE_TOLERANCE`, and not yet departed.
+    Same owner, same waypoints in the same order, same cruise altitude and
+    level plan (#1106: other steps are another flight), a departure within
+    :data:`REUSE_DEPARTURE_TOLERANCE`, and not yet departed.
     Duration, ceiling, profile and description are not compared: an agent
     re-estimating the duration is still asking for the same flight. With
     several matches the closest departure wins, then the newest flight.
@@ -479,6 +485,7 @@ def _find_reusable_flight(
             FlightRow.departure_time <= dep + REUSE_DEPARTURE_TOLERANCE,
             FlightRow.departure_time >= now,
             FlightRow.cruise_altitude_ft == cruise_altitude_ft,
+            _level_plan_filter(FlightRow, level_changes),
         )
         .all()
     )
@@ -1187,6 +1194,7 @@ def create_flight(
             waypoints=waypoints,
             departure_time=departure_time,
             cruise_altitude_ft=cruise_altitude_ft,
+            level_changes=level_changes,
         )
         if reuse_id is not None:
             logger.info("Agent create for %s reused flight %s", user_id, reuse_id)

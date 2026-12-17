@@ -3220,6 +3220,25 @@ class TestFlightLevelChanges:
         assert data["cruise_altitude_ft"] == 8000
         assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]
 
+    def test_agent_create_does_not_reuse_a_flight_with_other_steps(self, client):
+        """An agent re-creating the route with other steps gets a new flight;
+        the same steps are reused (#1103 reuse keyed on the plan too)."""
+        def agent(raw):
+            resp = client.post("/api/flights", json={
+                "waypoints": ["EGTK", "LFPB", "LSGS"], "raw_route": raw,
+                "cruise_altitude_ft": 6000, "departure_time": _FUTURE_DEPARTURE_ISO,
+                "reuse_existing": True,
+            })
+            assert resp.status_code == 201, resp.text
+            return resp.json()
+
+        first = agent(self.STEPPED)
+        other = agent("EGTK/N0120F080 DCT LFPB/N0120F140 DCT LSGS")
+        assert other["reused"] is False and other["id"] != first["id"]
+        assert other["level_changes"] == [{"waypoint": "LFPB", "level_ft": 14000}]
+        same = agent(self.STEPPED)
+        assert same["reused"] is True and same["id"] == first["id"]
+
     def test_same_route_with_different_steps_is_not_a_duplicate(self, client):
         self._create(client, self.STEPPED)
         other = self._create(client, "EGTK/N0120F080 DCT LFPB/N0120F140 DCT LSGS")

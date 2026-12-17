@@ -90,7 +90,8 @@ level, otherwise the entered altitude flies to the first change; `BILGO/N0120F15
   `cruise_altitude_ft`. Saving a route string (create, PATCH, move) re-derives
   it and the route's initial level replaces the altitude field. An altitude or
   route edit without a route string **flattens** the flight (owner decision).
-  The plan is part of the duplicate check (`_find_same_flight`).
+  The plan is part of the duplicate check (`_find_same_flight`) and of the
+  agent reuse match (`_find_reusable_flight`, #1103).
   A plan change makes PATCH return `refetch_needed` (a recalculation would
   keep the stored path). `compute_flight_params_hash` adds the plan only when
   there is one, so single-level flights keep their hash. `interpret-route`
