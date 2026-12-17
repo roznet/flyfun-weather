@@ -304,6 +304,9 @@ export class SeasonalLayer {
 
   /** Shown or not (the scene decides: day, user switch, handover). */
   setVisible(v: boolean): void {
+    // Coming back into view: drop the old trail, or its first frame streaks
+    // across wherever he drifted while hidden.
+    if (v && !this.group.visible) this.trailN = 0;
     this.group.visible = v;
     this.trail.visible = v && !this.still;
   }
