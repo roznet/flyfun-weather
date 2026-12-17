@@ -380,6 +380,16 @@ Choices:
   handover fades kept), a `fall` attribute and a shared `uTime` uniform that
   `PrecipFx` (the group's `userData.fx`, like `LightningFx`) sets each frame.
   `frustumCulled = false`: the geometry's bounds sit on the ground.
+- **Seasonal visitor** (#1111, web only): on steps whose valid time is 24 or
+  25 December (UTC) a small primitive-built model (`layers/seasonal.ts`, its own
+  ambient + directional light touching only its Lambert materials) flies at the
+  300 hPa height, carried by that level's `u`/`v` plus a slow random wander
+  (`seasonal-path.ts`, pure, unit-tested); within 4° of the lattice edge or off
+  the data it ignores the wind and turns back. Size follows camera distance;
+  hidden while the handover heights ease; parked and still with reduced motion.
+  A layer-list button (only on those days) hides it, kept in `localStorage`
+  (`a3d.seasonal`), not in the URL; one legend line says it is not weather.
+  Other days: nothing drawn, no extra frames. Phones: not ported.
 
 Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step.a3d`,
 written by the server's encoder (`scripts/export_atmos3d_fixture.py`;

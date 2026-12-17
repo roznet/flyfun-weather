@@ -19,6 +19,7 @@ import {
   CLOUD_CHOICES, LAYERS, LAYER_LABELS, VEX_CHOICES, WIND_CHOICES, windLabel, type LayerKey, type Scene3DSettings,
 } from './state';
 import { StepData } from './step-data';
+import { SEASONAL_STORAGE_KEY } from './seasonal-path';
 import { aircraftText, type Route3D } from './route';
 
 export interface PickerState {
@@ -174,6 +175,8 @@ export class Atmos3DView {
   /** The route view turned the pressure dip off: dropping the route turns it back on. */
   private routeTurnedDipOff = false;
   private readonly routeChip: HTMLDivElement;
+  /** The seasonal visitor is shown on its days (#1111); the user's switch, kept in localStorage. */
+  private seasonalOn = readSeasonalOn();
 
   constructor(container: HTMLElement, private readonly opts: Atmos3DViewOptions) {
     injectStyle();
@@ -198,6 +201,7 @@ export class Atmos3DView {
       this.scene = new Atmos3DScene(canvasHost, this.settings);
       this.scene.onFps = () => this.updateStamp(false);
       this.scene.onTap = (dot, x, y) => this.showTip(dot, x, y);
+      this.scene.setSeasonalEnabled(this.seasonalOn);
     } catch (e) {
       console.warn('3D view: WebGL unavailable', e);
       this.setMessage('This browser could not start the 3D view (WebGL is unavailable or disabled).');
@@ -216,18 +220,28 @@ export class Atmos3DView {
     this.hud.innerHTML = '<button type="button" class="a3d-toggle" aria-expanded="false">Layers</button><div class="a3d-list">'
       + LAYERS.map((k) =>
       `<button type="button" data-layer="${k}" aria-pressed="${s.layers[k]}">${LAYER_LABELS[k]}</button>`).join('')
+      // Seasonal visitor switch (#1111): only on the steps he flies on.
+      + `<button type="button" data-seasonal hidden aria-pressed="${this.seasonalOn}" aria-label="Seasonal visitor" title="Seasonal visitor">🎅</button>`
       + `<select data-ctl="wind" aria-label="Wind level">${WIND_CHOICES.map((L) =>
         opt(L, windLabel(L), L === s.wind)).join('')}</select>`
       + `<select data-ctl="cloud" aria-label="Cloud threshold">${CLOUD_CHOICES.map((v) =>
         opt(v, `Cloud ≥ ${v} %`, v === s.cloudMin)).join('')}</select>`
       + `<select data-ctl="vex" aria-label="Vertical exaggeration">${VEX_CHOICES.map((v) =>
         opt(v, `Vertical ×${v}`, v === s.vex)).join('')}</select></div>`;
+    this.syncSeasonalButton();
     this.hud.onclick = (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (b?.classList.contains('a3d-toggle')) {
         const open = this.hud.classList.toggle('open');
         this.root.classList.toggle('layers-open', open);
         b.setAttribute('aria-expanded', String(open));
+        return;
+      }
+      if (b && b.dataset.seasonal !== undefined) {
+        this.seasonalOn = !this.seasonalOn;
+        try { localStorage.setItem(SEASONAL_STORAGE_KEY, this.seasonalOn ? '1' : '0'); } catch { /* storage blocked */ }
+        b.setAttribute('aria-pressed', String(this.seasonalOn));
+        this.scene?.setSeasonalEnabled(this.seasonalOn);
         return;
       }
       if (!b?.dataset.layer) return;
@@ -250,6 +264,12 @@ export class Atmos3DView {
     this.legendBody.innerHTML = legendHtml(this.current?.S.header ?? null, next);
     this.updateStamp();
     this.opts.onSettingsChange(next);
+  }
+
+  /** The seasonal switch shows only on a step the visitor flies on. */
+  private syncSeasonalButton(): void {
+    const b = this.hud.querySelector<HTMLButtonElement>('button[data-seasonal]');
+    if (b) b.hidden = !this.scene?.seasonalDay;
   }
 
   private renderPresets(): void {
@@ -354,6 +374,7 @@ export class Atmos3DView {
   private blank(message: string): void {
     this.current = null;
     this.scene?.clearStep();
+    this.syncSeasonalButton();
     this.stamp.textContent = '';
     this.runInfoBody.textContent = '';
     this.views.innerHTML = '';
@@ -410,6 +431,7 @@ export class Atmos3DView {
     this.airport = { dots: [], note: 'loading', run: null, slotMs: null };
     this.setMessage('');
     this.scene?.setStep(S, []);
+    this.syncSeasonalButton();
     this.legendBody.innerHTML = legendHtml(S.header, this.settings);
     this.renderPresets();
     this.renderRouteChip();
@@ -547,4 +569,9 @@ export function createAtmos3DView(container: HTMLElement, opts: Atmos3DViewOptio
 
 function modelLabel(model: string): string {
   return model === 'icon' ? 'ICON-EU' : 'ECMWF';
+}
+
+/** The seasonal visitor's switch (#1111): on unless the user hid him. */
+function readSeasonalOn(): boolean {
+  try { return localStorage.getItem(SEASONAL_STORAGE_KEY) !== '0'; } catch { return true; }
 }
