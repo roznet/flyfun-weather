@@ -5,7 +5,7 @@ import type { WaypointInfo } from '../adapters/api-adapter';
 import { aircraftLabel, type AircraftResponse } from '../adapters/aircraft-adapter';
 import { applyCeilingWarning, parseCeilingInput } from '../utils/ceiling-warning';
 import type { ProfileResponse } from '../adapters/profiles-adapter';
-import { $, escapeHtml, formatDate, formatDepartureTime, formatAlt, flightTitle, flightRouteCompact, isFlightPast } from '../utils';
+import { $, escapeHtml, formatDate, formatDepartureTime, formatAlt, formatLevelPlan, flightTitle, flightRouteCompact, isFlightPast } from '../utils';
 import { getDateLocale, t } from '../i18n/i18n';
 import { buildTimezoneOptions, utcToLocal } from '../utils/timezone';
 import { splitDurationCeil, combineDuration, buildDurationHourOptions, buildDurationMinuteOptions, formatDurationHM } from '../utils/duration';
@@ -255,7 +255,11 @@ export function renderFlightInfo(
           <span class="info-value">
             <input type="number" id="edit-altitude" class="edit-input" value="${flight.cruise_altitude_ft}" min="1000" max="45000" step="500" style="width:80px"> ft
           </span>
-        </div>
+        </div>${flight.level_changes?.length ? `
+        <div class="info-row">
+          <span class="info-label"></span>
+          <span class="info-value text-muted" data-level-plan-note>Planned levels: ${escapeHtml(formatLevelPlan(flight.cruise_altitude_ft, flight.level_changes))}. Changing the altitude flies the whole route at it; edit the route's speed/level groups to keep steps.</span>
+        </div>` : ''}
         <div class="info-row">
           <span class="info-label">Ceiling</span>
           <span class="info-value">
@@ -434,7 +438,7 @@ export function renderFlightInfo(
         ${altTimeHtml}
         <div class="info-row">
           <span class="info-label">Altitude</span>
-          <span class="info-value">${formatAlt(flight.cruise_altitude_ft)}</span>
+          <span class="info-value">${escapeHtml(formatLevelPlan(flight.cruise_altitude_ft, flight.level_changes))}</span>
         </div>
         <div class="info-row">
           <span class="info-label">Ceiling</span>

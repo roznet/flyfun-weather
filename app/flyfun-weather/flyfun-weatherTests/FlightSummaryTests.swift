@@ -28,6 +28,14 @@ struct FlightSummaryTests {
         #expect(lines.route == nil)
     }
 
+    @Test func steppedFlightListsItsLevels() {
+        var flight = makeFlight(waypoints: ["EGTF", "LFAT"], departureTime: "2026-11-21T10:00:00Z",
+                                cruiseAltitudeFt: 6500, flightDurationHours: 85.0 / 60.0)
+        flight.levelChanges = [LevelChangeInfo(waypoint: "ZZAAA", levelFt: 12000),
+                               LevelChangeInfo(waypoint: "ZZBBB", levelFt: 8000)]
+        #expect(FlightSummary.lines(flight: flight).detail == "Sat 21 Nov · 1h25 · FL065 → FL120 → FL080")
+    }
+
     @Test func routeIsRawRouteElseInnerWaypoints() {
         let viaWaypoints = makeFlight(waypoints: ["EGTF", "MID", "SFD", "LFAT"])
         #expect(FlightSummary.lines(flight: viaWaypoints).route == "MID SFD")

@@ -134,7 +134,7 @@ def _evaluate(ctx: RouteContext, params: dict[str, float]) -> RouteAdvisoryResul
             # Flight path (#1005): a climb / descent cell only meets the
             # layers its own band reaches, not those near cruise.
             flown = flown_band(ctx, idx)
-            cruise = flown[1] if flown is not None else ctx.cruise_altitude_ft
+            cruise = flown[1] if flown is not None else ctx.cruise_level_ft(idx)
             # Coverage follows VMC at Cruise: only BKN / OVC decks block.
             # FEW / SCT can be avoided visually, so their tops do not stop the
             # pilot getting on top (meteorology-decisions: cloud-top coverage).

@@ -273,7 +273,6 @@ class FrontsEvaluator:
         persistence_min = params.get("persistence_min", 0.5)
         buffer_ft = params.get("altitude_buffer_ft", 2000)
         convective_deep_ft = params.get("convective_deep_ft", 15000)
-        cruise_ft = ctx.cruise_altitude_ft
 
         # Gating: no artifact → experimental feature was off → UNAVAILABLE.
         # Built directly (not via from_per_model) to carry the "no data"
@@ -306,9 +305,11 @@ class FrontsEvaluator:
             # Grade every crossing at every stored level — the boundary may sit
             # below cruise yet loft weather through it (the Dijon case) — and keep
             # the worst. Nearest off-track closing front handled separately.
+            # Each crossing against the level flown there (#1106).
             graded = [
                 (*_grade_crossing(
-                    c, a.level_hPa, model_primary, cruise_ft,
+                    c, a.level_hPa, model_primary,
+                    round(ctx.cruise_level_at_nm(c.distance_km / _KM_PER_NM)),
                     persistence_min, buffer_ft, convective_deep_ft,
                 ), c)
                 for a in analyses for c in a.crossings

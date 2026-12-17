@@ -93,7 +93,6 @@ class TurbulenceEvaluator:
         extent_pct_red = params.get("extent_pct_red", 50)
         extent_min_nm = params.get("extent_min_nm", EXTENT_MIN_NM)
         strong_w_fpm = params.get("strong_w_fpm", 200)
-        cruise = ctx.cruise_altitude_ft
 
         _CAT_ORDER = [CATRiskLevel.NONE, CATRiskLevel.LIGHT, CATRiskLevel.MODERATE, CATRiskLevel.SEVERE]
         per_model: list[ModelAdvisoryResult] = []
@@ -112,8 +111,9 @@ class TurbulenceEvaluator:
             # the ribbon renders ``severity``; they no longer live in two loops.
             samples: list[EvidenceSample] = []
 
-            for rpa in ctx.analyses:
+            for idx, rpa in enumerate(ctx.analyses):
                 dist = rpa.distance_from_origin_nm or 0.0
+                cruise = ctx.cruise_level_ft(idx)  # the level flown here (#1106)
                 sounding = rpa.sounding.get(model)
                 vm = sounding.vertical_motion if sounding is not None else None
                 # "Assessed" for turbulence means we have a vertical-motion

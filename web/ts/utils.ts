@@ -221,6 +221,36 @@ export function formatAlt(ft: number): string {
   return `${ft}ft`;
 }
 
+/** A level change along the route (#1106), from a WPT/N0120F150 group. */
+export interface LevelChangeLike {
+  waypoint: string;
+  level_ft: number;
+}
+
+/** "6000ft, FL120 at ABC, 8000ft at DEF": the planned levels of a stepped
+ *  flight (#1106); just the cruise altitude when there are no changes. */
+export function formatLevelPlan(cruiseFt: number, changes?: LevelChangeLike[] | null): string {
+  const parts = [formatAlt(cruiseFt)];
+  for (const c of changes ?? []) parts.push(`${formatAlt(c.level_ft)} at ${c.waypoint}`);
+  return parts.join(', ');
+}
+
+/** A planned level the path could not reach (#1106), flown lower. */
+export interface PathLevelLike {
+  requested_ft: number;
+  reached_ft: number;
+  waypoint?: string | null;
+}
+
+/** "FL150 at ABC: only 12300ft reachable" for each level the aircraft cannot
+ *  reach (same 50 ft tolerance as the server); empty when all are reached. */
+export function unreachedLevelNotes(levels?: PathLevelLike[] | null): string[] {
+  return (levels ?? [])
+    .filter((l) => Math.abs(l.reached_ft - l.requested_ft) >= 50)
+    .map((l) => `${formatAlt(l.requested_ft)}${l.waypoint ? ` at ${l.waypoint}` : ''}: `
+      + `only ${formatAlt(Math.round(l.reached_ft / 100) * 100)} reachable`);
+}
+
 /** Format a USD amount at 4dp — the resolution the cost surfaces need, where
  *  a per-briefing figure rounds to $0.00 at 2dp. */
 export function usd4(n: number): string {

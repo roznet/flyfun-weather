@@ -42,6 +42,7 @@ from weatherbrief.connectors.views import (
     assessment_note as _assessment_note,
     briefing_freshness_status as _briefing_freshness_status,
     convective_detail as _convective_detail,
+    level_plan as _level_plan,
     summarize_advisories as _summarize_advisories,
     summarize_alternates as _summarize_alternates,
     summarize_altitude_table as _summarize_altitude_table,
@@ -386,6 +387,8 @@ def list_flights() -> dict[str, Any]:
             "cruise_altitude_ft": f["cruise_altitude_ft"],
             "web_url": _flight_web_url(f["id"]),
         }
+        if f.get("level_changes"):
+            entry["level_changes"] = f["level_changes"]
         pack = f.get("latest_briefing")
         if pack:
             entry["assessment"] = pack.get("assessment")
@@ -455,8 +458,13 @@ def create_flight(
     """Create a new flight and automatically trigger a weather briefing.
 
     The route string is interpreted server-side, the same way as a route
-    pasted into the web form: airways, SIDs/STARs and speed/level groups
-    are dropped, and waypoints far off the direct leg are rejected. The
+    pasted into the web form: airways and SIDs/STARs are dropped, and
+    waypoints far off the direct leg are rejected. Speed/level groups set
+    the levels: a leading group (or one on the departure) is the cruise
+    altitude, and a WPT/N0120F150 group later on is a climb or descent
+    starting at that waypoint; advisories grade each segment at its level
+    (``flight.level_changes``, and ``level_plan`` in get_briefing). The
+    speed part is ignored. The
     response's ``route`` block lists what was kept and what was dropped;
     tell the pilot about any dropped waypoint.
 
@@ -557,6 +565,7 @@ def create_flight(
             "waypoints": flight.get("waypoints", []),
             "departure_time": flight.get("departure_time"),
             "cruise_altitude_ft": flight.get("cruise_altitude_ft"),
+            "level_changes": flight.get("level_changes") or [],
             "flight_duration_hours": flight.get("flight_duration_hours"),
             "coverage": coverage,
             "web_url": _flight_web_url(flight_id),
@@ -703,6 +712,9 @@ def get_briefing(
         advisories = client.get_advisories(flight_id, timestamp)
         if advisories:
             result["advisories"] = _summarize_advisories(advisories)
+            plan = _level_plan(advisories)
+            if plan:
+                result["level_plan"] = plan
 
         # Fetch digest
         digest_json = client.get_digest_json(flight_id, timestamp)

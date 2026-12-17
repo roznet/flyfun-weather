@@ -90,7 +90,6 @@ def _evaluate(ctx: RouteContext, params: dict[str, float]) -> RouteAdvisoryResul
     extent_pct_amber = params.get("extent_pct_amber", 25)
     extent_pct_red = params.get("extent_pct_red", 50)
     extent_min_nm = params.get("extent_min_nm", EXTENT_MIN_NM)
-    cruise = ctx.cruise_altitude_ft
     live = path_is_live(ctx)
 
     per_model: list[ModelAdvisoryResult] = []
@@ -128,6 +127,7 @@ def _evaluate(ctx: RouteContext, params: dict[str, float]) -> RouteAdvisoryResul
             env_top: float | None = None
             # Flight path (#1005): a climb / descent cell is graded on the
             # band it flies through, not at cruise.
+            cruise = ctx.cruise_level_ft(idx)  # the level flown here (#1106)
             band_lo, band_hi = flown_band(ctx, idx) or (cruise, cruise)
             for cl in sounding.cloud_layers:
                 if cl.base_ft <= band_hi and cl.top_ft >= band_lo:

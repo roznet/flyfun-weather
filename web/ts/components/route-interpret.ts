@@ -17,7 +17,7 @@
 
 import { interpretRoute, type InterpretRouteResponse } from '../adapters/api-adapter';
 import { RouteMapInset } from './route-map-inset';
-import { escapeHtml } from '../utils';
+import { escapeHtml, formatAlt, formatLevelPlan } from '../utils';
 import { t } from '../i18n/i18n';
 
 export interface RouteInterpretResult {
@@ -179,6 +179,17 @@ function showRouteConfirmPopup(
           <span>${resp.off_route.map(s => `<code>${escapeHtml(s)}</code>`).join(', ')}</span>
         </div>`
       : '';
+    // #1106: the levels the server reads from the speed/level groups.
+    const levelChanges = resp.level_changes ?? [];
+    const levelsRow = resp.initial_level_ft != null || levelChanges.length > 0
+      ? `
+        <div style="margin-bottom:0.5rem;">
+          <span class="info-label">Levels:</span>
+          <span>${escapeHtml(resp.initial_level_ft != null
+            ? formatLevelPlan(resp.initial_level_ft, levelChanges)
+            : levelChanges.map((c) => `${formatAlt(c.level_ft)} at ${c.waypoint}`).join(', '))}</span>
+        </div>`
+      : '';
     // Hide the "Route entered" row when the raw input is just the
     // resolved waypoints (no DCT/airways/etc) — saves a redundant line
     // when showRoutePopup is opened on a flight without a stored
@@ -228,6 +239,7 @@ function showRouteConfirmPopup(
           <span class="info-label">${interpretedLabel}</span>
           <span>${interpretedHtml}</span>
         </div>
+        ${levelsRow}
         ${skippedRow}
         ${offRouteRow}
         ${mapBlock}

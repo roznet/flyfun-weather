@@ -209,6 +209,14 @@ enum class RefreshGate(val reason: String) {
     HISTORICAL("This flight has already flown. Rebuilding a historical briefing is not supported."),
 }
 
+/** A level change along the route (#1106): the climb or descent starts at [waypoint]. */
+@Serializable
+data class LevelChange(
+    val waypoint: String,
+    @SerialName("level_ft")
+    val levelFt: Int,
+)
+
 @Serializable
 data class FlightResponse(
     val id: String,
@@ -253,6 +261,9 @@ data class FlightResponse(
     /** The Field-15 text the pilot typed, when captured; the edit form is pre-filled from it. */
     @SerialName("raw_route")
     val rawRoute: String? = null,
+    /** #1106: level changes along the route (WPT/N0120F150 groups); empty when single-level. */
+    @SerialName("level_changes")
+    val levelChanges: List<LevelChange> = emptyList(),
     val section: String? = null,
     /** The pilot's stored debrief, inlined for owned past flights. */
     val debrief: DebriefResponse? = null,

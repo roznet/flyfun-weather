@@ -353,7 +353,8 @@ def _warm_at(
         ctx.cross_sections, model, rpa.point_index, alt_ft, rpa.forecast_hour,
         extend_below_ft=WARM_EXTEND_BELOW_FT,
     )
-    if t is None and alt_ft == ctx.cruise_altitude_ft:
+    # The analysis stage's temperature at the level flown here (#1106).
+    if t is None and alt_ft == ctx.cruise_level_at_nm(rpa.distance_from_origin_nm or 0.0):
         t = rpa.cruise_temperature_c.get(model)
     return None if t is None else t > 0
 
@@ -362,7 +363,6 @@ def icing_picture(
     ctx: RouteContext, model: str, params: dict[str, float],
 ) -> list[IcingPoint]:
     """One :class:`IcingPoint` per entry of ``ctx.analyses``, index-aligned."""
-    cruise = ctx.cruise_altitude_ft
     band = params.get("cruise_band_ft", 1000)
     terrain_margin = params.get("terrain_margin_ft", 1000)
     equipage = equipage_of(ctx)
@@ -375,6 +375,7 @@ def icing_picture(
         if sounding is None or not sounding.active_icing_available:
             points.append(IcingPoint(index=idx, distance_nm=dist, assessed=False))
             continue
+        cruise = ctx.cruise_level_ft(idx)  # the level flown here (#1106)
         cell = ctx.path_slice(idx)
         if cell is not None:
             points.append(_path_icing_point(
@@ -1101,16 +1102,20 @@ def _mitigations(
         params.get("terrain_margin_ft", 1000),
     )
     if cm is not None:
+        # A stepped plan (#1106) has no one cruise: the solver prefers its
+        # mean level, and a single icing-free level is a climb only above all
+        # the planned levels, a descent only below all of them.
+        lo_level, hi_level = _planned_level_range(ctx)
         result = solve(
-            cm, preferred_alt_ft=ctx.cruise_altitude_ft, rate_limit=path_rate_limit(ctx),
+            cm, preferred_alt_ft=round(ctx.mean_cruise_level_ft), rate_limit=path_rate_limit(ctx),
         )
         if not isinstance(result, Blockage) and result.total_cost == 0:
             alts = {s.alt_ft for s in result.segments}
-            cruise = ctx.cruise_altitude_ft
-            if alts != {cruise}:
-                if len(alts) == 1:
-                    alt = next(iter(alts))
-                    key = "climb" if alt > cruise else "descend"
+            if not (lo_level == hi_level and alts == {lo_level}):
+                single = next(iter(alts)) if len(alts) == 1 else None
+                if single is not None and (single > hi_level or single < lo_level):
+                    alt = single
+                    key = "climb" if alt > hi_level else "descend"
                     detail = adv_t(f"aircraft_icing.mitigation.cruise_{key}", loc, alt=alt)
                 else:
                     alt = None
@@ -1121,6 +1126,15 @@ def _mitigations(
                     profile=to_mitigation_profile(result),
                 ))
     return out
+
+
+def _planned_level_range(ctx: RouteContext) -> tuple[int, int]:
+    """The lowest and highest planned cruise level (#1106); cruise twice when single-level."""
+    path = ctx.flight_path
+    if not ctx.stepped or path is None:
+        return ctx.cruise_altitude_ft, ctx.cruise_altitude_ft
+    levels = [round(lv.reached_ft) for lv in path.levels]
+    return min(levels), max(levels)
 
 
 # --- the card --------------------------------------------------------------

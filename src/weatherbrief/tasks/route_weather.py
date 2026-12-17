@@ -763,9 +763,11 @@ _SIGMET_ALT_BUFFER_FT = 5000
 def _sigmet_altitude_band(route: RouteConfig) -> tuple[int, int]:
     """Altitude band (low_ft, high_ft) for SIGMET relevance.
 
-    Surface to cruise plus a climb/descent buffer.
+    Surface to the highest planned level (cruise, or a step of #1106) plus a
+    climb/descent buffer.
     """
-    return (0, int(route.cruise_altitude_ft) + _SIGMET_ALT_BUFFER_FT)
+    top = max([int(route.cruise_altitude_ft)] + [c.level_ft for c in getattr(route, "level_changes", None) or []])
+    return (0, top + _SIGMET_ALT_BUFFER_FT)
 
 
 # How long past arrival the SIGMET window stays open. Covers the live layer's

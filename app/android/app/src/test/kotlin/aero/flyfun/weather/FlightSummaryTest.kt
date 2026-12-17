@@ -1,6 +1,7 @@
 package aero.flyfun.weather
 
 import aero.flyfun.weather.model.FlightResponse
+import aero.flyfun.weather.model.LevelChange
 import aero.flyfun.weather.model.FlightSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,6 +31,14 @@ class FlightSummaryTest {
         assertEquals("EGTF 10:00Z → LFAT 11:25Z", lines.main)
         assertEquals("Sat 21 Nov · 1h25 · FL065", lines.detail)
         assertNull(lines.route)
+    }
+
+    @Test
+    fun `stepped flight lists its levels`() {
+        val stepped = flight().copy(
+            levelChanges = listOf(LevelChange("ZZAAA", 12000), LevelChange("ZZBBB", 8000)),
+        )
+        assertEquals("Sat 21 Nov · 1h25 · FL065 → FL120 → FL080", FlightSummary.lines(stepped).detail)
     }
 
     @Test

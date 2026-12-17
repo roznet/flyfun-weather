@@ -14,6 +14,7 @@ import type {
   CoveragePending,
   CriterionAssessment,
   DataStatus,
+  FlightPath,
   FlightResponse,
   ForecastSnapshot,
   IcingRisk,
@@ -50,7 +51,7 @@ import { compareAdvisories } from '../helpers/alt-departure-compare';
 import { formatHeading, formatWind } from '../units';
 import { showPopupContent } from '../components/info-popup';
 import * as api from '../adapters/api-adapter';
-import { $, escapeHtml, formatAlt, formatDate, formatDepartureTime, modelLabel, modelSlotLabel, buildWindyUrl, flightTitle, flightRouteCompact } from '../utils';
+import { $, escapeHtml, formatAlt, formatLevelPlan, unreachedLevelNotes, formatDate, formatDepartureTime, modelLabel, modelSlotLabel, buildWindyUrl, flightTitle, flightRouteCompact } from '../utils';
 import { t, getDateLocale } from '../i18n/i18n';
 import { showRoutePopup } from '../components/route-interpret';
 import {
@@ -73,6 +74,7 @@ import {
 export function renderHeader(
   flight: FlightResponse | null,
   snapshot: ForecastSnapshot | null,
+  flightPath?: FlightPath | null,
 ): void {
   const el = $('briefing-header');
   if (!el || !flight) return;
@@ -91,7 +93,13 @@ export function renderHeader(
   const compactRoute = wps.length > 2 ? flightRouteCompact(wps) : null;
   const dateStr = formatDate(flight.target_date);
   const timeStr = formatDepartureTime(flight.departure_time);
-  const alt = formatAlt(flight.cruise_altitude_ft);
+  // #1106: a stepped flight lists its levels; a level the aircraft cannot
+  // reach (flown lower, as the advisories graded it) is named beside them.
+  const alt = formatLevelPlan(flight.cruise_altitude_ft, flight.level_changes);
+  const unreached = unreachedLevelNotes(flightPath?.levels);
+  const unreachedHtml = unreached.length
+    ? `<span class="alt-summary alt-unreached" style="color:var(--amber,#b45309);">${escapeHtml(unreached.join('; '))}</span>`
+    : '';
 
   const routeHtml = compactRoute
     ? `<span class="briefing-route">
@@ -108,6 +116,7 @@ export function renderHeader(
       <div class="briefing-header-line2">
         ${routeHtml}
         <span class="alt-summary">${escapeHtml(alt)}</span>
+        ${unreachedHtml}
       </div>
     </div>
   `;

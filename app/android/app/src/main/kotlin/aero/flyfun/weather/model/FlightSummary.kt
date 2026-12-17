@@ -39,11 +39,16 @@ object FlightSummary {
         val detail = buildList {
             departure?.let { add(DAY.format(it)) }
             if (flight.flightDurationHours > 0) add(durationLabel(flight.flightDurationHours))
-            if (flight.cruiseAltitudeFt > 0) add(String.format(Locale.US, "FL%03d", flight.cruiseAltitudeFt / 100))
+            if (flight.cruiseAltitudeFt > 0) add(levels(flight))
             flight.aircraft?.let { add(aircraftName(it)) }
         }.joinToString(" · ")
         return Lines(main = main, detail = detail, route = route(flight))
     }
+
+    /** "FL065", or "FL065 → FL120 → FL080" for a stepped flight (#1106). */
+    fun levels(flight: FlightResponse): String =
+        (listOf(flight.cruiseAltitudeFt) + flight.levelChanges.map { it.levelFt })
+            .joinToString(" → ") { String.format(Locale.US, "FL%03d", it / 100) }
 
     /** The pilot's own route text when captured, else the waypoints between the ends. */
     fun route(flight: FlightResponse): String? {

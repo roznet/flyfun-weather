@@ -217,6 +217,8 @@ def list_flights(
             "cruise_altitude_ft": f.cruise_altitude_ft,
             "web_url": _flight_web_url(f.id),
         }
+        if f.level_changes:
+            entry["level_changes"] = [c.model_dump() for c in f.level_changes]
         lb = f.latest_briefing
         if lb is not None:
             entry["assessment"] = lb.assessment
@@ -360,6 +362,7 @@ async def create_flight(
             "waypoints": flight.waypoints,
             "departure_time": flight.departure_time,
             "cruise_altitude_ft": flight.cruise_altitude_ft,
+            "level_changes": [c.model_dump() for c in flight.level_changes],
             "flight_duration_hours": flight.flight_duration_hours,
             "web_url": _flight_web_url(flight_id),
         },
@@ -424,6 +427,9 @@ def get_briefing(
     advisories = _read_json(pack_dir, "route_advisories.json")
     if advisories:
         result["advisories"] = views.summarize_advisories(advisories)
+        plan = views.level_plan(advisories)  # #1106: stepped cruise levels
+        if plan:
+            result["level_plan"] = plan
 
     digest_json = _read_json(pack_dir, "digest.json")
     if digest_json:

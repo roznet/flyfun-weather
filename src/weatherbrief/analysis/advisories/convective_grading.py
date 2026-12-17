@@ -218,7 +218,6 @@ def grade_convective_model(
 
     min_risk = RISK_ORDER[min(min_risk_idx, len(RISK_ORDER) - 1)]
     min_risk_index = RISK_ORDER.index(min_risk)
-    cruise_ft = ctx.cruise_altitude_ft
 
     total = 0
     assessed = 0
@@ -267,8 +266,10 @@ def grade_convective_model(
     peak_has_both = False  # both signals present at the driving point
     peak_fallback = False  # driving point graded on thermo for lack of an NWP track
 
-    for rpa in ctx.analyses:
+    for idx, rpa in enumerate(ctx.analyses):
         dist = rpa.distance_from_origin_nm or 0.0
+        # The level flown over this point (#1106: a stepped plan changes it).
+        cruise_ft = ctx.cruise_level_ft(idx)
         # One entry per point, appended before any `continue`, so these stay
         # index-aligned with ``ribbon_points`` on every path through the loop.
         affected_flags.append(False)

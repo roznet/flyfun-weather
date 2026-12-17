@@ -134,11 +134,12 @@ class HeadwindEvaluator:
             headwinds: list[float] = []
             affected = 0
 
-            for rpa in ctx.analyses:
+            for idx, rpa in enumerate(ctx.analyses):
                 hw: float | None = None
+                # The wind at the level flown here (#1106: a stepped plan).
                 wind = wind_at_altitude(
                     ctx.cross_sections, model, rpa.point_index,
-                    ctx.cruise_altitude_ft, rpa.forecast_hour,
+                    ctx.cruise_level_ft(idx), rpa.forecast_hour,
                 )
                 if wind is not None:
                     speed_kt, direction_deg = wind

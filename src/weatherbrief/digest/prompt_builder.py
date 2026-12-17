@@ -136,7 +136,8 @@ def build_digest_context(
         f"DATE: {day_name} {snapshot.target_date} ({days_label})\n"
         f"BRIEFING ISSUED: {fetch_day} {snapshot.fetch_date}\n"
         f"ALTITUDE: {snapshot.route.cruise_altitude_ft}ft "
-        f"(~{snapshot.route.cruise_pressure_hpa}hPa)\n"
+        f"(~{snapshot.route.cruise_pressure_hpa}hPa)"
+        f"{' initial level, changes below' if getattr(snapshot.route, 'level_changes', None) else ''}\n"
         f"PILOT CAPABILITY: {capability}"
         + _aircraft_header_line(route_advisories)
         + _flight_path_header_line(route_advisories)
@@ -1025,8 +1026,13 @@ def _flight_path_header_line(manifest: RouteAdvisoriesManifest | None) -> str:
     Empty on old packs, so their replayed context is unchanged.
     """
     fp = manifest.flight_path if manifest is not None else None
-    if fp is None or not fp.live:
+    if fp is None:
         return ""
+    # A stepped plan (#1106) is graded per segment in shadow too, so it is
+    # always named; the climb/descent sentence stays live-only.
+    steps = _level_plan_line(fp)
+    if not fp.live:
+        return steps
     out_nm = max(fp.total_distance_nm - fp.tod_nm, 0.0)
     level = f"{fp.peak_ft:,.0f} ft"
     if not fp.cruise_reached:
@@ -1034,10 +1040,37 @@ def _flight_path_header_line(manifest: RouteAdvisoriesManifest | None) -> str:
             f"\nFLIGHT PATH: short leg, climbs to about {level} by nm {fp.toc_nm:.0f} "
             f"and descends from there (cruise altitude not reached)"
         )
+    if fp.levels:
+        return steps + (
+            f"\nFLIGHT PATH: top of first climb at nm {fp.toc_nm:.0f}, "
+            f"top of final descent {out_nm:.0f} nm before arrival; icing and cloud "
+            f"findings tagged climb / descent are where the aircraft changes level"
+        )
     return (
         f"\nFLIGHT PATH: top of climb ({level}) at nm {fp.toc_nm:.0f}, "
         f"top of descent {out_nm:.0f} nm before arrival; icing and cloud findings "
         f"tagged climb / descent are where the aircraft is below cruise"
+    )
+
+
+def _level_plan_line(fp) -> str:
+    """``\nLEVEL PLAN: ...`` for a stepped flight (#1106), empty otherwise.
+
+    Each segment's level, where it starts, and any level the aircraft cannot
+    reach (flown lower), so the digest reads every finding at the right level.
+    """
+    if not fp.levels:
+        return ""
+    parts: list[str] = []
+    for lv in fp.levels:
+        where = f"from {lv.waypoint}" if lv.waypoint else "initial"
+        text = f"{lv.requested_ft:,.0f} ft {where} (nm {lv.start_nm:.0f}-{lv.end_nm:.0f})"
+        if not lv.reached:
+            text += f", only {lv.reached_ft:,.0f} ft reachable"
+        parts.append(text)
+    return (
+        "\nLEVEL PLAN: " + "; ".join(parts)
+        + ". Advisories grade each segment at its own level."
     )
 
 

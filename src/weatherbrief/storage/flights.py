@@ -475,8 +475,8 @@ def compute_flight_params_hash(flight: Flight) -> str:
             # Only when stepped (#1106), so a single-level flight's hash, and
             # so its packs' freshness, is unchanged.
             **(
-                {"levels": [[c.waypoint.upper(), c.level_ft] for c in flight.level_changes]}
-                if flight.level_changes else {}
+                {"levels": [[c.waypoint.upper(), c.level_ft] for c in level_changes]}
+                if (level_changes := getattr(flight, "level_changes", None)) else {}
             ),
         },
         sort_keys=True,

@@ -238,3 +238,28 @@ def test_convective_detail_splits_thermo_and_nwp():
     assert gfs["thermo"]["peak"]["cape_jkg"] == 1800
     # cover ~0 = the machine-readable "blue sky" signal next to high CAPE.
     assert gfs["nwp"]["max_cover_pct"] == 0
+
+
+class TestLevelPlan:
+    """#1106: the stepped cruise levels an agent narrates findings at."""
+
+    def test_none_without_a_stepped_path(self):
+        from weatherbrief.connectors.views import level_plan
+        assert level_plan(None) is None
+        assert level_plan({}) is None
+        assert level_plan({"flight_path": {"levels": []}}) is None
+
+    def test_lists_requested_and_reached(self):
+        from weatherbrief.connectors.views import level_plan
+        plan = level_plan({"flight_path": {"levels": [
+            {"start_nm": 0.0, "end_nm": 100.2, "requested_ft": 6000.0,
+             "reached_ft": 6000.0, "waypoint": None},
+            {"start_nm": 100.2, "end_nm": 200.0, "requested_ft": 15000.0,
+             "reached_ft": 12340.4, "waypoint": "ZZAAA"},
+        ]}})
+        assert plan == [
+            {"from_waypoint": None, "start_nm": 0, "end_nm": 100,
+             "requested_ft": 6000, "reached_ft": 6000, "reached": True},
+            {"from_waypoint": "ZZAAA", "start_nm": 100, "end_nm": 200,
+             "requested_ft": 15000, "reached_ft": 12340, "reached": False},
+        ]

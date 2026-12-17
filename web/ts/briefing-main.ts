@@ -2664,8 +2664,8 @@ async function init(): Promise<void> {
     if (state.snapshot !== prev.snapshot && state.snapshot) {
       setFlightRegion(regionFromIcaos(state.snapshot.route.waypoints.map(w => w.icao)));
     }
-    if (state.flight !== prev.flight || state.snapshot !== prev.snapshot) {
-      ui.renderHeader(state.flight, state.snapshot);
+    if (state.flight !== prev.flight || state.snapshot !== prev.snapshot || state.routeAnalyses !== prev.routeAnalyses) {
+      ui.renderHeader(state.flight, state.snapshot, state.routeAnalyses?.flight_path ?? null);
     }
     if (
       state.flight !== prev.flight
@@ -3371,7 +3371,7 @@ async function init(): Promise<void> {
     }
   }).then(() => {
     const s = store.getState();
-    ui.renderHeader(s.flight, s.snapshot);
+    ui.renderHeader(s.flight, s.snapshot, s.routeAnalyses?.flight_path ?? null);
     {
       const isOwner = !!user && s.flight?.user_id === user.id;
       ui.renderStalePackBanner(s.flight, s.routeAnalyses, isOwner, stalePackOnRefresh, stalePackOnReanchor, s.routeAdvisories?.cruise_altitude_ft ?? null, s.snapshot?.route?.cruise_altitude_ft ?? null);

@@ -100,6 +100,9 @@ export interface FlightResponse {
   // iOS/MCP-created flights and for flights created before raw_route
   // existed. The detail view shows it under "Original" when present.
   raw_route?: string | null;
+  /** #1106: level changes along the route, from WPT/N0120F150 groups in
+   *  raw_route. Empty for a single-level flight; an altitude edit clears it. */
+  level_changes?: { waypoint: string; level_ft: number }[];
   parser_version?: string | null;
   // Short share token for /s/{code}. May be omitted on legacy rows that
   // didn't get backfilled — the share helpers then fall back to the
@@ -2180,6 +2183,14 @@ export interface FlightPath {
   wind?: 'consensus' | 'still_air';
   /** Dense path: [distance_nm, altitude_ft, time_s] in route order. */
   profile: [number, number, number][];
+  /** #1106: a stepped flight's levels, requested vs flown; empty when single-level. */
+  levels?: {
+    start_nm: number;
+    end_nm: number;
+    requested_ft: number;
+    reached_ft: number;
+    waypoint?: string | null;
+  }[];
 }
 
 export interface ElevationPoint {
