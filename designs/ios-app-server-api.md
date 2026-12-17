@@ -47,9 +47,10 @@ Also consumed by the app, documented with their own subsystems rather than here:
 
 ### Editing a flight: PATCH vs move (#552)
 
-The flight ID is derived from route + date + altitude/ceiling/duration
-(`_compute_flight_id`, `api/flights.py`), so **the date and the origin/destination
-are part of the flight's identity**. `PATCH /api/flights/{id}` rejects both with a
+The flight ID starts with origin, destination and UTC date
+(`_new_flight_id`, `api/flights.py`; random suffix since the security fixes, #1108
+for the prefix), so **the date and the origin/destination are part of the flight's
+identity**. `PATCH /api/flights/{id}` rejects both with a
 422 (`"Cannot change the flight date. Create a new flight instead."`); a client
 that only knows PATCH therefore cannot express a date change at all, which is
 exactly the bug in #544.

@@ -168,6 +168,7 @@ def seed(
         flight_duration_hours=source_flight.flight_duration_hours,
     )
     new_id = earlier_id or _new_flight_id(
+        waypoints=list(source_flight.waypoints),
         route_name=source_flight.route_name,
         departure_time=source_flight.departure_time,
     )
