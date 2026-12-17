@@ -1,0 +1,3 @@
+- Step climbs and descents: add level changes to your route (for example WPT/N0120F100) and each part of the flight is briefed at the altitude you plan to fly there.
+- The flight summary shows your level plan, for example FL065 → FL120 → FL080.
+- Fixes and stability improvements.
