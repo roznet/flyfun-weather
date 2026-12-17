@@ -362,9 +362,10 @@ read it before explaining any of this to the user. If the script errors, it name
 ## Step 10 — Stage on App Store Connect
 
 `scripts/asc.py` does the version creation, "What's New", upload, and build attach over the
-App Store Connect API — the steps that used to be manual Organizer + copy-paste work. **It
-cannot submit for review, by design** (there is no such subcommand); the pilot presses Submit.
-Rationale and the credential setup: **§A7**.
+App Store Connect API — the steps that used to be manual Organizer + copy-paste work. **This
+skill never submits for review.** `asc.py submit --version X.Y --build N` exists, but it runs
+only when the owner asks, in their own words, to submit that version; otherwise the pilot
+presses Submit in the web UI. Rationale and the credential setup: **§A7**.
 
 If `ASC_KEY_ID` / `ASC_ISSUER_ID` are not in `.env`, this step is unavailable — say so, point
 at §A7, and fall back to the manual route in Step 11.
@@ -432,8 +433,9 @@ Tell the user:
 - The tag that was created
 - The release notes for the App Store
 - **If Step 10 ran:** the version is staged on App Store Connect with notes and build
-  attached — they review it in the web UI and press **Submit for Review** themselves. Show
-  the final `asc.py status` output.
+  attached — they review it in the web UI and press **Submit for Review** themselves (or
+  ask you to run `asc.py submit --version X.Y --build N`). Show the final `asc.py status`
+  output.
 - **If Step 10 was skipped** (no API key configured): the archive appears in **Xcode → Window
   → Organizer**, and from there **Distribute App** → **App Store Connect** uploads it; the
   What's New text and reviewer link then have to be pasted in by hand.

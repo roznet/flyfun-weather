@@ -150,17 +150,26 @@ The release used to end at "the archive is in Organizer" — the pilot then crea
 in App Store Connect, pasted the What's New text, uploaded via Organizer, and pasted the
 reviewer link. `scripts/asc.py` does all four over the App Store Connect API.
 
-**There is no `submit` subcommand, and that is the design.** Everything else in the chain is
+**`submit` exists, but only the owner triggers it.** Everything else in the chain is
 reversible: a version's metadata can be rewritten, its build swapped, the whole version
-deleted. Submitting to App Review is the one step that hands control to Apple. Rather than
-guard it with a confirmation prompt — which is one stray "yes" away from firing — the
-capability simply does not exist in the tool. The pilot presses Submit in the web UI, having
-seen `asc.py status`. Do not add a submit path.
+deleted. Submitting to App Review is the one step that hands control to Apple, and with
+`AFTER_APPROVAL` approval ships it. Until 2026-12-17 the tool had no submit path at all. The
+owner then asked for one, so as not to have to open the web UI, on two conditions: it is
+never part of `stage` or `/release-ios`, and an agent runs it only when the owner explicitly
+asks to submit that version. Its guard is that the owner names the exact
+`--version X.Y --build N`. `submit_blockers` refuses unless the editable version has that
+version string and a submittable state (`SUBMITTABLE_STATES`, narrower than
+`EDITABLE_STATES`), the attached build is that (version, build) pair and `VALID`, and every
+localization has What's New text. It also refuses when a version is already waiting for or in
+review. Apple's model is a review submission (draft) holding items: `submit_version` reuses
+an open `READY_FOR_REVIEW` draft (one per platform; the web UI leaves them behind), adds the
+version if it is not already in it, then PATCHes `submitted: true`. Cancelling a submission
+is still the web UI's job.
 
-**That press is the only gate: versions release automatically on approval.** `stage` and
+**Submitting is the only gate: versions release automatically on approval.** `stage` and
 `ensure-version` default to `--release-type AFTER_APPROVAL` ("Automatically release this
 version") and enforce it on a reused version too, not only at creation. The pilot decided to
-ship by pressing Submit; a second manual Release press after Apple approves added a wait and
+ship by submitting; a second manual Release press after Apple approves added a wait and
 no extra judgement. `MANUAL` and `SCHEDULED` remain available as explicit flags for a release
 that must be held.
 
