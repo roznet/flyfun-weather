@@ -681,15 +681,18 @@ def _dir_bytes(d: Path) -> int:
     return total
 
 
+_BUDGET_FROM_ENV = object()  # purge_old_runs default: read WB_ATMOS3D_KEEP_GB
+
+
 def purge_old_runs(
     output_dir: Path | str | None = None, retention_hours: int = frame.RETENTION_HOURS,
     *, now: datetime | None = None, model: str = frame.MODEL,
-    budget_bytes: int | None | bool = True,
+    budget_bytes: int | None | object = _BUDGET_FROM_ENV,
 ) -> int:
     """Remove run directories whose init is older than the retention window.
 
-    With a disk budget (``budget_bytes``; True, the default, reads
-    ``retention_budget_bytes()``), complete runs older than the window are kept
+    With a disk budget (``budget_bytes``, in bytes; None for no budget; left
+    out, ``retention_budget_bytes()``), complete runs older than the window are kept
     newest first while this model's runs, the window's included, fit its share
     of the budget (the budget over ``frame.MODELS``). Partial runs (no
     manifest, or a dot-prefixed build directory) are never kept past the window.
@@ -697,7 +700,7 @@ def purge_old_runs(
     root = resolve_output_dir(output_dir) / model
     if not root.is_dir():
         return 0
-    if budget_bytes is True:
+    if budget_bytes is _BUDGET_FROM_ENV:
         budget_bytes = retention_budget_bytes()
     share = int(budget_bytes / len(frame.MODELS)) if budget_bytes else 0
     cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=retention_hours)

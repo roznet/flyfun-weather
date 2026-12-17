@@ -67,3 +67,30 @@ def test_missing_hour_and_missing_run_are_errors(tmp_path):
     with pytest.raises(FileNotFoundError):
         export_fixture(model="ecmwf", init=INIT, hours=[3], out=tmp_path / "fx",
                        output_dir=tmp_path / "atmos3d")
+
+
+def test_failed_export_keeps_previous_fixture(tmp_path):
+    d = _served_run(tmp_path / "atmos3d")
+    export_fixture(model="icon", init=INIT, hours=[9, 12], out=tmp_path / "fx",
+                   output_dir=tmp_path / "atmos3d")
+    (d / step_name(15)).unlink()  # listed in the manifest, gone on disk
+    with pytest.raises(FileNotFoundError):
+        export_fixture(model="icon", init=INIT, hours=[12, 15], out=tmp_path / "fx",
+                       output_dir=tmp_path / "atmos3d")
+    _check(tmp_path / "fx")
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".fx")] == []
+
+
+def test_refuses_to_replace_a_directory_that_is_not_a_fixture(tmp_path):
+    _served_run(tmp_path / "atmos3d")
+    precious = tmp_path / "notes"
+    precious.mkdir()
+    (precious / "talk.md").write_text("keep me")
+    with pytest.raises(ValueError, match="not a fixture"):
+        export_fixture(model="icon", init=INIT, hours=[9, 12], out=precious,
+                       output_dir=tmp_path / "atmos3d")
+    assert (precious / "talk.md").read_text() == "keep me"
+    (tmp_path / "empty").mkdir()
+    export_fixture(model="icon", init=INIT, hours=[9, 12], out=tmp_path / "empty",
+                   output_dir=tmp_path / "atmos3d")
+    _check(tmp_path / "empty")

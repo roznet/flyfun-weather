@@ -655,7 +655,10 @@ regardless.
 pack, no viewer check: operator tool), `airports/HHH.json` (the forecast map at
 each valid time, best effort: the snapshot rows are pruned eventually). Run it
 where the run, the DB and the pack are: the prod container, or locally after
-`import_flight.py` with a run from the NAS archive.
+`import_flight.py` with a run from the NAS archive. The export builds in a
+`.<out>.export-<pid>` sibling and swaps it in only once complete, so a failed
+export keeps the previous fixture; an existing non-empty `--out` without
+`fixture.json` is refused rather than wiped.
 
 The web side reads it through `Atmos3DSource` (`loader.ts`: `apiSource` /
 `fixtureSource`): `Atmos3DViewOptions.fixtureBase` switches the manifest, steps

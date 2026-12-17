@@ -370,7 +370,7 @@ export class Atmos3DView {
   }
 
   private async loadAirports(validMs: number, stepHour: number): Promise<AirportState> {
-    if (this.opts.fixtureBase) return this.loadFixtureAirports(fixtureSource(this.opts.fixtureBase).fixtureBase!, stepHour);
+    if (this.opts.fixtureBase) return this.loadFixtureAirports(this.opts.fixtureBase, stepHour);
     const days = await this.ensureDays();
     const slot = nearestMapSlot(validMs, Date.now(), days);
     if (slot.reason !== null) return { dots: [], note: slot.reason, run: null, slotMs: null };

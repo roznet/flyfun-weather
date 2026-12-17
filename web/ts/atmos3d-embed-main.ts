@@ -95,6 +95,7 @@ async function main(): Promise<void> {
   post({ type: 'wb-embed:ready', hours: meta.hours, hour, route: !!route });
 
   window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || window.parent === window) return;
     const msg = e.data as { type?: string; hour?: number } | null;
     if (msg?.type === 'wb-embed:hour' && typeof msg.hour === 'number' && meta.hours.includes(msg.hour)) {
       void select(msg.hour);

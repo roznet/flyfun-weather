@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import tarfile
 import tempfile
@@ -81,8 +82,35 @@ def export_fixture(
     title: str | None = None,
     output_dir=None,
 ) -> FixtureResult:
-    """Write the fixture to ``out`` (replaced if it exists)."""
-    out = Path(out)
+    """Write the fixture to ``out`` (replaced if it exists).
+
+    The fixture is built in a sibling staging directory and swapped in only
+    once complete, so a failed export leaves the previous fixture intact. An
+    existing ``out`` that is not empty and has no ``fixture.json`` is refused:
+    a mistyped ``--out`` must not wipe an unrelated directory.
+    """
+    out = Path(out).expanduser().resolve()
+    if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / FIXTURE_NAME).is_file())):
+        raise ValueError(f"{out} exists and is not a fixture (no {FIXTURE_NAME}); "
+                         "pick an empty or new directory")
+    stage = out.with_name(f".{out.name}.export-{os.getpid()}")
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        res = _build_fixture(model=model, init=init, hours=hours, out=out, stage=stage,
+                             archive=archive, route_payload=route_payload, airports=airports,
+                             title=title, output_dir=output_dir)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    if out.exists():
+        shutil.rmtree(out)
+    stage.rename(out)
+    return res
+
+
+def _build_fixture(*, model, init, hours, out, stage, archive, route_payload, airports,
+                   title, output_dir) -> FixtureResult:
     with tempfile.TemporaryDirectory() as td:
         src = _source_dir(model, init, Path(archive) if archive else None, Path(td), output_dir)
         manifest = json.loads((src / MANIFEST_NAME).read_text())
@@ -91,9 +119,7 @@ def export_fixture(
         if missing:
             raise ValueError(f"run {manifest.get('init')} has no step at +{missing} h "
                              f"(it has {sorted(by_hour)})")
-        if out.exists():
-            shutil.rmtree(out)
-        mdir = out / model
+        mdir = stage / model
         mdir.mkdir(parents=True)
         res = FixtureResult(out=out, hours=sorted(hours))
         for h in res.hours:
@@ -104,19 +130,19 @@ def export_fixture(
         (mdir / MANIFEST_NAME).write_text(json.dumps({"model": model, "runs": [run]}, indent=1))
 
     if route_payload is not None:
-        (out / "route-3d.json").write_text(json.dumps(route_payload))
+        (stage / "route-3d.json").write_text(json.dumps(route_payload))
         res.route = bool(route_payload.get("samples"))
         if not res.route:
             res.notes.append(f"route has no samples: {route_payload.get('note')}")
     if airports:
-        res.airports, notes = _export_airports(out, run)
+        res.airports, notes = _export_airports(stage, run)
         res.notes += notes
     meta = {
         "format": FIXTURE_FORMAT, "title": title, "model": model, "init": run["init"],
         "hours": res.hours, "valid": {str(s["hour"]): s["valid"] for s in run["steps"]},
         "route": res.route, "airports": res.airports, "exported_at": init_to_iso_z(datetime.now(init.tzinfo)),
     }
-    (out / FIXTURE_NAME).write_text(json.dumps(meta, indent=1))
+    (stage / FIXTURE_NAME).write_text(json.dumps(meta, indent=1))
     return res
 
 

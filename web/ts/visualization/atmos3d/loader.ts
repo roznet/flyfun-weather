@@ -59,9 +59,10 @@ export function apiSource(apiBase: string): Atmos3DSource {
 }
 
 const pad3 = (h: number): string => String(h).padStart(3, '0');
+const trimBase = (base: string): string => base.replace(/\/+$/, '');
 
 export function fixtureSource(base: string): Atmos3DSource {
-  const b = base.replace(/\/+$/, '');
+  const b = trimBase(base);
   return {
     manifestUrl: (model) => `${b}/${encodeURIComponent(model)}/manifest.json`,
     stepUrl: (run, hour) => `${b}/${encodeURIComponent(run.model)}/f${pad3(hour)}.a3d`,
@@ -71,8 +72,8 @@ export function fixtureSource(base: string): Atmos3DSource {
 }
 
 /** A fixture's airport dots at one step: the forecast map's answer, saved. */
-export const fixtureAirportsUrl = (base: string, hour: number): string => `${base}/airports/${pad3(hour)}.json`;
-export const fixtureRouteUrl = (base: string): string => `${base}/route-3d.json`;
+export const fixtureAirportsUrl = (base: string, hour: number): string => `${trimBase(base)}/airports/${pad3(hour)}.json`;
+export const fixtureRouteUrl = (base: string): string => `${trimBase(base)}/route-3d.json`;
 
 const asSource = (src: string | Atmos3DSource): Atmos3DSource => (typeof src === 'string' ? apiSource(src) : src);
 
