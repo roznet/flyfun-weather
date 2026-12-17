@@ -1027,6 +1027,9 @@ def main(argv=None) -> int:
         cases = Path(a.cases)
         names = sorted({d.name for s in ("dwd", "mo") for d in (cases / "charts" / s).glob("*")})
         for n in names:
+            init = hewson_init(parse_t(n)).strftime("%Y-%m-%dT%H:%M:%SZ") + ".npz"
+            if not any((cases / "grids" / m / init).exists() for m in MODELS):
+                continue  # chart only: prod no longer had the Hewson run (fetch.py pull)
             if a.rescore or not (cases / "scores" / f"{n}.json").exists():
                 r = score_time(cases, n, plot=a.plot)
                 print(f"scored {n}: {len(r['rows'])} rows, {len(r['passages'])} passages", file=sys.stderr)

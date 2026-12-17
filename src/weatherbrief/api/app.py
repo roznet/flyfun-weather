@@ -331,6 +331,15 @@ async def lifespan(app: FastAPI):
 
         atmos3d_ingest_task = asyncio.create_task(run_atmos3d_ingest_loop(app.state))
 
+    chart_collect_task = None
+    # On by default in prod, off in dev (#1116): WB_CHART_COLLECT.
+    from weatherbrief.tasks.chart_collect import collect_enabled as chart_collect_enabled
+
+    if chart_collect_enabled():
+        from weatherbrief.scheduler import run_chart_collect_loop
+
+        chart_collect_task = asyncio.create_task(run_chart_collect_loop(app.state))
+
     observed_collect_task = None
     # Opt-in: the observed-frame collector needs EUMETSAT credentials and a
     # few hundred MB of frame storage, so a deployment turns it on explicitly
@@ -406,6 +415,7 @@ async def lifespan(app: FastAPI):
                  digest_task, metar_ingest_task, forecast_fetch_task,
                  standalone_task, ecmwf_watcher_task,
                  hewson_precompute_task, atmos3d_ingest_task,
+                 chart_collect_task,
                  observed_collect_task,
                  cells_ingest_task,
                  freshness_task,

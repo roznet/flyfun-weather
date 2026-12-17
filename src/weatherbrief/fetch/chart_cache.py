@@ -28,7 +28,9 @@ exists, nor that one cycle dir holds a whole forecast sequence.
 
 Everything else — cache paths, meta read/write, atomic writes, conditional
 GETs with retry, eviction, default-chart selection, projection, route overlay
-— lives here as :class:`ChartCache`. Each source module constructs a module
+— lives here as :class:`ChartCache`. So do the pieces shared across sources:
+the disk budget (``WB_CHARTS_KEEP_GB``, :func:`enforce_budget`) and the check
+state + lock the due-gated refreshes use (#1116). Each source module constructs a module
 -level :class:`ChartCache` and exposes thin function shims that delegate to it,
 preserving each module's historical public API.
 """
@@ -41,8 +43,10 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -155,6 +159,151 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
         except FileNotFoundError:
             pass
         raise
+
+
+# ---------------------------------------------------------------------------
+# Disk budget (#1116)
+# ---------------------------------------------------------------------------
+
+CHARTS_KEEP_GB_ENV = "WB_CHARTS_KEEP_GB"
+
+
+def charts_budget_bytes() -> int | None:
+    """Disk budget shared by every chart source (``WB_CHARTS_KEEP_GB``,
+    decimal GB), or None when unset, invalid or not positive.
+
+    None keeps the historical behaviour: each refresh evicts by count and the
+    retention loop wipes DWD cycles older than 14 days. Set, the refreshes
+    stop evicting by count and :func:`enforce_budget` decides what goes.
+    """
+    raw = os.environ.get(CHARTS_KEEP_GB_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        gb = float(raw)
+    except ValueError:
+        logger.warning("charts: %s=%r is not a number; evicting by count", CHARTS_KEEP_GB_ENV, raw)
+        return None
+    return int(gb * 1e9) if gb > 0 else None
+
+
+def _dir_bytes(d: Path) -> int:
+    total = 0
+    for p in d.rglob("*"):
+        try:
+            if p.is_file() and not p.is_symlink():
+                total += p.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
+def enforce_budget(
+    data_dir: Path, caches: Iterable[ChartCache], budget_bytes: int,
+) -> dict[str, list[str]]:
+    """Delete the oldest chart cycles, across all ``caches``, past ``budget_bytes``.
+
+    Each source first keeps its newest ``keep_cycles`` cycles whatever they
+    weigh (the pre-budget count, so a briefing in progress never loses its
+    cycle). The rest of every source's cycles are then kept newest first, all
+    sources interleaved by cycle time, while the running total fits the
+    budget; once one does not fit, it and every older cycle go — the same
+    rule as the 3D runs (``atmos3d.build.purge_old_runs``), so the kept set is
+    always a contiguous recent window rather than a scatter of small cycles.
+
+    Directories whose name is not a cycle key are left alone. Returns the
+    evicted cycle names per source slug (only sources that lost one).
+    """
+    used = 0
+    candidates: list[tuple[datetime, str, ChartCache, Path]] = []
+    for cache in caches:
+        root = cache.cache_root(data_dir)
+        cycles = [c for c in cache.list_cycles(data_dir) if parse_run_cycle_dt(c) is not None]
+        keep_n = max(0, cache.keep_cycles)
+        protected = cycles[len(cycles) - keep_n:] if keep_n else []
+        for name in protected:
+            used += _dir_bytes(root / name)
+        for name in cycles[: len(cycles) - len(protected)]:
+            candidates.append((parse_run_cycle_dt(name), cache.slug, cache, root / name))  # type: ignore[arg-type]
+
+    evicted: dict[str, list[str]] = {}
+    spent = False
+    for _dt, _slug, cache, path in sorted(candidates, key=lambda t: (t[0], t[1]), reverse=True):
+        if not spent:
+            size = _dir_bytes(path)
+            if used + size <= budget_bytes:
+                used += size
+                continue
+            spent = True
+        try:
+            shutil.rmtree(path)
+            evicted.setdefault(cache.slug, []).append(path.name)
+        except OSError:
+            logger.warning("Could not evict chart cycle %s", path, exc_info=True)
+    for slug, names in evicted.items():
+        names.sort()
+        logger.info(
+            "Chart budget: evicted %d %s cycles (%s .. %s); %.2f GB kept of %.2f GB",
+            len(names), slug, names[0], names[-1], used / 1e9, budget_bytes / 1e9,
+        )
+    return evicted
+
+
+# ---------------------------------------------------------------------------
+# Check state + refresh lock (shared by the due-gated refreshes)
+# ---------------------------------------------------------------------------
+
+CHECK_STATE_FILE = ".check_state.json"
+REFRESH_LOCK_FILE = ".refresh.lock"
+
+_thread_locks: dict[str, threading.Lock] = {}
+_thread_locks_guard = threading.Lock()
+
+
+def read_check_state(root: Path) -> dict:
+    """The last check's record (``checked_at``, ``ok``, ``error``), or {}."""
+    try:
+        return json.loads((root / CHECK_STATE_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_check_state(root: Path, *, now: datetime, ok: bool, error: str | None) -> None:
+    state = {"checked_at": now.isoformat(), "ok": ok, "error": error}
+    try:
+        atomic_write_bytes(root / CHECK_STATE_FILE, json.dumps(state).encode())
+    except OSError:
+        logger.warning("Chart check state write failed (%s)", root, exc_info=True)
+
+
+@contextmanager
+def refresh_lock(root: Path, *, wait_seconds: float) -> Iterator[bool]:
+    """One check at a time per cache root, across threads and processes.
+
+    Yields False when the lock couldn't be had within ``wait_seconds`` (a
+    stuck holder); the caller then serves the cache.
+    """
+    import fcntl
+
+    with _thread_locks_guard:
+        tlock = _thread_locks.setdefault(str(root), threading.Lock())
+    with tlock:
+        root.mkdir(parents=True, exist_ok=True)
+        with open(root / REFRESH_LOCK_FILE, "w") as fh:
+            deadline = time.monotonic() + wait_seconds
+            while True:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        yield False
+                        return
+                    time.sleep(0.5)
+            try:
+                yield True
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +446,17 @@ class ChartCache:
                 len(evicted), self.display_name, ", ".join(evicted),
             )
         return evicted
+
+    def evict_after_refresh(self, data_dir: Path, *, keep: int | None = None) -> list[str]:
+        """The count eviction a refresh runs, skipped when a disk budget is set.
+
+        With ``WB_CHARTS_KEEP_GB`` the budget (:func:`enforce_budget`, run by
+        the chart collector and the retention loop) decides what goes, so a
+        refresh must not throw away cycles the budget would keep.
+        """
+        if charts_budget_bytes() is not None:
+            return []
+        return self.evict_old_cycles(data_dir, keep=keep)
 
     def evict_cycles_older_than(self, data_dir: Path, *, max_age_hours: float) -> list[str]:
         """Age-based safety wipe. Used as a backstop in the retention loop.

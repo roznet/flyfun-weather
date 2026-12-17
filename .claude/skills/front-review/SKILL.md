@@ -7,7 +7,7 @@ description: Daily calibration review of the Hewson front detection — pulls th
 
 The Hewson fronts (`designs/frontal-detection.md`) are calibrated by eye today. This skill
 turns each analysis chart into numbers that accumulate, so a gate change is chosen from a
-scoreboard, not from one picture. One run covers every analysis prod still has (~2 days):
+scoreboard, not from one picture. One run covers every analysis prod still has (charts for months since #1116; Hewson runs ~2 days, so older analyses come in as charts only, not scored):
 
 1. **Pull** charts, trimmed grids and METARs into the case library.
 2. **Score** each new analysis time: mechanical, in `score.py`.
@@ -35,7 +35,7 @@ source venv/bin/activate            # score.py imports weatherbrief
 ## 1. Pull
 
 ```bash
-python3 $S/fetch.py pull $C         # idempotent; --days 2 by default
+python3 $S/fetch.py pull $C         # idempotent; all prod holds by default, --days N to narrow
 python3 $S/fetch.py list $C         # what each analysis time has, scored or not
 ```
 

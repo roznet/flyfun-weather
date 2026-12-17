@@ -1200,19 +1200,18 @@ def _run_retention_once() -> None:
     except Exception:
         logger.error("GRIB cache purge failed", exc_info=True)
 
-    # Age-based safety wipe for DWD chart cycles. The primary eviction is
-    # count-based and lives inside refresh_charts (keep N=8 most recent).
-    # This is a backstop for cycles older than 14 days that survived a
-    # long quiet period.
+    # Surface-chart caches (#1116): with WB_CHARTS_KEEP_GB, the newest cycles
+    # of DWD / Met Office / Météo-France within that disk budget; unset, the
+    # old backstop (count eviction lives in each refresh; DWD cycles older
+    # than 14 days are wiped here).
     try:
-        from weatherbrief.fetch.dwd_charts import evict_cycles_older_than
+        from weatherbrief.tasks.chart_collect import enforce_chart_retention
 
-        data_dir = paths.data_dir()
-        evicted = evict_cycles_older_than(data_dir, max_age_hours=14 * 24)
-        if evicted:
-            logger.info("Age-evicted %d DWD chart cycles", len(evicted))
+        evicted = enforce_chart_retention(paths.data_dir())
+        for slug, names in evicted.items():
+            logger.info("Chart retention: evicted %d %s cycles", len(names), slug)
     except Exception:
-        logger.error("DWD chart cache age-eviction failed", exc_info=True)
+        logger.error("Chart cache retention failed", exc_info=True)
 
     # Verification data tiering (#522), in dependency order:
     #
@@ -2852,6 +2851,38 @@ async def run_atmos3d_ingest_loop(app_state) -> None:
         except Exception:
             logger.error("atmos3d ingest cycle failed", exc_info=True)
         await asyncio.sleep(_ATMOS3D_INGEST_TICK_SECONDS)
+
+
+# ---------------------------------------------------------------------------
+# Surface-chart collector (#1116)
+# ---------------------------------------------------------------------------
+
+_CHART_COLLECT_TICK_SECONDS = 30 * 60
+_CHART_COLLECT_STARTUP_DELAY_SECONDS = 90
+
+
+async def run_chart_collect_loop(app_state) -> None:
+    """Fetch the DWD / Met Office / Météo-France charts every 30 min.
+
+    Briefings alone left cycles nobody asked for unfetched, and each source
+    serves only its latest chart. Due-gated per source
+    (:mod:`weatherbrief.tasks.chart_collect`), so most ticks send no request
+    to DWD or the Met Office. Started only when ``WB_CHART_COLLECT`` is on.
+    """
+    from weatherbrief.tasks.chart_collect import collect_once
+
+    logger.info("Chart collector started (tick %ds)", _CHART_COLLECT_TICK_SECONDS)
+    await asyncio.sleep(_CHART_COLLECT_STARTUP_DELAY_SECONDS)
+    while True:
+        try:
+            result = await asyncio.to_thread(collect_once, paths.data_dir())
+            if result.changed:
+                logger.info("Chart collect: %s", result.summary())
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.error("Chart collect cycle failed", exc_info=True)
+        await asyncio.sleep(_CHART_COLLECT_TICK_SECONDS)
 
 
 # ---------------------------------------------------------------------------

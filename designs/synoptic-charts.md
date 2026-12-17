@@ -305,7 +305,69 @@ only once a day, from the 00Z ICON run, published 03:30-06:10 UTC.
   that has its analysis, so the briefing still records charts; the horizon
   check is unchanged. Only a failed check on an empty cache leaves
   `run_cycle=None`. `RefreshReport.from_cache` marks both cache paths.
-- Met Office and Météo-France still refresh on every briefing.
+- Met Office and Météo-France still refresh on every briefing. The collector
+  (next section) uses the Met Office's own due-gate.
+
+## Collector, disk budget and NAS archive (#1116)
+
+The charts are our only hand-drawn front reference (/front-review scores
+Hewson against them), and every source serves only its latest chart: a cycle
+nobody fetched is lost for good. Before #1116 only briefings fetched them, and
+each refresh kept a few cycles (DWD 8, Met Office 6, Météo-France 16), so
+history was gappy (34 of 110 DWD analyses missing 11-20..12-17).
+
+- **Collector** (`tasks/chart_collect.py` `collect_once`, run by
+  `scheduler.run_chart_collect_loop` every 30 min). `WB_CHART_COLLECT`, on by
+  default in production, off in dev. DWD: `refresh_charts_if_due` as for
+  briefings. Met Office: its own `refresh_charts_if_due`
+  (`metoffice_charts.check_due_reason`): 10-min floor, failed or > 3 h old
+  check, next run due (cycle + 12 h + 10 min), or charts missing within 6 h of
+  the run (forecasts land 1-4 h after the analysis; the window stops a run
+  whose index omits an offset from making every tick a check). Météo-France:
+  `refresh_charts` every tick, because AEROWEB offers only 1-2 validities and a
+  missed 3 h slot is gone; it costs two CARTES queries, images only when
+  `date_run` changes. Skipped without `METEOFRANCE_API_CODE`. A source that
+  raises never stops the others. Briefings keep calling the same functions;
+  the DWD and Met Office checks share a per-cache `refresh_lock` (flock) and
+  `.check_state.json`, both in `chart_cache.py`.
+- **Budget** (`WB_CHARTS_KEEP_GB`, decimal GB, prod 10). `enforce_budget`
+  (`chart_cache.py`) runs after any collector tick that fetched, and in the
+  daily retention loop. Each source first keeps its newest `keep_cycles` (the
+  old counts, whatever they weigh); the remaining cycles of all sources are
+  kept newest first, interleaved by cycle time, while they fit; the first one
+  that doesn't ends the window and every older cycle goes (same rule as
+  `atmos3d.build.purge_old_runs`, so the kept set is a contiguous recent
+  window). Names that aren't cycle keys and the dot-files are never touched.
+  With a budget, refreshes no longer evict by count (`evict_after_refresh`)
+  and there is no age limit. Unset or invalid: exactly the old behaviour,
+  count eviction on refresh plus the DWD 14-day wipe in the retention loop.
+- **Measured** (prod 2026-12-17): DWD 6.8 MB a cycle (`ana.png` 4.8 MB,
+  `ana_w1600.png` 0.74 MB, forecasts ~0.36 MB each), 4 a day, ~27 MB/day; Met
+  Office 1.2 MB a cycle, 2 a day; Météo-France ~0.7 MB a validity pair, 8 a
+  day. ~35 MB/day in all, so 10 GB is ~280 days.
+- **Old briefings keep their charts.** Each pack pins its cycle
+  (`dwd_charts_run_cycle`, `metoffice_charts_run_cycle`,
+  `meteofrance_charts_options`) and `_chart_manifest.py` resolves it on disk,
+  so a briefing now shows its charts for the whole budget instead of ~2 days.
+  No client change. Serving reads the newest cycle only, so the longer cache
+  costs nothing there.
+- **Not done, by choice:** the full-size DWD analysis stays on the droplet
+  (70 % of the volume; dropping it from cycles over ~30 days, falling back to
+  the 1600 px copy, would triple the depth). Each DWD cycle also holds its own
+  copy of the day's forecast PNGs (~1.45 MB x 4 a day), not deduplicated.
+- **NAS archive** (digitalocean repo `tools/backup-chart-archive.sh`, nightly
+  on the mini as `flyfun-backup.sh charts`, healthcheck
+  `flyfun-chart-archive`). Pulls the droplet cycles not yet on the NAS (dot
+  files excluded), tars each *sealed* cycle (a newer one of the same source
+  exists and it is > 24 h old, so late DWD forecasts are in) to
+  `chart-archive/<source>/<YYYY>/<cycle>.tar`, written as `.part`, sha256
+  checked on the NAS, then renamed. Kept forever (~13 GB/year), never served,
+  which is what keeps the TEMSI licence (serving to French-airspace routes
+  only) out of it. Mini staging keeps 7 days.
+- **/front-review** pulls every analysis prod holds (`fetch.py pull`, no
+  `--days` by default). Hewson runs are still kept ~2 days, so older analyses
+  come in as charts only and `score-all` skips them; back-scoring them needs
+  archived Hewson runs and is a separate step.
 
 ## Open (non-blocking) questions
 
