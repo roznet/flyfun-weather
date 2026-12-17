@@ -658,6 +658,7 @@ def run_advisories(
             cruise_speed_ias_kt=cruise_speed_ias_kt,
             planned_duration_h=route.flight_duration_hours,
             cross_sections=cross_sections,
+            level_changes=route.level_changes,
         )
         ctx = RouteContext(
             analyses=rp_analyses,
@@ -865,6 +866,12 @@ def run_advisories_from_pack(
                 flight_duration_hours or getattr(manifest, "flight_duration_hours", 0.0)
             ),
             cross_sections=cross_sections,
+            # A cruise override flies the whole flight at it (#1106).
+            level_changes=(
+                route.level_changes
+                if route is not None and effective_cruise == manifest.cruise_altitude_ft
+                else None
+            ),
         )
         ctx = RouteContext(
             analyses=analyses,
@@ -1238,6 +1245,7 @@ def run_alt_from_pack(
             cruise_speed_ias_kt=cruise_speed_ias_kt,
             planned_duration_h=route.flight_duration_hours,
             cross_sections=cross_sections, departure_time=alt_departure_time,
+            level_changes=route.level_changes,
         )
     path_live = flight_path_mode() == "live"
     rp_analyses = analyze_all_route_points(

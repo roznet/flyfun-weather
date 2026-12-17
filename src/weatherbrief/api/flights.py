@@ -39,7 +39,7 @@ from weatherbrief.fetch.variables import (
     coverage_start_date,
     is_beyond_forecast_horizon,
 )
-from weatherbrief.models import AdvisorySummary, Flight, FlightDebrief
+from weatherbrief.models import AdvisorySummary, Flight, FlightDebrief, LevelChange
 from weatherbrief.notify.badge import unseen_flight_ids
 from weatherbrief.storage.aircraft import ensure_default_aircraft, resolve_flight_aircraft
 from weatherbrief.storage.debriefs import (
@@ -281,6 +281,10 @@ class FlightResponse(BaseModel):
     # (DCT/airway/coord shorthand collapsed).
     raw_route: str | None = None
     parser_version: str | None = None
+    # Planned cruise level changes along the route (#1106), from the route's
+    # ICAO speed / level groups; the first level is ``cruise_altitude_ft``.
+    # Empty for a single-level flight.
+    level_changes: list[LevelChange] = []
     # 8-char base62 token for the short share link (/s/{code}). Always
     # set for flights created after migration 049; may be None for very
     # old rows that didn't get backfilled (extremely unlikely in
@@ -742,6 +746,7 @@ def _flight_to_response(
         questions_open=int(report_flags.get("questions_open") or 0),
         raw_route=flight.raw_route,
         parser_version=flight.parser_version,
+        level_changes=list(flight.level_changes),
         share_code=flight.share_code,
         section=section,
         trip=trip,
@@ -1132,6 +1137,22 @@ def create_flight(
     )
     flight_duration_hours = req.flight_duration_hours if req.flight_duration_hours is not None else 0.0
 
+    # Stamp the parser version only when we actually have a raw_route.
+    # No raw_route → no derivation happened on the server → no version
+    # to record (waypoint-list path). ``strip() or None`` collapses the empty
+    # and whitespace-only cases to NULL — same idiom as update/move,
+    # avoiding the contradictory ``(raw_route="", parser_version=None)``
+    # state that would result from storing a whitespace-only string.
+    raw_route = (
+        (req.raw_route.strip() or None) if req.raw_route is not None else None
+    )
+    parser_version = _euro_aip_parser_version() if raw_route else None
+    # Cruise levels from the route's ICAO speed / level groups (#1106): a
+    # fully qualified route sets the initial level and the changes.
+    cruise_altitude_ft, level_changes = _route_level_plan(
+        raw_route, waypoints, cruise_altitude_ft,
+    )
+
     # Same route, departure minute, altitude, ceiling and duration as one of
     # the caller's flights: refuse, as when the ID was derived from them.
     # Serialised per user so two concurrent creates can't both pass.
@@ -1176,17 +1197,6 @@ def create_flight(
 
     flight_id = _new_flight_id(route_name=route_name, departure_time=departure_time)
 
-    # Stamp the parser version only when we actually have a raw_route.
-    # No raw_route → no derivation happened on the server → no version
-    # to record (waypoint-list path). ``strip() or None`` collapses the empty
-    # and whitespace-only cases to NULL — same idiom as update/move,
-    # avoiding the contradictory ``(raw_route="", parser_version=None)``
-    # state that would result from storing a whitespace-only string.
-    raw_route = (
-        (req.raw_route.strip() or None) if req.raw_route is not None else None
-    )
-    parser_version = _euro_aip_parser_version() if raw_route else None
-
     flight = Flight(
         id=flight_id,
         user_id=user_id,
@@ -1203,6 +1213,7 @@ def create_flight(
         flight_duration_hours=flight_duration_hours,
         raw_route=raw_route,
         parser_version=parser_version,
+        level_changes=level_changes,
         flexibility=req.flexibility,
         trip_id=trip_id,
         created_at=datetime.now(tz=timezone.utc),
@@ -1210,6 +1221,24 @@ def create_flight(
 
     save_flight(db, flight, user_id)
     return _flight_to_response(flight, db, viewer_id=user_id)
+
+
+def _route_level_plan(
+    raw_route: str | None, waypoints: list[str], cruise_altitude_ft: int,
+) -> tuple[int, list[LevelChange]]:
+    """``(cruise_altitude_ft, level_changes)`` for a flight saved with ``raw_route`` (#1106).
+
+    The route's initial level (a leading ``N0120F100`` or a group on the
+    departure) replaces ``cruise_altitude_ft``; level changes at later
+    waypoints become the flight's plan. A route without groups keeps the
+    given altitude and has no plan.
+    """
+    from weatherbrief.route_levels import level_changes_for_flight
+
+    if not raw_route:
+        return cruise_altitude_ft, []
+    initial, changes = level_changes_for_flight(raw_route, waypoints, cruise_altitude_ft)
+    return (initial if initial is not None else cruise_altitude_ft), changes
 
 
 def _euro_aip_parser_version() -> str:
@@ -1407,6 +1436,12 @@ class InterpretRouteResponse(BaseModel):
     # differently from "I don't know this airport."
     off_route: list[str] = []
     waypoints: list[WaypointInfo] = []  # resolved waypoint details
+    # Cruise levels from the ICAO speed / level groups (#1106): the initial
+    # level (a leading ``N0120F100`` or a group on the departure), else None,
+    # and the level changes at the interpreted waypoints after it. Saving the
+    # route with the flight stores the same plan.
+    initial_level_ft: int | None = None
+    level_changes: list[LevelChange] = []
 
 
 @router.post("/interpret-route", response_model=InterpretRouteResponse)
@@ -1439,6 +1474,7 @@ def interpret_route(
     """
     from euro_aip.models.field15 import parse_field15, TokenKind
 
+    from weatherbrief.route_levels import is_speed_level_group, level_changes_for_flight
     from weatherbrief.airports import (
         get_timezone,
         is_known_waypoint,
@@ -1470,6 +1506,10 @@ def interpret_route(
                 continue
             candidate_waypoints.append(t.value)
         elif t.kind is TokenKind.UNKNOWN:
+            # A speed with VFR as its level (``N0120VFR``) is Field-15
+            # syntax the tokenizer doesn't classify: not a typo (#1106).
+            if is_speed_level_group(t.value):
+                continue
             # Tokens that don't fit any Field-15 grammar — typos or
             # shapes the parser doesn't recognise. Surface them so the
             # pilot can see what didn't make the cut.
@@ -1527,12 +1567,19 @@ def interpret_route(
                 for wp in resolved
             ]
 
+    initial_level_ft, level_changes = None, []
+    if interpreted:
+        initial_level_ft, level_changes = level_changes_for_flight(
+            req.raw_route, interpreted, 0,
+        )
     return InterpretRouteResponse(
         original_tokens=original_tokens,
         interpreted=interpreted,
         skipped=skipped,
         off_route=off_route,
         waypoints=waypoint_infos,
+        initial_level_ft=initial_level_ft,
+        level_changes=level_changes,
     )
 
 
@@ -1810,6 +1857,16 @@ def move_flight(
     new_alt = req.cruise_altitude_ft if req.cruise_altitude_ft is not None else source.cruise_altitude_ft
     new_ceil = req.flight_ceiling_ft if req.flight_ceiling_ft is not None else source.flight_ceiling_ft
     new_dur = req.flight_duration_hours if req.flight_duration_hours is not None else source.flight_duration_hours
+    # Cruise level plan (#1106), by the PATCH rules: a route string re-derives
+    # it (its initial level wins), an altitude or route change flattens it.
+    if req.raw_route is not None and req.raw_route.strip():
+        new_alt, new_level_changes = _route_level_plan(
+            req.raw_route.strip(), new_waypoints, new_alt,
+        )
+    elif new_waypoints != source.waypoints or new_alt != source.cruise_altitude_ft:
+        new_level_changes = []
+    else:
+        new_level_changes = list(source.level_changes)
 
     # Validate waypoints exist in the airport DB (only when changed).
     if req.waypoints is not None:
@@ -1948,6 +2005,7 @@ def move_flight(
         last_auto_refresh_at=source.last_auto_refresh_at,
         raw_route=new_raw_route,
         parser_version=new_parser_version,
+        level_changes=new_level_changes,
         # Carry the source's share_code over so links recipients already
         # have keep resolving after a move (date/route edit). The unique
         # index is honored because we delete the source row first.
@@ -2559,6 +2617,25 @@ def update_flight(
         row.flight_duration_hours = req.flight_duration_hours
         time_changed = True
 
+    # Cruise level plan (#1106). A route string re-derives it (its initial
+    # level wins over the altitude field); an altitude or route edit without
+    # one flattens the flight to the single cruise level.
+    levels_changed = False
+    if req.raw_route is not None:
+        new_alt, changes = _route_level_plan(
+            row.raw_route, json.loads(row.waypoints_json), row.cruise_altitude_ft,
+        )
+        if new_alt != row.cruise_altitude_ft:
+            row.cruise_altitude_ft = new_alt
+            altitude_changed = True
+        new_json = json.dumps([c.model_dump() for c in changes]) if changes else None
+        if new_json != row.level_changes_json:
+            row.level_changes_json = new_json
+            levels_changed = True
+    elif (route_changed or altitude_changed) and row.level_changes_json:
+        row.level_changes_json = None
+        levels_changed = True
+
     # Alt departure time: "" clears, ISO string sets, None = no change
     if req.alt_departure_time is not None:
         if req.alt_departure_time == "":
@@ -2599,7 +2676,9 @@ def update_flight(
     db.flush()
     updated = load_flight(db, flight_id)
 
-    if time_changed or route_changed:
+    # A new level plan moves the whole path: a recalculation would keep the
+    # stored one, so it needs the full refresh (the params hash changes too).
+    if time_changed or route_changed or levels_changed:
         invalidation = "refetch_needed"
     elif altitude_changed or profile_changed:
         invalidation = "advisories_only"

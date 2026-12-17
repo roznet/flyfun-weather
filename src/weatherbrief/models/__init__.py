@@ -86,6 +86,8 @@ from weatherbrief.models.flight_path import (  # noqa: F401
     FlightPath,
     FlightPathPoint,
     FlightPathSummary,
+    LevelChange,
+    PathLevel,
     PathSlice,
     VerticalPart,
 )

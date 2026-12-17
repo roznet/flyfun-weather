@@ -242,6 +242,9 @@ class FlightRow(Base):
     # Original Field-15 input the pilot typed (see weatherbrief.models.Flight).
     raw_route: Mapped[str | None] = mapped_column(String(4000), nullable=True)
     parser_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Planned cruise level changes (#1106): JSON list of {"waypoint", "level_ft"}
+    # from the route's ICAO speed / level groups. NULL = one level.
+    level_changes_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Random 8-char base62 token for short share links (/s/{code}).
     # Nullable for legacy/test rows; create_flight always sets one.
     share_code: Mapped[str | None] = mapped_column(

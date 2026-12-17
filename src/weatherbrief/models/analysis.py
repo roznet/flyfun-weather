@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 from weatherbrief.models.alternates import RouteAlternates
 from weatherbrief.models.observations import RefreshDelta, RouteObservations, RouteSigmets
 from weatherbrief.models.observed import ObservedConditions
-from weatherbrief.models.flight_path import FlightPath
+from weatherbrief.models.flight_path import FlightPath, LevelChange
 
 
 # euro_aip ``point_type`` values → the abbreviation a pilot reads on a chart.
@@ -400,6 +400,9 @@ class RouteConfig(BaseModel):
     cruise_altitude_ft: int = 8000
     flight_ceiling_ft: int = 18000
     flight_duration_hours: float = 0.0
+    # Planned cruise level changes along the route (#1106), from the flight's
+    # ICAO speed / level groups. Empty: ``cruise_altitude_ft`` throughout.
+    level_changes: list[LevelChange] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_waypoints(self) -> RouteConfig:

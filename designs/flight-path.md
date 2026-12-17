@@ -1,6 +1,7 @@
 # Flight path: climb, cruise and descent per aircraft (#1005)
 
-> Status: phase 1 shipped behind `WB_FLIGHT_PATH` (default `shadow`). Consumers:
+> Status: phase 1 shipped behind `WB_FLIGHT_PATH` (live in prod). Stepped
+> cruise levels from ICAO speed / level groups (#1106). Consumers:
 > aircraft icing and cloud / VMC. The path flies the pooled forecast wind
 > (#1007). Phase 2 (turbulence, winds aloft, convective, fronts, time scan
 > grading) is not built.
@@ -70,6 +71,53 @@ actually is. Nothing is computed on a client.
   path (`route_analyses.flight_path`): route points × 1,000 ft levels, a few
   KB per briefing (tens for a jet), kept as long as the pack. The
   new-flight estimate stays still air. One path per briefing, not per model.
+
+## Stepped cruise levels (#1106)
+
+A flight can plan different cruise levels on different parts of the route,
+entered as ICAO Field-15 speed / level groups: a leading `N0120F100` (or a
+group on the departure) is the initial level, `BILGO/N0120F150` a change
+**starting at** BILGO (the ICAO meaning). The speed part is ignored (v1).
+
+- **Parse:** `weatherbrief/route_levels.py` (`parse_route_levels`,
+  `level_changes_for_flight`) reads the levels from euro_aip's
+  `parse_field15` tokens (the `/QUALIFIER` of a point). F / A = ×100 ft, S / M
+  = tens of metres; `N0120VFR` carries no level. Clamped to `MAX_ALTITUDE_FT`.
+- **Store:** `Flight.level_changes` (`flights.level_changes_json`, migration
+  127): `[{"waypoint", "level_ft"}]`; the first level is
+  `cruise_altitude_ft`. Saving a route string (create, PATCH, move) re-derives
+  it and the route's initial level replaces the altitude field. An altitude or
+  route edit without a route string **flattens** the flight (owner decision).
+  A plan change makes PATCH return `refetch_needed` (a recalculation would
+  keep the stored path). `compute_flight_params_hash` adds the plan only when
+  there is one, so single-level flights keep their hash. `interpret-route`
+  returns `initial_level_ft` + `level_changes`; `N0120VFR` is no longer
+  "not recognized".
+- **Place:** `RouteConfig.level_changes` → `route_flight_path(level_changes=)`
+  → `resolve_level_changes` matches each waypoint to the next route point (or
+  analysis) with that `waypoint_icao`; a change not on the route is dropped.
+- **Fly (`_compute_stepped_path`): the lower of two curves.** Forward: from
+  the departure field each change starts at its point at the aircraft's
+  climb or descent rate; a change that comes before the level is reached
+  starts from the altitude reached. Backward: from the destination field at
+  the descent rate, the highest altitude the destination is still reachable
+  from. Path = min of the two; their crossing is the real TOD. Requested
+  levels are capped at the aircraft ceiling (stepped only: a single-level
+  flight keeps its pre-#1106 behaviour above the ceiling) and floored at the
+  field elevations. Each `PathLevel` records `requested_ft` and `reached_ft`
+  (the flown altitude in its stretch closest to the request); `cruise_reached`
+  is all of them.
+- **Single level = exactly the pre-#1106 path** (one level or none takes the
+  old code; tested by `model_dump` equality).
+- **Reading it:** `FlightPath.stepped`, `level_ft_at(d)` (the reached level
+  in force), `phase_at` from the profile's slope, `slice` walks the profile's
+  pieces (one merged climb part, one merged descent part, `level_ft` = the
+  longest level piece). `toc_nm` = end of the initial climb, `tod_nm` = start
+  of the final descent, `peak_ft` = highest. `RouteContext.cruise_level_ft(idx)`
+  is what the scalar cards read (step 2). `FlightPathSummary.levels` carries
+  the plan to the advisories manifest (digest, MCP, clients).
+- **Flattening:** `recompute_for_cruise` keeps the plan only at its own cruise
+  (a new wind grid); the altitude table rows and a cruise override fly flat.
 
 ## Presets (tune in `PRESETS`)
 

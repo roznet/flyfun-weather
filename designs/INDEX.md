@@ -81,8 +81,8 @@ Key exports: `run_time_scan`, `compute_model_coverage`, `candidate_valid_times`,
 → Full doc: timing-scenarios.md
 
 ### flight-path
-Per-aircraft climb / cruise / descent path of a briefing (#1005): class presets from the ICAO category (trainer, high-performance, turbo piston, twin, turboprops, unadvertised light jet with Mach) with pilot overrides on the aircraft, still-air integration with a headwind hook, server-side duration estimate, path stored on the route-analyses manifest, `WB_FLIGHT_PATH` shadow/live/off. Phase-1 consumers: aircraft icing (exposure along the path, non-FIKI iced rate × 0.7), VMC / cloud tops (graded on each cell's flown band, in-cloud stretches on climb and descent), solver `rate_limit`.
-Key exports: `compute_flight_path`, `resolve_performance`, `PRESETS`, `recompute_for_cruise`, `route_flight_path`, `analyses_flight_path`, `flight_path_mode`, `FlightPath`, `AircraftPerformance`, `with_path_shadow`, `flown_band`, `path_rate_limit`
+Per-aircraft climb / cruise / descent path of a briefing (#1005), with stepped cruise levels from ICAO speed / level groups (#1106, the lower of a forward climb curve and a backward descent curve): class presets from the ICAO category (trainer, high-performance, turbo piston, twin, turboprops, unadvertised light jet with Mach) with pilot overrides on the aircraft, still-air integration with a headwind hook, server-side duration estimate, path stored on the route-analyses manifest, `WB_FLIGHT_PATH` shadow/live/off. Phase-1 consumers: aircraft icing (exposure along the path, non-FIKI iced rate × 0.7), VMC / cloud tops (graded on each cell's flown band, in-cloud stretches on climb and descent), solver `rate_limit`.
+Key exports: `compute_flight_path`, `resolve_performance`, `PRESETS`, `recompute_for_cruise`, `route_flight_path`, `analyses_flight_path`, `resolve_level_changes`, `flight_path_mode`, `FlightPath`, `PathLevel`, `LevelChange`, `parse_route_levels`, `AircraftPerformance`, `with_path_shadow`, `flown_band`, `path_rate_limit`
 → Full doc: flight-path.md
 
 ### vertical-profile-solver

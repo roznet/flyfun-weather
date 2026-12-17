@@ -1811,6 +1811,7 @@ def _build_route_config(flight, db_path):
         cruise_altitude_ft=flight.cruise_altitude_ft,
         flight_ceiling_ft=flight.flight_ceiling_ft,
         flight_duration_hours=flight.flight_duration_hours,
+        level_changes=list(getattr(flight, "level_changes", None) or []),
     )
 
 

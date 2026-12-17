@@ -130,6 +130,27 @@ class RouteContext:
         hi = self.total_distance_nm if idx == len(dists) - 1 else (d + dists[idx + 1]) / 2
         return self.flight_path.slice(lo, hi)
 
+    def cruise_level_ft(self, idx: int) -> float:
+        """The cruise level in force at ``analyses[idx]`` (#1106).
+
+        A stepped flight's plan places a different level on each part of the
+        route: the level (as the path reaches it) whose stretch holds the
+        point. Every other flight, and a context without a path, reads
+        ``cruise_altitude_ft`` as before #1106. Read whenever a path is
+        present, live or shadow: the levels are the pilot's plan, not the
+        path's rollout. The altitude table and a cruise override fly flat
+        paths, so they read their row's altitude.
+        """
+        path = self.flight_path
+        if path is None or not path.stepped:
+            return float(self.cruise_altitude_ft)
+        return path.level_ft_at(self._analysis_distances[idx])
+
+    @property
+    def stepped(self) -> bool:
+        """True when the flight flies more than one planned cruise level (#1106)."""
+        return self.flight_path is not None and self.flight_path.stepped
+
     def planned_altitude_ft(self, idx: int) -> float:
         """The altitude the aircraft is at, at ``analyses[idx]``: path when live, else cruise."""
         if not self.flight_path_live or self.flight_path is None:
