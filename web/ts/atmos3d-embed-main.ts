@@ -1,7 +1,7 @@
 /**
  * Standalone 3D Synoptic view over a static fixture, for talks and demos.
  *
- *   atmos3d-embed.html?fixture=<url>[&hour=<h>][&layers=<overrides>][&route=0][&basemap=<url>]
+ *   atmos3d-embed.html?fixture=<url>[&hour=<h>][&layers=<overrides>][&route=0][&hud=0][&basemap=<url>]
  *
  * `fixture` is a directory written by `python -m weatherbrief.atmos3d
  * export-fixture` (default `fixture`, relative to the page). Every path is
@@ -9,6 +9,7 @@
  * can be copied as they are into a talk and served from its own origin: no
  * request leaves it, no sign-in.
  *
+ * `hud=0` hides the layer bar (a clean slide; layers come from `layers`).
  * Hour buttons step through the fixture's hours. A parent frame may post
  * `{type: 'wb-embed:hour', hour}`; the page answers
  * `{type: 'wb-embed:ready', hours, hour, route}` once the first step is drawn
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
   const meta = (await r.json()) as FixtureMeta;
   if (!meta.hours?.length) throw new Error('fixture has no hours');
 
+  if (params.get('hud') === '0') document.body.classList.add('no-hud');
   const settings = defaultSettings();
   const layers = params.get('layers');
   if (layers) settings.layers = parseLayerOverrides(layers);
@@ -95,6 +97,7 @@ async function main(): Promise<void> {
   post({ type: 'wb-embed:ready', hours: meta.hours, hour, route: !!route });
 
   window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || window.parent === window) return;
     const msg = e.data as { type?: string; hour?: number } | null;
     if (msg?.type === 'wb-embed:hour' && typeof msg.hour === 'number' && meta.hours.includes(msg.hour)) {
       void select(msg.hour);

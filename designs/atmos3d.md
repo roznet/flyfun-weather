@@ -651,7 +651,7 @@ The web side reads it through `Atmos3DSource` (`loader.ts`: `apiSource` /
 `fixtureSource`): `Atmos3DViewOptions.fixtureBase` switches the manifest, steps
 and airports to static paths (manifests are cached per source). The standalone
 page `atmos3d-embed.html` (`ts/atmos3d-embed-main.ts`, bundle
-`dist/atmos3d-embed.js`) takes `?fixture=<dir>&hour=&layers=&route=0&basemap=`,
+`dist/atmos3d-embed.js`) takes `?fixture=<dir>&hour=&layers=&route=0&hud=0&basemap=` (`hud=0`: no layer bar, hour bar centred, for slides),
 draws hour buttons for the fixture's hours, sets the route, and posts
 `wb-embed:ready` / `wb-embed:error`, answering `wb-embed:hour`. All its paths are
 relative: a talk copies the page, the bundle, `geo/atmos3d-basemap.json` and
