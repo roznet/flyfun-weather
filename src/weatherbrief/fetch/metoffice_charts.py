@@ -46,7 +46,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -57,6 +57,9 @@ from weatherbrief.fetch.chart_cache import (
     ChartFetchResult,  # re-exported for back-compat
     RefreshReport,  # re-exported for back-compat
     parse_run_cycle_dt,  # re-exported for back-compat
+    read_check_state,
+    refresh_lock,
+    write_check_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,7 +86,7 @@ FORECAST_OFFSETS_H: dict[str, int] = {
 }
 
 _TIMEOUT_SECONDS = 30
-_DEFAULT_KEEP_CYCLES = 6  # ~3 days at 12h cadence
+_DEFAULT_KEEP_CYCLES = 6  # ~3 days at 12h cadence; the floor under WB_CHARTS_KEEP_GB (#1116)
 _USER_AGENT = "flyfun-weather/1.0 (+https://weather.flyfun.aero)"
 
 # Native pixel sizes, used for client-side SVG overlay scaling. The colour
@@ -379,8 +382,106 @@ def refresh_charts(
     _cache.write_meta(cdir, new_meta)
 
     try:
-        report.evicted = _cache.evict_old_cycles(data_dir, keep=keep_cycles)
+        report.evicted = _cache.evict_after_refresh(data_dir, keep=keep_cycles)
     except Exception:
         logger.warning("Met Office chart eviction failed", exc_info=True)
 
     return report
+
+
+# ---------------------------------------------------------------------------
+# Due-gated refresh, for the scheduled chart collector (#1116)
+# ---------------------------------------------------------------------------
+#
+# ``refresh_charts`` reads the JSON index and conditional-GETs every chart on
+# each call. Briefings still call it as is; the collector, which ticks every
+# 30 min whether or not anyone is flying, asks only when the index can have
+# changed. Observed (2026-12): runs at 00Z and 12Z; the analysis is listed
+# ~00:10-00:45 after its hour, the forecasts 1-4 h later.
+
+_MIN_CHECK_INTERVAL = timedelta(minutes=10)
+_MAX_CHECK_AGE = timedelta(hours=3)
+_RUN_INTERVAL = timedelta(hours=12)
+_ANALYSIS_EARLIEST_LAG = timedelta(minutes=10)
+# Charts missing from a cycle are re-asked for only this long after its run
+# time: forecasts land within ~4 h, and a run whose index omits an offset
+# must not make every tick a check.
+_MISSING_CHARTS_WINDOW = timedelta(hours=6)
+_LOCK_WAIT_SECONDS = 120.0
+
+
+def _cached_report(data_dir: Path) -> RefreshReport | None:
+    """A report for the newest cached cycle that has its analysis, or None."""
+    for run_cycle in reversed(_cache.list_cycles(data_dir)):
+        _meta, present = _cache.cycle_snapshot(data_dir, run_cycle)
+        if "ana" in present:
+            return RefreshReport(
+                run_cycle=run_cycle,
+                charts_unchanged=[cid for cid in CHART_IDS if cid in present],
+                from_cache=True,
+            )
+    return None
+
+
+def check_due_reason(cached: RefreshReport | None, state: dict, now: datetime) -> str | None:
+    """Why the Met Office index should be read now, or None to serve the cache.
+
+    Same shape as DWD's: a ten-minute floor on every reason, failed checks
+    retried, a 3 h safety net for re-issues.
+    """
+    if cached is None:
+        return "nothing cached"
+    try:
+        checked_at = datetime.fromisoformat(state["checked_at"])
+    except (KeyError, TypeError, ValueError):
+        return "no previous check"
+    since = now - checked_at
+    if since < _MIN_CHECK_INTERVAL:
+        return None
+    if not state.get("ok", False):
+        return "previous check failed"
+    if since >= _MAX_CHECK_AGE:
+        return "last check over 3 h ago"
+
+    issued = parse_run_cycle_dt(cached.run_cycle or "")
+    if issued is None or now >= issued + _RUN_INTERVAL + _ANALYSIS_EARLIEST_LAG:
+        return "next run due"
+    if set(CHART_IDS) - set(cached.charts_unchanged) and now < issued + _MISSING_CHARTS_WINDOW:
+        return "charts missing from the cached cycle"
+    return None
+
+
+def refresh_charts_if_due(
+    data_dir: Path,
+    *,
+    now: datetime | None = None,
+    timeout: float = _TIMEOUT_SECONDS,
+) -> RefreshReport:
+    """``refresh_charts`` when the Met Office may have something new, else the cache.
+
+    One check at a time (shared lock with any other caller of this function);
+    a failed check falls back to the newest cached cycle with its error set.
+    """
+    now = now or datetime.now(timezone.utc)
+    root = _cache.cache_root(data_dir)
+    with refresh_lock(root, wait_seconds=_LOCK_WAIT_SECONDS) as locked:
+        cached = _cached_report(data_dir)
+        if not locked:
+            logger.warning("Met Office chart check lock not acquired; serving the cache")
+            return cached or RefreshReport(error="refresh lock timeout")
+
+        reason = check_due_reason(cached, read_check_state(root), now)
+        if reason is None and cached is not None:
+            return cached
+
+        logger.info("Met Office chart check (%s)", reason)
+        report = refresh_charts(data_dir, timeout=timeout)
+        write_check_state(root, now=now, ok=report.run_cycle is not None, error=report.error)
+        if report.run_cycle is None and cached is not None:
+            logger.warning(
+                "Met Office chart check failed (%s); using cached cycle %s",
+                report.error, cached.run_cycle,
+            )
+            cached.error = report.error
+            return cached
+        return report

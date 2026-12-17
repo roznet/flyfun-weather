@@ -109,7 +109,8 @@ ZONE_LABELS: dict[str, str] = {
 
 _TIMEOUT_SECONDS = 30
 # 3h between validities and a 2-deep window: 16 keeps ~2 days of accumulated
-# charts, matching the DWD keep-count in wall-clock terms.
+# charts, matching the DWD keep-count in wall-clock terms. With
+# WB_CHARTS_KEEP_GB (#1116) this is only the floor; the budget keeps months.
 _DEFAULT_KEEP_CYCLES = 16
 _USER_AGENT = "flyfun-weather/1.0 (+https://weather.flyfun.aero)"
 
@@ -586,7 +587,7 @@ def refresh_charts(
 
         # Newest offered validity, for callers that want a "current" pointer.
         report.run_cycle = max(offered) if offered else None
-        report.evicted = _cache.evict_old_cycles(data_dir, keep=keep_cycles)
+        report.evicted = _cache.evict_after_refresh(data_dir, keep=keep_cycles)
         logger.info(
             "Météo-France TEMSI refresh: %d fetched, %d unchanged, %d failed",
             len(report.charts_refreshed), len(report.charts_unchanged),

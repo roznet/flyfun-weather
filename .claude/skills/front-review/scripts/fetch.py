@@ -2,14 +2,18 @@
 """Transport for front-review: pull analysis charts, trimmed Hewson grids and METARs
 from prod into the local case library.
 
-    pull CASES [--days 2]      every DWD / Met Office analysis on prod from the last
-                               DAYS days that has a matching Hewson run, plus the
-                               trimmed grids, the terrain cache and the METARs the
-                               case needs. Idempotent: files already in CASES are kept.
+    pull CASES [--days N]      every DWD / Met Office analysis prod still holds (or from
+                               the last N days), plus, where prod still has the matching
+                               Hewson run, the trimmed grids, the terrain cache and the
+                               METARs the case needs. Idempotent: files already in CASES
+                               are kept.
     list CASES                 analysis times in the library and what each one has
 
-Prod keeps ~2 days (DWD 8 cycles, Met Office 6, Hewson 4 inits per model), so a
-daily run never loses a case; skipping two days does.
+Prod keeps the charts for months (#1116: a scheduled collector and a 10 GB
+WB_CHARTS_KEEP_GB budget, ~280 days; every cycle is also archived to the NAS),
+but Hewson only ~4 inits per model (~2 days). So a daily run still scores every
+case; an analysis whose Hewson run is gone is pulled as a chart only (counted
+in one status line), ready for a later back-scoring step.
 
 Matching: an analysis at T pairs with the Hewson run initialised at T floored to
 00/12Z, at hour T - init (0 or 6). 12Z grids exist from ~20Z, DWD 18Z from ~20:30Z.
@@ -45,6 +49,9 @@ hosts = pbr.hosts
 run, text, status, Failed, SSH, SCP = pbr.run, pbr.text, pbr.status, pbr.Failed, pbr.SSH, pbr.SCP
 
 MODELS = ("ecmwf", "gfs", "icon")
+# An analysis with no Hewson run yet waits this long before it counts as
+# "Hewson gone" (12Z grids exist from ~20Z; 30 h leaves a missed night).
+HEWSON_WAIT_HOURS = 30
 SOURCES = {"dwd": ("dwd_charts", ["ana.png", "ana_w1600.png"]),
            "mo": ("metoffice_charts", ["ana.gif"])}
 
@@ -149,7 +156,7 @@ def cmd_pull(a) -> None:
     ssh, data, ctr, cdata = _server()
     inv = remote_inventory(ssh, data)
     now = datetime.now(timezone.utc)
-    oldest = now - timedelta(days=a.days)
+    oldest = now - timedelta(days=a.days) if a.days else None
 
     if not (cases / "terrain_mask.npz").exists():
         _scp_get(ssh, f"{data}/hewson/terrain_mask.npz", cases / "terrain_mask.npz")
@@ -157,13 +164,14 @@ def cmd_pull(a) -> None:
 
     times = sorted({parse_cycle(c) for c in inv["dwd"] | inv["mo"]})
     days = set()
+    chart_only = 0
     for t in times:
-        if t < oldest:
+        if oldest is not None and t < oldest:
             continue
         init = hewson_init(t)
         hour = int((t - init).total_seconds() // 3600)
         models = [m for m in MODELS if init_file(init) in inv["hewson"][m]]
-        if not models:
+        if not models and now - t < timedelta(hours=HEWSON_WAIT_HOURS):
             status("unknown", f"{cycle_name(t)}", f"no Hewson run {init:%d %H}Z on prod yet -- later")
             continue
         got = []
@@ -174,7 +182,11 @@ def cmd_pull(a) -> None:
                 local = cases / "charts" / src / cycle_name(t) / f
                 if not local.exists():
                     _scp_get(ssh, f"{data}/{sub}/{cycle_name(t)}/{f}", local)
+                    if not models:
+                        chart_only += 1
             got.append(src)
+        if not models:
+            continue  # the Hewson run is gone from prod: chart kept for back-scoring
         for m in models:
             local = cases / "grids" / m / init_file(init)
             if not local.exists():
@@ -183,6 +195,8 @@ def cmd_pull(a) -> None:
         status("ok", f"{cycle_name(t)}", f"charts {'+'.join(got)}, Hewson {init:%d %H}Z +{hour}h "
                f"{'+'.join(models)}" + (f", missing {'+'.join(missing)}" if missing else ""))
         days.add(t.strftime("%Y-%m-%d"))
+    if chart_only:
+        status("ok", "charts without Hewson", f"{chart_only} files pulled (prod no longer has the run)")
     for day in sorted(days):
         _metars(ssh, ctr, day, cases, now)
 
@@ -202,7 +216,8 @@ def cmd_list(a) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("pull"); p.add_argument("cases"); p.add_argument("--days", type=float, default=2.0)
+    p = sub.add_parser("pull"); p.add_argument("cases"); p.add_argument("--days", type=float, default=None,
+                                                        help="only the last N days (default: all prod holds)")
     p = sub.add_parser("list"); p.add_argument("cases")
     a = ap.parse_args(argv)
     try:

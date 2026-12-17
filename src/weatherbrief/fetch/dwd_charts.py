@@ -35,12 +35,9 @@ from __future__ import annotations
 
 import email.utils
 import io
-import json
 import logging
 import threading
-import time
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -51,9 +48,11 @@ from weatherbrief.fetch.chart_cache import (
     ChartCalibration,
     ChartFetchResult,  # re-exported for back-compat
     RefreshReport,  # re-exported for back-compat
-    atomic_write_bytes,
     parse_http_datetime,
     parse_run_cycle_dt,  # re-exported for back-compat
+    read_check_state,
+    refresh_lock,
+    write_check_state,
 )
 from weatherbrief.fetch.dwd_chart_stamp import ForecastStamp, read_forecast_stamp
 
@@ -84,7 +83,7 @@ _FILENAMES: dict[str, str] = {
 }
 
 _TIMEOUT_SECONDS = 30
-_DEFAULT_KEEP_CYCLES = 8  # ~2 days at 6h cadence
+_DEFAULT_KEEP_CYCLES = 8  # ~2 days at 6h cadence; the floor under WB_CHARTS_KEEP_GB (#1116)
 _USER_AGENT = "flyfun-weather/1.0 (+https://weather.flyfun.aero)"
 
 # The analysis chart is 4389 px wide and ~4.8 MB — too heavy for a phone to
@@ -480,7 +479,7 @@ def refresh_charts(
     _cache.write_meta(cdir, new_meta)
 
     try:
-        report.evicted = _cache.evict_old_cycles(data_dir, keep=keep_cycles)
+        report.evicted = _cache.evict_after_refresh(data_dir, keep=keep_cycles)
     except Exception:
         logger.warning("DWD chart eviction failed", exc_info=True)
 
@@ -499,30 +498,19 @@ def refresh_charts(
 # parallel, and a failed fetch (timeouts, SSL session errors) left the
 # briefing with no charts although the cache held a perfectly good cycle.
 
-_CHECK_STATE_FILE = ".check_state.json"
-_REFRESH_LOCK_FILE = ".refresh.lock"
 _MIN_CHECK_INTERVAL = timedelta(minutes=10)
 _MAX_CHECK_AGE = timedelta(hours=3)
 _ANALYSIS_EARLIEST_LAG = timedelta(hours=1)
 _FORECAST_EARLIEST_UTC_HOUR = 3
 _LOCK_WAIT_SECONDS = 120.0
 
-_refresh_thread_lock = threading.Lock()
-
 
 def _read_check_state(root: Path) -> dict:
-    try:
-        return json.loads((root / _CHECK_STATE_FILE).read_text())
-    except (OSError, ValueError):
-        return {}
+    return read_check_state(root)
 
 
 def _write_check_state(root: Path, *, now: datetime, ok: bool, error: str | None) -> None:
-    state = {"checked_at": now.isoformat(), "ok": ok, "error": error}
-    try:
-        atomic_write_bytes(root / _CHECK_STATE_FILE, json.dumps(state).encode())
-    except OSError:
-        logger.warning("DWD check state write failed", exc_info=True)
+    write_check_state(root, now=now, ok=ok, error=error)
 
 
 def _cached_report(data_dir: Path) -> RefreshReport | None:
@@ -577,32 +565,10 @@ def check_due_reason(
     return None
 
 
-@contextmanager
-def _refresh_lock(root: Path) -> Iterator[bool]:
-    """One DWD check at a time across threads and processes.
-
-    Yields False when the lock couldn't be had within ``_LOCK_WAIT_SECONDS``
-    (a stuck holder); the caller then serves the cache.
-    """
-    import fcntl
-
-    with _refresh_thread_lock:
-        root.mkdir(parents=True, exist_ok=True)
-        with open(root / _REFRESH_LOCK_FILE, "w") as fh:
-            deadline = time.monotonic() + _LOCK_WAIT_SECONDS
-            while True:
-                try:
-                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        yield False
-                        return
-                    time.sleep(0.5)
-            try:
-                yield True
-            finally:
-                fcntl.flock(fh, fcntl.LOCK_UN)
+def _refresh_lock(root: Path):
+    """One DWD check at a time across threads and processes (see
+    :func:`~weatherbrief.fetch.chart_cache.refresh_lock`)."""
+    return refresh_lock(root, wait_seconds=_LOCK_WAIT_SECONDS)
 
 
 def refresh_charts_if_due(

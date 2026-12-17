@@ -91,8 +91,8 @@ Key exports: `vertical_profile.solve`, `CostModel`, `Profile`, `Blockage`, `floo
 → Full doc: vertical-profile-solver.md
 
 ### synoptic-charts
-DWD + Met Office surface-analysis charts as the Synoptic Forecast basemap, with the Hewson gridded overlay and gate-detected front polylines drawn on top: shared `ChartCache` disk/projection layer, source-gated manifest + serve endpoints, and a <1px Python↔TS projection-equivalence contract (generated constants + fixture) so the grid and fronts land where the chart says they do.
-Key exports: `ChartCache`, `ChartCalibration`, `serve_chart_bytes`, `build_source_manifest`, `SOURCES`, `makeChartProjection`, `makeChartInverseProjection`, `HewsonGridLayer.setProjector`, `SynopticMap.setBasemap`
+DWD + Met Office surface-analysis charts as the Synoptic Forecast basemap, with the Hewson gridded overlay and gate-detected front polylines drawn on top: shared `ChartCache` disk/projection layer, source-gated manifest + serve endpoints, and a <1px Python↔TS projection-equivalence contract (generated constants + fixture) so the grid and fronts land where the chart says they do. A 30-min collector fetches every cycle and a shared 10 GB budget (`WB_CHARTS_KEEP_GB`) keeps months of them; the mini archives each to the NAS.
+Key exports: `ChartCache`, `ChartCalibration`, `enforce_budget`, `collect_once`, `serve_chart_bytes`, `build_source_manifest`, `SOURCES`, `makeChartProjection`, `makeChartInverseProjection`, `HewsonGridLayer.setProjector`, `SynopticMap.setBasemap`
 → Full doc: synoptic-charts.md
 
 ### atmos3d
