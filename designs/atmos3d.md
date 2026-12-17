@@ -284,16 +284,16 @@ grid geometry in the file, ~54 KB gzipped for the whole file).
 
 Choices:
 
-- **The scene follows the 2D picker** (model, init, hour; no own slider; drag
-  redraws after 120 ms). Step choice: the same ECMWF run at the picker hour; else the
+- **The scene follows the 2D picker** (model, init, time control; no own
+  hour control; each step redraws). Step choice: the same ECMWF run at the picker hour; else the
   newest 3D run with a step at the picker's valid time, named in the stamp (other
   models, or an init past the 48 h retention); else a message, and the scene is
   cleared (`clearStep`), as on a failed manifest or step load. Never a neighbouring
   hour. A "none" or a step 404 refetches the manifest once first (a run may have
   landed or been pruned since it was read).
 - **No +0 h in 3D**: the model's start has no rain rate (no CBs, no precipitation),
-  which reads as a broken view, so in 3D mode the shared hour slider starts at the
-  first step after it (`reconfigureHourSlider`); a 3D link or switch at +0 h moves
+  which reads as a broken view, so in 3D mode the shared time control starts at the
+  first step after it (`reconfigureHourStepper`); a 3D link or switch at +0 h moves
   to it and the URL follows. 2D keeps +0 h.
 - **Airports** come from `/api/maps/forecast` at the hour nearest the valid time
   among those the map offers with ECMWF (`/api/maps/forecast/days`; within 6 h,
@@ -350,8 +350,8 @@ Choices:
   showers. Steps built before these fields get a neutral grey and no flashes.
   Additive header fields, no format bump. Wind is one mint/teal family at every level; the picker names each level by its flight level (pressure altitude on 1013.25 hPa, fixed per level: 925 FL25, 850 FL50, 700 FL100, 500 FL180, 300 FL300, 250 FL340) with the hPa in brackets, `LEVEL_FL` in `state.ts`. Airports
   carry a pale ring.
-- **Stamp**: no always-visible line (model, run and valid time are the pickers'
-  and the slider's); a box over the scene only for a note that changes the
+- **Stamp**: no always-visible line (model, run and valid time are the
+  pickers'); a box over the scene only for a note that changes the
   meaning: another model's run drawn, airports from the nearest forecast hour,
   fronts or wide frame missing. Run and valid time, counts, airports and
   fps live in a "Run details" fold-out next to "What each mark is" (open state in
