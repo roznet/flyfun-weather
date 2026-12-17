@@ -668,9 +668,30 @@ The web side reads it through `Atmos3DSource` (`loader.ts`: `apiSource` /
 `fixtureSource`): `Atmos3DViewOptions.fixtureBase` switches the manifest, steps
 and airports to static paths (manifests are cached per source). The standalone
 page `atmos3d-embed.html` (`ts/atmos3d-embed-main.ts`, bundle
-`dist/atmos3d-embed.js`) takes `?fixture=<dir>&hour=&layers=&route=0&hud=0&basemap=` (`hud=0`: no layer bar, hour bar centred, for slides),
+`dist/atmos3d-embed.js`) takes `?fixture=<dir>&hour=&layers=&route=0&hud=0&cam=&basemap=` (`hud=0`: no layer bar, hour bar centred, for slides),
 draws hour buttons for the fixture's hours, sets the route, and posts
-`wb-embed:ready` / `wb-embed:error`, answering `wb-embed:hour`. All its paths are
+`wb-embed:ready` (with the starting `cam`) / `wb-embed:error`, answering
+`wb-embed:hour` (camera kept), `wb-embed:camera` (fly there; jump under reduced
+motion) and `wb-embed:camera-get` (answered by `wb-embed:camera`), only from the
+parent frame.
+
+**Camera strings (#1114, `camera.ts`).** `cam` is a preset name (any case) or
+`lat,lon,widthKm,heading,tilt[,altKm]`: the target, the width visible there,
+`Orbit.th` and `Orbit.ph` in degrees (0/0 = from the south, straight down), the
+target's real height at the page's vertical exaggeration. Chosen over raw
+`Orbit` numbers because it holds across window sizes (the width is kept, the
+distance follows the aspect) and reads as a place; the projection is fixed, so
+it holds across fixtures too. Rounded to 0.001°, 0.1 km, 0.1°, 10 m:
+`formatCam(camOrbit(x))` is stable, so copy, reload, copy gives the same string.
+A preset this step lacks (`Route: side` with `route=0`) or a bad value keeps the
+default camera with a `console.warn`. The URL `cam` is applied after the step
+and the route, with a jump, and replaces the fly to "Route: side". `C` in the
+embed page (not the app's 3D view) copies `cam=…`, with a toast that shows it
+selectable when the clipboard is refused (the iframe needs
+`allow="clipboard-write"`). A finished camera flight lands exactly on its goal
+(the ease stops within 1e-3) so a value read back is the one asked for.
+
+The embed page's paths are all
 relative: a talk copies the page, the bundle, `geo/atmos3d-basemap.json` and
 fixtures into one folder and serves them from its own origin, no sign-in.
 It must call `view.setActive(true)` (the render loop), as `maps-main` does.
