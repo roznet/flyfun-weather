@@ -1,9 +1,10 @@
 # Flight path: climb, cruise and descent per aircraft (#1005)
 
 > Status: phase 1 shipped behind `WB_FLIGHT_PATH` (live in prod). Stepped
-> cruise levels from ICAO speed / level groups (#1106). Consumers:
-> aircraft icing and cloud / VMC. The path flies the pooled forecast wind
-> (#1007). Phase 2 (turbulence, winds aloft, convective, fronts, time scan
+> cruise levels from ICAO speed / level groups (#1106): every advisory reads
+> the level of its segment. Climb / descent consumers: aircraft icing and
+> cloud / VMC. The path flies the pooled forecast wind (#1007). Phase 2
+> (climb / descent in turbulence, winds aloft, convective, fronts, time scan
 > grading) is not built.
 
 ## Intent
@@ -113,9 +114,25 @@ group on the departure) is the initial level, `BILGO/N0120F150` a change
   in force), `phase_at` from the profile's slope, `slice` walks the profile's
   pieces (one merged climb part, one merged descent part, `level_ft` = the
   longest level piece). `toc_nm` = end of the initial climb, `tod_nm` = start
-  of the final descent, `peak_ft` = highest. `RouteContext.cruise_level_ft(idx)`
-  is what the scalar cards read (step 2). `FlightPathSummary.levels` carries
+  of the final descent, `peak_ft` = highest. `FlightPathSummary.levels` carries
   the plan to the advisories manifest (digest, MCP, clients).
+- **Advisories (step 2):** every card that read `ctx.cruise_altitude_ft` per
+  point now reads `RouteContext.cruise_level_ft(idx)` / `cruise_level_at_nm(d)`
+  (the reached level in force there; the scalar when single-level, so those
+  flights are unchanged). The point analysis (`analyze_all_route_points`)
+  evaluates winds, temperatures and altitude advisories at that level too.
+  Whole-route choices use `highest_cruise_level_ft` (cost-model top) or
+  `mean_cruise_level_ft` (distance-weighted: cruise TAS, the altitude a
+  mitigation searches around). Levels are read whenever a path exists,
+  shadow mode included: the plan is the pilot's, not a modelling choice.
+  Not per segment: the altitude table (whole flight at each altitude, as an
+  edit would), the fronts map's display level, the new-flight duration
+  estimate. Meteorology note: §102.
+- **Surfaces:** digest `LEVEL PLAN:` header line (always when stepped, names a
+  level only partly reachable); MCP / GPT `level_plan` in get_briefing and
+  `level_changes` on flights; SIGMET band top = highest planned level; web
+  header and flight page list the levels and warn when one is not reachable;
+  phones show "FL065 → FL120" in the summary strip.
 - **Flattening:** `recompute_for_cruise` keeps the plan only at its own cruise
   (a new wind grid); the altitude table rows and a cruise override fly flat.
 

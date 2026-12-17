@@ -294,3 +294,25 @@ describe('modelSlotLabel', () => {
     expect(modelSlotLabel('arome', 'hrrr:noaa')).toBe('AROME (HRRR)');
   });
 });
+
+describe('level plan (#1106)', () => {
+  it('lists the cruise altitude then each change', async () => {
+    const { formatLevelPlan } = await import('../../ts/utils');
+    expect(formatLevelPlan(6000)).toBe('6000ft');
+    expect(formatLevelPlan(6000, [])).toBe('6000ft');
+    expect(formatLevelPlan(6000, [
+      { waypoint: 'ZZAAA', level_ft: 12000 },
+      { waypoint: 'ZZBBB', level_ft: 8000 },
+    ])).toBe('6000ft, FL120 at ZZAAA, 8000ft at ZZBBB');
+  });
+
+  it('names only the levels the path cannot reach', async () => {
+    const { unreachedLevelNotes } = await import('../../ts/utils');
+    expect(unreachedLevelNotes(null)).toEqual([]);
+    expect(unreachedLevelNotes([
+      { requested_ft: 6000, reached_ft: 6000, waypoint: null },
+      { requested_ft: 15000, reached_ft: 12340, waypoint: 'ZZAAA' },
+      { requested_ft: 8000, reached_ft: 7980, waypoint: 'ZZBBB' },
+    ])).toEqual(['FL150 at ZZAAA: only FL123 reachable']);
+  });
+});

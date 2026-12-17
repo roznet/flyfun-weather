@@ -9114,3 +9114,23 @@ Display only, both models: nothing feeds an advisory or the route.
   one download slice for both uses.
 - **Missing columns are not "no cloud".** A step without them keeps the
   §97 rules and says so in its header (`rules.condensate: "missing"`).
+
+## 102. Stepped cruise levels: each segment graded at its own level (#1106)
+
+**Date:** 2026-12-17 · **Code:** `analysis/flight_path.py` (`_compute_stepped_path`), `analysis/advisories/__init__.py` (`cruise_level_ft`) · **Design:** [flight-path.md](./flight-path.md)
+
+- **The level in force, as flown.** A card evaluating a route point reads the
+  level the path actually holds there (`level_ft_at`), not the requested one:
+  when the aircraft cannot reach a requested level before the next change or
+  the descent to the destination, the advisories grade the altitude it can
+  reach, and the plan says so ("only N ft reachable"). Owner decision
+  2026-12-17: an impossible profile flies the highest plausible altitude and
+  always starts and ends at the fields.
+- **Change starts at the waypoint** (ICAO Field-15 meaning), at the
+  aircraft's normal climb / descent rate (iced factor as for #1005).
+- **Whole-route numbers** take the highest level (vertical cost model top)
+  or the distance-weighted mean level (cruise TAS, mitigation search centre).
+  A mitigation on a stepped flight says "climb / descend" only when the
+  proposed altitude is above / below every planned level.
+- **Single-level flights are unchanged** (same path, same hash, same grades).
+

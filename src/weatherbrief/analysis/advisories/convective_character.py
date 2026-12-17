@@ -287,10 +287,14 @@ def _below_base_geometry(
 
     resolved = [p for p in realized if p.convective_base_ft is not None]
 
+    def level(p: ConvCharPoint) -> float:
+        # The level flown at the point (#1106), else the route's cruise.
+        return p.cruise_ft if p.cruise_ft is not None else cruise_ft
+
     # Most-constraining geometry first (resolved cells only), so a softer phrase
     # can never mask a worse one on the same route:
     # 1. Cruise at/above a cell base → inside the convective layer, least avoidable.
-    if any(cruise_ft >= p.convective_base_ft for p in resolved):
+    if any(level(p) >= p.convective_base_ft for p in resolved):
         return _BelowBase("within_layer")
     # 2. Below the bases, but a BKN/OVC deck sits between cruise and the cells → IMC.
     if any(not p.vmc_below_base for p in resolved):
@@ -302,7 +306,7 @@ def _below_base_geometry(
         return _BelowBase("unresolved")
 
     # All cells resolved, below the bases, VMC. Report the tightest margin + hint.
-    min_margin = min(p.convective_base_ft - cruise_ft for p in resolved)
+    min_margin = min(p.convective_base_ft - level(p) for p in resolved)
     min_base = min(p.convective_base_ft for p in resolved)
     base_fl = int(round(min_base / 100.0))
     margin_ft = int(round(min_margin / 100.0) * 100)
@@ -427,8 +431,9 @@ def build_character_points(
     embed_deck_cover_pct = params.get(
         "embed_deck_cover_pct", CHARACTER_PARAM_DEFAULTS["embed_deck_cover_pct"]
     )
-    if cruise_ft is None:
-        cruise_ft = ctx.cruise_altitude_ft
+    # A candidate level flies the whole route at it; otherwise each point reads
+    # the level flown there (#1106: a stepped plan).
+    fixed_cruise_ft = cruise_ft
 
     points: list[ConvCharPoint] = []
     shear_max: float | None = None
@@ -441,7 +446,8 @@ def build_character_points(
     cell_fallback = False
     any_fallback = False
 
-    for rpa in ctx.analyses:
+    for idx, rpa in enumerate(ctx.analyses):
+        cruise_ft = fixed_cruise_ft if fixed_cruise_ft is not None else ctx.cruise_level_ft(idx)
         sounding = rpa.sounding.get(model)
         if sounding is None:
             # Keep the point, marked unassessed. Dropping it left ``cell_edges``
@@ -548,6 +554,9 @@ def build_character_points(
                 convective_top_ft=top_ft,
                 vmc_below_base=vmc_below,
                 distance_nm=rpa.distance_from_origin_nm,
+                # Only a stepped plan carries a per-point level; the route's
+                # cruise (or the candidate) is passed to the geometry as before.
+                cruise_ft=cruise_ft if fixed_cruise_ft is None and ctx.stepped else None,
             )
         )
 
@@ -763,7 +772,6 @@ def below_base_escapes(
 
     Returns ``[]`` when no cluster has an escape, or the model has no soundings.
     """
-    cruise = ctx.cruise_altitude_ft
     clearance = params.get(
         "base_clearance_ft", CHARACTER_PARAM_DEFAULTS["base_clearance_ft"]
     )
@@ -780,6 +788,13 @@ def below_base_escapes(
     floors = [
         _segment_floor_ft(ctx, params, c.dist_from_nm, c.dist_to_nm) for c in clusters
     ]
+    # Below the level planned over each cluster (#1106: a stepped plan has
+    # several; a single-level flight's is its cruise everywhere).
+    cluster_levels = [
+        min(ctx.cruise_level_at_nm(d) for d in (c.dist_from_nm, c.dist_to_nm))
+        for c in clusters
+    ]
+    cruise = max(cluster_levels)
     # One ladder for the whole sweep, floored by the LOWEST cluster floor and
     # filtered per cluster below — building a ladder per cluster would rebuild
     # the character points once per (cluster × altitude) instead of once per
@@ -798,11 +813,14 @@ def below_base_escapes(
         unresolved = [i for i in range(len(clusters)) if i not in found]
         if not unresolved:
             break
-        pending = [i for i in unresolved if alt >= floors[i]]
-        if not pending:
+        floored = [i for i in unresolved if alt >= floors[i]]
+        if not floored:
             # The ladder only descends, so a cluster already floored out here
             # can never be answered lower down.
             break
+        pending = [i for i in floored if alt < cluster_levels[i]]
+        if not pending:
+            continue
         alt_inputs = build_character_points(ctx, model, params, cruise_ft=float(alt))
         if not alt_inputs.any_assessed:
             continue
@@ -888,7 +906,8 @@ def _candidate_altitudes(
     if not math.isfinite(floor):
         return []
     ceiling = ctx.flight_ceiling_ft
-    cruise = ctx.cruise_altitude_ft
+    # A stepped plan (#1106) is ordered around its distance-weighted level.
+    cruise = round(ctx.mean_cruise_level_ft)
     step = MITIGATION_BIN_STEP_FT
     lo = int(math.ceil(floor / step) * step)
     hi = int(math.floor(ceiling / step) * step)
@@ -987,7 +1006,7 @@ def _attach_mitigations(
     is known: with one, each ladder scan can stop at the first cleared level; with
     two or more the aggregate needs the full ladders to intersect them.
     """
-    cruise_ft = ctx.cruise_altitude_ft
+    cruise_ft = round(ctx.mean_cruise_level_ft)  # #1106: a stepped plan's mean level
     if not embedded_models:
         return RouteAdvisoryResult.from_per_model(
             "convective_character", per_model, params

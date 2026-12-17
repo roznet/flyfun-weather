@@ -374,6 +374,10 @@ export interface InterpretRouteResponse {
   /** Tokens recognised but rejected as too far off the direct leg. */
   off_route: string[];
   waypoints: WaypointInfo[];
+  /** #1106: the level of a leading speed/level group (or one on the departure). */
+  initial_level_ft?: number | null;
+  /** #1106: WPT/N0120F150 level changes, on the interpreted waypoints. */
+  level_changes?: { waypoint: string; level_ft: number }[];
 }
 
 export async function interpretRoute(rawRoute: string): Promise<InterpretRouteResponse> {

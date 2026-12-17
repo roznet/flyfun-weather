@@ -251,9 +251,12 @@ def _check_enroute_vfr(
     ctx: RouteContext,
     model: str,
     cloud_clearance_ft: float,
-    altitude_ft: float,
+    altitude_ft: float | None,
 ) -> tuple[int, int, int, int, RouteExtent, RouteExtent]:
     """Check en-route cloud clearance for VFR at ``altitude_ft``.
+
+    ``None`` reads the planned level at each point (#1106: a stepped plan flies
+    a different level per segment); a number is one flat candidate altitude.
 
     Takes the evaluated altitude explicitly (rather than reading
     ``ctx.cruise_altitude_ft``) so it can be re-run at candidate altitudes when
@@ -276,7 +279,7 @@ def _check_enroute_vfr(
     imc_flags: list[bool] = []
     affected_flags: list[bool] = []
 
-    for rpa in ctx.analyses:
+    for idx, rpa in enumerate(ctx.analyses):
         dists.append(rpa.distance_from_origin_nm or 0.0)
         assessed_flags.append(False)
         imc_flags.append(False)
@@ -287,7 +290,8 @@ def _check_enroute_vfr(
         total += 1
         assessed_flags[-1] = True
 
-        cls, _, _ = _point_enroute_vfr(sounding, altitude_ft, cloud_clearance_ft)
+        alt = ctx.cruise_level_ft(idx) if altitude_ft is None else altitude_ft
+        cls, _, _ = _point_enroute_vfr(sounding, alt, cloud_clearance_ft)
         if cls == "imc":
             imc_count += 1
             imc_flags[-1] = True
@@ -385,11 +389,11 @@ def _corridor_points(
     Points are yielded in ``ctx.analyses`` order (callers that need distance order
     sort the result).
     """
-    cruise = ctx.cruise_altitude_ft
     total = ctx.total_distance_nm
 
-    for rpa in ctx.analyses:
+    for idx, rpa in enumerate(ctx.analyses):
         d = rpa.distance_from_origin_nm or 0.0
+        cruise = ctx.cruise_level_ft(idx)  # the level flown here (#1106)
         if phase == "climb":
             in_corridor = d <= corridor_nm and d <= total / 2
         else:
@@ -509,8 +513,6 @@ def _build_vfr_highlights(
     painted under an AMBER grade would restate the contradiction this merge
     exists to remove.
     """
-    cruise = ctx.cruise_altitude_ft
-
     # Corridor decks by distance: dist → (severity, deck_base, deck_top).
     corridor: dict[str, dict[float, tuple[HighlightSeverity, float | None, float | None]]] = {}
     for phase in ("climb", "descent"):
@@ -529,8 +531,9 @@ def _build_vfr_highlights(
     climb_cells: list[tuple[float, FlaggedCell | None]] = []
     descent_cells: list[tuple[float, FlaggedCell | None]] = []
 
-    for rpa in ctx.analyses:
+    for idx, rpa in enumerate(ctx.analyses):
         dist = rpa.distance_from_origin_nm or 0.0
+        cruise = ctx.cruise_level_ft(idx)  # the level flown here (#1106)
         sounding = rpa.sounding.get(model)
         if sounding is None:
             ribbon_points.append((dist, HighlightSeverity.UNAVAILABLE))
@@ -828,7 +831,8 @@ def _solver_mitigations(
     if model_cm is None:
         return []
 
-    cruise = ctx.cruise_altitude_ft
+    # #1106: a stepped plan searches around its mean planned level.
+    cruise = round(ctx.mean_cruise_level_ft)
     # #1005: never propose a climb or descent steeper than the aircraft flies.
     result = solve(model_cm, preferred_alt_ft=cruise, rate_limit=path_rate_limit(ctx))
     if isinstance(result, Blockage):
@@ -1075,7 +1079,7 @@ class VFRFeasibilityEvaluator:
                 total, imc_count, marginal_count, _,
                 imc_extent, enroute_extent,
             ) = _check_enroute_vfr(
-                ctx, model, cloud_clearance_ft, ctx.cruise_altitude_ft
+                ctx, model, cloud_clearance_ft, None  # planned level per point (#1106)
             )
 
             # 3. Climb-out / descent corridor decks (BKN/OVC below cruise near airports)

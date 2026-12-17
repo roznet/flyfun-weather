@@ -1172,6 +1172,7 @@ Recalculate loads route analyses + elevation + cross-sections from disk, applies
 - **Mountain wind: GREEN not UNAVAILABLE** — if no mountains on route, "no hazard" is better UX than "N/A".
 - **Model agreement evaluated once** — inherently cross-model, returned as single "all" model result.
 - **Parameters as JSON, not schema** — no DB migration needed to add new evaluator parameters.
+- **Per-point cruise level** (#1106) — read the level at a point with `ctx.cruise_level_ft(idx)` (or `cruise_level_at_nm(d)`), never `ctx.cruise_altitude_ft`, which is only the initial level of a stepped flight. Whole-route values: `highest_cruise_level_ft`, `mean_cruise_level_ft`. See [flight-path.md](./flight-path.md).
 
 ## Gotchas
 

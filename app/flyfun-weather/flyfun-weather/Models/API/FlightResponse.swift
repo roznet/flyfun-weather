@@ -87,6 +87,9 @@ nonisolated struct FlightResponse: Codable, Identifiable, Sendable {
     /// re-derive marker. `var … = nil` so it decodes AND keeps the synthesized
     /// memberwise init's existing call sites unchanged.
     var rawRoute: String? = nil
+    /// #1106: level changes along the route, from `WPT/N0120F150` groups in
+    /// `raw_route`. nil or empty for a single-level flight (and older servers).
+    var levelChanges: [LevelChangeInfo]? = nil
     /// Pilot's free-text description (#587). Owner-only (nil for subscribers).
     var description: String? = nil
 
@@ -480,4 +483,10 @@ nonisolated struct TripLegRef: Codable, Sendable, Equatable {
     /// `autoRefresh` folded to a plain Bool so callers never juggle the optional.
     /// Absent (older server) reads as off, which is also the server's default.
     var tripAutoRefresh: Bool { autoRefresh ?? false }
+}
+
+/// A level change along the route (#1106): the climb or descent starts at `waypoint`.
+nonisolated struct LevelChangeInfo: Codable, Equatable, Sendable {
+    let waypoint: String
+    let levelFt: Int
 }

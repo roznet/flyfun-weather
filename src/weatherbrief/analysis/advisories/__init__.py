@@ -141,10 +141,40 @@ class RouteContext:
         path's rollout. The altitude table and a cruise override fly flat
         paths, so they read their row's altitude.
         """
+        return self.cruise_level_at_nm(self._analysis_distances[idx])
+
+    def cruise_level_at_nm(self, distance_nm: float) -> float:
+        """``cruise_level_ft`` at a route distance (e.g. a front crossing).
+
+        Whole feet, as the analysis stage reads the level's wind and
+        temperature (``analyze_all_route_points``).
+        """
         path = self.flight_path
         if path is None or not path.stepped:
             return float(self.cruise_altitude_ft)
-        return path.level_ft_at(self._analysis_distances[idx])
+        return float(round(path.level_ft_at(distance_nm)))
+
+    @property
+    def highest_cruise_level_ft(self) -> float:
+        """The highest planned level flown (#1106); ``cruise_altitude_ft`` when single-level."""
+        path = self.flight_path
+        if path is None or not path.stepped:
+            return float(self.cruise_altitude_ft)
+        return max([float(self.cruise_altitude_ft)] + [lv.reached_ft for lv in path.levels])
+
+    @property
+    def mean_cruise_level_ft(self) -> float:
+        """The distance-weighted cruise level (#1106), for whole-route figures (cruise TAS).
+
+        ``cruise_altitude_ft`` when single-level.
+        """
+        path = self.flight_path
+        if path is None or not path.stepped:
+            return float(self.cruise_altitude_ft)
+        total = sum(max(lv.end_nm - lv.start_nm, 0.0) for lv in path.levels)
+        if total <= 0:
+            return float(self.cruise_altitude_ft)
+        return sum(lv.reached_ft * max(lv.end_nm - lv.start_nm, 0.0) for lv in path.levels) / total
 
     @property
     def stepped(self) -> bool:
@@ -211,11 +241,12 @@ class RouteContext:
 
         tas = resolve_cruise_tas(self)
         headwinds: list[float] = []
-        for rpa in self.analyses:
+        for idx, rpa in enumerate(self.analyses):
+            level_ft = self.cruise_level_ft(idx)  # #1106: the level flown here
             for model in self.models:
                 wind = wind_at_altitude(
                     self.cross_sections, model, rpa.point_index,
-                    self.cruise_altitude_ft, rpa.forecast_hour,
+                    level_ft, rpa.forecast_hour,
                 )
                 if wind is not None:
                     speed_kt, direction_deg = wind

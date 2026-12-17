@@ -355,8 +355,15 @@ def analyze_all_route_points(
             terrain_ft is None and elevation is not None and bool(elevation.points)
         )
 
+        # A stepped flight (#1106) reads the wind, temperature and altitude
+        # advisories at the cruise level in force at this point.
+        point_level_ft = (
+            round(flight_path.level_ft_at(rp.distance_from_origin_nm))
+            if flight_path is not None and flight_path.stepped
+            else cruise_altitude_ft
+        )
         wind_components, soundings, alt_advisories, divergences, cruise_temps = _run_point_analysis(
-            forecasts_by_model, tracks[i], cruise_altitude_ft, flight_ceiling_ft,
+            forecasts_by_model, tracks[i], point_level_ft, flight_ceiling_ft,
             icing_severity_enhance=icing_severity_enhance,
             terrain_elevation_ft=terrain_ft,
             terrain_unknown=terrain_unknown,
@@ -497,7 +504,7 @@ def run_analysis(
                 equipage=equipage, cruise_speed_ias_kt=cruise_speed_ias_kt,
                 planned_duration_h=route.flight_duration_hours,
                 cross_sections=cross_sections, departure_time=target_dt,
-                level_changes=route.level_changes,
+                level_changes=getattr(route, "level_changes", None),
             )
             rp_analyses = analyze_all_route_points(
                 cross_sections, route_points, target_dt,

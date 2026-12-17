@@ -1554,6 +1554,9 @@ class ConvCharPoint(NamedTuple):
     # claim 82% coverage and force WIDESPREAD/RED (#571 review) — but it is
     # excluded from the denominator, the #391 rule every other evaluator follows.
     assessed: bool = True
+    # The cruise level flown at this point (#1106: a stepped plan), for the
+    # below-base geometry. None: the route-wide cruise the caller passes.
+    cruise_ft: float | None = None
 
 
 _CHAR_BAND_ORDER = (

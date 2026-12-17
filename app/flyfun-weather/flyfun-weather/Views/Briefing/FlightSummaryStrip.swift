@@ -39,12 +39,19 @@ nonisolated enum FlightSummary {
         var detail: [String] = []
         if let departure { detail.append(dayFormatter.string(from: departure)) }
         if flight.flightDurationHours > 0 { detail.append(durationLabel(flight.flightDurationHours)) }
-        if flight.cruiseAltitudeFt > 0 { detail.append(String(format: "FL%03d", flight.cruiseAltitudeFt / 100)) }
+        if flight.cruiseAltitudeFt > 0 { detail.append(levels(flight)) }
         if let aircraft = flight.aircraft { detail.append(aircraft.displayName) }
 
         return Lines(main: "\(fromText) → \(toText)",
                      detail: detail.joined(separator: " · "),
                      route: route(flight))
+    }
+
+    /// "FL065", or "FL065 → FL120 → FL080" for a stepped flight (#1106).
+    static func levels(_ flight: FlightResponse) -> String {
+        ([flight.cruiseAltitudeFt] + (flight.levelChanges ?? []).map(\.levelFt))
+            .map { String(format: "FL%03d", $0 / 100) }
+            .joined(separator: " → ")
     }
 
     /// The pilot's own route text when one was captured, else the waypoints

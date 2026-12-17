@@ -58,7 +58,7 @@ def build_cost_model(
         floor_reachable_bins,
     )
 
-    cruise = ctx.cruise_altitude_ft
+    cruise = ctx.highest_cruise_level_ft
     ceiling = ctx.flight_ceiling_ft
     step = MITIGATION_BIN_STEP_FT
     top = max(int(ceiling), int(cruise))
@@ -165,7 +165,8 @@ def resolve_cruise_tas(ctx: RouteContext) -> float:
     from weatherbrief.atmo import ias_to_tas_isa
 
     if ctx.cruise_speed_ias_kt:
-        return ias_to_tas_isa(ctx.cruise_speed_ias_kt, ctx.cruise_altitude_ft)
+        # A stepped flight (#1106) averages its levels by distance.
+        return ias_to_tas_isa(ctx.cruise_speed_ias_kt, ctx.mean_cruise_level_ft)
     if (
         ctx.flight_duration_hours
         and ctx.flight_duration_hours > 0

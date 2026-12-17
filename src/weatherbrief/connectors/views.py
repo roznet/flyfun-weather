@@ -196,6 +196,36 @@ def briefing_freshness_status(freshness: dict) -> dict[str, Any]:
     return out
 
 
+def level_plan(advisories: dict | None) -> list[dict] | None:
+    """The stepped cruise levels a briefing graded (#1106), or None when single-level.
+
+    From the advisories manifest's ``flight_path`` summary: each level's
+    requested and reached altitude and where it starts, so an agent narrates
+    each finding at the level flown there, and says so when the aircraft
+    cannot reach a requested level (it is flown lower).
+    """
+    fp = (advisories or {}).get("flight_path") or {}
+    levels = fp.get("levels") or []
+    if not levels:
+        return None
+    out = []
+    for lv in levels:
+        requested = lv.get("requested_ft")
+        reached = lv.get("reached_ft")
+        out.append({
+            "from_waypoint": lv.get("waypoint"),
+            "start_nm": round(lv.get("start_nm", 0.0)),
+            "end_nm": round(lv.get("end_nm", 0.0)),
+            "requested_ft": round(requested) if requested is not None else None,
+            "reached_ft": round(reached) if reached is not None else None,
+            "reached": (
+                requested is not None and reached is not None
+                and abs(reached - requested) < 50
+            ),
+        })
+    return out
+
+
 def summarize_advisories(advisories: dict) -> list[dict]:
     """Extract advisory information for the agent, retaining per-model detail.
 
