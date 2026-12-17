@@ -525,13 +525,12 @@ def _normalise_levels(
 
 def _interp_col(samples: list[tuple[float, float, float]], x: float, col: int) -> float:
     """Linear interpolation of column ``col`` of distance-sorted samples at ``x`` (clamped)."""
-    xs = [p[0] for p in samples]
-    if x <= xs[0]:
+    if x <= samples[0][0]:
         return samples[0][col]
-    if x >= xs[-1]:
+    if x >= samples[-1][0]:
         return samples[-1][col]
-    j = bisect.bisect_left(xs, x)
-    x0, x1 = xs[j - 1], xs[j]
+    j = bisect.bisect_left(samples, x, key=lambda p: p[0])  # no per-call list
+    x0, x1 = samples[j - 1][0], samples[j][0]
     v0, v1 = samples[j - 1][col], samples[j][col]
     if x1 <= x0:
         return v1

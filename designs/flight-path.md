@@ -76,8 +76,9 @@ actually is. Nothing is computed on a client.
 ## Stepped cruise levels (#1106)
 
 A flight can plan different cruise levels on different parts of the route,
-entered as ICAO Field-15 speed / level groups: a leading `N0120F100` (or a
-group on the departure) is the initial level, `BILGO/N0120F150` a change
+entered as ICAO Field-15 speed / level groups: a leading `N0120F100` (also
+right after the departure, `EGTK N0120F100 DCT ...`, or on it) is the initial
+level, otherwise the entered altitude flies to the first change; `BILGO/N0120F150` a change
 **starting at** BILGO (the ICAO meaning). The speed part is ignored (v1).
 
 - **Parse:** `weatherbrief/route_levels.py` (`parse_route_levels`,
@@ -89,6 +90,7 @@ group on the departure) is the initial level, `BILGO/N0120F150` a change
   `cruise_altitude_ft`. Saving a route string (create, PATCH, move) re-derives
   it and the route's initial level replaces the altitude field. An altitude or
   route edit without a route string **flattens** the flight (owner decision).
+  The plan is part of the duplicate check (`_find_same_flight`).
   A plan change makes PATCH return `refetch_needed` (a recalculation would
   keep the stored path). `compute_flight_params_hash` adds the plan only when
   there is one, so single-level flights keep their hash. `interpret-route`

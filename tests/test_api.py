@@ -3220,6 +3220,21 @@ class TestFlightLevelChanges:
         assert data["cruise_altitude_ft"] == 8000
         assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]
 
+    def test_same_route_with_different_steps_is_not_a_duplicate(self, client):
+        self._create(client, self.STEPPED)
+        other = self._create(client, "EGTK/N0120F080 DCT LFPB/N0120F140 DCT LSGS")
+        assert other["level_changes"] == [{"waypoint": "LFPB", "level_ft": 14000}]
+        again = client.post("/api/flights", json={
+            "waypoints": ["EGTK", "LFPB", "LSGS"], "raw_route": self.STEPPED,
+            "cruise_altitude_ft": 6000, "departure_time": _FUTURE_DEPARTURE_ISO,
+        })
+        assert again.status_code == 409
+
+    def test_bare_group_after_the_departure_sets_the_altitude(self, client):
+        data = self._create(client, "EGTK N0120F070 DCT LFPB/N0120F120 DCT LSGS")
+        assert data["cruise_altitude_ft"] == 7000
+        assert data["level_changes"] == [{"waypoint": "LFPB", "level_ft": 12000}]
+
     def test_create_without_groups_has_no_plan(self, client):
         data = self._create(client, "EGTK DCT LFPB DCT LSGS")
         assert data["cruise_altitude_ft"] == 6000

@@ -65,9 +65,11 @@ class RouteLevels:
 def parse_route_levels(raw_route: str | None, departure: str | None = None) -> RouteLevels:
     """The initial level and the level changes of a Field-15 route string.
 
-    A group before any point, or on ``departure`` (the flight's first
-    waypoint, when the route string names it), is the initial level. A group
-    on any later point is a change starting there. A change that repeats the
+    A group before any point, on ``departure`` (the flight's first waypoint,
+    when the route string names it), or standing alone right after the
+    departure (``EGTK N0120F060 DCT MID``: a filed Field-15 route pasted after
+    the airport) is the initial level. A group on any later point is a change
+    starting there. A change that repeats the
     level already in force is dropped, as is a group with no level (VFR).
     """
     from euro_aip.models.field15 import TokenKind, parse_field15
@@ -77,11 +79,14 @@ def parse_route_levels(raw_route: str | None, departure: str | None = None) -> R
         return out
     dep = (departure or "").strip().upper() or None
     seen_point = False
+    # Only the departure so far: a bare group here still opens the route.
+    only_departure = False
     current: int | None = None
     for tok in parse_field15(raw_route):
         if tok.kind in (TokenKind.WAYPOINT, TokenKind.COORDINATE):
             level = group_level_ft(tok.qualifier) if tok.qualifier else None
             is_departure = not seen_point and dep is not None and tok.value == dep
+            only_departure = is_departure
             seen_point = True
             if level is None:
                 continue
@@ -93,7 +98,7 @@ def parse_route_levels(raw_route: str | None, departure: str | None = None) -> R
                 continue
             out.changes.append(LevelChange(waypoint=tok.value, level_ft=level))
             current = level
-        elif tok.kind is TokenKind.SPEED_LEVEL and not seen_point:
+        elif tok.kind is TokenKind.SPEED_LEVEL and (not seen_point or only_departure):
             level = group_level_ft(tok.value)
             if level is not None:
                 out.initial_ft = level

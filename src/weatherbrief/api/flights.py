@@ -386,6 +386,11 @@ def _serialize_user_flight_writes(db: Session, user_id: str) -> None:
     db.execute(select(UserRow.id).where(UserRow.id == user_id).with_for_update())
 
 
+def _level_changes_json(changes: list[LevelChange] | None) -> str | None:
+    """The stored form of a level plan (``flights.level_changes_json``); None when flat."""
+    return json.dumps([c.model_dump() for c in changes]) if changes else None
+
+
 def _find_same_flight(
     db: Session,
     *,
@@ -395,12 +400,14 @@ def _find_same_flight(
     cruise_altitude_ft: int,
     flight_ceiling_ft: int,
     flight_duration_hours: float,
+    level_changes: list[LevelChange] | None = None,
     exclude_id: str | None = None,
 ) -> str | None:
     """The ID of the caller's flight with these exact parameters, if any.
 
     Same identity the old hashed ID encoded: route name, departure to the
-    minute, altitude, ceiling, duration, owner. Create answers 409 on a match
+    minute, altitude, ceiling, duration, owner, plus the level plan (#1106:
+    the same route with different steps is a different flight). Create answers 409 on a match
     (the apps word it as "you already have a flight on that date for this
     route"), and move refuses to land on one.
     """
@@ -415,6 +422,11 @@ def _find_same_flight(
         FlightRow.cruise_altitude_ft == cruise_altitude_ft,
         FlightRow.flight_ceiling_ft == flight_ceiling_ft,
         FlightRow.flight_duration_hours == flight_duration_hours,
+    )
+    plan_json = _level_changes_json(level_changes)
+    q = q.filter(
+        FlightRow.level_changes_json.is_(None) if plan_json is None
+        else FlightRow.level_changes_json == plan_json
     )
     if exclude_id is not None:
         q = q.filter(FlightRow.id != exclude_id)
@@ -1178,6 +1190,7 @@ def create_flight(
         cruise_altitude_ft=cruise_altitude_ft,
         flight_ceiling_ft=flight_ceiling_ft,
         flight_duration_hours=flight_duration_hours,
+        level_changes=level_changes,
     )
     if existing_id is not None:
         raise HTTPException(
@@ -1928,6 +1941,7 @@ def move_flight(
         cruise_altitude_ft=new_alt,
         flight_ceiling_ft=new_ceil,
         flight_duration_hours=new_dur,
+        level_changes=new_level_changes,
         exclude_id=flight_id,
     )
     if clash is not None:
@@ -2628,7 +2642,7 @@ def update_flight(
         if new_alt != row.cruise_altitude_ft:
             row.cruise_altitude_ft = new_alt
             altitude_changed = True
-        new_json = json.dumps([c.model_dump() for c in changes]) if changes else None
+        new_json = _level_changes_json(changes)
         if new_json != row.level_changes_json:
             row.level_changes_json = new_json
             levels_changed = True
