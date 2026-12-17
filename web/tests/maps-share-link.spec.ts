@@ -181,7 +181,9 @@ test.describe('Maps page share links', () => {
 
   test('Forecast: controls and map position', async ({ page, browser }) => {
     await page.goto('/maps.html');
-    await page.locator('#day-picker button[data-day="1"]').click();
+    await page.locator('#fc-next').click();  // one slot later, whatever the default hour
+    const date = await page.locator('#fc-date').inputValue();
+    const time = await page.locator('#fc-time').inputValue();
     await page.locator('#model-picker button[data-model="gfs"]').click();
     await moveMap(page, '#map-container');
     const view = await settledView(page, 'fc.view');
@@ -189,7 +191,8 @@ test.describe('Maps page share links', () => {
     expect(param(url, 'fc.view')).toBe(view);
 
     const other = await openFresh(browser, url);
-    await expect(other.locator('#day-picker button[data-day="1"]')).toHaveClass(/active/);
+    await expect(other.locator('#fc-date')).toHaveValue(date);
+    await expect(other.locator('#fc-time')).toHaveValue(time);
     await expect(other.locator('#model-picker button[data-model="gfs"]')).toHaveClass(/active/);
     await expectSameView(other, '#map-container', 'fc.view', view);
   });
@@ -234,9 +237,12 @@ test.describe('Maps page share links', () => {
     await expect(page.locator('#syn-model-picker button[data-model="gfs"]')).toBeVisible();
     await page.locator('#syn-model-picker button[data-model="gfs"]').click();
     await page.locator('#syn-init-picker').selectOption(SYN_OLD);
+    // A change of run keeps the valid time (#1118): 16 Oct 12Z, now +12 h into the older run.
+    await expect(page.locator('#syn-time')).toHaveValue('12:00');
+    await expect(page.locator('#syn-time option:checked')).toContainText('+12h');
     await page.locator('#syn-level-picker button[data-level="700"]').click();
     await page.locator('#syn-metric-picker').selectOption('gradient');
-    await page.locator('#syn-hour-slider').fill('6');
+    await page.locator('#syn-time').selectOption('06:00');
     await page.locator('#syn-opacity-slider').fill('80');
     await page.locator('#syn-scale-picker button[data-scale="storm"]').click();
     await page.locator('#syn-fronts-picker').selectOption('strict');
@@ -253,7 +259,8 @@ test.describe('Maps page share links', () => {
     await expect(other.locator('#syn-init-picker')).toHaveValue(SYN_OLD);
     await expect(other.locator('#syn-level-picker button[data-level="700"]')).toHaveClass(/active/);
     await expect(other.locator('#syn-metric-picker')).toHaveValue('gradient');
-    await expect(other.locator('#syn-hour-slider')).toHaveValue('6');
+    await expect(other.locator('#syn-date')).toHaveValue('2026-10-16');
+    await expect(other.locator('#syn-time')).toHaveValue('06:00');
     await expect(other.locator('#syn-opacity-slider')).toHaveValue('80');
     await expect(other.locator('#syn-scale-picker button[data-scale="storm"]')).toHaveClass(/active/);
     await expect(other.locator('#syn-fronts-picker')).toHaveValue('strict');

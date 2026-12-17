@@ -78,13 +78,14 @@ test.describe('Synoptic 3D view', () => {
     await page.locator('#syn-mode-picker button[data-mode="3d"]').click();
     await expect(page.locator('.a3d-runinfo')).toContainText('valid Sat 12 Dec 12Z');
     await expect(page.locator('.a3d-runinfo')).toContainText('run Sat 12 Dec 00Z');
-    // Run and time are the pickers' and the slider's: no box over the scene.
+    // Run and time are the pickers': no box over the scene.
     await expect(page.locator('.a3d-stamp')).toBeHidden();
     expect(seen.chunk.length).toBe(1);
     expect(seen.steps).toContain('12');
     await expect(page.locator('#syn-metric-picker')).toBeHidden();
     await expect(page.locator('#syn-level-picker')).toBeHidden();
-    await expect(page.locator('#syn-hour-slider')).toBeVisible();
+    await expect(page.locator('#syn-time')).toBeVisible();
+    await expect(page.locator('#syn-time option:checked')).toHaveText('12Z · +12h');
     await expect(page.locator('#map-container-synoptic')).toBeHidden();
     await expect.poll(() => param(page.url(), 'syn.mode')).toBe('3d');
 
@@ -115,26 +116,32 @@ test.describe('Synoptic 3D view', () => {
     await page.clock.setFixedTime(new Date('2026-12-12T13:20:00Z'));
     await mockApis(page);
     await page.goto('/maps.html?tab=synoptic');
-    const slider = page.locator('#syn-hour-slider');
-    await expect(slider).toHaveValue('12');
+    const time = page.locator('#syn-time');
+    await expect(time).toHaveValue('12:00');
     // Following the clock stays out of the URL, like an unpinned init.
     expect(param(page.url(), 'syn.hour')).toBeNull();
     // A linked hour still wins over the clock.
     await page.goto('/maps.html?tab=synoptic&syn.hour=6');
-    await expect(slider).toHaveValue('6');
+    await expect(time).toHaveValue('06:00');
+    // One step at a time, pinned once moved.
+    await page.locator('#syn-next').click();
+    await expect(time).toHaveValue('09:00');
+    await expect.poll(() => param(page.url(), 'syn.hour')).toBe('9');
   });
 
-  test('3D skips +0 h (no rain rate yet): the slider starts at the first step after it', async ({ page }) => {
+  test('3D skips +0 h (no rain rate yet): the time starts at the first step after it', async ({ page }) => {
     await mockApis(page);
     await page.goto('/maps.html?tab=synoptic');
-    const slider = page.locator('#syn-hour-slider');
-    await expect(slider).toHaveAttribute('min', '0');
+    const zero = page.locator('#syn-time option[value="00:00"]');
+    await expect(zero).toHaveCount(1);
+    await expect(page.locator('#syn-prev')).toBeDisabled();
     await page.locator('#syn-mode-picker button[data-mode="3d"]').click();
-    await expect(slider).toHaveAttribute('min', '3');
-    await expect(slider).toHaveValue('3');
+    await expect(zero).toHaveCount(0);
+    await expect(page.locator('#syn-time')).toHaveValue('03:00');
+    await expect(page.locator('#syn-prev')).toBeDisabled();
     await expect.poll(() => param(page.url(), 'syn.hour')).toBe('3');
     await page.locator('#syn-mode-picker button[data-mode="2d"]').click();
-    await expect(slider).toHaveAttribute('min', '0');
+    await expect(zero).toHaveCount(1);
   });
 
   test('a valid time with no 3D step says so instead of borrowing a neighbour', async ({ page }) => {

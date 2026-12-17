@@ -43,6 +43,10 @@ import {
 import { CLIMATOLOGY_URL_SCHEMA, type ClimatologyUrlValues } from './visualization/climatology-url';
 import { type HewsonMetric, type ColorScale, vRangeFor } from './visualization/hewson-colormaps';
 import { initInfoPopup, showPopupContent } from './components/info-popup';
+import { TimeStepper, type TimeAxis, type TimeDate, type TimeSlot } from './components/time-stepper';
+import {
+  utcDateLabel, utcDateMs, utcDayOptionLabel, utcIsoDate, utcRunLabel, utcTimeLabel,
+} from './utils/utc-format';
 import { renderHewsonInfo } from './helpers/hewson-info';
 import { API_BASE, redirectToLogin, renderUserInfo, $ } from './utils';
 import { initI18n, t } from './i18n/i18n';
@@ -74,11 +78,11 @@ let synMetric: HewsonMetric = 'tfp';
 let synHour = 0;
 // True while the hour follows the clock: a tab opened without `syn.hour` starts
 // on the step nearest the browser's now (when the run covers it) and keeps
-// `syn.hour` out of the URL, like an unpinned init. Moving the slider, or a
+// `syn.hour` out of the URL, like an unpinned init. Stepping the time, or a
 // link with an hour, ends it.
 let synHourAuto = true;
 // A flight's route in the 3D view (#1089), from `syn.route`
-// (`<flight_id>/<pack timestamp>`). While the hour is not pinned, the slider
+// (`<flight_id>/<pack timestamp>`). While the hour is not pinned, the time
 // starts on the step nearest its departure (ties earlier) instead of the clock.
 let synRoute = '';
 let synRouteData: Route3D | null = null;
@@ -111,7 +115,7 @@ let synMode: SynopticMode = '2d';
 let syn3d: Scene3DSettings = defaultSettings();
 let atmos3dModule: Promise<Atmos3DModule> | null = null;
 let atmos3dView: Atmos3DView | null = null;
-let syn3dScrubTimer = 0;
+let synStepper: TimeStepper | null = null;
 
 function currentLoadKey(): string {
   return `${synModel}|${synInit}|${synLevel}|${synHour}`;
@@ -145,6 +149,7 @@ let synChartId: string | null = null;
 let forecastData: ForecastMapResponse | null = null;
 let fcDay = 0;
 let fcHour = 12;
+let fcStepper: TimeStepper | null = null;
 let fcModel = 'worst';
 let fcMetric: ForecastMetric = 'flight_category';
 // `fc.date` (#840): written whenever `fc.day` is (day != 0), and also for
@@ -273,13 +278,9 @@ function showInfo(text: string, targetId: string = 'map-info'): void {
   if (el) el.textContent = text;
 }
 
-const _DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const _MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /** The UTC calendar date `day` offsets from today. Mirrors the server's
  *  `now + day` mapping, so every label derived from it stays consistent with
- *  the forecast data resolved for that (day, hour). One copy — both labels
- *  below depend on this mapping being the server's. */
+ *  the forecast data resolved for that (day, hour). */
 function dayOffsetDate(day: number): Date {
   const now = new Date();
   return new Date(Date.UTC(
@@ -287,35 +288,30 @@ function dayOffsetDate(day: number): Date {
   ));
 }
 
-/** "Sat 13-Jun-26" — the full valid-date readout. */
+/** "Sat 13-Jun-26" — the full valid-date readout used in messages. */
 function dayDateLabel(day: number): string {
-  return dateLabel(dayOffsetDate(day));
+  return utcDateLabel(dayOffsetDate(day));
 }
 
 /** `dayDateLabel` for a `YYYY-MM-DD` (a linked `fc.date`, already validated). */
 function isoDateLabel(iso: string): string {
-  return dateLabel(new Date(`${iso}T00:00:00Z`));
+  return utcDateLabel(new Date(`${iso}T00:00:00Z`));
 }
 
-function dateLabel(target: Date): string {
-  const dow = _DAYS[target.getUTCDay()];
-  const dd = String(target.getUTCDate()).padStart(2, '0');
-  const mon = _MONTHS[target.getUTCMonth()];
-  const yr = String(target.getUTCFullYear()).slice(2);
-  return `${dow} ${dd}-${mon}-${yr}`;
+/** Date dropdown label: "Today, Thu 18 Dec" for D-0, else "Sat 20 Dec". A
+ *  pilot planning a weekend thinks "Saturday", not "D+4"; the URL state key
+ *  `fc.day` stays a relative integer so share links still resolve (#419, W1). */
+function dayOptionLabel(day: number): string {
+  const label = utcDayOptionLabel(dayOffsetDate(day));
+  return day === 0 ? `${t('maps.today')}, ${label}` : label;
 }
 
-/** Compact day-picker label: "Today" for D-0, else weekday + day-of-month
- *  ("Thu 16"). A pilot planning a weekend thinks "Saturday", not "D+4"; the
- *  URL state key `fc.day` stays a relative integer so share links still
- *  resolve (#419, W1). */
-function dayTabLabel(day: number): string {
-  if (day === 0) return t('maps.today');
-  const target = dayOffsetDate(day);
-  return `${_DAYS[target.getUTCDay()]} ${target.getUTCDate()}`;
+/** Relative day of a `YYYY-MM-DD`, against `now`'s UTC date. */
+function forecastDayOf(iso: string, now: Date): number {
+  return Math.round((utcDateMs(iso) - utcDateMs(utcIsoDate(now))) / 86_400_000);
 }
 
-/** Say, next to the date readout, that a linked `fc.date` isn't what the map
+/** Say, next to the time control, that a linked `fc.date` isn't what the map
  *  shows (#840); `null` clears it. Never a silent swap of dates. `shown` is the
  *  ISO date actually shown, computed from the same clock reading that resolved
  *  the link so a UTC-midnight rollover in between can't mislabel it. */
@@ -335,12 +331,6 @@ function setLinkedDateNotice(
   el.hidden = false;
 }
 
-function updateForecastDatetime(): void {
-  const el = $('forecast-datetime');
-  if (!el) return;
-  el.textContent = `${dayDateLabel(fcDay)} ${String(fcHour).padStart(2, '0')}Z`;
-}
-
 // The forecast grid, as reported by the server. It is deliberately not
 // rectangular — the far days carry fewer models (ICON's ceiling GRIB stops at
 // 120h) and the last day fewer hours (ECMWF delivers only 6-hourly steps past
@@ -356,53 +346,63 @@ function availableDaysSet(): Set<number> {
   return new Set(dayGrid.filter((d) => d.available).map((d) => d.day));
 }
 
-/** Render the day buttons from the grid. Days beyond the horizon aren't drawn
- *  at all; days inside it but not yet fetched are drawn and marked. */
-function renderDayPicker(): void {
-  const group = $('day-picker');
-  if (!group) return;
-  group.innerHTML = '';
-  for (const d of dayGrid) {
-    const btn = document.createElement('button');
-    btn.className = 'btn-toggle';
-    btn.dataset.day = String(d.day);
-    btn.textContent = dayTabLabel(d.day);
-    if (d.day === fcDay) btn.classList.add('active');
-    btn.classList.toggle('unavailable', !d.available);
-    // Kept clickable (to explain itself when picked) so `disabled` isn't used;
-    // aria-disabled conveys the state without removing it from the tab order.
-    btn.setAttribute('aria-disabled', d.available ? 'false' : 'true');
-    btn.title = d.available
-      ? (d.models.length > 0 ? t('maps.dayModels', { models: modelLabels(d.models) }) : '')
-      : t('maps.dayNotForecast');
-    group.appendChild(btn);
-  }
+/** Every hour some day offers. Each day lists all of them, the ones it lacks
+ *  tagged "not forecast", so the far day's missing 09Z reads as missing
+ *  rather than vanishing from the list (#1118). */
+function gridHours(): number[] {
+  const set = new Set<number>();
+  for (const d of dayGrid) if (d.available) for (const h of d.hours) set.add(h);
+  return [...set].sort((a, b) => a - b);
 }
 
-function modelLabels(models: string[]): string {
-  return models.map((m) => m.toUpperCase()).join(', ');
+function hourLabel(h: number): string {
+  return `${String(h).padStart(2, '0')}Z`;
 }
 
-/** Render the hour buttons for the selected day. The far day offers three
- *  slots rather than five, so the button set changes with the day. */
-function renderHourPicker(): void {
-  const group = $('hour-picker');
-  if (!group) return;
+/** The forecast grid as the time control's axis: days from the grid (those
+ *  not fetched yet tagged), and on each the grid's hours. */
+function forecastAxis(): TimeAxis {
+  const now = new Date();
+  const hours = gridHours();
+  const dates: TimeDate[] = dayGrid.map((d) => ({
+    date: forecastDayIsoDate(d.day, now),
+    label: dayOptionLabel(d.day),
+    unavailable: d.available ? undefined : {
+      tag: t('maps.dayNotForecast'),
+      reason: t('maps.dayNotForecastDetail', { date: dayDateLabel(d.day) }),
+    },
+  }));
+  return {
+    dates,
+    slotsFor(date: string): TimeSlot[] {
+      const day = forecastDayOf(date, now);
+      const offered = dayInfo(day)?.hours ?? [];
+      return hours.map((h) => ({
+        at: utcDateMs(date) + h * 3_600_000,
+        label: hourLabel(h),
+        unavailable: offered.includes(h) ? undefined : {
+          tag: t('maps.hourNotForecast'),
+          reason: t('maps.hourNotForecastDetail', {
+            hour: hourLabel(h), date: dayDateLabel(day), hours: offered.map(hourLabel).join(', '),
+          }),
+        },
+      }));
+    },
+  };
+}
+
+/** The selected (fcDay, fcHour) as an instant. */
+function forecastSlotAt(): number {
+  return utcDateMs(forecastDayIsoDate(fcDay, new Date())) + fcHour * 3_600_000;
+}
+
+/** Snap fcHour into the selected day's hours (09Z isn't offered on the far
+ *  day), nearest first. */
+function snapForecastHour(): void {
   const hours = dayInfo(fcDay)?.hours ?? [];
-  // Snap the selection into the day's grid before drawing, so exactly one
-  // button ends up active (e.g. 09Z isn't offered on the far day).
   if (hours.length > 0 && !hours.includes(fcHour)) {
     fcHour = hours.reduce((best, h) =>
       Math.abs(h - fcHour) < Math.abs(best - fcHour) ? h : best, hours[0]);
-  }
-  group.innerHTML = '';
-  for (const h of hours) {
-    const btn = document.createElement('button');
-    btn.className = 'btn-toggle';
-    btn.dataset.hour = String(h);
-    btn.textContent = `${String(h).padStart(2, '0')}Z`;
-    if (h === fcHour) btn.classList.add('active');
-    group.appendChild(btn);
   }
 }
 
@@ -438,11 +438,11 @@ function applyModelAvailability(): void {
   }
 }
 
-/** Re-sync hour + model pickers to the selected day. */
+/** Re-sync the time control and the model picker to the selected day. */
 function syncPickersForDay(): void {
-  renderHourPicker();
+  snapForecastHour();
   applyModelAvailability();
-  setActive('hour-picker', String(fcHour), 'hour');
+  fcStepper?.setAxis(forecastAxis(), forecastSlotAt());
 }
 
 /** Offline/error fallback: assume the near days exist so the page still works.
@@ -491,9 +491,7 @@ async function refreshDayAvailability(): Promise<void> {
   if (!avail.has(fcDay)) {
     fcDay = [...avail].sort((a, b) => b - a)[0] ?? 0;
   }
-  renderDayPicker();
   syncPickersForDay();  // may snap fcHour into the day's grid, and fcModel
-  updateForecastDatetime();
 
   // Snapping on this hydration path must reach the address bar too, or a
   // shared link like ?fc.day=6&fc.hour=9 (09Z isn't offered on the far day)
@@ -606,11 +604,17 @@ function refreshOpenPanel(): void {
   });
 }
 
+// Bumped per forecast request: the arrows make quick successive loads common,
+// and only the last one asked for may land on the map.
+let fcLoadToken = 0;
+
 async function loadForecast(): Promise<void> {
-  updateForecastDatetime();
+  const myToken = ++fcLoadToken;
   showInfo('Loading forecast...', 'map-info');
   try {
-    forecastData = await fetchForecastMap(fcDay, fcHour);
+    const data = await fetchForecastMap(fcDay, fcHour);
+    if (myToken !== fcLoadToken) return;
+    forecastData = data;
     if (forecastMap && forecastData) {
       forecastMap.setForecastData(forecastData, fcMetric, fcModel);
       const initTimes = Object.entries(forecastData.model_init_times)
@@ -622,6 +626,7 @@ async function loadForecast(): Promise<void> {
       refreshOpenPanel();
     }
   } catch (err) {
+    if (myToken !== fcLoadToken) return;
     showInfo(`Failed to load forecast: ${err instanceof Error ? err.message : err}`, 'map-info');
   }
 }
@@ -649,36 +654,29 @@ function wireButtonGroup(groupId: string, attr: string, onChange: (value: string
 }
 
 function wireForecastControls(): void {
-  // Custom day-picker handler (not the generic wireButtonGroup) so a click on
-  // a day beyond the model horizon explains itself instead of selecting an
-  // empty/mislabelled map.
-  const dayGroup = $('day-picker');
-  dayGroup?.addEventListener('click', async (e) => {
-    const btn = (e.target as HTMLElement).closest('button');
-    if (!btn || btn.dataset.day == null) return;
-    const d = parseInt(btn.dataset.day);
-    if (!availableDaysSet().has(d)) {
-      showInfo(t('maps.dayNotForecastDetail', { date: dayDateLabel(d) }));
-      return;
-    }
-    if (d === fcDay) return;
-    for (const b of dayGroup.querySelectorAll('button')) b.classList.remove('active');
-    btn.classList.add('active');
-    fcDay = d;
-    setLinkedDateNotice(null);
-    // The hour and model buttons both depend on the day: the far day offers
-    // three slots not five, and two models not three.
-    syncPickersForDay();
-    updateForecastDatetime();
-    syncUrl();
-    loadForecast();  // refreshes the open panel once fresh data lands
-  });
-
-  wireButtonGroup('hour-picker', 'hour', (v) => {
-    fcHour = parseInt(v);
-    syncUrl();
-    loadForecast();  // refreshes the open panel once fresh data lands
-  });
+  // One time control for the (day, hour) grid (#1118). A day or hour the grid
+  // doesn't offer stays listed and explains itself when picked, instead of
+  // selecting an empty or mislabelled map.
+  const timeHost = $('fc-time-control');
+  if (timeHost) {
+    fcStepper = new TimeStepper(timeHost, {
+      idPrefix: 'fc',
+      prevTitle: t('maps.stepEarlier'),
+      nextTitle: t('maps.stepLater'),
+      onChange: (at) => {
+        const d = new Date(at);
+        const day = forecastDayOf(utcIsoDate(d), new Date());
+        if (day !== fcDay) setLinkedDateNotice(null);
+        fcDay = day;
+        fcHour = d.getUTCHours();
+        // The model buttons depend on the day: the far days carry fewer models.
+        applyModelAvailability();
+        syncUrl();
+        loadForecast();  // refreshes the open panel once fresh data lands
+      },
+      onUnavailable: (reason) => showInfo(reason),
+    });
+  }
 
   // Custom handler rather than wireButtonGroup: now that unavailable models are
   // no longer natively disabled, a click on one must say why instead of
@@ -740,7 +738,14 @@ function repopulateModelPicker(): void {
   }
 }
 
-function repopulateInitPicker(): void {
+/** Valid instant of the shown synoptic step, or null without a run. Kept
+ *  across a change of run (init or model), so the map stays on the same time
+ *  rather than the same lead (#1118). */
+function synopticValidMs(): number | null {
+  return synInit ? new Date(synInit).getTime() + synHour * 3_600_000 : null;
+}
+
+function repopulateInitPicker(keepValidMs: number | null = null): void {
   const sel = $('syn-init-picker') as HTMLSelectElement | null;
   if (!sel || !synManifest) return;
   const list = synManifest.models[synModel] ?? [];
@@ -751,13 +756,7 @@ function repopulateInitPicker(): void {
     const opt = document.createElement('option');
     opt.value = snap.init_time;
     // Compact label: "24 Apr 12Z" — for ERA5 the date can be any year.
-    const dt = new Date(snap.init_time);
-    const dd = String(dt.getUTCDate()).padStart(2, '0');
-    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dt.getUTCMonth()];
-    const hh = String(dt.getUTCHours()).padStart(2, '0');
-    const yr = dt.getUTCFullYear();
-    const thisYr = new Date().getUTCFullYear();
-    opt.textContent = yr === thisYr ? `${dd} ${mon} ${hh}Z` : `${dd} ${mon} ${yr} ${hh}Z`;
+    opt.textContent = utcRunLabel(new Date(snap.init_time));
     sel.appendChild(opt);
   }
   // Pick newest if current init isn't in this model's list (a linked run since
@@ -768,7 +767,7 @@ function repopulateInitPicker(): void {
   }
   if (synInit) sel.value = synInit;
   reconfigureLevelPicker();
-  reconfigureHourSlider();
+  reconfigureHourStepper(keepValidMs);
 }
 
 function reconfigureLevelPicker(): void {
@@ -794,59 +793,57 @@ function reconfigureLevelPicker(): void {
   }
 }
 
-/** Update the read-only "Sat 16-May-26 12Z" chip next to the hour slider,
- * computed from synInit + synHour. Mirrors updateForecastDatetime() so both
- * tabs format the implied valid time the same way. Empty when no init is
- * selected (e.g. the manifest is empty). */
-function updateSynopticDatetime(): void {
-  const el = $('syn-valid-datetime');
-  if (!el) return;
-  if (!synInit) { el.textContent = ''; return; }
-  const target = new Date(new Date(synInit).getTime() + synHour * 3_600_000);
-  const day = _DAYS[target.getUTCDay()];
-  const dd = String(target.getUTCDate()).padStart(2, '0');
-  const mon = _MONTHS[target.getUTCMonth()];
-  const yr = String(target.getUTCFullYear()).slice(2);
-  const hh = String(target.getUTCHours()).padStart(2, '0');
-  el.textContent = `${day} ${dd}-${mon}-${yr} ${hh}Z`;
+/** The run's steps as the time control's axis, grouped by UTC date. Each
+ *  option carries its lead ("12Z · +36h"): the valid time is what's picked,
+ *  the lead says how far into the run it is. */
+function synopticAxis(snap: HewsonManifestSnapshot, min: number, max: number): TimeAxis {
+  const initMs = new Date(snap.init_time).getTime();
+  const byDate = new Map<string, TimeSlot[]>();
+  for (let h = min; h <= max; h += snap.stride_hours) {
+    const at = initMs + h * 3_600_000;
+    const date = utcIsoDate(new Date(at));
+    const slots = byDate.get(date) ?? [];
+    slots.push({ at, label: `${utcTimeLabel(new Date(at))} · +${h}h` });
+    byDate.set(date, slots);
+  }
+  const now = new Date();
+  return {
+    dates: [...byDate.keys()].map((date) => ({ date, label: utcDayOptionLabel(new Date(utcDateMs(date)), now) })),
+    slotsFor: (date) => byDate.get(date) ?? [],
+  };
 }
 
-function reconfigureHourSlider(): void {
-  const slider = $('syn-hour-slider') as HTMLInputElement | null;
-  const valEl = $('syn-hour-value');
-  if (!slider) return;
+/** Fit the hour to the selected run and redraw the time control.
+ *  `keepValidMs`: the instant to stay on (nearest step) after a change of run;
+ *  without it the lead is kept, clamped. */
+function reconfigureHourStepper(keepValidMs: number | null = null): void {
   const snap = currentSnapshot();
   if (!snap) {
-    slider.min = '0'; slider.max = '0'; slider.step = '3'; slider.value = '0';
-    if (valEl) valEl.textContent = '+0 h';
-    updateSynopticDatetime();
+    synStepper?.setAxis({ dates: [], slotsFor: () => [] }, null);
     return;
   }
   const max = (snap.n_hours - 1) * snap.stride_hours;
   // 3D starts at the first step after +0 h: the model's start has no rain rate
   // yet, so no CBs or precipitation, which reads as a broken view.
   const min = synMode === '3d' && max >= snap.stride_hours ? snap.stride_hours : 0;
-  slider.min = String(min);
-  slider.max = String(max);
-  slider.step = String(snap.stride_hours);
+  const initMs = new Date(snap.init_time).getTime();
   const nowStep = synHourAuto
     ? synRouteData
-      ? nearestStepHour(new Date(snap.init_time).getTime(), departureMs(synRouteData), snap.stride_hours, max)
+      ? nearestStepHour(initMs, departureMs(synRouteData), snap.stride_hours, max)
       : nearestStepToNow(snap, max)
     : null;
   if (nowStep == null) synHourAuto = false;
-  // Clamp existing hour to the new range, snapped to stride
-  let h = Math.min(Math.max(nowStep ?? synHour, min), max);
+  const wanted = nowStep ?? (keepValidMs != null ? (keepValidMs - initMs) / 3_600_000 : synHour);
+  // Clamp to the run's range, snapped to its stride.
+  let h = Math.min(Math.max(wanted, min), max);
   h = Math.round(h / snap.stride_hours) * snap.stride_hours;
-  synHour = h;
-  slider.value = String(h);
-  if (valEl) valEl.textContent = `+${h} h`;
-  updateSynopticDatetime();
+  synHour = Math.min(Math.max(h, min), max);
+  synStepper?.setAxis(synopticAxis(snap, min, max), initMs + synHour * 3_600_000);
 }
 
 /** The run's step nearest the browser's clock, or null when the run does not
  *  cover now (an old run, or now past its last step). The caller clamps it to
- *  the slider's minimum (3D has no +0 h). */
+ *  the run's first offered step (3D has no +0 h). */
 function nearestStepToNow(snap: HewsonManifestSnapshot, max: number): number | null {
   const elapsedH = (Date.now() - new Date(snap.init_time).getTime()) / 3_600_000;
   const step = Math.round(elapsedH / snap.stride_hours) * snap.stride_hours;
@@ -864,7 +861,7 @@ async function loadSynopticRoute(): Promise<void> {
     return;
   }
   synRouteApplied = false;
-  if (synHourAuto) reconfigureHourSlider();
+  if (synHourAuto) reconfigureHourStepper();
   if (currentTab === 'synoptic' && synMode === '3d') void show3D();
 }
 
@@ -1311,17 +1308,19 @@ function wireSynopticControls(): void {
   });
 
   wireButtonGroup('syn-model-picker', 'model', (v) => {
+    const keep = synopticValidMs();
     synModel = v;
-    repopulateInitPicker();
+    repopulateInitPicker(keep);
     syncUrl();
     loadSynoptic();
   });
 
   const initSel = $('syn-init-picker') as HTMLSelectElement | null;
   initSel?.addEventListener('change', () => {
+    const keep = synopticValidMs();
     synInit = initSel.value || null;
     synInitPinned = synInit != null;
-    reconfigureHourSlider();
+    reconfigureHourStepper(keep);
     syncUrl();
     loadSynoptic();
   });
@@ -1339,28 +1338,26 @@ function wireSynopticControls(): void {
     changeActiveMetric();
   });
 
-  const hourSlider = $('syn-hour-slider') as HTMLInputElement | null;
-  const hourVal = $('syn-hour-value');
-  hourSlider?.addEventListener('input', () => {
-    synHour = parseInt(hourSlider.value);
-    synHourAuto = false;
-    if (hourVal) hourVal.textContent = `+${synHour} h`;
-    updateSynopticDatetime();
-    // 3D follows the slider while it is dragged (steps are small and cached);
-    // 2D waits for release, as before.
-    if (synMode === '3d') {
-      window.clearTimeout(syn3dScrubTimer);
-      syn3dScrubTimer = window.setTimeout(() => { void show3D(); }, 120);
-    }
-  });
-  hourSlider?.addEventListener('change', () => {
-    // The release loads the step itself; drop the pending scrub so it is not drawn twice.
-    window.clearTimeout(syn3dScrubTimer);
-    synHour = parseInt(hourSlider.value);
-    synHourAuto = false;
-    syncUrl();
-    loadSynoptic();
-  });
+  // The run's steps (#1118): one step at a time, 2D and 3D alike.
+  const timeHost = $('syn-time-control');
+  if (timeHost) {
+    synStepper = new TimeStepper(timeHost, {
+      idPrefix: 'syn',
+      prevTitle: t('maps.stepEarlier'),
+      nextTitle: t('maps.stepLater'),
+      onChange: (at) => {
+        if (!synInit) return;
+        synHour = Math.round((at - new Date(synInit).getTime()) / 3_600_000);
+        synHourAuto = false;
+        syncUrl();
+        loadSynoptic();
+      },
+      onUnavailable: (reason) => {
+        const info = $('map-info-synoptic');
+        if (info) info.textContent = reason;
+      },
+    });
+  }
 
   const opSlider = $('syn-opacity-slider') as HTMLInputElement | null;
   const opVal = $('syn-opacity-value');
@@ -1568,16 +1565,15 @@ function switchSynopticMode(mode: SynopticMode, relief: boolean, back: GeoView |
   if (mode === '2d' && relief) back ??= atmos3dView?.cameraView() ?? null;
   synMode = mode;
   applySynopticModeChrome();
-  // The slider's range depends on the mode (3D has no +0 h).
+  // The steps offered depend on the mode (3D has no +0 h).
   const hourBefore = synHour;
-  reconfigureHourSlider();
+  reconfigureHourStepper();
   if (synHour !== hourBefore) syncUrl();
   if (mode === '3d') {
     const toAbove = relief ? synopticMap?.reliefView(screenOffset(leaving, rectOf('syn3d-container'))) ?? null : null;
     track(EVENTS.SYNOPTIC_3D_OPENED);
     void show3D(toAbove);
   } else {
-    window.clearTimeout(syn3dScrubTimer);
     atmos3dView?.setActive(false);
     synopticMap?.invalidateSize();
     if (back) synopticMap?.setReliefView(back, screenOffset(rectOf('map-container-synoptic'), leaving));
@@ -1789,8 +1785,6 @@ async function main(): Promise<void> {
 
   // Reflect hydrated state into the controls (HTML defaults match
   // module defaults; setActive/value-set is a no-op when they match).
-  setActive('day-picker', String(fcDay), 'day');
-  setActive('hour-picker', String(fcHour), 'hour');
   setActive('model-picker', fcModel, 'model');
   const fcMetricSel = $('metric-picker') as HTMLSelectElement | null;
   if (fcMetricSel) fcMetricSel.value = fcMetric;
@@ -1824,7 +1818,6 @@ async function main(): Promise<void> {
   // Load initial data for the active tab. If we hydrated to a non-forecast
   // tab from the URL, switchTab() handles its lazy init; the forecast tab
   // is already the default-visible panel so we just kick off the fetch.
-  updateForecastDatetime();
   // Resolve day availability first so a hydrated/default day that's beyond
   // the current horizon snaps into range before the initial fetch.
   await refreshDayAvailability();

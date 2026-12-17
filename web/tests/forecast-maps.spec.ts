@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
 
+/** `YYYY-MM-DD` of the UTC date `offset` days from today: the date dropdown's value for `fc.day`. */
+const fcIso = (offset: number): string => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset))
+    .toISOString().slice(0, 10);
+};
+
 // ---------------------------------------------------------------------------
 // Mock data
 // ---------------------------------------------------------------------------
@@ -105,12 +112,29 @@ test.describe('Maps page', () => {
     await expect(page.locator('#map-info')).toContainText('2 airports');
   });
 
-  test('shows forecast datetime label', async ({ page }) => {
+  test('shows the shared time control (#1118)', async ({ page }) => {
     await page.goto('/maps.html');
-    const dt = page.locator('#forecast-datetime');
-    await expect(dt).toBeVisible();
-    // Should contain a Z suffix (UTC hour)
-    await expect(dt).toContainText(/\d{2}Z/);
+    await expect(page.locator('#fc-prev')).toBeVisible();
+    await expect(page.locator('#fc-next')).toBeVisible();
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(0));
+    // Hours are UTC, read as "12Z".
+    await expect(page.locator('#fc-time option:checked')).toHaveText(/^\d{2}Z$/);
+  });
+
+  test('the arrows step one slot and cross midnight', async ({ page }) => {
+    await page.goto('/maps.html?fc.day=0&fc.hour=18');
+    await expect(page.locator('#fc-time')).toHaveValue('18:00');
+    await page.click('#fc-next');
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(1));
+    await expect(page.locator('#fc-time')).toHaveValue('06:00');
+    await expect.poll(() => new URL(page.url()).searchParams.get('fc.hour')).toBe('6');
+    await page.click('#fc-prev');
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(0));
+    await expect(page.locator('#fc-time')).toHaveValue('18:00');
+    // The first slot of the grid: nothing earlier.
+    await page.goto('/maps.html?fc.day=0&fc.hour=6');
+    await expect(page.locator('#fc-prev')).toBeDisabled();
+    await expect(page.locator('#fc-next')).toBeEnabled();
   });
 
   test('experimental banner toggle shows detail', async ({ page }) => {
@@ -156,35 +180,47 @@ test.describe('Maps page', () => {
     const initial = requestCount;
 
     // Click D-1
-    await page.click('#day-picker .btn-toggle[data-day="1"]');
+    await page.selectOption('#fc-date', fcIso(1));
     await page.waitForTimeout(500);
     expect(requestCount).toBeGreaterThan(initial);
     // D-1 button is active
-    await expect(page.locator('#day-picker .btn-toggle[data-day="1"]')).toHaveClass(/active/);
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(1));
   });
 
   test('day picker is rendered from the grid, out to the far day', async ({ page }) => {
     await page.goto('/maps.html');
-    // Buttons come from /forecast/days, not from markup — seven days out.
-    await expect(page.locator('#day-picker .btn-toggle')).toHaveCount(7);
-    await expect(page.locator('#day-picker .btn-toggle[data-day="6"]')).toBeVisible();
+    // Dates come from /forecast/days, not from markup — seven days out.
+    await expect(page.locator('#fc-date option')).toHaveCount(7);
+    await expect(page.locator(`#fc-date option[value="${fcIso(6)}"]`)).toHaveCount(1);
     // Labels are weekday + date, not D-N (#419, W1): D-0 reads "Today", and a
     // later day reads a weekday + day-of-month, never "D-4".
-    await expect(page.locator('#day-picker .btn-toggle[data-day="0"]')).toHaveText('Today');
-    await expect(page.locator('#day-picker .btn-toggle[data-day="4"]')).not.toHaveText(/^D-/);
+    await expect(page.locator(`#fc-date option[value="${fcIso(0)}"]`)).toHaveText(/^Today, \w{3} \d+ \w{3}/);
+    await expect(page.locator(`#fc-date option[value="${fcIso(4)}"]`)).not.toHaveText(/^D-/);
   });
 
-  test('far day offers three hours, not five', async ({ page }) => {
+  test('far day offers three hours, not five, and says so', async ({ page }) => {
     await page.goto('/maps.html');
-    // Near day: the full five sample hours.
-    await expect(page.locator('#hour-picker .btn-toggle')).toHaveCount(5);
+    // Near day: the full five sample hours, all offered.
+    await expect(page.locator('#fc-time option')).toHaveCount(5);
+    await expect(page.locator('#fc-time option.unavailable')).toHaveCount(0);
 
     // D-6: ECMWF only delivers 6-hourly steps out there, so 09Z and 15Z are
-    // not offered — they'd be slots no second model could fill.
-    await page.click('#day-picker .btn-toggle[data-day="6"]');
-    await expect(page.locator('#hour-picker .btn-toggle')).toHaveCount(3);
-    await expect(page.locator('#hour-picker .btn-toggle[data-hour="9"]')).toHaveCount(0);
-    await expect(page.locator('#hour-picker .btn-toggle[data-hour="15"]')).toHaveCount(0);
+    // not offered — they stay listed, tagged, rather than vanishing (#1118).
+    await page.selectOption('#fc-date', fcIso(6));
+    await expect(page.locator('#fc-time option.unavailable')).toHaveCount(2);
+    await expect(page.locator('#fc-time option[value="09:00"]')).toContainText('not forecast');
+    await expect(page.locator('#fc-time option[value="15:00"]')).toContainText('not forecast');
+
+    // Picking one explains instead of selecting it.
+    const before = await page.locator('#fc-time').inputValue();
+    await page.selectOption('#fc-time', '09:00');
+    await expect(page.locator('#map-info')).toContainText("isn't forecast");
+    await expect(page.locator('#fc-time')).toHaveValue(before);
+
+    // The arrows skip it: 06Z → 12Z on the far day.
+    await page.selectOption('#fc-time', '06:00');
+    await page.click('#fc-next');
+    await expect(page.locator('#fc-time')).toHaveValue('12:00');
   });
 
   test('a model that cannot reach the selected day explains itself', async ({ page }) => {
@@ -194,7 +230,7 @@ test.describe('Maps page', () => {
 
     // ICON's ceiling GRIB stops at 120h, so it has nothing to say at D-6. It
     // must read as absent, never as agreement.
-    await page.click('#day-picker .btn-toggle[data-day="6"]');
+    await page.selectOption('#fc-date', fcIso(6));
     await expect(icon).toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('#model-picker .btn-toggle[data-model="ecmwf"]'))
       .toHaveAttribute('aria-disabled', 'false');
@@ -224,30 +260,30 @@ test.describe('Maps page', () => {
 
     // In range: the date decides the day, whatever fc.day says.
     await page.goto(`/maps.html?fc.day=1&fc.hour=12&fc.date=${iso(3)}`);
-    await expect(page.locator('#day-picker .btn-toggle[data-day="3"]')).toHaveClass(/active/);
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(3));
     await expect(notice).toBeHidden();
     await expect.poll(() => new URL(page.url()).searchParams.get('fc.day')).toBe('3');
     expect(new URL(page.url()).searchParams.get('fc.date')).toBe(iso(3));
 
     // Past: today, said so; the URL follows what is shown.
     await page.goto(`/maps.html?fc.day=2&fc.hour=12&fc.date=${iso(-2)}`);
-    await expect(page.locator('#day-picker .btn-toggle[data-day="0"]')).toHaveClass(/active/);
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(0));
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('has passed');
     await expect.poll(() => new URL(page.url()).searchParams.get('fc.date')).toBe(iso(0));
 
     // Beyond the horizon: the last offered day, said so. Picking a day clears it.
     await page.goto(`/maps.html?fc.day=1&fc.hour=12&fc.date=${iso(9)}`);
-    await expect(page.locator('#day-picker .btn-toggle[data-day="6"]')).toHaveClass(/active/);
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(6));
     await expect(notice).toContainText('beyond the forecast range');
-    await page.click('#day-picker .btn-toggle[data-day="2"]');
+    await page.selectOption('#fc-date', fcIso(2));
     await expect(notice).toBeHidden();
     expect(new URL(page.url()).searchParams.get('fc.date')).toBe(iso(2));
   });
 
   test('a link without fc.date still follows fc.day', async ({ page }) => {
     await page.goto('/maps.html?fc.day=2&fc.hour=12');
-    await expect(page.locator('#day-picker .btn-toggle[data-day="2"]')).toHaveClass(/active/);
+    await expect(page.locator('#fc-date')).toHaveValue(fcIso(2));
     await expect(page.locator('#forecast-date-notice')).toBeHidden();
   });
 
@@ -259,8 +295,8 @@ test.describe('Maps page', () => {
       route.fulfill({ json: { unexpected: 'shape' } }));
 
     await page.goto('/maps.html');
-    await expect(page.locator('#day-picker .btn-toggle')).toHaveCount(4);  // fallback grid
-    await expect(page.locator('#hour-picker .btn-toggle')).toHaveCount(5);
+    await expect(page.locator('#fc-date option')).toHaveCount(4);  // fallback grid
+    await expect(page.locator('#fc-time option')).toHaveCount(5);
     // Crucially, init continued: the map still loaded.
     await expect(page.locator('#map-info')).toContainText('2 airports');
   });
@@ -300,7 +336,7 @@ test.describe('Maps page', () => {
     // Offering ICON would draw a cross-section with an empty surface: absence
     // rendered as if it were a forecast.
     await page.goto('/maps.html');
-    await page.click('#day-picker .btn-toggle[data-day="6"]');
+    await page.selectOption('#fc-date', fcIso(6));
     await page.click('#map-container .leaflet-interactive');
 
     const iconOpt = page.locator('.ap-model-sel option[value="icon"]');

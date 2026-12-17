@@ -1,6 +1,7 @@
 /** Historical tab (#629) — METAR, TAF and model runs at a past instant.
  *
- * Pickers: date (from `/maps/historical/range`), 30-min time, model lead
+ * Pickers: the shared time control (#1118) over the 30-min grid of
+ * `/maps/historical/range`, model lead
  * (Latest / D-1..D-6), source (METAR / TAF / Worst / Majority / GFS / ICON /
  * ECMWF) and metric (the forecast tab's served catalog).
  *
@@ -23,6 +24,10 @@ import {
 } from './weather-map-format';
 import { isConsensusMode } from './weather-map-consensus';
 import { $, escapeHtml } from '../utils';
+import { TimeStepper, type TimeAxis, type TimeSlot } from '../components/time-stepper';
+import {
+  pad2 as pad, utcDateLabel as dateLabel, utcDateMs, utcDayOptionLabel, utcHhmm as hhmm, utcIsoDate as isoDate,
+} from '../utils/utc-format';
 import { bindMapView, type MapViewBinding } from '../utils/map-view';
 import type { UrlStateful } from '../utils/url-state';
 import {
@@ -48,15 +53,6 @@ const PANEL_LABEL: Partial<Record<ForecastMetric, string>> = {
   wind_speed_kt: 'Wind', crosswind_kt: 'X-wind', alternate_needed: 'Alt req',
 };
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function pad(n: number): string { return String(n).padStart(2, '0'); }
-function isoDate(d: Date): string { return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; }
-function hhmm(d: Date): string { return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; }
-function dateLabel(d: Date): string {
-  return `${DAYS[d.getUTCDay()]} ${pad(d.getUTCDate())}-${MONTHS[d.getUTCMonth()]}-${String(d.getUTCFullYear()).slice(2)}`;
-}
 /** "05 00Z" — day-of-month + hour, the compact model-run notation. */
 function runLabel(iso: string | undefined): string {
   if (!iso) return '';
@@ -91,6 +87,7 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
   private state: HistoricalState;
   private loadToken = 0;
   private initialised = false;
+  private stepper: TimeStepper | null = null;
   private readonly onStateChange: () => void;
 
   constructor(initial: HistoricalUrlValues, onStateChange: () => void) {
@@ -138,8 +135,6 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
       return;
     }
     this.clampState();
-    this.buildDatePicker();
-    this.buildTimePicker();
     this.syncControls();
     await this.load();
   }
@@ -170,39 +165,45 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
 
   // --- Pickers ----------------------------------------------------------------
 
-  private buildDatePicker(): void {
-    const sel = $('hist-date') as HTMLSelectElement | null;
-    if (!sel || !this.range) return;
-    const latest = this.latest();
-    const earliestIso = this.range.earliest_observation ?? this.range.earliest_model ?? this.range.latest;
-    const earliest = new Date(earliestIso);
-    const modelFrom = this.range.earliest_model ? isoDate(new Date(this.range.earliest_model)) : null;
-    const options: string[] = [];
-    const d = new Date(Date.UTC(latest.getUTCFullYear(), latest.getUTCMonth(), latest.getUTCDate()));
-    const stop = Date.UTC(earliest.getUTCFullYear(), earliest.getUTCMonth(), earliest.getUTCDate());
-    while (d.getTime() >= stop) {
-      const value = isoDate(d);
-      // Before the model history starts only METAR/TAF exist — say so in the list.
-      const obsOnly = modelFrom === null || value < modelFrom;
-      options.push(`<option value="${value}">${dateLabel(d)}${obsOnly ? ' (METAR/TAF only)' : ''}</option>`);
-      d.setUTCDate(d.getUTCDate() - 1);
-    }
-    sel.innerHTML = options.join('');
+  /** First selectable slot: the earliest record, floored to the grid. */
+  private earliestMs(): number {
+    const iso = this.range?.earliest_observation ?? this.range?.earliest_model ?? this.range?.latest;
+    const at = iso ? new Date(iso).getTime() : this.latest().getTime();
+    const step = (this.range?.step_minutes ?? 30) * 60_000;
+    return Math.floor(at / step) * step;
   }
 
-  private buildTimePicker(): void {
-    const sel = $('hist-time') as HTMLSelectElement | null;
-    if (!sel) return;
-    const step = this.range?.step_minutes ?? 30;
-    const latest = this.latest();
-    const isToday = this.state.date === isoDate(latest);
-    const options: string[] = [];
-    for (let m = 0; m < 24 * 60; m += step) {
-      const value = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-      const future = isToday && value > hhmm(latest);
-      options.push(`<option value="${value}"${future ? ' disabled' : ''}>${value}Z</option>`);
+  /** The range as the time control's axis: every date with a record, each
+   *  with the full 30-min grid; slots after "now" or before the first record
+   *  are listed but tagged. */
+  private timeAxis(): TimeAxis {
+    const latestMs = this.latest().getTime();
+    const earliestMs = this.earliestMs();
+    const stepMin = this.range?.step_minutes ?? 30;
+    const modelFrom = this.range?.earliest_model ? isoDate(new Date(this.range.earliest_model)) : null;
+    const now = new Date();
+    const dates = [];
+    for (let d = utcDateMs(isoDate(new Date(earliestMs))); d <= latestMs; d += 86_400_000) {
+      const date = isoDate(new Date(d));
+      // Before the model history starts only METAR/TAF exist — say so in the list.
+      const obsOnly = modelFrom === null || date < modelFrom;
+      dates.push({ date, label: `${utcDayOptionLabel(new Date(d), now)}${obsOnly ? ' (METAR/TAF only)' : ''}` });
     }
-    sel.innerHTML = options.join('');
+    return {
+      dates,
+      slotsFor(date: string): TimeSlot[] {
+        const slots: TimeSlot[] = [];
+        const day = utcDateMs(date);
+        for (let m = 0; m < 24 * 60; m += stepMin) {
+          const at = day + m * 60_000;
+          const slot: TimeSlot = { at, label: `${hhmm(new Date(at))}Z` };
+          if (at > latestMs) slot.unavailable = { tag: 'not yet', reason: 'That time has not happened yet.' };
+          else if (at < earliestMs) slot.unavailable = { tag: 'no records', reason: 'The records start later that day.' };
+          slots.push(slot);
+        }
+        return slots;
+      },
+    };
   }
 
   private buildLeadPicker(): void {
@@ -233,10 +234,9 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
 
   /** Reflect state into the controls and mark unavailable sources/leads. */
   private syncControls(): void {
-    const dateSel = $('hist-date') as HTMLSelectElement | null;
-    if (dateSel) dateSel.value = this.state.date;
-    const timeSel = $('hist-time') as HTMLSelectElement | null;
-    if (timeSel) timeSel.value = this.state.time;
+    if (this.stepper && this.range) {
+      this.stepper.setAxis(this.timeAxis(), this.selectedInstant()?.getTime() ?? null);
+    }
     const metricSel = $('hist-metric') as HTMLSelectElement | null;
     if (metricSel) metricSel.value = this.state.metric;
 
@@ -250,9 +250,6 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
       btn.classList.toggle('unavailable', unavailable);
       btn.setAttribute('aria-disabled', String(unavailable));
     }
-    const label = $('hist-datetime');
-    const at = this.selectedInstant();
-    if (label && at) label.textContent = `${dateLabel(at)} ${hhmm(at)}Z`;
   }
 
   private sourceAvailable(source: string): boolean {
@@ -262,18 +259,24 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
   }
 
   private wireControls(): void {
-    ($('hist-date') as HTMLSelectElement | null)?.addEventListener('change', (e) => {
-      this.state.date = (e.target as HTMLSelectElement).value;
-      this.buildTimePicker();
-      this.clampState();
-      this.changed(true);
-    });
-    ($('hist-time') as HTMLSelectElement | null)?.addEventListener('change', (e) => {
-      this.state.time = (e.target as HTMLSelectElement).value;
-      this.changed(true);
-    });
-    $('hist-prev')?.addEventListener('click', () => this.step(-1));
-    $('hist-next')?.addEventListener('click', () => this.step(1));
+    const timeHost = $('hist-time-control');
+    if (timeHost) {
+      const stepMin = this.range?.step_minutes ?? 30;
+      this.stepper = new TimeStepper(timeHost, {
+        idPrefix: 'hist',
+        prevTitle: `${stepMin} min earlier`,
+        nextTitle: `${stepMin} min later`,
+        // Newest first: the range runs back months, and recent days are the usual pick.
+        newestFirst: true,
+        onChange: (at) => {
+          const d = new Date(at);
+          this.state.date = isoDate(d);
+          this.state.time = hhmm(d);
+          this.changed(true);
+        },
+        onUnavailable: (reason) => this.info(reason),
+      });
+    }
     $('hist-lead')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button');
       if (!btn || btn.dataset.lead == null) return;
@@ -299,21 +302,6 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
       this.state.metric = (e.target as HTMLSelectElement).value as ForecastMetric;
       this.changed(false);
     });
-  }
-
-  /** Step the time by ±1 slot, crossing midnight into the adjacent date. */
-  private step(direction: number): void {
-    const at = this.selectedInstant();
-    if (!at) return;
-    const stepMs = (this.range?.step_minutes ?? 30) * 60_000;
-    const next = new Date(at.getTime() + direction * stepMs);
-    if (next > this.latest()) return;
-    const prevDate = this.state.date;
-    this.state.date = isoDate(next);
-    this.state.time = hhmm(next);
-    this.clampState();
-    if (this.state.date !== prevDate) this.buildTimePicker();
-    this.changed(true);
   }
 
   private changed(refetch: boolean): void {

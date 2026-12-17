@@ -39,11 +39,14 @@
       background: var(--surface); color: var(--text); border-radius: 4px; font-size: 0.8rem;
     }
 
-    .forecast-datetime {
-      font-size: 0.85rem; font-weight: 600; color: var(--text);
-      padding: 0.25rem 0.6rem; background: var(--surface); border: 1px solid var(--border);
-      border-radius: 4px;
-    }
+    /* One time control on every tab (#1118): [◀][▶] [date ▾] [time ▾]. */
+    .time-stepper { display: inline-flex; gap: 0.35rem; align-items: center; }
+    .time-stepper .btn-group .btn-toggle { min-width: 2rem; }
+    .time-stepper option.unavailable { color: var(--text-muted); }
+    /* A select is as wide as its longest option; the tags ("not forecast yet",
+       "METAR/TAF only") would make every date picker wide. The open list still
+       shows them in full. */
+    .time-stepper select { max-width: 10.5rem; text-overflow: ellipsis; }
 
     .forecast-date-notice {
       font-size: 0.75rem; color: var(--text);
@@ -520,14 +523,12 @@
     <!-- Tab: Forecast Overview -->
     <div id="panel-forecast" class="tab-panel active">
       <div class="maps-controls" id="controls-forecast">
-        <!-- Day and hour buttons are rendered from /maps/forecast/days: which
-             days, hours and models exist varies with the model horizons, so
-             the picker is drawn from the data rather than hardcoded here. -->
-        <label>Day</label>
-        <div class="btn-group" id="day-picker"></div>
-        <label>Hour</label>
-        <div class="btn-group" id="hour-picker"></div>
-        <span class="forecast-datetime" id="forecast-datetime"></span>
+        <!-- Time control (#1118), drawn from /maps/forecast/days: which days,
+             hours and models exist varies with the model horizons. -->
+        <span class="hist-ctl">
+          <label for="fc-date">Time</label>
+          <span id="fc-time-control"></span>
+        </span>
         <!-- A linked fc.date the grid can't show (#840): says which day is shown instead. -->
         <span class="forecast-date-notice" id="forecast-date-notice" role="status" hidden></span>
         <label>Model</label>
@@ -569,18 +570,9 @@
       <div class="maps-controls" id="controls-historical">
         <!-- Each label stays glued to its control when the row wraps. -->
         <span class="hist-ctl">
-          <label for="hist-date">Date</label>
-          <select id="hist-date"></select>
+          <label for="hist-date">Time</label>
+          <span id="hist-time-control"></span>
         </span>
-        <span class="hist-ctl">
-          <label for="hist-time">Time</label>
-          <div class="btn-group">
-            <button class="btn-toggle" id="hist-prev" title="30 min earlier">&#9664;</button>
-            <button class="btn-toggle" id="hist-next" title="30 min later">&#9654;</button>
-          </div>
-          <select id="hist-time"></select>
-        </span>
-        <span class="forecast-datetime" id="hist-datetime"></span>
         <span class="hist-ctl">
           <label>Models</label>
           <div class="btn-group" id="hist-lead"></div>
@@ -684,12 +676,10 @@
           <button class="btn-toggle active" data-scale="default">Default</button>
           <button class="btn-toggle" data-scale="storm">Storm</button>
         </div>
-        <label>Hour</label>
-        <span class="range-with-value">
-          <input type="range" id="syn-hour-slider" min="0" max="0" step="3" value="0" style="width:200px">
-          <span class="range-value" id="syn-hour-value">+0 h</span>
+        <span class="hist-ctl">
+          <label for="syn-date">Time</label>
+          <span id="syn-time-control"></span>
         </span>
-        <span class="forecast-datetime" id="syn-valid-datetime"></span>
         <label class="syn-2d-only">Opacity</label>
         <span class="range-with-value syn-2d-only">
           <input type="range" id="syn-opacity-slider" min="0" max="100" value="20" style="width:120px">
