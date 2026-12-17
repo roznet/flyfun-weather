@@ -12,6 +12,7 @@
  * `YYYY-MM-DD` and `HH:MM`, so tests and readers see plain UTC.
  */
 
+import { t } from '../i18n/i18n';
 import { utcDateMs, utcHhmm, utcIsoDate } from '../utils/utc-format';
 
 /** Why a date or slot can't be shown: a short tag for the option, a sentence
@@ -129,8 +130,8 @@ export class TimeStepper {
       `<button type="button" class="btn-toggle" id="${p}-prev" aria-label="${opts.prevTitle}" title="${opts.prevTitle}">&#9664;</button>` +
       `<button type="button" class="btn-toggle" id="${p}-next" aria-label="${opts.nextTitle}" title="${opts.nextTitle}">&#9654;</button>` +
       `</span>` +
-      `<select id="${p}-date" aria-label="Date (UTC)"></select>` +
-      `<select id="${p}-time" aria-label="Time (UTC)"></select>`;
+      `<select id="${p}-date" aria-label="${t('maps.timeDateLabel')}"></select>` +
+      `<select id="${p}-time" aria-label="${t('maps.timeTimeLabel')}"></select>`;
     this.prev = host.querySelector(`#${p}-prev`)!;
     this.next = host.querySelector(`#${p}-next`)!;
     this.dateSel = host.querySelector(`#${p}-date`)!;
@@ -175,7 +176,7 @@ export class TimeStepper {
     const to = entry && !entry.unavailable ? slotOnDate(this.axis, date, this.at) : null;
     if (to === null) {
       this.render();  // put the dropdown back on the shown date
-      this.opts.onUnavailable(entry?.unavailable?.reason ?? 'Nothing to show on that date.');
+      this.opts.onUnavailable(entry?.unavailable?.reason ?? t('maps.nothingOnDate'));
       return;
     }
     if (to !== this.at) this.commit(to);
@@ -187,7 +188,7 @@ export class TimeStepper {
     const slot = this.axis.slotsFor(date).find((s) => utcHhmm(new Date(s.at)) === hhmm);
     if (!slot || slot.unavailable) {
       this.render();
-      this.opts.onUnavailable(slot?.unavailable?.reason ?? 'Nothing to show at that time.');
+      this.opts.onUnavailable(slot?.unavailable?.reason ?? t('maps.nothingAtTime'));
       return;
     }
     if (slot.at !== this.at) this.commit(slot.at);

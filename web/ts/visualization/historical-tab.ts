@@ -24,6 +24,7 @@ import {
 } from './weather-map-format';
 import { isConsensusMode } from './weather-map-consensus';
 import { $, escapeHtml } from '../utils';
+import { t } from '../i18n/i18n';
 import { TimeStepper, type TimeAxis, type TimeSlot } from '../components/time-stepper';
 import {
   pad2 as pad, utcDateLabel as dateLabel, utcDateMs, utcDayOptionLabel, utcHhmm as hhmm, utcIsoDate as isoDate,
@@ -135,6 +136,7 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
       return;
     }
     this.clampState();
+    this.createStepper();
     this.syncControls();
     await this.load();
   }
@@ -197,8 +199,8 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
         for (let m = 0; m < 24 * 60; m += stepMin) {
           const at = day + m * 60_000;
           const slot: TimeSlot = { at, label: `${hhmm(new Date(at))}Z` };
-          if (at > latestMs) slot.unavailable = { tag: 'not yet', reason: 'That time has not happened yet.' };
-          else if (at < earliestMs) slot.unavailable = { tag: 'no records', reason: 'The records start later that day.' };
+          if (at > latestMs) slot.unavailable = { tag: t('maps.histNotYet'), reason: t('maps.histNotYetDetail') };
+          else if (at < earliestMs) slot.unavailable = { tag: t('maps.histNoRecords'), reason: t('maps.histNoRecordsDetail') };
           slots.push(slot);
         }
         return slots;
@@ -258,14 +260,16 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
     return this.data.sources[source]?.available ?? false;
   }
 
-  private wireControls(): void {
+  /** The time control, built once the range is loaded so its arrows can name
+   *  the server's step. */
+  private createStepper(): void {
     const timeHost = $('hist-time-control');
-    if (timeHost) {
-      const stepMin = this.range?.step_minutes ?? 30;
+    if (timeHost && !this.stepper) {
+      const minutes = this.range?.step_minutes ?? 30;
       this.stepper = new TimeStepper(timeHost, {
         idPrefix: 'hist',
-        prevTitle: `${stepMin} min earlier`,
-        nextTitle: `${stepMin} min later`,
+        prevTitle: t('maps.stepMinutesEarlier', { minutes }),
+        nextTitle: t('maps.stepMinutesLater', { minutes }),
         // Newest first: the range runs back months, and recent days are the usual pick.
         newestFirst: true,
         onChange: (at) => {
@@ -277,6 +281,9 @@ export class HistoricalTab implements UrlStateful<typeof HISTORICAL_URL_SCHEMA> 
         onUnavailable: (reason) => this.info(reason),
       });
     }
+  }
+
+  private wireControls(): void {
     $('hist-lead')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button');
       if (!btn || btn.dataset.lead == null) return;

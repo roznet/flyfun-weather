@@ -361,8 +361,14 @@ function hourLabel(h: number): string {
 
 /** The forecast grid as the time control's axis: days from the grid (those
  *  not fetched yet tagged), and on each the grid's hours. */
+// The clock reading the time control's axis was built with. A pick maps back to
+// a relative day against this same reading, so a page left open across UTC
+// midnight can't load a different day from the one the dropdown names.
+let fcAxisNow = new Date();
+
 function forecastAxis(): TimeAxis {
   const now = new Date();
+  fcAxisNow = now;
   const hours = gridHours();
   const dates: TimeDate[] = dayGrid.map((d) => ({
     date: forecastDayIsoDate(d.day, now),
@@ -391,9 +397,10 @@ function forecastAxis(): TimeAxis {
   };
 }
 
-/** The selected (fcDay, fcHour) as an instant. */
+/** The selected (fcDay, fcHour) as an instant, on the axis's clock reading
+ *  (call after `forecastAxis`). */
 function forecastSlotAt(): number {
-  return utcDateMs(forecastDayIsoDate(fcDay, new Date())) + fcHour * 3_600_000;
+  return utcDateMs(forecastDayIsoDate(fcDay, fcAxisNow)) + fcHour * 3_600_000;
 }
 
 /** Snap fcHour into the selected day's hours (09Z isn't offered on the far
@@ -665,7 +672,7 @@ function wireForecastControls(): void {
       nextTitle: t('maps.stepLater'),
       onChange: (at) => {
         const d = new Date(at);
-        const day = forecastDayOf(utcIsoDate(d), new Date());
+        const day = forecastDayOf(utcIsoDate(d), fcAxisNow);
         if (day !== fcDay) setLinkedDateNotice(null);
         fcDay = day;
         fcHour = d.getUTCHours();
