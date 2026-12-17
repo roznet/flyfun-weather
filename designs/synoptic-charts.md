@@ -369,9 +369,11 @@ history was gappy (34 of 110 DWD analyses missing 11-20..12-17).
   files excluded), tars each *sealed* cycle (a newer one of the same source
   exists and it is > 24 h old, so late DWD forecasts are in) to
   `chart-archive/<source>/<YYYY>/<cycle>.tar`, written as `.part`, sha256
-  checked on the NAS, then renamed. Kept forever (~13 GB/year), never served,
-  which is what keeps the TEMSI licence (serving to French-airspace routes
-  only) out of it. Mini staging keeps 7 days.
+  checked on the NAS, then renamed. Kept forever (~13 GB/year). **Archive
+  only (owner's rule): nothing reads it** — no server, briefing, front-review
+  or other code path; it is a backup to restore from by hand. That also keeps
+  the TEMSI licence (serving to French-airspace routes only) out of it. Mini
+  staging keeps 7 days.
 - **/front-review** pulls every analysis prod holds (`fetch.py pull`, no
   `--days` by default). Hewson runs are still kept ~2 days, so older analyses
   come in as charts only and `score-all` skips them; back-scoring them needs
