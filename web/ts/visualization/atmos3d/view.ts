@@ -11,7 +11,8 @@ import {
 } from './airports';
 import { fmtUtc, legendHtml, runDetailsHtml, stampHtml, type StampInfo } from './legend';
 import {
-  StepCache, atmos3dModel, chooseStep, fetchAtmos3DManifest, fetchStep, type Atmos3DManifest, type Atmos3DRun,
+  StepCache, atmos3dModel, chooseStep, fetchAtmos3DManifest, fetchStep, fixtureAirportsUrl, fixtureSource,
+  type Atmos3DManifest, type Atmos3DRun, type Atmos3DSource,
 } from './loader';
 import { parseBasemap, type Basemap } from './ground';
 import { Atmos3DScene, type PresetName } from './scene';
@@ -35,6 +36,9 @@ export interface Atmos3DViewOptions {
   onSettingsChange: (s: Scene3DSettings) => void;
   /** The route chip's × (#1089): the page drops the route from its state. */
   onRouteClear?: () => void;
+  /** Read a static fixture at this URL instead of the API (talks embed):
+   *  see `fixtureSource` in loader.ts. */
+  fixtureBase?: string;
 }
 
 const STYLE_ID = 'a3d-style';
@@ -45,12 +49,16 @@ const STYLE_ID = 'a3d-style';
 const MANIFESTS = new Map<string, { m: Atmos3DManifest; at: number }>();
 const STEPS = new StepCache(4);
 
-async function ensureManifest(apiBase: string, model: string, force = false): Promise<Atmos3DManifest> {
+const manifestKey = (src: string | Atmos3DSource, model: string): string =>
+  `${typeof src === 'string' ? '' : src.fixtureBase ?? ''}|${model}`;
+
+async function ensureManifest(src: string | Atmos3DSource, model: string, force = false): Promise<Atmos3DManifest> {
   // Refresh every 10 min: a new run lands twice a day.
-  const have = MANIFESTS.get(model);
+  const key = manifestKey(src, model);
+  const have = MANIFESTS.get(key);
   if (!force && have && Date.now() - have.at <= 600_000) return have.m;
-  const m = await fetchAtmos3DManifest(apiBase, model);
-  MANIFESTS.set(model, { m, at: Date.now() });
+  const m = await fetchAtmos3DManifest(src, model);
+  MANIFESTS.set(key, { m, at: Date.now() });
   return m;
 }
 
@@ -326,11 +334,16 @@ export class Atmos3DView {
   // --- data -----------------------------------------------------------------
 
   private ensureManifest(model: string, force = false): Promise<Atmos3DManifest> {
-    return ensureManifest(this.opts.apiBase, model, force);
+    return ensureManifest(this.src, model, force);
+  }
+
+  /** The API, or the fixture the page was given. */
+  private get src(): string | Atmos3DSource {
+    return this.opts.fixtureBase ? fixtureSource(this.opts.fixtureBase) : this.opts.apiBase;
   }
 
   private manifestAge(model: string): number {
-    const have = MANIFESTS.get(model);
+    const have = MANIFESTS.get(manifestKey(this.src, model));
     return have ? Date.now() - have.at : Infinity;
   }
 
@@ -348,7 +361,16 @@ export class Atmos3DView {
     return this.days;
   }
 
-  private async loadAirports(validMs: number): Promise<AirportState> {
+  /** A fixture's saved forecast-map answer for this step, if it has one. */
+  private async loadFixtureAirports(base: string, hour: number): Promise<AirportState> {
+    const r = await fetch(fixtureAirportsUrl(base, hour), { credentials: 'same-origin' });
+    if (!r.ok) return { dots: [], note: 'no airport dots saved for this hour', run: null, slotMs: null };
+    const resp = await r.json();
+    return { dots: airportDots(resp), note: null, run: resp.model_init_times?.ecmwf ?? null, slotMs: null };
+  }
+
+  private async loadAirports(validMs: number, stepHour: number): Promise<AirportState> {
+    if (this.opts.fixtureBase) return this.loadFixtureAirports(fixtureSource(this.opts.fixtureBase).fixtureBase!, stepHour);
     const days = await this.ensureDays();
     const slot = nearestMapSlot(validMs, Date.now(), days);
     if (slot.reason !== null) return { dots: [], note: slot.reason, run: null, slotMs: null };
@@ -411,7 +433,7 @@ export class Atmos3DView {
     if (!this.cache.has(run, step.hour)) this.stamp.textContent = `Loading +${step.hour} h…`;
     let S: StepData;
     try {
-      S = new StepData(await this.cache.get(run, step.hour, () => fetchStep(this.opts.apiBase, run, step.hour)));
+      S = new StepData(await this.cache.get(run, step.hour, () => fetchStep(this.src, run, step.hour)));
     } catch (e) {
       if (my !== this.token) return;
       const why = e instanceof Error ? e.message : String(e);
@@ -439,7 +461,7 @@ export class Atmos3DView {
     this.updateStamp();
     this.prefetch(run, step.hour);
     try {
-      const a = await this.loadAirports(validMs);
+      const a = await this.loadAirports(validMs, step.hour);
       if (my !== this.token) return;
       this.airport = a;
     } catch (e) {
@@ -456,7 +478,7 @@ export class Atmos3DView {
     for (const j of [i + 1, i - 1]) {
       const s = run.steps[j];
       if (s && !this.cache.has(run, s.hour)) {
-        this.cache.get(run, s.hour, () => fetchStep(this.opts.apiBase, run, s.hour))
+        this.cache.get(run, s.hour, () => fetchStep(this.src, run, s.hour))
           .catch((e) => console.debug('3D prefetch failed', s.hour, e));
       }
     }

@@ -654,16 +654,55 @@ def _resolve_icon(init, hours, icon_data_dir, session, now):
     return plan_run(init, hours, icon_run_data_dir(icon_data_dir)), init, session
 
 
+def retention_budget_bytes() -> int | None:
+    """Disk budget for 3D runs older than the retention window, all models
+    together (``WB_ATMOS3D_KEEP_GB``, decimal GB); None when unset or invalid,
+    which keeps only the retention window."""
+    raw = os.environ.get(frame.KEEP_GB_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        gb = float(raw)
+    except ValueError:
+        logger.warning("atmos3d: %s=%r is not a number; keeping %d h only",
+                       frame.KEEP_GB_ENV, raw, frame.RETENTION_HOURS)
+        return None
+    return int(gb * 1e9) if gb > 0 else None
+
+
+def _dir_bytes(d: Path) -> int:
+    total = 0
+    for p in d.rglob("*"):
+        try:
+            if p.is_file() and not p.is_symlink():
+                total += p.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
 def purge_old_runs(
     output_dir: Path | str | None = None, retention_hours: int = frame.RETENTION_HOURS,
     *, now: datetime | None = None, model: str = frame.MODEL,
+    budget_bytes: int | None | bool = True,
 ) -> int:
-    """Remove run directories whose init is older than the retention window."""
+    """Remove run directories whose init is older than the retention window.
+
+    With a disk budget (``budget_bytes``; True, the default, reads
+    ``retention_budget_bytes()``), complete runs older than the window are kept
+    newest first while this model's runs, the window's included, fit its share
+    of the budget (the budget over ``frame.MODELS``). Partial runs (no
+    manifest, or a dot-prefixed build directory) are never kept past the window.
+    """
     root = resolve_output_dir(output_dir) / model
     if not root.is_dir():
         return 0
+    if budget_bytes is True:
+        budget_bytes = retention_budget_bytes()
+    share = int(budget_bytes / len(frame.MODELS)) if budget_bytes else 0
     cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=retention_hours)
-    n = 0
+    used = 0
+    old: list[tuple[datetime, Path, bool]] = []
     for d in root.iterdir():
         if d.is_symlink() or not d.is_dir():
             continue
@@ -672,9 +711,22 @@ def purge_old_runs(
             init = parse_iso_z(name)
         except ValueError:
             continue
-        if init < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
-            n += 1
+        complete = not d.name.startswith(".") and (d / MANIFEST_NAME).is_file()
+        if init >= cutoff:
+            if share:
+                used += _dir_bytes(d)
+            continue
+        old.append((init, d, complete))
+    n = 0
+    for _init, d, complete in sorted(old, key=lambda t: t[0], reverse=True):
+        if share and complete:
+            size = _dir_bytes(d)
+            if used + size <= share:
+                used += size
+                continue
+            share = 0  # the budget is spent: every older run goes too
+        shutil.rmtree(d, ignore_errors=True)
+        n += 1
     return n
 
 

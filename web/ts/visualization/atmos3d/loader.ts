@@ -38,8 +38,47 @@ export function atmos3dModel(pickerModel: string): string {
   return pickerModel === 'icon' ? 'icon' : 'ecmwf';
 }
 
-export async function fetchAtmos3DManifest(apiBase: string, model = 'ecmwf'): Promise<Atmos3DManifest> {
-  const resp = await fetch(`${apiBase}/atmos3d/manifest?model=${encodeURIComponent(model)}`, { credentials: 'include' });
+/** Where the 3D data comes from: the API (default, a string `apiBase`) or a
+ *  static fixture directory written by `python -m weatherbrief.atmos3d
+ *  export-fixture` (talks, #talks-3d): `<base>/<model>/manifest.json`,
+ *  `<base>/<model>/fHHH.a3d`, `<base>/route-3d.json`, `<base>/airports/HHH.json`. */
+export interface Atmos3DSource {
+  manifestUrl(model: string): string;
+  stepUrl(run: Atmos3DRun, hour: number): string;
+  credentials: RequestCredentials;
+  /** Set for a fixture: its base URL (no trailing slash). */
+  fixtureBase?: string;
+}
+
+export function apiSource(apiBase: string): Atmos3DSource {
+  return {
+    manifestUrl: (model) => `${apiBase}/atmos3d/manifest?model=${encodeURIComponent(model)}`,
+    stepUrl: (run, hour) => `${apiBase}/atmos3d/step?${new URLSearchParams({ model: run.model, init: run.init, hour: String(hour) })}`,
+    credentials: 'include',
+  };
+}
+
+const pad3 = (h: number): string => String(h).padStart(3, '0');
+
+export function fixtureSource(base: string): Atmos3DSource {
+  const b = base.replace(/\/+$/, '');
+  return {
+    manifestUrl: (model) => `${b}/${encodeURIComponent(model)}/manifest.json`,
+    stepUrl: (run, hour) => `${b}/${encodeURIComponent(run.model)}/f${pad3(hour)}.a3d`,
+    credentials: 'same-origin',
+    fixtureBase: b,
+  };
+}
+
+/** A fixture's airport dots at one step: the forecast map's answer, saved. */
+export const fixtureAirportsUrl = (base: string, hour: number): string => `${base}/airports/${pad3(hour)}.json`;
+export const fixtureRouteUrl = (base: string): string => `${base}/route-3d.json`;
+
+const asSource = (src: string | Atmos3DSource): Atmos3DSource => (typeof src === 'string' ? apiSource(src) : src);
+
+export async function fetchAtmos3DManifest(src: string | Atmos3DSource, model = 'ecmwf'): Promise<Atmos3DManifest> {
+  const s = asSource(src);
+  const resp = await fetch(s.manifestUrl(model), { credentials: s.credentials });
   if (!resp.ok) throw new Error(`3D manifest: ${resp.status}`);
   return resp.json();
 }
@@ -115,9 +154,9 @@ export class StepCache {
   }
 }
 
-export async function fetchStep(apiBase: string, run: Atmos3DRun, hour: number): Promise<A3DStep> {
-  const qs = new URLSearchParams({ model: run.model, init: run.init, hour: String(hour) });
-  const resp = await fetch(`${apiBase}/atmos3d/step?${qs}`, { credentials: 'include' });
+export async function fetchStep(src: string | Atmos3DSource, run: Atmos3DRun, hour: number): Promise<A3DStep> {
+  const s = asSource(src);
+  const resp = await fetch(s.stepUrl(run, hour), { credentials: s.credentials });
   if (!resp.ok) throw new Error(`3D step +${hour} h: ${resp.status}`);
   return decodeA3D(await resp.arrayBuffer());
 }

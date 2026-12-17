@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flyfun Weather — 3D</title>
+  <!-- Standalone 3D view over a static fixture (talks); see ts/atmos3d-embed-main.ts.
+       Every path is relative so the page can be copied into a talk as is. -->
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; }
+    #a3d-embed { position: absolute; inset: 0; }
+    #a3d-embed-status {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #9aa7bd; font: 14px system-ui, sans-serif; pointer-events: none;
+    }
+    #a3d-embed-hours {
+      position: absolute; right: 12px; top: 50px; z-index: 20;
+      display: flex; gap: 6px; font: 13px system-ui, sans-serif;
+    }
+    #a3d-embed-hours button {
+      border: 1px solid rgba(255,255,255,.25); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+      background: rgba(15,23,42,.75); color: #e2e8f0;
+    }
+    #a3d-embed-hours button[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; }
+  </style>
+</head>
+<body>
+  <div id="a3d-embed"></div>
+  <div id="a3d-embed-hours"></div>
+  <div id="a3d-embed-status">Loading…</div>
+  <script src="dist/atmos3d-embed.js"></script>
+</body>
+</html>

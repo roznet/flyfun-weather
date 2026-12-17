@@ -6,6 +6,9 @@
     python -m weatherbrief.atmos3d ingest [--inbox DIR]
     python -m weatherbrief.atmos3d list [--model ecmwf|icon]
     python -m weatherbrief.atmos3d inspect PATH/fHHH.a3d
+    python -m weatherbrief.atmos3d export-fixture --model icon --init 2026-12-19T00Z
+                                         --hours 9,12,15 --out DIR [--archive RUN.tar.gz]
+                                         [--flight ID --pack TS] [--airports] [--title T]
 
 ``build`` is what the compute node runs right after
 ``python -m weatherbrief.hewson precompute`` (once per model: ``--model icon``
@@ -97,6 +100,27 @@ def _cmd_inspect(args) -> int:
     return 0
 
 
+def _cmd_export_fixture(args) -> int:
+    from weatherbrief.atmos3d.fixture import export_fixture, route_payload_for_pack
+
+    if bool(args.flight) != bool(args.pack):
+        print("--flight and --pack go together", file=sys.stderr)
+        return 2
+    hours = [int(h) for h in args.hours.split(",") if h.strip()]
+    route = route_payload_for_pack(args.flight, args.pack) if args.flight else None
+    r = export_fixture(
+        model=args.model, init=args.init, hours=hours, out=Path(args.out),
+        archive=Path(args.archive) if args.archive else None, route_payload=route,
+        airports=args.airports, title=args.title, output_dir=args.output_dir,
+    )
+    print(f"{r.out}: {len(r.hours)} steps (+{', +'.join(map(str, r.hours))} h), "
+          f"{r.bytes / 1e6:.1f} MB, route {'yes' if r.route else 'no'}, "
+          f"airports at {r.airports or 'none'}")
+    for n in r.notes:
+        print(f"  note: {n}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Like the Hewson CLI: load the checkout's .env so ECMWF_GRIB_DIR, DATA_DIR
     # etc. are set when the node runner calls `build` without sourcing it
@@ -131,5 +155,17 @@ def main(argv: list[str] | None = None) -> int:
     ins = sub.add_parser("inspect", help="sizes and contents of a step file")
     ins.add_argument("path")
     ins.set_defaults(fn=_cmd_inspect)
+    ex = sub.add_parser("export-fixture", help="static fixture for a talk (see atmos3d/fixture.py)")
+    ex.add_argument("--model", choices=MODELS, default=MODELS[0])
+    ex.add_argument("--init", type=_parse_init, required=True)
+    ex.add_argument("--hours", required=True, help="comma-separated step hours, e.g. 9,12,15")
+    ex.add_argument("--out", required=True)
+    ex.add_argument("--archive", default=None, help="a NAS archive tar.gz of the run")
+    ex.add_argument("--flight", default=None)
+    ex.add_argument("--pack", default=None, help="the pack's fetch timestamp")
+    ex.add_argument("--airports", action="store_true", help="forecast-map dots (best effort)")
+    ex.add_argument("--title", default=None)
+    ex.add_argument("--output-dir", default=None)
+    ex.set_defaults(fn=_cmd_export_fixture)
     args = p.parse_args(argv)
     return args.fn(args)

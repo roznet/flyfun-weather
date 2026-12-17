@@ -60,7 +60,7 @@ export function runDetailsHtml(i: StampInfo): string {
     : `${i.airportCount} airports${i.airportSlot ? ` at ${esc(fmtUtc(i.airportSlot))}, the nearest forecast-map hour` : ''}`
       + (i.airportRun ? ` (forecast map ECMWF run ${esc(fmtUtc(i.airportRun))})` : '');
   const rows = [
-    `ECMWF run ${esc(fmtUtc(h.init))} · valid ${esc(fmtUtc(h.valid))} (+${h.step} h)`,
+    `${h.model === 'icon' ? 'ICON-EU' : 'ECMWF'} run ${esc(fmtUtc(h.init))} · valid ${esc(fmtUtc(h.valid))} (+${h.step} h)`,
     `Vertical ×${i.settings.vex}`,
     `${i.puffs.toLocaleString('en-GB')} cloud cells ≥ ${i.settings.cloudMin} %`,
     `${h.towers.length} convective columns`,
