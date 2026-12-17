@@ -383,7 +383,10 @@ export class Atmos3DScene {
   }
 
   fly(o: Orbit): void {
-    this.goal = { ...o };
+    // Turn the short way: th winds freely, so a goal of 350° from 10° would
+    // otherwise spin almost a full turn (a deck's wb-embed:camera, or 0).
+    const turns = Math.round((this.orb.th - o.th) / (2 * Math.PI));
+    this.goal = { ...o, th: o.th + turns * 2 * Math.PI };
     this.kick();
   }
 

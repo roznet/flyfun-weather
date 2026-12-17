@@ -71,6 +71,11 @@ describe('3D camera strings (#1114)', () => {
     expect(camOrbit(parseCam('47,11,800,90,0,2') as ExactCam, 1.5, 2 * VEX).ty).toBeCloseTo(2 * o.ty, 9);
   });
 
+  it('writes an overhead camera back as tilt 0', () => {
+    const o = camOrbit(parseCam('47,11,800,90,0') as ExactCam, 1.5, VEX);
+    expect(formatCam(o, 1.5, VEX).split(',')[4]).toBe('0');
+  });
+
   it('clamps the distance and the tilt to what the scene allows', () => {
     expect(camOrbit(parseCam('47,11,1,0,40') as ExactCam, 1.5, VEX).r).toBe(R_MIN);
     expect(camOrbit(parseCam('47,11,1e6,0,40') as ExactCam, 1.5, VEX).r).toBe(R_MAX);

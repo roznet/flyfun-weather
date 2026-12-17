@@ -689,7 +689,9 @@ and the route, with a jump, and replaces the fly to "Route: side". `C` in the
 embed page (not the app's 3D view) copies `cam=…`, with a toast that shows it
 selectable when the clipboard is refused (the iframe needs
 `allow="clipboard-write"`). A finished camera flight lands exactly on its goal
-(the ease stops within 1e-3) so a value read back is the one asked for.
+(the ease stops within 1e-3) so a value read back is the one asked for, and
+turns the short way (`fly` shifts the goal heading by whole turns, since `th`
+winds freely). An overhead camera (`TOP_PH`) is written back as tilt `0`.
 
 The embed page's paths are all
 relative: a talk copies the page, the bundle, `geo/atmos3d-basemap.json` and

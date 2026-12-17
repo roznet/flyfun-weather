@@ -91,7 +91,7 @@ export function formatCam(o: Orbit, aspect: number, vex: number): string {
   const alt = o.ty / unitsPerMetre(vex) / 1000;
   const parts = [
     round(latOf(o.tz), 3), round(lonOf(o.tx), 3), round(viewWidthKm(o.r, aspect || 1), 1),
-    round(h, 1), round(o.ph / DEG, 1),
+    round(h, 1), o.ph <= TOP_PH ? 0 : round(o.ph / DEG, 1), // overhead reads back as 0
   ];
   const altR = round(alt, 2);
   if (altR !== 0) parts.push(altR);
