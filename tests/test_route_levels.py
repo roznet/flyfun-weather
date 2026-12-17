@@ -46,6 +46,26 @@ def test_group_on_departure_is_the_initial_level():
     assert levels.changes == []
 
 
+def test_bare_group_after_the_departure_is_the_initial_level():
+    """A filed route pasted after the airport: EGTK N0120F060 DCT ..."""
+    levels = parse_route_levels(
+        "ZZAA N0120F060 DCT MID DCT BILGO/N0120F120 DCT ZZBB", departure="ZZAA")
+    assert levels.initial_ft == 6000
+    assert [(c.waypoint, c.level_ft) for c in levels.changes] == [("BILGO", 12000)]
+
+
+def test_without_a_leading_level_the_entered_altitude_flies_to_the_first_change():
+    initial, changes = level_changes_for_flight(
+        "ZZAA DCT MID DCT BILGO/N0120F120 DCT ZZBB", ["ZZAA", "MID", "BILGO", "ZZBB"], 8000)
+    assert initial is None  # the entered 8,000 ft stays the cruise altitude
+    assert [(c.waypoint, c.level_ft) for c in changes] == [("BILGO", 12000)]
+
+
+def test_a_bare_group_later_in_the_route_is_not_the_initial_level():
+    levels = parse_route_levels("ZZAA DCT MID N0120F060 DCT ZZBB", departure="ZZAA")
+    assert levels.initial_ft is None
+
+
 def test_repeated_level_and_vfr_group_are_not_changes():
     levels = parse_route_levels("N0120F100 AAA/N0120F100 BBB/N0120VFR CCC/N0120F120")
     assert [(c.waypoint, c.level_ft) for c in levels.changes] == [("CCC", 12000)]
