@@ -21,6 +21,7 @@ import { LightningFx, buildConvection } from './layers/convection';
 import { buildAirports, buildSheet } from './layers/surfaces';
 import { PrecipFx, buildPrecip } from './layers/precip';
 import { WindLayer } from './layers/wind';
+import { SeasonalLayer } from './layers/seasonal';
 import { buildRoute, routeHeights } from './layers/route';
 import { departureMs, routeOrbits, type Route3D } from './route';
 
@@ -43,6 +44,9 @@ export class Atmos3DScene {
   private readonly cam = new THREE.PerspectiveCamera(FOV_DEG, 1, 1, 3000);
   private readonly tex: Textures;
   private readonly wind: WindLayer;
+  /** Seasonal visitor on late-December steps (#1111). */
+  private readonly seasonal: SeasonalLayer;
+  private seasonalOn = true;
   private readonly ro: ResizeObserver;
   private root: THREE.Group | null = null;
   private groups: Partial<Record<string, THREE.Object3D>> = {};
@@ -94,6 +98,8 @@ export class Atmos3DScene {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     this.wind = new WindLayer(reduced ? 900 : coarse ? 1200 : 2000);
     this.scene.add(this.wind.mesh);
+    this.seasonal = new SeasonalLayer(this.tex, !!reduced);
+    this.scene.add(this.seasonal.group, this.seasonal.trailObject);
     this.bindPointer();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -128,6 +134,8 @@ export class Atmos3DScene {
     this.S = null;
     this.dots = [];
     this.wind.mesh.visible = false;
+    this.seasonal.set(null, () => 0);
+    this.seasonal.setVisible(false);
     this.kick();
   }
 
@@ -162,6 +170,17 @@ export class Atmos3DScene {
       this.airportPts = a.points;
       return a.group;
     });
+  }
+
+  /** The drawn step is one the seasonal visitor flies on (#1111). */
+  get seasonalDay(): boolean {
+    return this.seasonal.active;
+  }
+
+  /** Show or hide the seasonal visitor (the view's switch). */
+  setSeasonalEnabled(on: boolean): void {
+    this.seasonalOn = on;
+    this.applyVisibility();
   }
 
   get puffCount(): number {
@@ -243,6 +262,7 @@ export class Atmos3DScene {
     add('route', this.makeRoute());
     this.rebuildCells();
     this.resetWind();
+    this.seasonal.set(S, ctx.Y);
     this.applyRelief();
     this.applyVisibility();
     if (this.tiltPending) this.scheduleTilt();
@@ -299,6 +319,8 @@ export class Atmos3DScene {
     for (const [k, o] of Object.entries(this.groups)) if (o) o.visible = (vis[k] ?? true) && shown(k);
     if (this.cells) this.cells.visible = L.cells && L.clouds && shown('cells');
     this.wind.mesh.visible = this.settings.wind > 0 && this.wind.active && shown('wind');
+    // Not while the heights ease in or out (#1080): he flies at full height.
+    this.seasonal.setVisible(this.seasonalOn && this.seasonal.active && this.relief >= 1);
     this.applyFades();
   }
 
@@ -690,7 +712,7 @@ export class Atmos3DScene {
 
   private animating(): boolean {
     return !!this.goal || this.relief !== this.reliefGoal || (!!this.S && this.settings.wind > 0 && this.wind.active)
-      || !!this.lightning() || !!this.precip();
+      || !!this.lightning() || !!this.precip() || (this.seasonal.moving && this.seasonal.group.visible);
   }
 
   private frame(now: number): void {
@@ -717,6 +739,10 @@ export class Atmos3DScene {
       this.wind.radius = this.orb.r;
       this.wind.step(dt);
       this.dirty = true;
+    }
+    if (this.seasonal.group.visible) {
+      this.seasonal.radius = this.orb.r;
+      if (this.seasonal.update(dt)) this.dirty = true;
     }
     if (this.lightning()?.update(now)) this.dirty = true;
     if (this.precip()?.update(now)) this.dirty = true;
@@ -751,6 +777,7 @@ export class Atmos3DScene {
     this.ro.disconnect();
     if (this.root) disposeTree(this.root, new Set());
     this.wind.dispose();
+    this.seasonal.dispose();
     this.tex.soft.dispose();
     this.tex.disc.dispose();
     this.renderer.dispose();
