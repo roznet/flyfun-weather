@@ -43,7 +43,7 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 
 | Module | Role |
 |---|---|
-| `frame.py` | Europe lattice 35–71.5°N × 17.5°W–39.5°E (147 × 229, #1086; the name stays, it is the header key), wide 35–72°N × 45°W–40°E (149 × 341), levels, steps, 48 h retention |
+| `frame.py` | Europe lattice 35–71.5°N × 17.5°W–39.5°E (147 × 229, #1086; the name stays, it is the header key), wide 35–72°N × 45°W–40°E (149 × 341), levels, steps, 48 h retention, `WB_ATMOS3D_KEEP_GB` |
 | `fields.py` | a1/a2 on the Europe lattice via `hewson.grib_source.read_lattice_vars(partial=True)` (Europe + Nordic stitched), warns on nodata outside the NW corner |
 | `icon.py` | ICON-EU: run choice, file plan + download into the GRIB cache, native fields on the lattices, model-level `QC`/`QI`/`P` → `clwc`/`ciwc` on the column levels (#1100), `degm10l`, phase (condensate, temperature fallback), `WW` → ptype |
 | `heights.py` | model ground (`decode.model_surface_height_m_grid`), sentinels, AGL→MSL |
@@ -54,9 +54,10 @@ init stamped. A dev box can run `build` itself (it only needs ECMWF files).
 | `fronts.py` | Hewson lines per level (`hewson.fronts.snapshot_front_lines`), heights, links, symbols |
 | `wide_msl.py` | wide `msl` from ECMWF open data, ECPDS Europe+Nordic fallback (same `partial=True` read) |
 | `encode.py` | the `.a3d` format |
-| `build.py` | run discovery, `Scene` (one step, model-agnostic) → `encode_scene`, process pool, manifest, purge |
+| `build.py` | run discovery, `Scene` (one step, model-agnostic) → `encode_scene`, process pool, manifest, purge (window + optional disk budget) |
+| `fixture.py` | static fixture export for talks (`export-fixture`) |
 | `inbox.py` | validated ingest |
-| `cli.py` | `build`, `ingest`, `list`, `inspect` |
+| `cli.py` | `build`, `ingest`, `list`, `inspect`, `export-fixture` |
 
 Library pieces added for it (reuse them, don't copy): `read_native_field_on_lattice`
 (a one-field ICON file at the nearest native cell, optionally partial),
@@ -620,3 +621,39 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
   once by screenshots (headless SwiftShader, 1440×900): coast lines of the 2D
   map and the held overhead frame match within 1 px in window coordinates.
 
+
+## Retention budget and talk fixtures
+
+**Retention.** `purge_old_runs` always keeps runs whose init is within
+`RETENTION_HOURS` (48 h). With `WB_ATMOS3D_KEEP_GB` set (decimal GB, all models
+together, split evenly per model), complete runs older than that are kept newest
+first while the model's runs, the window's included, fit its share. The first run
+that does not fit and every older one go, so the history has no gaps. Partial runs
+never outlive the window. Measured on prod (12-17): **93 MB raw a run**, one 00Z
+run a day per model, so ~186 MB a day: 5 GB ≈ 27 days, 10 GB ≈ 54 days. Set it on
+the serving box (the droplet ingests and purges). A builder (mini) without it keeps
+48 h. Older runs are only on disk: `chooseStep` takes the newest run that covers
+a valid time and `runs_cover` reads the newest run only, so the app does not
+change. The NAS archive (`backup-atmos3d-archive.sh`) keeps every run gzipped
+regardless.
+
+**Talk fixtures.** `python -m weatherbrief.atmos3d export-fixture --model icon
+--init … --hours 9,12,15 [--archive RUN.tar.gz] [--flight ID --pack TS]
+[--airports] --out DIR` writes a static directory: `fixture.json`,
+`<model>/manifest.json` (the API's manifest answer, this run and these hours),
+`<model>/fHHH.a3d` byte for byte, `route-3d.json` (`build_route_3d` on the
+pack, no viewer check: operator tool), `airports/HHH.json` (the forecast map at
+each valid time, best effort: the snapshot rows are pruned eventually). Run it
+where the run, the DB and the pack are: the prod container, or locally after
+`import_flight.py` with a run from the NAS archive.
+
+The web side reads it through `Atmos3DSource` (`loader.ts`: `apiSource` /
+`fixtureSource`): `Atmos3DViewOptions.fixtureBase` switches the manifest, steps
+and airports to static paths (manifests are cached per source). The standalone
+page `atmos3d-embed.html` (`ts/atmos3d-embed-main.ts`, bundle
+`dist/atmos3d-embed.js`) takes `?fixture=<dir>&hour=&layers=&route=0&basemap=`,
+draws hour buttons for the fixture's hours, sets the route, and posts
+`wb-embed:ready` / `wb-embed:error`, answering `wb-embed:hour`. All its paths are
+relative: a talk copies the page, the bundle, `geo/atmos3d-basemap.json` and
+fixtures into one folder and serves them from its own origin, no sign-in.
+It must call `view.setActive(true)` (the render loop), as `maps-main` does.

@@ -60,6 +60,10 @@ STRIDE_HOURS = 3
 STEP_HOURS: tuple[int, ...] = tuple(forecast_step_hours(FORECAST_DAYS, STRIDE_HOURS))
 
 RETENTION_HOURS = 48
+#: Optional disk budget (decimal GB, all models) for runs older than
+#: RETENTION_HOURS, kept newest first: ~93 MB raw a run, one run a day per
+#: model, so 10 GB keeps about 54 days. Unset: the window only.
+KEEP_GB_ENV = "WB_ATMOS3D_KEEP_GB"
 
 
 def frame_dict() -> dict:
