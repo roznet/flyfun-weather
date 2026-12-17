@@ -429,15 +429,20 @@ def check_due_reason(cached: RefreshReport | None, state: dict, now: datetime) -
     Same shape as DWD's: a ten-minute floor on every reason, failed checks
     retried, a 3 h safety net for re-issues.
     """
+    try:
+        checked_at: datetime | None = datetime.fromisoformat(state["checked_at"])
+    except (KeyError, TypeError, ValueError):
+        checked_at = None
+    # The floor comes first, even with nothing cached: a source that is down,
+    # or whose index never lists the analysis, is asked once per ten minutes,
+    # not on every tick and briefing.
+    if checked_at is not None and now - checked_at < _MIN_CHECK_INTERVAL:
+        return None
     if cached is None:
         return "nothing cached"
-    try:
-        checked_at = datetime.fromisoformat(state["checked_at"])
-    except (KeyError, TypeError, ValueError):
+    if checked_at is None:
         return "no previous check"
     since = now - checked_at
-    if since < _MIN_CHECK_INTERVAL:
-        return None
     if not state.get("ok", False):
         return "previous check failed"
     if since >= _MAX_CHECK_AGE:
@@ -470,9 +475,12 @@ def refresh_charts_if_due(
             logger.warning("Met Office chart check lock not acquired; serving the cache")
             return cached or RefreshReport(error="refresh lock timeout")
 
-        reason = check_due_reason(cached, read_check_state(root), now)
-        if reason is None and cached is not None:
-            return cached
+        state = read_check_state(root)
+        reason = check_due_reason(cached, state, now)
+        if reason is None:
+            return cached or RefreshReport(
+                error=state.get("error") or "no Met Office cycle cached; checked under 10 min ago",
+            )
 
         logger.info("Met Office chart check (%s)", reason)
         report = refresh_charts(data_dir, timeout=timeout)

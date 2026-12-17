@@ -30,9 +30,9 @@ Everything else — cache paths, meta read/write, atomic writes, conditional
 GETs with retry, eviction, default-chart selection, projection, route overlay
 — lives here as :class:`ChartCache`. So do the pieces shared across sources:
 the disk budget (``WB_CHARTS_KEEP_GB``, :func:`enforce_budget`) and the check
-state + lock the due-gated refreshes use (#1116). Each source module constructs a module
--level :class:`ChartCache` and exposes thin function shims that delegate to it,
-preserving each module's historical public API.
+state + lock the due-gated refreshes use (#1116). Each source module
+constructs a module-level :class:`ChartCache` and exposes thin function shims
+that delegate to it, preserving each module's historical public API.
 """
 
 from __future__ import annotations
@@ -187,7 +187,21 @@ def charts_budget_bytes() -> int | None:
     return int(gb * 1e9) if gb > 0 else None
 
 
+# Cycle dir -> (dir mtime_ns, bytes). Every write into a cycle dir is a
+# temp file renamed into place, which moves the dir's mtime, so an unchanged
+# mtime means an unchanged size: each budget pass costs one stat per cycle,
+# not a walk of every file.
+_size_cache: dict[str, tuple[int, int]] = {}
+
+
 def _dir_bytes(d: Path) -> int:
+    try:
+        mtime = d.stat().st_mtime_ns
+    except OSError:
+        return 0
+    hit = _size_cache.get(str(d))
+    if hit is not None and hit[0] == mtime:
+        return hit[1]
     total = 0
     for p in d.rglob("*"):
         try:
@@ -195,6 +209,7 @@ def _dir_bytes(d: Path) -> int:
                 total += p.stat().st_size
         except OSError:
             continue
+    _size_cache[str(d)] = (mtime, total)
     return total
 
 
@@ -215,12 +230,14 @@ def enforce_budget(
     evicted cycle names per source slug (only sources that lost one).
     """
     used = 0
+    seen: set[str] = set()
     candidates: list[tuple[datetime, str, ChartCache, Path]] = []
     for cache in caches:
         root = cache.cache_root(data_dir)
         cycles = [c for c in cache.list_cycles(data_dir) if parse_run_cycle_dt(c) is not None]
         keep_n = max(0, cache.keep_cycles)
         protected = cycles[len(cycles) - keep_n:] if keep_n else []
+        seen.update(str(root / name) for name in cycles)
         for name in protected:
             used += _dir_bytes(root / name)
         for name in cycles[: len(cycles) - len(protected)]:
@@ -237,9 +254,12 @@ def enforce_budget(
             spent = True
         try:
             shutil.rmtree(path)
+            _size_cache.pop(str(path), None)
             evicted.setdefault(cache.slug, []).append(path.name)
         except OSError:
             logger.warning("Could not evict chart cycle %s", path, exc_info=True)
+    for key in [k for k in list(_size_cache) if k not in seen]:
+        _size_cache.pop(key, None)
     for slug, names in evicted.items():
         names.sort()
         logger.info(
@@ -281,16 +301,20 @@ def refresh_lock(root: Path, *, wait_seconds: float) -> Iterator[bool]:
     """One check at a time per cache root, across threads and processes.
 
     Yields False when the lock couldn't be had within ``wait_seconds`` (a
-    stuck holder); the caller then serves the cache.
+    stuck holder, in this process or another); the caller then serves the
+    cache. The wait covers the in-process lock and the file lock together.
     """
     import fcntl
 
     with _thread_locks_guard:
         tlock = _thread_locks.setdefault(str(root), threading.Lock())
-    with tlock:
+    deadline = time.monotonic() + wait_seconds
+    if not tlock.acquire(timeout=max(0.0, wait_seconds)):
+        yield False
+        return
+    try:
         root.mkdir(parents=True, exist_ok=True)
         with open(root / REFRESH_LOCK_FILE, "w") as fh:
-            deadline = time.monotonic() + wait_seconds
             while True:
                 try:
                     fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -304,6 +328,8 @@ def refresh_lock(root: Path, *, wait_seconds: float) -> Iterator[bool]:
                 yield True
             finally:
                 fcntl.flock(fh, fcntl.LOCK_UN)
+    finally:
+        tlock.release()
 
 
 # ---------------------------------------------------------------------------

@@ -294,12 +294,15 @@ only once a day, from the 00Z ICON run, published 03:30-06:10 UTC.
   the next analysis can be out (cached cycle + 6 h + 1 h); a chart is missing
   from the cached cycle; or it is past 03:00 UTC and the cached forecasts are
   from an earlier day's run. Otherwise the newest cached cycle is used as is.
-- **Ten-minute floor** on every reason, failures included: between a run being
-  due and DWD publishing it, a briefing burst costs one check per ten minutes.
+- **Ten-minute floor** on every reason, failures and an empty cache included:
+  between a run being due and DWD publishing it, a briefing burst costs one
+  check per ten minutes, and so does a source that is down while nothing is
+  cached (the caller then gets `run_cycle=None` with the last check's error).
 - **One check at a time** across threads and processes (`flock` on
   `dwd_charts/.refresh.lock`); a briefing that waited re-reads the state
   (`dwd_charts/.check_state.json`) and usually finds nothing due. Lock wait is
-  capped at 120 s, then the cache is served.
+  capped at 120 s (in-process thread lock and `flock` together), then the
+  cache is served.
 - **Cache fallback**: a failed check (timeouts, SSL session errors — 18 of 1,628
   briefings in 30 days, 15 of them on 10-16/17) uses the newest cached cycle
   that has its analysis, so the briefing still records charts; the horizon
@@ -341,6 +344,11 @@ history was gappy (34 of 110 DWD analyses missing 11-20..12-17).
   With a budget, refreshes no longer evict by count (`evict_after_refresh`)
   and there is no age limit. Unset or invalid: exactly the old behaviour,
   count eviction on refresh plus the DWD 14-day wipe in the retention loop.
+  Sizing is cached per cycle dir, keyed by the dir's mtime (every write is a
+  rename into the dir), so a pass costs one `stat` per cycle, not a walk of
+  every file. In dev (collector off) with a budget set, refreshes don't evict
+  and nothing fetches on a tick, so the cache only shrinks in the daily
+  retention pass — bounded, but it can sit over budget for up to a day.
 - **Measured** (prod 2026-12-17): DWD 6.8 MB a cycle (`ana.png` 4.8 MB,
   `ana_w1600.png` 0.74 MB, forecasts ~0.36 MB each), 4 a day, ~27 MB/day; Met
   Office 1.2 MB a cycle, 2 a day; Météo-France ~0.7 MB a validity pair, 8 a

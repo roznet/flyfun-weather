@@ -539,7 +539,7 @@ def test_check_due_with_empty_cache_or_no_state(tmp_path: Path):
 def test_refresh_if_due_serves_cache_without_asking_dwd(tmp_path: Path):
     _seed_cycle(tmp_path)
     now = datetime(2026, 5, 8, 10, 0, tzinfo=timezone.utc)
-    _dwd._write_check_state(_dwd._cache.cache_root(tmp_path), now=now - timedelta(minutes=20), ok=True, error=None)
+    _dwd.write_check_state(_dwd._cache.cache_root(tmp_path), now=now - timedelta(minutes=20), ok=True, error=None)
 
     report = refresh_charts_if_due(tmp_path, now=now)
 
@@ -558,7 +558,7 @@ def test_failed_check_falls_back_to_cached_cycle(tmp_path: Path):
 
     assert report.from_cache and report.run_cycle == _CYCLE
     assert "unreachable" in (report.error or "")
-    state = _dwd._read_check_state(_dwd._cache.cache_root(tmp_path))
+    state = _dwd.read_check_state(_dwd._cache.cache_root(tmp_path))
     assert state["ok"] is False
     # The next briefing a minute later doesn't retry yet.
     responses.reset()

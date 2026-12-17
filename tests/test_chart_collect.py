@@ -346,3 +346,60 @@ def test_old_briefing_still_shows_its_pinned_charts_under_the_budget(tmp_path, m
     )
     [dwd] = manifest.sources
     assert {c.chart_id: c.available for c in dwd.charts}["ana"] is True
+
+
+# --- land-pr follow-ups: empty-cache floor, size cache, thread-lock timeout ---------------
+
+
+@pytest.mark.parametrize("module", [metoffice_charts, dwd_charts])
+def test_empty_cache_still_waits_out_the_ten_minute_floor(tmp_path, monkeypatch, module):
+    """Source down (or analysis never listed): the empty cache is checked once
+    per ten minutes, not on every tick — and the caller gets an error report."""
+    calls: list[int] = []
+
+    def fake_refresh(data_dir, *, timeout=30):
+        calls.append(1)
+        return RefreshReport(error="HTTP 503")
+
+    monkeypatch.setattr(module, "refresh_charts", fake_refresh)
+    report = module.refresh_charts_if_due(tmp_path, now=NOW)
+    assert calls == [1] and report.run_cycle is None
+    report = module.refresh_charts_if_due(tmp_path, now=NOW + timedelta(minutes=5))
+    assert calls == [1] and report.run_cycle is None and report.error == "HTTP 503"
+    module.refresh_charts_if_due(tmp_path, now=NOW + timedelta(minutes=11))
+    assert calls == [1, 1]
+
+
+def test_budget_size_cache_sees_a_rewritten_cycle(tmp_path):
+    """Sizes are cached per cycle dir mtime; an atomic write into the dir invalidates it."""
+    cycles = _dwd_cycles(tmp_path, 12, 1)
+    assert enforce_budget(tmp_path, [dwd_charts._cache], 20 * MB) == {}
+    chart_cache.atomic_write_bytes(cycles[0] / "big.png", b"\0" * (10 * MB))
+    evicted = enforce_budget(tmp_path, [dwd_charts._cache], 20 * MB)
+    assert evicted == {"dwd": [cycles[0].name]}
+    assert str(cycles[0]) not in chart_cache._size_cache
+
+
+def test_refresh_lock_times_out_when_held_by_another_thread(tmp_path):
+    import threading
+
+    root = tmp_path / "x"
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with chart_cache.refresh_lock(root, wait_seconds=1) as locked:
+            assert locked
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    held.wait(5)
+    try:
+        with chart_cache.refresh_lock(root, wait_seconds=0.3) as locked:
+            assert locked is False
+    finally:
+        release.set()
+        t.join(5)
+    with chart_cache.refresh_lock(root, wait_seconds=0.3) as locked:
+        assert locked is True

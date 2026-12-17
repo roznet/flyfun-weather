@@ -505,14 +505,6 @@ _FORECAST_EARLIEST_UTC_HOUR = 3
 _LOCK_WAIT_SECONDS = 120.0
 
 
-def _read_check_state(root: Path) -> dict:
-    return read_check_state(root)
-
-
-def _write_check_state(root: Path, *, now: datetime, ok: bool, error: str | None) -> None:
-    write_check_state(root, now=now, ok=ok, error=error)
-
-
 def _cached_report(data_dir: Path) -> RefreshReport | None:
     """A report for the newest cached cycle that has its analysis, or None."""
     for run_cycle in reversed(_cache.list_cycles(data_dir)):
@@ -535,15 +527,20 @@ def check_due_reason(
     check — so a briefing burst, or the wait between a run being due and
     DWD actually publishing it, costs one request series per ten minutes.
     """
+    try:
+        checked_at: datetime | None = datetime.fromisoformat(state["checked_at"])
+    except (KeyError, TypeError, ValueError):
+        checked_at = None
+    # The floor comes first, even with nothing cached: a source that is down,
+    # or whose index never lists the analysis, is asked once per ten minutes,
+    # not on every tick and briefing.
+    if checked_at is not None and now - checked_at < _MIN_CHECK_INTERVAL:
+        return None
     if cached is None:
         return "nothing cached"
-    try:
-        checked_at = datetime.fromisoformat(state["checked_at"])
-    except (KeyError, TypeError, ValueError):
+    if checked_at is None:
         return "no previous check"
     since = now - checked_at
-    if since < _MIN_CHECK_INTERVAL:
-        return None
     if not state.get("ok", False):
         return "previous check failed"
     if since >= _MAX_CHECK_AGE:
@@ -565,12 +562,6 @@ def check_due_reason(
     return None
 
 
-def _refresh_lock(root: Path):
-    """One DWD check at a time across threads and processes (see
-    :func:`~weatherbrief.fetch.chart_cache.refresh_lock`)."""
-    return refresh_lock(root, wait_seconds=_LOCK_WAIT_SECONDS)
-
-
 def refresh_charts_if_due(
     data_dir: Path,
     *,
@@ -586,19 +577,22 @@ def refresh_charts_if_due(
     """
     now = now or datetime.now(timezone.utc)
     root = _cache.cache_root(data_dir)
-    with _refresh_lock(root) as locked:
+    with refresh_lock(root, wait_seconds=_LOCK_WAIT_SECONDS) as locked:
         cached = _cached_report(data_dir)
         if not locked:
             logger.warning("DWD chart check lock not acquired; serving the cache")
             return cached or RefreshReport(error="refresh lock timeout")
 
-        reason = check_due_reason(data_dir, cached, _read_check_state(root), now)
-        if reason is None and cached is not None:
-            return cached
+        state = read_check_state(root)
+        reason = check_due_reason(data_dir, cached, state, now)
+        if reason is None:
+            return cached or RefreshReport(
+                error=state.get("error") or "no DWD cycle cached; checked under 10 min ago",
+            )
 
         logger.info("DWD chart check (%s)", reason)
         report = refresh_charts(data_dir, timeout=timeout)
-        _write_check_state(root, now=now, ok=report.run_cycle is not None, error=report.error)
+        write_check_state(root, now=now, ok=report.run_cycle is not None, error=report.error)
         if report.run_cycle is None and cached is not None:
             logger.warning(
                 "DWD chart check failed (%s); using cached cycle %s", report.error, cached.run_cycle,
