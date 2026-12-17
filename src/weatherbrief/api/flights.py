@@ -342,24 +342,35 @@ def _rejected_waypoints_message(rejected: list[RejectedWaypoint]) -> str:
     return "; ".join(parts) if parts else "Route could not be resolved"
 
 
-#: Longest route slug kept in a new flight ID. The ID is also a directory
-#: name under ``packs/`` and a 256-char column, so an unbounded route name
-#: (it can be derived from a long waypoint list) must not reach it whole.
+#: Longest prefix slug kept in a new flight ID. The ID is also a directory
+#: name under ``packs/`` and a 256-char column, so a long ident or a long
+#: fallback route name must not reach it whole.
 FLIGHT_ID_ROUTE_MAX = 64
 
 #: Random bytes in a new flight ID's suffix (hex-encoded: twice as many chars).
 FLIGHT_ID_SUFFIX_BYTES = 8
 
 
-def _new_flight_id(*, route_name: str, departure_time: datetime) -> str:
-    """Build the ID for a new flight: ``{route}-{YYYY-MM-DD}-{16 hex}``.
+def _new_flight_id(*, waypoints: list[str], route_name: str, departure_time: datetime) -> str:
+    """Build the ID for a new flight: ``{origin}_{dest}-{YYYY-MM-DD}-{16 hex}``.
 
-    The suffix is random, so an ID says nothing about the flight beyond its
-    route and date. IDs minted before this used a 4-hex parameter hash; they
-    are stored as-is and keep resolving, nothing parses the suffix.
-    Duplicates are detected by :func:`_find_same_flight`, not by the ID.
+    The prefix is only for people reading the ID: the first and last waypoint
+    and the UTC departure date, the same three things whose change makes an
+    edit structural (a Move, so a new ID). Mid-route waypoints and the time of
+    day stay out, since editing them keeps the ID and the prefix would go
+    stale (#1108). A flight with no waypoints falls back to its route name.
+
+    The suffix is random, so the ID cannot be derived from the flight's
+    parameters. IDs minted before carry other prefixes (the full route) or a
+    4-hex parameter hash; they are stored as-is and keep resolving, nothing
+    parses an ID. Duplicates are detected by :func:`_find_same_flight`, not
+    by the ID.
     """
-    route = safe_path_component(route_name)[:FLIGHT_ID_ROUTE_MAX].rstrip("._-") or "flight"
+    if waypoints:
+        slug = f"{waypoints[0]}_{waypoints[-1]}".lower()
+    else:
+        slug = route_name
+    route = safe_path_component(slug)[:FLIGHT_ID_ROUTE_MAX].rstrip("._-") or "flight"
     suffix = secrets.token_hex(FLIGHT_ID_SUFFIX_BYTES)
     return f"{route}-{departure_time.strftime('%Y-%m-%d')}-{suffix}"
 
@@ -1174,7 +1185,9 @@ def create_flight(
             # Joining an auto-refreshing trip makes the new flight one too.
             limits.check_auto_refresh(db, user_id, new_flights=1)
 
-    flight_id = _new_flight_id(route_name=route_name, departure_time=departure_time)
+    flight_id = _new_flight_id(
+        waypoints=waypoints, route_name=route_name, departure_time=departure_time,
+    )
 
     # Stamp the parser version only when we actually have a raw_route.
     # No raw_route → no derivation happened on the server → no version
@@ -1884,7 +1897,9 @@ def move_flight(
         from weatherbrief.api import limits
 
         limits.check_future_flight_slot(db, user_id)
-    new_id = _new_flight_id(route_name=new_route_name, departure_time=new_departure_time)
+    new_id = _new_flight_id(
+        waypoints=new_waypoints, route_name=new_route_name, departure_time=new_departure_time,
+    )
 
     # raw_route on the moved flight:
     #   raw_route in body                     → store + stamp parser version

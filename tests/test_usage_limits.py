@@ -123,6 +123,31 @@ class TestFlightIds:
         assert pattern.match(a) and pattern.match(b)
         assert a != b
 
+    def test_prefix_is_origin_and_destination_only(self, client):
+        body = _create_body(route="egtf_lfoz_lsgs")
+        body["waypoints"] = ["EGTF", "LFOZ", "LSGS"]
+        resp = client.post("/api/flights", json=body)
+        assert resp.status_code == 201, resp.text
+        dep = datetime.fromisoformat(body["departure_time"])
+        assert re.match(rf"^egtf_lsgs-{dep:%Y-%m-%d}-[0-9a-f]{{16}}$", resp.json()["id"])
+        assert resp.json()["route_name"] == "egtf_lfoz_lsgs"
+
+    def test_move_takes_the_new_origin_and_destination(self, client):
+        created = client.post("/api/flights", json=_create_body()).json()
+        new_dep = datetime.fromisoformat(created["departure_time"]) + timedelta(days=1)
+        moved = client.post(
+            f"/api/flights/{created['id']}/move",
+            json={"waypoints": ["LFAT", "LFOZ", "EGTF"], "departure_time": new_dep.isoformat()},
+        )
+        assert moved.status_code == 200, moved.text
+        assert re.match(rf"^lfat_egtf-{new_dep:%Y-%m-%d}-[0-9a-f]{{16}}$", moved.json()["id"])
+
+    def test_no_waypoints_falls_back_to_route_name(self):
+        from weatherbrief.api.flights import _new_flight_id
+
+        fid = _new_flight_id(waypoints=[], route_name="my/trip", departure_time=_NOW)
+        assert re.match(rf"^my_trip-{_NOW:%Y-%m-%d}-[0-9a-f]{{16}}$", fid)
+
     def test_same_parameters_are_still_a_duplicate(self, client):
         assert client.post("/api/flights", json=_create_body()).status_code == 201
         resp = client.post("/api/flights", json=_create_body())
