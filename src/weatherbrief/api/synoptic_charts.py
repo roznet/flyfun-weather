@@ -15,6 +15,12 @@ the Hewson gridded overlay + front polylines.
       → the chart bytes (immutable cache). ``?w=`` serves the downscaled copy
         of a chart whose manifest entry carries ``small_width`` (DWD analysis).
 
+  GET /api/synoptic-charts/dwd/fronts
+      → the valid times DWD drew fronts for, each with the chart to read
+  GET /api/synoptic-charts/dwd/{run_cycle}/{chart_id}/fronts
+      → the fronts traced from that chart, as GeoJSON
+        (:mod:`weatherbrief.fetch.chart_fronts`)
+
 Auth mirrors the Hewson map endpoints: any authenticated user. The Synoptic
 Forecast tab is hidden client-side unless the user enables it; Met Office is
 additionally admin-gated until ``METOFFICE_CHARTS_PUBLIC=1``.
@@ -24,11 +30,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from flyfun_common.db import current_user_id, get_db
 from weatherbrief.api._chart_serving import (
+    RUN_CYCLE_RE,
     SOURCES,
     build_source_manifest,
     get_source_or_404,
@@ -37,6 +44,7 @@ from weatherbrief.api._chart_serving import (
     source_allowed,
 )
 from weatherbrief import paths
+from weatherbrief.fetch import chart_fronts, dwd_charts
 
 router = APIRouter(prefix="/synoptic-charts", tags=["synoptic-charts"])
 
@@ -66,6 +74,35 @@ def get_manifest(
         if manifest is not None:
             sources.append(manifest)
     return {"sources": sources}
+
+
+@router.get("/dwd/fronts")
+def get_dwd_front_times(_user_id: str = Depends(current_user_id)):
+    """Valid times with DWD-drawn fronts, oldest first, one chart each."""
+    return {
+        "attribution_html": SOURCES["dwd"].attribution_html,
+        "times": chart_fronts.front_times(_data_dir()),
+    }
+
+
+@router.get("/dwd/{run_cycle}/{chart_id}/fronts")
+def get_dwd_fronts(
+    run_cycle: str,
+    chart_id: str,
+    response: Response,
+    _user_id: str = Depends(current_user_id),
+):
+    """Fronts traced from one DWD chart, as GeoJSON."""
+    if chart_id not in dwd_charts.CHART_IDS:
+        raise HTTPException(status_code=400, detail="Invalid chart id")
+    if not RUN_CYCLE_RE.match(run_cycle):
+        raise HTTPException(status_code=400, detail="Invalid run cycle")
+    fronts = chart_fronts.chart_fronts(_data_dir(), run_cycle, chart_id)
+    if fronts is None:
+        raise HTTPException(status_code=410, detail="Chart not available")
+    # Not immutable: DWD can replace a forecast chart within a cycle.
+    response.headers["Cache-Control"] = "private, max-age=600"
+    return fronts
 
 
 @router.get("/{source}/{run_cycle}/{chart_id}")

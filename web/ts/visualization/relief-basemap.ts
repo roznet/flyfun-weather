@@ -291,5 +291,6 @@ export const RELIEF_FRONT_COLOURS: Record<string, string> = {
   cold: '#4d8bff',
   warm: '#e0262e',
   'quasi-stationary': '#9b4dca',
+  occluded: '#b45ae0',
 };
 export const RELIEF_FRONT_HALO = '#f4f6f7';

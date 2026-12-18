@@ -234,3 +234,33 @@ def test_manifest_uses_recorded_forecast_run_and_valid_time(client, data_dir):
     # No stamp on the analysis: its valid time is still the cycle.
     assert charts["ana"]["valid_time"] == "2026-09-14T18:00:00Z"
     assert charts["ana"]["init_time"] is None
+
+
+# --- DWD fronts -------------------------------------------------------------
+
+
+def test_dwd_fronts_index_and_lines(client, data_dir):
+    from PIL import Image, ImageDraw
+
+    cdir = dwd_charts.cycle_dir(data_dir, "2026-12-18T12Z")
+    cdir.mkdir(parents=True)
+    im = Image.new("RGB", (900, 700), (200, 200, 200))
+    ImageDraw.Draw(im).line([(100, 300), (800, 300)], fill=(0, 0, 255), width=7)
+    im.save(cdir / "ana.png")
+
+    body = client.get("/api/synoptic-charts/dwd/fronts").json()
+    assert [(t["run_cycle"], t["chart_id"]) for t in body["times"]] == [("2026-12-18T12Z", "ana")]
+    assert "Deutscher Wetterdienst" in body["attribution_html"]
+
+    resp = client.get("/api/synoptic-charts/dwd/2026-12-18T12Z/ana/fronts")
+    assert resp.status_code == 200
+    (feature,) = resp.json()["features"]
+    assert feature["properties"]["kind"] == "cold"
+    assert (cdir / "ana_fronts.geojson").exists()
+
+
+@pytest.mark.parametrize("path, status", [
+    ("2026-12-18T12Z/036", 410), ("2026-12-18T12Z/nope", 400), ("..%2E/ana", 400),
+])
+def test_dwd_fronts_bad_requests(client, path, status):
+    assert client.get(f"/api/synoptic-charts/dwd/{path}/fronts").status_code == status

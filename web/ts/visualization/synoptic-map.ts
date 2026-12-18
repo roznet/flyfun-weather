@@ -25,7 +25,9 @@ import { createBaseTileLayer, applyBaseTileTheme } from './map-tiles';
 import type { HewsonAllMetricsSlice, HewsonFront, HewsonSlice } from '../adapters/hewson-map-adapter';
 import { COLORMAPS, gradientCss, type HewsonMetric } from './hewson-colormaps';
 import { HewsonGridLayer } from './hewson-grid-layer';
+import { dwdChartLabel, type DwdFront, type DwdFrontTime } from '../adapters/dwd-fronts-adapter';
 import type { ChartProjection } from './chart-projection';
+import { clipLine, frontSymbols } from './front-symbols';
 import { bindMapView, DEFAULT_MAP_VIEW, formatMapView, parseMapView, type MapViewBinding } from '../utils/map-view';
 import { SYNOPTIC_URL_SCHEMA } from './synoptic-url';
 import {
@@ -42,7 +44,14 @@ const FRONT_COLORS: Record<string, string> = {
   cold: '#0a5adc',
   warm: '#dc0000',
   'quasi-stationary': '#960096',
+  occluded: '#9a1fc4',
 };
+
+// DWD's fronts: symbols as on its chart (half-width and spacing, screen px),
+// and how far our own lines step back while they are shown.
+const DWD_SYMBOL_PX = 9;
+const DWD_SYMBOL_SPACING_PX = 75;
+const OWN_FRONTS_WITH_DWD = 0.55;
 
 const HEWSON_METRIC_ORDER: HewsonMetric[] = [
   'theta_e', 'gradient', 'neg_laplacian', 'tfp', 'advection', 'tendency',
@@ -115,6 +124,7 @@ export class SynopticMap {
   private imageOverlay: L.ImageOverlay | null = null;
   private gridLayer: HewsonGridLayer | null = null;
   private frontsLayer: L.LayerGroup | null = null;
+  private dwdLayer: L.LayerGroup | null = null;
   private legendEl: HTMLElement | null = null;
 
   private mode: BasemapMode = 'osm';
@@ -133,6 +143,7 @@ export class SynopticMap {
   // Re-applied across basemap rebuilds.
   private lastSlice: { slice: HewsonSlice; vmin?: number; vmax?: number } | null = null;
   private lastFronts: HewsonFront[] = [];
+  private dwdFronts: { fronts: DwdFront[]; time: DwdFrontTime } | null = null;
   private opacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
 
   // Hover state — populated via setHoverGrid(); cleared when no grid is loaded.
@@ -319,6 +330,7 @@ export class SynopticMap {
       this.reliefGround = null;
       this.gridLayer = null;
       this.frontsLayer = null;
+      this.dwdLayer = null;
     }
     this.removeLegend();
     this.buildMap(geo, view);
@@ -330,6 +342,7 @@ export class SynopticMap {
     }
     this.gridLayer?.setOpacity(this.opacity);
     if (this.lastFronts.length) this.drawFronts(this.lastFronts);
+    this.drawDwdFronts();
 
     // On a geographic basemap (fitted to the previous area, or the linked
     // view): track, and report the move.
@@ -363,6 +376,9 @@ export class SynopticMap {
     this.gridLayer.addTo(this.map!);
 
     this.frontsLayer = L.layerGroup().addTo(this.map!);
+    this.dwdLayer = L.layerGroup().addTo(this.map!);
+    // The symbols keep their size on screen, so they move along the line.
+    this.map!.on('zoomend', this.drawDwdFronts);
 
     this.map!.on('mousemove', this.handleMouseMove);
     this.map!.on('mouseout', this.hideHover);
@@ -594,6 +610,7 @@ export class SynopticMap {
     this.frontsLayer.clearLayers();
     const relief = this.mode === 'relief';
     const colours = relief ? RELIEF_FRONT_COLOURS : FRONT_COLORS;
+    const fade = this.dwdFronts?.fronts.length ? OWN_FRONTS_WITH_DWD : 1;
     for (const f of fronts) {
       // API gives GeoJSON [lon, lat]; project into the active CRS.
       const latlngs = f.coordinates.map(([lon, lat]) => this.toLatLng(lat, lon));
@@ -602,11 +619,11 @@ export class SynopticMap {
       // On the dark relief ground a pale halo, as the 3D fronts have.
       if (relief) {
         L.polyline(latlngs, {
-          color: RELIEF_FRONT_HALO, weight: 7, opacity: 0.75, lineJoin: 'round', interactive: false,
+          color: RELIEF_FRONT_HALO, weight: 7, opacity: 0.75 * fade, lineJoin: 'round', interactive: false,
         }).addTo(this.frontsLayer);
       }
       const line = L.polyline(latlngs, {
-        color, weight: 4, opacity: 0.9, lineJoin: 'round',
+        color, weight: 4, opacity: 0.9 * fade, lineJoin: 'round',
       });
       line.bindTooltip(
         `${f.kind} front · ${Math.round(f.length_km)} km · ` +
@@ -621,6 +638,43 @@ export class SynopticMap {
     this.lastFronts = [];
     this.frontsLayer?.clearLayers();
   }
+
+  /** Draw DWD's own fronts (null: none). Our lines are redrawn fainter while
+   *  they are shown: both use red and blue, the symbols mark DWD's. */
+  setDwdFronts(shown: { fronts: DwdFront[]; time: DwdFrontTime } | null): void {
+    this.dwdFronts = shown;
+    this.drawDwdFronts();
+    if (this.lastFronts.length) this.drawFronts(this.lastFronts);
+  }
+
+  private drawDwdFronts = (): void => {
+    const layer = this.dwdLayer;
+    const map = this.map;
+    if (!layer || !map) return;
+    layer.clearLayers();
+    if (!this.dwdFronts) return;
+    const { fronts, time } = this.dwdFronts;
+    const colours = this.mode === 'relief' ? RELIEF_FRONT_COLOURS : FRONT_COLORS;
+    const tip = `DWD ${dwdChartLabel(time)}, valid ${time.valid_time.slice(0, 13).replace('T', ' ')}Z`;
+    for (const f of fronts) {
+      for (const run of clipLine(f.coordinates, frameBounds(WIDE_FRAME))) {
+        const latlngs = run.map(([lon, lat]) => this.toLatLng(lat, lon));
+        const color = colours[f.kind];
+        L.polyline(latlngs, {
+          color: RELIEF_FRONT_HALO, weight: 8, opacity: 0.85, lineJoin: 'round', interactive: false,
+        }).addTo(layer);
+        const px = latlngs.map((ll) => { const p = map.latLngToLayerPoint(ll); return [p.x, p.y] as [number, number]; });
+        for (const s of frontSymbols(px, f.kind, f.side, DWD_SYMBOL_PX, DWD_SYMBOL_SPACING_PX)) {
+          L.polygon(s.polygon.map(([x, y]) => map.layerPointToLatLng([x, y])), {
+            color: RELIEF_FRONT_HALO, weight: 1, opacity: 0.85, fillColor: color, fillOpacity: 1, interactive: false,
+          }).addTo(layer);
+        }
+        L.polyline(latlngs, { color, weight: 3.5, opacity: 1, lineJoin: 'round' })
+          .bindTooltip(`${f.kind} front · ${tip}`, { sticky: true })
+          .addTo(layer);
+      }
+    }
+  };
 
   /** Cache the all-metrics grid for cursor-tooltip lookups. */
   setHoverGrid(grid: HewsonAllMetricsSlice | null): void {

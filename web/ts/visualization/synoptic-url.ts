@@ -43,6 +43,8 @@ export const SYNOPTIC_URL_SCHEMA = {
   'syn.opacity': { default: 20, values: Array.from({ length: 101 }, (_, i) => i) as readonly number[] },
   'syn.scale':   { default: 'default' as ColorScale, values: ['default', 'storm'] as readonly ColorScale[] },
   'syn.fronts':  { default: 'default', values: SYNOPTIC_FRONT_GATES },
+  // DWD's own fronts, traced from its charts (2D and 3D).
+  'syn.dwd':     { default: 'off', values: ['off', 'on'] as readonly string[] },
   'syn.view':    mapViewField(),
   'syn.mode':    { default: '2d' as SynopticMode, values: ['2d', '3d'] as readonly SynopticMode[] },
   'syn.base':    { default: 'relief' as SynopticBase, values: ['osm', 'relief'] as readonly SynopticBase[] },

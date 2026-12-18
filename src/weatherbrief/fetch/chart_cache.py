@@ -585,6 +585,21 @@ class ChartCache:
         py = (d * x + e * y + f) / denom
         return int(px), int(py)
 
+    def unproject(self, px: Any, py: Any, chart_type: str) -> tuple[Any, Any]:
+        """Native chart pixels (arrays) to WGS84 ``(lon, lat)``: ``project`` inverted."""
+        cal = self.calibrations.get(chart_type)
+        if cal is None or not cal.homography:
+            raise ValueError(f"No calibration for {self.display_name} chart type: {chart_type!r}")
+
+        import numpy as np
+        import pyproj
+
+        a, b, c, d, e, f, g, h = cal.homography
+        inv = np.linalg.inv(np.array([[a, b, c], [d, e, f], [g, h, 1.0]]))
+        px = np.asarray(px, dtype=float)
+        x, y, w = inv @ np.vstack([px, np.asarray(py, dtype=float), np.ones_like(px)])
+        return pyproj.Proj(**cal.proj)(x / w, y / w, inverse=True)  # type: ignore[arg-type]
+
     def build_route_overlay(self, waypoints: list[tuple[str, float, float]]) -> dict:
         """Build the route-overlay JSON consumed by the frontend SVG renderer.
 
