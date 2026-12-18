@@ -1,0 +1,469 @@
+"""Trace the fronts drawn on a DWD surface chart into lines.
+
+DWD draws fronts in pure colours on top of everything else, so each colour is a
+mask: the thin line plus the symbols (triangles, semicircles) sitting on one side
+of it. A front is traced as the end-to-end path through its ink that keeps one
+line half-width from the edge: on the line that is its middle, at a symbol it is
+the flat side (going round the symbol is longer). Pieces separated by a chart
+label are bridged, and fronts that meet share one junction point.
+
+Used by the Synoptic map's "DWD fronts" layer. Checked on 80 analyses (Nov-Dec
+2026): every front pixel within a symbol's reach of a traced line.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
+
+from weatherbrief.fetch import dwd_charts
+from weatherbrief.fetch.chart_cache import atomic_write_bytes, parse_run_cycle_dt
+
+logger = logging.getLogger(__name__)
+
+#: Bump when the tracing changes, so cached lines are rebuilt.
+TRACE_VERSION = 1
+#: Cycles the index looks at: more than the Hewson runs the map can show (~2 days).
+INDEX_CYCLES = 12
+
+_EIGHT = np.ones((3, 3))
+
+
+@dataclass(frozen=True)
+class _ChartStyle:
+    """Geometry of the front ink, in working pixels (chart pixels × ``upscale``)."""
+
+    upscale: int
+    half_width: float      # of the line
+    symbol_reach: float    # how far a symbol extends from its line
+    junction_tol: float    # ends this close belong to one junction
+
+
+_STYLES = {
+    "analysis": _ChartStyle(upscale=1, half_width=3.3, symbol_reach=42, junction_tol=80),
+    "icon": _ChartStyle(upscale=3, half_width=4.6, symbol_reach=24, junction_tol=45),
+}
+_LABEL_GAP_PX = 130        # longest gap bridged where a label hides the line
+_STEP_PX = 6               # vertex spacing
+
+
+@dataclass
+class TracedFront:
+    """One front in chart pixels. ``side``: the side its symbols are on, i.e. the
+    way it moves; +1 left of the line's direction, -1 right, 0 not readable."""
+
+    kind: str
+    points: np.ndarray
+    side: int
+
+
+# -- colour masks -------------------------------------------------------------
+
+
+def _analysis_masks(rgb: np.ndarray) -> dict[str, np.ndarray]:
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return {
+        "warm": (r > 190) & (g < 70) & (b < 70),
+        "cold": (b > 190) & (r < 70) & (g < 70),
+        "occluded": (r > 190) & (b > 190) & (g > 100) & (g < 160),
+    }
+
+
+def _icon_masks(rgb: np.ndarray) -> dict[str, np.ndarray]:
+    """Forecast charts: weather symbols and temperature fills share the hues, so
+    small pieces and broad fills are dropped."""
+    masks = {}
+    for kind, colour, tol in (
+        ("warm", (255, 0, 0), 60), ("cold", (0, 0, 255), 60), ("occluded", (238, 130, 238), 30),
+    ):
+        mask = np.abs(rgb - np.array(colour)).sum(axis=2) <= tol
+        mask[565:] = False                                   # legend
+        mask[:2] = mask[:, :2] = mask[:, -2:] = False        # frame
+        labels, _ = ndimage.label(mask, _EIGHT)
+        depth = ndimage.distance_transform_edt(mask)
+        for i, sl in enumerate(ndimage.find_objects(labels), 1):
+            h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            piece = labels[sl] == i
+            if np.hypot(h, w) < 18 or depth[sl][piece].max() > 9:
+                mask[sl][piece] = False
+        masks[kind] = mask
+    return masks
+
+
+# -- one front ----------------------------------------------------------------
+
+
+def _length(p: np.ndarray) -> float:
+    return float(np.hypot(*np.diff(p, axis=0).T).sum())
+
+
+def _pixel_graph(pix: np.ndarray, weight: np.ndarray | None):
+    pairs = cKDTree(pix).query_pairs(1.5, output_type="ndarray")
+    d = np.hypot(*(pix[pairs[:, 0]] - pix[pairs[:, 1]]).T)
+    if weight is not None:
+        d = d * (weight[pairs[:, 0]] + weight[pairs[:, 1]]) / 2
+    return coo_matrix((d, (pairs[:, 0], pairs[:, 1])), shape=(len(pix), len(pix))).tocsr()
+
+
+def _trace_piece(pix: np.ndarray, depth: np.ndarray, hw: float) -> np.ndarray | None:
+    """End-to-end path through one connected piece of ink (x, y pixels)."""
+    ok = np.nonzero(depth >= 0.6 * hw)[0]
+    if len(ok) < 5:
+        return None
+
+    def farthest(dist: np.ndarray) -> int:
+        return int(ok[np.argmax(np.where(np.isfinite(dist[ok]), dist[ok], -1))])
+
+    plain = _pixel_graph(pix, None)
+    a = farthest(dijkstra(plain, directed=False, indices=ok[0]))
+    b = farthest(dijkstra(plain, directed=False, indices=a))
+    cost = 1 + 2.0 * (np.abs(depth - hw) / hw) ** 1.5
+    _, pred = dijkstra(_pixel_graph(pix, cost), directed=False, indices=a, return_predecessors=True)
+    path = [b]
+    while path[-1] != a and pred[path[-1]] >= 0:
+        path.append(int(pred[path[-1]]))
+    q = pix[path].astype(float)
+    if len(q) < 2:
+        return None
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
+    q = ndimage.gaussian_filter1d(q, 3, axis=0, mode="nearest")
+    at = np.linspace(0, s[-1], max(3, int(s[-1] / _STEP_PX)))
+    return np.c_[np.interp(at, s, q[:, 0]), np.interp(at, s, q[:, 1])]
+
+
+def _trace_pieces(mask: np.ndarray, depth: np.ndarray, style: _ChartStyle) -> list[np.ndarray]:
+    labels, _ = ndimage.label(mask, _EIGHT)
+    out = []
+    for i, sl in enumerate(ndimage.find_objects(labels), 1):
+        y, x = np.nonzero(labels[sl] == i)
+        todo = [(np.c_[x + sl[1].start, y + sl[0].start], 0.8)]
+        while todo:       # two fronts of one colour meeting: the main path, then what is left
+            pix, min_reach = todo.pop()
+            if len(pix) < 40:
+                continue
+            p = _trace_piece(pix, depth[pix[:, 1], pix[:, 0]], style.half_width)
+            if p is None or _length(p) < min_reach * style.symbol_reach:
+                continue
+            out.append(p)
+            rest = pix[cKDTree(p).query(pix)[0] > 1.15 * style.symbol_reach]
+            if len(rest):
+                x0, y0 = rest.min(axis=0)
+                box = np.zeros((np.ptp(rest[:, 1]) + 1, np.ptp(rest[:, 0]) + 1), bool)
+                box[rest[:, 1] - y0, rest[:, 0] - x0] = True
+                sub, n = ndimage.label(box, _EIGHT)
+                for k in range(1, n + 1):
+                    yy, xx = np.nonzero(sub == k)
+                    todo.append((np.c_[xx + x0, yy + y0], 1.6))
+    return out
+
+
+# -- joining ------------------------------------------------------------------
+
+
+def _outward(p: np.ndarray, end: int, span: int = 7) -> np.ndarray:
+    """Unit direction the line leaves in at its start (0) or end (1)."""
+    q = p[:span] if end == 0 else p[::-1][:span]
+    v = q[0] - q[-1]
+    return v / (np.hypot(*v) or 1)
+
+
+def _bridge(p: np.ndarray, u: np.ndarray, q: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Smooth curve from p (leaving along u) to q (whose own outward direction is v)."""
+    length = np.hypot(*(q - p))
+    t = np.linspace(0, 1, max(3, int(length / _STEP_PX)))[1:-1, None]
+    return ((2 * t**3 - 3 * t**2 + 1) * p + (t**3 - 2 * t**2 + t) * length * u
+            + (-2 * t**3 + 3 * t**2) * q + (t**3 - t**2) * length * -v)
+
+
+def _join_label_gaps(segs: list[np.ndarray]) -> list[np.ndarray]:
+    """Join pieces whose ends face each other across a short gap, best pair first."""
+    while True:
+        best = None
+        for i in range(len(segs)):
+            for j in range(i + 1, len(segs)):
+                for ei in (0, 1):
+                    for ej in (0, 1):
+                        v = segs[j][-ej] - segs[i][-ei]
+                        gap = np.hypot(*v)
+                        if gap > _LABEL_GAP_PX or gap == 0:
+                            continue
+                        ua, ub = _outward(segs[i], ei), _outward(segs[j], ej)
+                        c1, c2 = ua @ v / gap, -(ub @ v) / gap
+                        if (gap > 12 and min(c1, c2) < 0.64) or ua @ ub > -0.34:
+                            continue
+                        score = gap * (3 - c1 - c2)
+                        if best is None or score < best[0]:
+                            best = (score, i, j, ei, ej, ua, ub)
+        if best is None:
+            return segs
+        _, i, j, ei, ej, ua, ub = best
+        a = segs[i] if ei else segs[i][::-1]
+        b = segs[j][::-1] if ej else segs[j]
+        joined = np.vstack([a, _bridge(a[-1], ua, b[0], ub), b])
+        segs = [s for k, s in enumerate(segs) if k not in (i, j)] + [joined]
+
+
+def _smooth(p: np.ndarray) -> np.ndarray:
+    pad = 8
+    if len(p) <= pad:
+        return p
+    ext = np.vstack([2 * p[0] - p[1:pad + 1][::-1], p, 2 * p[-1] - p[-pad - 1:-1][::-1]])
+    q = ndimage.gaussian_filter1d(ext, 2.0, axis=0)[pad:pad + len(p)]
+    q[0], q[-1] = p[0], p[-1]
+    return q
+
+
+def _symbol_side(p: np.ndarray, symbols: np.ndarray) -> int:
+    votes = 0
+    for c in symbols:
+        d = np.hypot(*(p - c).T)
+        k = int(d.argmin())
+        if d[k] < 45:
+            t = p[min(k + 2, len(p) - 1)] - p[max(k - 2, 0)]
+            v = c - p[k]
+            votes += int(np.sign(t[1] * v[0] - t[0] * v[1]))      # image y points down
+    return int(np.sign(votes))
+
+
+def _cut_to(front: TracedFront, end: int, junction: np.ndarray, reach: float) -> None:
+    """End the line at the junction: drop what runs past it, never turn back."""
+    p = front.points if end else front.points[::-1]
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    tail = s > s[-1] - reach
+    tail[:2] = False
+    if not tail.any():
+        return
+    k = int(np.where(tail, np.hypot(*(p - junction).T), np.inf).argmin())
+    while k > 1 and (junction - p[k]) @ (p[k] - p[k - 1]) < 0:
+        k -= 1
+    p = np.vstack([p[:k + 1], junction])
+    front.points = p if end else p[::-1]
+
+
+def _share_junctions(fronts: list[TracedFront], tol: float) -> None:
+    """Fronts that meet end at one point; an end against another's side ends on it."""
+    ends = [(i, e) for i in range(len(fronts)) for e in (0, 1)]
+    if not ends:
+        return
+    pos = np.array([fronts[i].points[-e] for i, e in ends])
+    left = set(range(len(ends)))
+    while True:
+        pairs = [
+            (float(np.hypot(*(pos[a] - pos[b]))), a, b)
+            for a in left for b in left if a < b and ends[a][0] != ends[b][0]
+        ]
+        if not pairs or min(pairs)[0] > tol:
+            break
+        _, a, b = min(pairs)
+        mid = (pos[a] + pos[b]) / 2
+        group = [a, b] + [
+            k for k in left - {a, b}
+            if np.hypot(*(pos[k] - mid)) <= tol and ends[k][0] not in (ends[a][0], ends[b][0])
+        ]
+        junction = pos[group].mean(axis=0)
+        left -= set(group)
+        for k in group:
+            _cut_to(fronts[ends[k][0]], ends[k][1], junction, 1.5 * tol)
+    for k in left:
+        i, e = ends[k]
+        best = None
+        for j, other in enumerate(fronts):
+            if j == i:
+                continue
+            d = np.hypot(*(other.points - pos[k]).T)
+            m = int(d.argmin())
+            if d[m] <= tol * 0.6 and (best is None or d[m] < best[0]):
+                best = (float(d[m]), other.points[m].copy())
+        if best:
+            _cut_to(fronts[i], e, best[1], tol)
+
+
+# -- whole chart --------------------------------------------------------------
+
+
+def trace_chart(rgb: np.ndarray, chart_type: str) -> list[TracedFront]:
+    """Every front drawn on a DWD chart (``analysis`` or ``icon``), in chart pixels."""
+    style = _STYLES[chart_type]
+    rgb = rgb.astype(int)
+    up = style.upscale
+    fronts: list[TracedFront] = []
+    for kind, mask in (_analysis_masks if chart_type == "analysis" else _icon_masks)(rgb).items():
+        if up > 1:
+            mask = ndimage.zoom(mask.astype(float), up, order=1, grid_mode=True, mode="nearest") > 0.4
+            mask = ndimage.binary_closing(mask, _EIGHT, iterations=5)
+        depth = ndimage.distance_transform_edt(mask)
+        core, n = ndimage.label(depth > max(6.0, style.half_width * 1.5), _EIGHT)
+        symbols = np.array(ndimage.center_of_mass(core > 0, core, range(1, n + 1))).reshape(-1, 2)[:, ::-1]
+        for p in _join_label_gaps(_trace_pieces(mask, depth, style)):
+            p = _smooth(p)
+            fronts.append(TracedFront(kind, p, _symbol_side(p, symbols)))
+    _share_junctions(fronts, style.junction_tol)
+    if up > 1:
+        for f in fronts:
+            f.points = (f.points + 0.5) / up - 0.5
+    return fronts
+
+
+def _over_greenland(lon: np.ndarray, lat: np.ndarray) -> bool:
+    """The forecast charts' cold-air fill is the occlusion violet; over the ice cap
+    its edges trace as lines, all of them north of 63°N."""
+    return bool(((lat > 62) & (lon > -75) & (lon < -12)).all())
+
+
+def trace_chart_file(path: Path, chart_type: str) -> list[dict[str, Any]]:
+    """The fronts of a chart on disk as GeoJSON features: lon/lat lines with
+    ``kind`` (warm / cold / occluded) and ``side`` (see :class:`TracedFront`)."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        rgb = np.array(im.convert("RGB"))
+    out = []
+    for f in trace_chart(rgb, chart_type):
+        lon, lat = dwd_charts.chart_pixel_to_lonlat(f.points[:, 0], f.points[:, 1], chart_type)
+        if chart_type == "icon" and f.kind == "occluded" and _over_greenland(lon, lat):
+            continue
+        coords = np.round(np.c_[lon, lat], 3)
+        if not np.isfinite(coords).all():
+            continue
+        out.append({
+            "type": "Feature",
+            "properties": {"kind": f.kind, "side": f.side},
+            "geometry": {"type": "LineString", "coordinates": coords.tolist()},
+        })
+    return out
+
+
+# -- saved GeoJSON + index ----------------------------------------------------
+#
+# ``<chart_id>_fronts.geojson`` sits beside its chart: written by the chart
+# collector when the chart arrives (:func:`trace_missing`), or on first use for a
+# chart that has none. It is evicted with the cycle and goes into the NAS archive.
+
+_trace_lock = threading.Lock()
+
+
+def fronts_path(chart: Path) -> Path:
+    return chart.with_name(f"{chart.stem}_fronts.geojson")
+
+
+def chart_fronts(data_dir: Path, run_cycle: str, chart_id: str) -> dict[str, Any] | None:
+    """The chart's fronts as a GeoJSON FeatureCollection, or None when the chart
+    is not in the cache."""
+    chart = dwd_charts.resolve_chart_path(data_dir, run_cycle, chart_id)
+    if chart is None:
+        return None
+    saved = _read_saved(chart)
+    if saved is not None:
+        return saved
+    with _trace_lock:          # one at a time: a trace is a second or two of CPU
+        return _read_saved(chart) or _trace_and_save(data_dir, run_cycle, chart_id, chart)
+
+
+def trace_missing(
+    data_dir: Path, *, cycles: int | None = INDEX_CYCLES, limit: int | None = None,
+) -> list[str]:
+    """Trace every chart of the newest ``cycles`` (None: all) that has no current
+    GeoJSON, newest first, at most ``limit``. Returns ``["<cycle>/<chart_id>", …]``.
+
+    A chart that cannot be traced is logged and skipped, so one bad image never
+    stops the rest.
+    """
+    names = dwd_charts.list_cycles(data_dir)
+    done: list[str] = []
+    for cycle in reversed(names if cycles is None else names[-cycles:]):
+        for chart_id in dwd_charts.CHART_IDS:
+            if limit is not None and len(done) >= limit:
+                return done
+            chart = dwd_charts.resolve_chart_path(data_dir, cycle, chart_id)
+            if chart is None:
+                continue
+            try:
+                if _read_saved(chart) is None:
+                    chart_fronts(data_dir, cycle, chart_id)
+                    done.append(f"{cycle}/{chart_id}")
+            except Exception:  # noqa: BLE001 — see docstring
+                logger.warning("DWD fronts: could not trace %s/%s", cycle, chart_id, exc_info=True)
+    return done
+
+
+def _trace_and_save(data_dir: Path, run_cycle: str, chart_id: str, chart: Path) -> dict[str, Any]:
+    digest = _sha256(chart)
+    stamp = dwd_charts.forecast_stamps(data_dir, run_cycle).get(chart_id)
+    valid = parse_run_cycle_dt(run_cycle) if chart_id == "ana" else stamp and stamp.valid_time
+    body = {
+        "type": "FeatureCollection",
+        "source": "Traced from a Deutscher Wetterdienst (DWD) surface chart",
+        "run_cycle": run_cycle,
+        "chart_id": chart_id,
+        "valid_time": _iso(valid) if valid else None,
+        "init_time": _iso(stamp.init_time) if stamp else None,
+        "trace_version": TRACE_VERSION,
+        "chart_sha256": digest,
+        "features": trace_chart_file(chart, dwd_charts.chart_type_for(chart_id)),
+    }
+    try:
+        atomic_write_bytes(fronts_path(chart), json.dumps(body, separators=(",", ":")).encode())
+    except OSError:
+        logger.warning("DWD fronts: could not save %s", fronts_path(chart), exc_info=True)
+    return body
+
+
+def _read_saved(chart: Path) -> dict[str, Any] | None:
+    """The saved GeoJSON, if this version made it from the chart bytes now on disk
+    (DWD can replace a forecast chart within a cycle)."""
+    try:
+        body = json.loads(fronts_path(chart).read_text())
+        if body["trace_version"] == TRACE_VERSION and body["chart_sha256"] == _sha256(chart):
+            return body
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def front_times(data_dir: Path) -> list[dict[str, Any]]:
+    """One chart per valid time DWD drew fronts for, oldest first: the analysis if
+    there is one, else the forecast of the newest run. A forecast chart whose run
+    was never read is left out: its valid time would be a guess."""
+    best: dict[datetime, tuple[tuple, dict[str, Any]]] = {}
+
+    def offer(valid: datetime, rank: tuple, entry: dict[str, Any]) -> None:
+        if valid not in best or rank > best[valid][0]:
+            best[valid] = (rank, {"valid_time": _iso(valid), **entry})
+
+    for cycle in dwd_charts.list_cycles(data_dir)[-INDEX_CYCLES:]:
+        issued = parse_run_cycle_dt(cycle)
+        if issued is None:
+            continue
+        _meta, present = dwd_charts.cycle_snapshot(data_dir, cycle)
+        if "ana" in present:
+            offer(issued, (1, issued, cycle), {
+                "run_cycle": cycle, "chart_id": "ana", "init_time": None, "lead_h": 0,
+            })
+        for chart_id, stamp in dwd_charts.forecast_stamps(data_dir, cycle).items():
+            if chart_id not in present:
+                continue
+            offer(stamp.valid_time, (0, stamp.init_time, cycle), {
+                "run_cycle": cycle, "chart_id": chart_id,
+                "init_time": _iso(stamp.init_time), "lead_h": stamp.lead_h,
+            })
+    return [best[v][1] for v in sorted(best)]
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

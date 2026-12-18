@@ -11,6 +11,10 @@ briefing asked for was lost for good. The collector asks every source on a
     only the current 1-2 validities and a missed 3 h slot is gone. Two small
     CARTES queries; an image is fetched only when its ``date_run`` changes.
 
+Fronts: each DWD chart's drawn fronts are then traced to a GeoJSON beside it
+(``fetch/chart_fronts.py``), whoever fetched the chart. Here and not in the
+refresh, which briefings wait for.
+
 Retention: with ``WB_CHARTS_KEEP_GB`` set, :func:`enforce_chart_retention`
 keeps the newest cycles of all three sources within that budget (each keeping
 its old count minimum); unset, it keeps today's behaviour (count eviction on
@@ -29,6 +33,9 @@ from weatherbrief.fetch.chart_cache import ChartCache, charts_budget_bytes, enfo
 logger = logging.getLogger(__name__)
 
 COLLECT_ENV = "WB_CHART_COLLECT"
+# Charts traced per tick: a day's new charts and then some, while a first run
+# over the cached cycles is spread out (1-2 s of CPU each).
+_TRACE_PER_TICK = 12
 # Backstop for DWD cycles when no budget is set (the pre-#1116 behaviour).
 _DWD_MAX_AGE_HOURS_WITHOUT_BUDGET = 14 * 24
 
@@ -56,15 +63,18 @@ class CollectResult:
     fetched: dict[str, list[str]] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
     evicted: dict[str, list[str]] = field(default_factory=dict)
+    traced: list[str] = field(default_factory=list)
 
     @property
     def changed(self) -> bool:
-        return bool(self.fetched or self.errors or self.evicted)
+        return bool(self.fetched or self.errors or self.evicted or self.traced)
 
     def summary(self) -> str:
         parts = [f"{src} fetched {', '.join(ids)}" for src, ids in self.fetched.items()]
         parts += [f"{src} failed: {err}" for src, err in self.errors.items()]
         parts += [f"{src} evicted {len(names)}" for src, names in self.evicted.items()]
+        if self.traced:
+            parts.append(f"fronts traced on {len(self.traced)} DWD charts")
         return "; ".join(parts) or "nothing new"
 
 
@@ -96,6 +106,13 @@ def collect_once(data_dir: Path) -> CollectResult:
             result.errors[slug] = report.error
         elif report.charts_failed:
             result.errors[slug] = f"charts failed: {', '.join(report.charts_failed)}"
+
+    try:
+        from weatherbrief.fetch import chart_fronts
+
+        result.traced = chart_fronts.trace_missing(data_dir, limit=_TRACE_PER_TICK)
+    except Exception:  # noqa: BLE001 — never at the expense of the charts themselves
+        logger.warning("Chart collect: tracing fronts raised", exc_info=True)
 
     budget = charts_budget_bytes()
     if budget is not None and result.fetched:

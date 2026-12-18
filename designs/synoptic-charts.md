@@ -379,6 +379,38 @@ history was gappy (34 of 110 DWD analyses missing 11-20..12-17).
   come in as charts only and `score-all` skips them; back-scoring them needs
   archived Hewson runs and is a separate step.
 
+## DWD fronts as lines
+
+The Synoptic map's "DWD fronts" switch (`syn.dwd`, off by default, 2D and 3D)
+draws the fronts DWD's forecasters drew beside our Hewson ones.
+
+- **Tracing** (`fetch/chart_fronts.py`): each front colour is a mask, and a front
+  is the cheapest end-to-end path through its ink that stays one line half-width
+  from the edge, so it follows the flat side of the triangles and semicircles
+  instead of going round them. Gaps under labels are bridged, fronts that meet
+  share one point, and the symbols' side gives `side` (+1 = left of the line's
+  direction). On 80 analyses (20 Nov-18 Dec 2026) every front pixel in the
+  /front-review domain was within a symbol's reach of a line. Forecast charts are
+  800 px (~10 km a pixel). Their occlusion violet is also the cold-air fill, so
+  occluded lines wholly over Greenland (north of 62°N) are dropped.
+- **Saved, not recomputed**: `<chart_id>_fronts.geojson` beside the chart (~20 KB),
+  written by the chart collector (`trace_missing`, up to 12 charts a tick) or on
+  first request. Not in the refresh: briefings wait for that. Redone when
+  `TRACE_VERSION` or the chart's sha256 changes. It is evicted with the cycle and
+  goes into the NAS archive with it. Dev has no collector, so dev traces on request.
+- **Endpoints**: `GET /api/synoptic-charts/dwd/fronts` (one chart per valid time:
+  the analysis, else the newest run's forecast) and
+  `GET /api/synoptic-charts/dwd/{run_cycle}/{chart_id}/fronts` (the GeoJSON).
+- **Time rule**: drawn within 3 h of the shown time, with the gap in the caption;
+  otherwise hidden, with a button to the nearest chart. Never moved between
+  charts: that would be our guess under DWD's name.
+- **Look**: DWD has symbols, ours stay plain and fade while both show. In 3D the
+  DWD line lies on the ground (a surface analysis has no height), under ours.
+- **DWD only.** Met Office lines need their permission first. The DWD credit says
+  "modified" because the lines are traced.
+- `/front-review` still scores against its own colour cells: an A/B over the same
+  80 times gave the same gate ranking (boundary +0-1 pt, false +3-5 pts).
+
 ## Open (non-blocking) questions
 
 - Met Office `colour` is 800×540 — blurry zoomed in; cap `maxZoom`. Same as DWD
