@@ -519,6 +519,22 @@ def test_check_due_for_todays_forecasts(tmp_path: Path):
     assert _due(tmp_path, now, _state(now - timedelta(minutes=30))) == "today's forecast charts due"
 
 
+def test_check_stays_due_until_every_forecast_is_todays(tmp_path: Path):
+    # DWD publishes the forecasts one by one: 036 is today's, the rest aren't yet.
+    import json
+
+    _seed_cycle(tmp_path, forecast_run=datetime(2026, 5, 7, 0, tzinfo=timezone.utc))
+    meta_path = cycle_dir(tmp_path, _CYCLE) / "meta.json"
+    meta = json.loads(meta_path.read_text())
+    now = datetime(2026, 5, 8, 9, 0, tzinfo=timezone.utc)
+    state = _state(now - timedelta(minutes=30))
+    for cid in ("036", "060", "084", "108"):
+        assert _due(tmp_path, now, state) == "today's forecast charts due"
+        meta[cid]["init_time"] = "2026-05-08T00:00:00Z"
+        meta_path.write_text(json.dumps(meta))
+    assert _due(tmp_path, now, state) is None
+
+
 def test_check_due_when_a_chart_is_missing_or_last_check_failed(tmp_path: Path):
     _seed_cycle(tmp_path, ids=("ana", "036", "060"))
     now = datetime(2026, 5, 8, 10, 0, tzinfo=timezone.utc)

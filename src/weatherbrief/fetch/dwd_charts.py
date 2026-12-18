@@ -556,8 +556,10 @@ def check_due_reason(
     today_00z = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if now >= today_00z + timedelta(hours=_FORECAST_EARLIEST_UTC_HOUR):
         stamps = forecast_stamps(data_dir, cached.run_cycle or "")
-        newest_run = max((s.init_time for s in stamps.values()), default=None)
-        if newest_run is None or newest_run < today_00z:
+        # The oldest, not the newest: DWD publishes the four charts up to an
+        # hour apart, so the first new one must not end the checks.
+        oldest_run = min((s.init_time for s in stamps.values()), default=None)
+        if oldest_run is None or oldest_run < today_00z:
             return "today's forecast charts due"
     return None
 

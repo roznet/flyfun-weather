@@ -292,8 +292,8 @@ only once a day, from the 00Z ICON run, published 03:30-06:10 UTC.
 - **Only when due** (`check_due_reason`): nothing cached; no recorded check;
   the last check failed; it is over 3 h old (safety net for re-issues);
   the next analysis can be out (cached cycle + 6 h + 1 h); a chart is missing
-  from the cached cycle; or it is past 03:00 UTC and the cached forecasts are
-  from an earlier day's run. Otherwise the newest cached cycle is used as is.
+  from the cached cycle; or it is past 03:00 UTC and any cached forecast is
+  from an earlier day's run (DWD publishes the four up to an hour apart). Otherwise the newest cached cycle is used as is.
 - **Ten-minute floor** on every reason, failures and an empty cache included:
   between a run being due and DWD publishing it, a briefing burst costs one
   check per ten minutes, and so does a source that is down while nothing is
