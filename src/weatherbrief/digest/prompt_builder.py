@@ -734,9 +734,7 @@ def _format_observations_context(obs: RouteObservations, terminals: dict[str, st
     # Comparison annotations
     for comp in obs.comparisons:
         if comp.category_match != "CONFIRMING":
-            lines.append(
-                f"  [{comp.category_match}] {comp.icao}: {comp.detail}"
-            )
+            lines.append(f"  {comp.context_line()}")
 
     return "\n".join(lines)
 

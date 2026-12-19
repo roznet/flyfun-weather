@@ -65,7 +65,8 @@ surfaces rather than being swallowed as a fetch failure.
 `AirportObservation` stores flat, serializable METAR/TAF fields (no euro_aip `WeatherReport` objects):
 - METAR: raw text, flight category, ceiling, visibility, wind (dir/speed/gust), weather phenomena, temp, dewpoint, QNH
 - TAF: raw text, validity window + `taf_valid_at_eta` (False for an expired / not-yet-valid TAF: raw kept, every at-ETA field empty; None on pre-#610 packs), flight category at ETA (worse of prevailing and temporary), `taf_prevailing_category_at_eta`, `taf_temporary_category_at_eta` + `taf_temporary_type` (only when the TEMPO/PROB group is worse), `taf_significant_weather`, trend type behind the category, wind (strongest of prevailing/temporary)
-- `AirportObservation.taf_at_eta_line()` — the one shared TAF line for both digests: `TAF at ETA [VFR], TEMPO [IFR] (CB)`, or `TAF: none valid at ETA (latest TAF valid 11/15Z-11/17Z)`; pre-#610 packs keep the legacy `TAF at ETA [IFR] (TEMPO)`
+- `AirportObservation.taf_at_eta_line()` — the one shared TAF line for both digests: `TAF at ETA [VFR], TEMPO [IFR] (CB)`, or `TAF: none valid at ETA (latest TAF valid 11/15Z-11/17Z)`; pre-#610 packs keep the legacy `TAF at ETA [IFR] (TEMPO)`. Since #1105 it ends with the trend when there is one: `TAF at ETA [MVFR]; trend: BECMG 08-11Z [VFR]: improving (MVFR→VFR)`
+- `taf_trend: TafTrend | None` (#1105, `analysis/taf_reading.read_taf_trend`): the BECMG/FM groups that start by ETA + 1 h and are not complete at the fetch (a BECMG in progress counts), each with the prevailing category once complete, plus `direction` (improving / steady / deteriorating, prevailing category at the fetch vs after the last change). TEMPO/PROB stay on the at-ETA line. Exists because the at-ETA reading hides a BECMG to VFR that completes after the ETA (the EDMA 2026-12-15 neighbours). Text only: no client shows it. Named `taf_` so a proxied terminal takes its station's
 - Wind advisories: `metar_wind_advisory`, `taf_wind_advisory` — lowercase `green`/`amber`/`red` (from `_wind_advisory_status()`) — with best runway and crosswind values
 - TAF highlighting: `taf_applicable_lines: list[int]` — line indices for base + applicable BECMG/TEMPO groups (empty when the TAF is not valid at ETA)
 - ETA: `eta_hour_offset: int | None` — rounded hours after departure (from enroute distance interpolation)
@@ -75,7 +76,8 @@ surfaces rather than being swallowed as a fetch failure.
 
 `ObservationComparison` stores the obs-vs-model result:
 - `category_match`: `CONFIRMING` / `SIGNIFICANT` / `CONFLICTING`
-- Visibility and wind deltas, detail string
+- Visibility and wind deltas, detail string (the detail is shown on Android)
+- Times (#1105): `obs_time` (METAR), `model_time` (model hour compared), `eta`, `hours_before_eta` (ETA − obs time, negative once past), `model_category_at_eta` (only when the ETA is a different model hour). `context_line()` is the one digest line: `[SIGNIFICANT] EDMA 0550Z (2.4 h before ETA): METAR MVFR vs model VFR at 06Z; model VFR at ETA 0815Z`
 - `model_wind_advisory`, `model_best_runway_id`, `model_crosswind_kt` — model-derived wind assessment
 - `wind_advisory_match`: `CONFIRMING` / `SIGNIFICANT` / `CONFLICTING` — compares METAR vs model wind advisory
 
@@ -205,13 +207,17 @@ corridor station's: EGTF → EGLL, EGLK → EGLF. Rules and rationale:
 ### Comparison (`run_observation_comparison`)
 
 For each airport with a METAR:
-1. Compute per-airport interpolated time, then find model forecast at nearest waypoint via `WaypointForecast.at_time(airport_time)`
-2. Derive model flight category from `HourlyForecast.visibility_m` via `classify_flight_category()`
+1. Compute per-airport interpolated time (ETA), then take the model at the nearest waypoint at the **METAR's observation time** (#1105) via `WaypointForecast.at_time(metar_time)`; the ETA hour is read too, for `model_category_at_eta`. No `metar_time` (old data) → the ETA, as before. `at_time` picks the nearest hour (it clamps), so `model_time` records which hour was used
+2. Derive model flight category via `classify_flight_category()` (ceiling below + visibility)
 3. Classify discrepancy by flight category distance:
    - `CONFIRMING`: same category (diff=0)
    - `SIGNIFICANT`: adjacent categories (diff=1, e.g., VFR↔MVFR)
    - `CONFLICTING`: 2+ categories apart (e.g., VFR↔IFR)
-4. Compute visibility and wind deltas for detail annotation
+4. Compute visibility and wind deltas for detail annotation, at the same model hour. No visibility delta when the METAR is at its 9999 cap and the model has as much or more (`vis delta -17353m` against a 27 km model meant nothing); kept when the model has less
+
+**Why the METAR time (#1105):** comparing a 05:50Z METAR with the model at an 08:15Z ETA mixed two times: the digest read "worse than the models at departure" when the models' clearing by 08Z was right. The UI's Model column and agreement icon move with it (they sit beside the METAR); the TAF column stays at the ETA. The wind comparison (model wind advisory, wind delta) is at the METAR hour too.
+
+**Ceiling at the METAR hour:** the route analyses hold the waypoint's sounding at its ETA only. For a METAR in another model hour, `_sounding_at_hour` runs `analyze_sounding` on that hour's `pressure_levels`, resolves its cloud axis with `advise.resolve_sounding(sounding, cloud_source)` (the same rule as the advisories), and caches it per (waypoint, model, hour). No levels or a failed analysis → the model's own cloud diagnostics alone (logged). Same hour as the ETA → the route analysis, exactly as before.
 
 **Model ceiling**: When `route_analyses` are provided, the model ceiling is derived via `reconcile_ceiling(sounding, hourly, field_elevation_ft=..., model=...)` (same path the advisory system uses — sounding ceiling reconciled against NWP cloud diagnostics) on the nearest `RoutePointAnalysis`'s per-model sounding, then fed to `classify_flight_category(ceiling_ft, visibility_m=)` (metres, unrounded; VFR from 8000 m, meteorology-decisions §48). This allows ceiling-driven IFR comparisons. Falls back to visibility-only when route analyses are unavailable.
 
@@ -230,7 +236,7 @@ Three callers share this seam:
 
 ### Digest Integration
 
-**LLM prompt** (`digest/prompt_builder.py`): `=== METAR/TAF OBSERVATIONS ===` section between MODEL COMPARISON and TEXT FORECASTS. Includes per-airport METAR raw + category, the `taf_at_eta_line()` reading, and comparison annotations for non-confirming airports. No raw TAF text reaches the LLM — the line is the whole TAF signal, which is why expiry and group selection are decided in code.
+**LLM prompt** (`digest/prompt_builder.py`): `=== METAR/TAF OBSERVATIONS ===` section between MODEL COMPARISON and TEXT FORECASTS. Includes per-airport METAR raw + category, the `taf_at_eta_line()` reading, and comparison annotations for non-confirming airports (`ObservationComparison.context_line()`, observation time first). No raw TAF text reaches the LLM — the line is the whole TAF signal, which is why expiry and group selection are decided in code.
 
 **Text digest** (`digest/text.py`): `--- METAR/TAF Observations ---` section with summary stats, per-airport METAR lines + `taf_at_eta_line()`, and conflict flags.
 

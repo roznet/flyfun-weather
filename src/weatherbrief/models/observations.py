@@ -74,6 +74,53 @@ class CrosswindReading(BaseModel):
     text: str  # "10G16 kt"
 
 
+class TafChange(BaseModel):
+    """One BECMG / FM group on the way to the ETA (#1105)."""
+
+    type: str  # "BECMG" / "FM"
+    start: datetime
+    end: datetime | None = None  # BECMG only: when the change is complete
+    # The prevailing category once the change is complete (read at ``end``
+    # for a BECMG, at ``start`` for an FM). None when the TAF does not cover
+    # that instant or states no category there.
+    category: str | None = None
+
+
+class TafTrend(BaseModel):
+    """Where the TAF's prevailing conditions go between the fetch and the
+    ETA + 1 h (#1105), so the digest sees an improving BECMG that the
+    single at-ETA reading hides. Built by ``analysis/taf_reading.read_taf_trend``.
+    """
+
+    # The prevailing category read at the fetch time.
+    start_category: str | None = None
+    # The prevailing category once the last change below is complete; equals
+    # ``start_category`` when there is no change.
+    end_category: str | None = None
+    # "improving" / "deteriorating" / "steady" (by category, start vs end).
+    direction: str = "steady"
+    changes: list[TafChange] = Field(default_factory=list)
+
+    def text(self) -> str:
+        """``BECMG 08-11Z [VFR], FM 1300Z [MVFR]: improving (MVFR→VFR)``, or
+        ``no BECMG/FM: steady [MVFR]``."""
+        if not self.changes:
+            cat = f" [{self.start_category}]" if self.start_category else ""
+            return f"no BECMG/FM before ETA+1h, steady{cat}"
+        groups = []
+        for c in self.changes:
+            when = (
+                f"{c.start:%H}-{c.end:%H}Z" if c.type == "BECMG" and c.end is not None
+                else f"{c.start:%H%M}Z"
+            )
+            cat = f" [{c.category}]" if c.category else ""
+            groups.append(f"{c.type} {when}{cat}")
+        span = ""
+        if self.start_category and self.end_category:
+            span = f" ({self.start_category}→{self.end_category})"
+        return f"{', '.join(groups)}: {self.direction}{span}"
+
+
 class AirportObservation(BaseModel):
     """METAR/TAF data for one airport along the route."""
 
@@ -180,6 +227,9 @@ class AirportObservation(BaseModel):
     # runways. None for a field with its own report, and on older packs.
     metar_proxy: ObsProxy | None = None
     taf_proxy: ObsProxy | None = None
+    # The BECMG/FM changes from the fetch to ETA + 1 h and their direction
+    # (#1105). None without a TAF valid then, or on packs built before it.
+    taf_trend: TafTrend | None = None
 
     @property
     def along_nm(self) -> float | None:
@@ -325,11 +375,20 @@ class AirportObservation(BaseModel):
             line += f", {self.taf_temporary_type or 'TEMPO'} [{self.taf_temporary_category_at_eta}]"
         if self.taf_significant_weather:
             line += f" ({' '.join(self.taf_significant_weather)})"
+        if self.taf_trend is not None:
+            line += f"; trend: {self.taf_trend.text()}"
         return line
 
 
 class ObservationComparison(BaseModel):
-    """Comparison of one airport's observations vs nearest model prediction."""
+    """Comparison of one airport's observations vs nearest model prediction.
+
+    Made at the METAR's observation time (#1105): the model hour nearest the
+    report, not the airport's ETA, so a morning METAR is weighed against what
+    the model had for that morning. ``model_category_at_eta`` says where the
+    model goes by the ETA. Packs built before #1105 compared at the ETA and
+    carry none of the time fields.
+    """
 
     icao: str
     obs_category: str | None = None
@@ -346,6 +405,35 @@ class ObservationComparison(BaseModel):
     model_crosswind_kt: float | None = None
     wind_advisory_match: str | None = None
     detail: str = ""
+    # When the comparison was made (#1105). ``obs_time`` is the METAR's
+    # observation time; ``model_time`` the model hour compared with it;
+    # ``eta`` the airport's ETA; ``hours_before_eta`` = ETA − obs_time
+    # (negative once the ETA has passed). ``model_category_at_eta`` is the
+    # same model at the ETA, set only when that is a different hour.
+    obs_time: datetime | None = None
+    model_time: datetime | None = None
+    eta: datetime | None = None
+    hours_before_eta: float | None = None
+    model_category_at_eta: str | None = None
+
+    def context_line(self) -> str:
+        """The digest's line for this comparison (LLM context and text
+        digest): ``[SIGNIFICANT] EDMA 0550Z (2.4 h before ETA): METAR MVFR vs
+        model VFR at 06Z; model VFR at ETA 0815Z``. The observation time and
+        its gap to the ETA come first, so a morning report is not read as the
+        conditions at departure."""
+        head = f"[{self.category_match}] {self.icao}"
+        if self.obs_time is not None:
+            head += f" {self.obs_time:%H%M}Z"
+            gap = self.hours_before_eta
+            if gap is not None:
+                if gap >= 0.5:
+                    head += f" ({gap:.1f} h before ETA)"
+                elif gap <= -0.5:
+                    head += f" ({-gap:.1f} h after ETA)"
+                else:
+                    head += " (at ETA)"
+        return f"{head}: {self.detail}"
 
 
 class RouteObservations(BaseModel):
@@ -432,6 +520,9 @@ class TerminalObservation(BaseModel):
     taf_row: AirportObservation | None = None
     metar_proxy: ObsProxy | None = None
     taf_proxy: ObsProxy | None = None
+    # The BECMG/FM changes from the fetch to ETA + 1 h and their direction
+    # (#1105). None without a TAF valid then, or on packs built before it.
+    taf_trend: TafTrend | None = None
 
     @property
     def icao(self) -> str:
