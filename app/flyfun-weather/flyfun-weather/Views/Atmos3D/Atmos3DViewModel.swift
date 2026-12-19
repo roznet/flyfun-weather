@@ -82,6 +82,13 @@ final class Atmos3DViewModel {
     let reducedMotion = UIAccessibility.isReduceMotionEnabled
     /// The wind ribbons; stepped by the renderer.
     let wind: A3DWind
+    /// The seasonal visitor (#1111); stepped by the renderer on its days.
+    let seasonal: A3DSeasonal
+    /// The drawn step is one the seasonal visitor flies on (its switch shows only then).
+    private(set) var seasonalDay = false
+    /// The user's switch for it, kept in UserDefaults; on unless hidden.
+    private(set) var seasonalOn = UserDefaults.standard.object(forKey: Atmos3DViewModel.seasonalKey) as? Bool ?? true
+    static let seasonalKey = "a3d.seasonal"
 
     @ObservationIgnored private let repository: any BriefingRepository
     @ObservationIgnored private let clock: () -> Date
@@ -102,6 +109,7 @@ final class Atmos3DViewModel {
         self.repository = repository
         self.clock = clock
         wind = A3DWind(A3DWind.particles(reducedMotion: UIAccessibility.isReduceMotionEnabled))
+        seasonal = A3DSeasonal(reducedMotion: UIAccessibility.isReduceMotionEnabled)
     }
 
     /// Layer keys the renderer shows (web `applyLayerVisibility`): raw cells replace the puffs.
@@ -112,6 +120,7 @@ final class Atmos3DViewModel {
         if !(settings.on(.cells) && settings.on(.clouds)) { out.remove("cells") }
         if settings.wind > 0 { out.insert("wind") }
         out.insert("route")
+        if seasonalDay && seasonalOn { out.insert(A3DSeasonal.layer) }
         return out
     }
 
@@ -285,6 +294,7 @@ final class Atmos3DViewModel {
         step = nil
         stepData = nil
         scene = nil
+        seasonalDay = false
         dots = []
         airportCount = 0
         airportNote = nil
@@ -336,6 +346,7 @@ final class Atmos3DViewModel {
                 loading = false
                 stepData = nil
                 scene = nil
+                seasonalDay = false
                 message = "This 3D step did not load (\(error.localizedDescription))."
                 return
             }
@@ -415,10 +426,19 @@ final class Atmos3DViewModel {
         }
     }
 
+    /// Show or hide the seasonal visitor (its switch in the layers sheet).
+    func setSeasonalOn(_ on: Bool) {
+        seasonalOn = on
+        UserDefaults.standard.set(on, forKey: Self.seasonalKey)
+        renderToken += 1
+    }
+
     private func setWind() {
         if let data = stepData, let scene, settings.wind > 0 {
             wind.set(data, level: settings.wind, heightAt: scene.heightAt)
         }
+        seasonal.set(stepData, heightAt: scene?.heightAt ?? { _, _, _ in 0 })
+        seasonalDay = seasonal.active
         renderToken += 1
     }
 }

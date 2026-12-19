@@ -22,8 +22,9 @@ nonisolated final class A3DBatch: @unchecked Sendable {
     var colors: [Float]
     /// Triangle or line indices; nil = draw vertices in order.
     let indices: [UInt32]?
-    /// Points only: world size per point (three.js `size * psize`, size-attenuated).
-    let pointSizes: [Float]?
+    /// Points only: world size per point (three.js `size * psize`, size-attenuated). Mutable for
+    /// animated point batches (the seasonal visitor's trail, #1111); the count must not change.
+    var pointSizes: [Float]?
     let sprite: A3DSprite?
     let transparent: Bool
     let depthWrite: Bool

@@ -13,6 +13,16 @@ nonisolated struct A3DLegendItem: Sendable, Identifiable {
 }
 
 nonisolated enum A3DLegend {
+    /// The seasonal visitor's line (#1111), shown only on the steps it flies on.
+    static func seasonalItem(model: String) -> A3DLegendItem {
+        A3DLegendItem(
+            swatches: [], title: "🎅 Seasonal visitor",
+            text: "24 and 25 December only, not weather: he rides \(model == "icon" ? "ICON-EU" : "ECMWF")'s wind at FL300 "
+                + "(300 hPa, or the highest level the step has), near the jet stream, so he drifts with it, and turns back "
+                + "at the edge of the data. The 🎅 switch in Layers hides him."
+        )
+    }
+
     private static let utc: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!

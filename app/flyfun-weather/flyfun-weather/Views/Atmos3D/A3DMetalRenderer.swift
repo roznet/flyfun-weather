@@ -52,6 +52,8 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
     var visible: Set<String> = []
     /// The wind ribbons, stepped here each frame; nil = off.
     var wind: A3DWind?
+    /// The seasonal visitor (#1111), stepped here each frame while shown; nil = none.
+    var seasonal: A3DSeasonal?
     var reducedMotion = false
     /// Called after every drawn frame with the measured frame rate (labels follow the camera).
     var onFrame: ((Int) -> Void)?
@@ -97,7 +99,8 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
     }
 
     func setScene(_ s: A3DBuiltScene?) {
-        gpu = gpu.filter { key, _ in wind.map { ObjectIdentifier($0.batch) == key } ?? false }
+        let keep = Set(([wind?.batch].compactMap { $0 } + (seasonal?.batches ?? [])).map { ObjectIdentifier($0) })
+        gpu = gpu.filter { key, _ in keep.contains(key) }
         scene = s
         drawList = (s?.batches ?? []).sorted(by: Self.drawOrder)
     }
@@ -132,6 +135,12 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
             _ = fx.update(now * 1000)
             if fx.active { animating = true }
         }
+        let seasonalOn = seasonal.map { $0.active && visible.contains(A3DSeasonal.layer) && scene != nil } ?? false
+        if seasonalOn, let sv = seasonal {
+            sv.radius = camera.orbit.r
+            sv.step(dt)
+            if sv.moving { animating = true }
+        }
         // Falling precipitation: only the time uniform changes (#1099).
         let fallTime: Float = reducedMotion ? 0 : Float((now - fallT0).truncatingRemainder(dividingBy: A3DStyle.precipTimeWrapS))
         if !reducedMotion, (scene?.dropCount ?? 0) > 0, visible.contains("precip") { animating = true }
@@ -144,6 +153,7 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
             let bg = A3DColour.linear(A3DPaper.bgHex)
             var list = drawList
             if windOn, let w = wind { list = (list + [w.batch]).sorted(by: Self.drawOrder) }
+            if seasonalOn, let sv = seasonal { list = (list + sv.batches).sorted(by: Self.drawOrder) }
             enc.setFrontFacing(.counterClockwise)
             for b in list {
                 if b.layer != "base" && !visible.contains(b.layer) { continue }
@@ -215,6 +225,9 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
                 assert(b.positions.count * MemoryLayout<Float>.stride <= have.pos.length, "animated batch grew")
                 b.positions.withUnsafeBytes { have.pos.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, have.pos.length)) }
                 b.colors.withUnsafeBytes { have.col.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, have.col.length)) }
+                if let size = have.size, let ps = b.pointSizes {
+                    ps.withUnsafeBytes { size.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, size.length)) }
+                }
                 have.revision = b.revision
                 gpu[key] = have
             }

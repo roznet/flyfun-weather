@@ -49,8 +49,8 @@ final class A3DSceneUIView: UIView, UIGestureRecognizerDelegate {
     private var token = -1
 
     /// `token` changes whenever something drawn changed without a new scene (the wind level).
-    func update(scene: A3DBuiltScene?, visible: Set<String>, wind: A3DWind?, reducedMotion: Bool, token: Int) {
-        let changed = scene !== self.scene || visible != self.visible || wind !== renderer?.wind
+    func update(scene: A3DBuiltScene?, visible: Set<String>, wind: A3DWind?, seasonal: A3DSeasonal? = nil, reducedMotion: Bool, token: Int) {
+        let changed = scene !== self.scene || visible != self.visible || wind !== renderer?.wind || seasonal !== renderer?.seasonal
             || reducedMotion != renderer?.reducedMotion || token != self.token
         guard changed else { return }
         self.token = token
@@ -59,9 +59,12 @@ final class A3DSceneUIView: UIView, UIGestureRecognizerDelegate {
             renderer?.setScene(scene)
             rebuildLabels()
         }
+        // Shown again after being hidden: no trail streak from where it flew meanwhile.
+        if visible.contains(A3DSeasonal.layer) && !self.visible.contains(A3DSeasonal.layer) { seasonal?.resetTrail() }
         self.visible = visible
         renderer?.visible = visible
         renderer?.wind = wind
+        renderer?.seasonal = seasonal
         renderer?.reducedMotion = reducedMotion
         redraw()
     }
@@ -188,6 +191,7 @@ struct A3DSceneRepresentable: UIViewRepresentable {
     let scene: A3DBuiltScene?
     let visible: Set<String>
     let wind: A3DWind?
+    var seasonal: A3DSeasonal? = nil
     let reducedMotion: Bool
     let token: Int
 
@@ -198,7 +202,7 @@ struct A3DSceneRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ v: A3DSceneUIView, context: Context) {
-        v.update(scene: scene, visible: visible, wind: wind, reducedMotion: reducedMotion, token: token)
+        v.update(scene: scene, visible: visible, wind: wind, seasonal: seasonal, reducedMotion: reducedMotion, token: token)
     }
 }
 

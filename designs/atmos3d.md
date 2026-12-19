@@ -394,7 +394,7 @@ Choices:
   hidden while the handover heights ease; parked and still with reduced motion.
   A layer-list button (only on those days) hides it, kept in `localStorage`
   (`a3d.seasonal`), not in the URL; one legend line says it is not weather.
-  Other days: nothing drawn, no extra frames. Phones: not ported.
+  Other days: nothing drawn, no extra frames. Phones: same rules since #1111 (Phone 3D view).
 
 Tests: `web/tests/unit/atmos3d.test.ts` decodes `web/tests/fixtures/atmos3d/step.a3d`,
 written by the server's encoder (`scripts/export_atmos3d_fixture.py`;
@@ -406,6 +406,16 @@ covers the switch, the lazy chunk and the links without needing WebGL.
 
 iOS and Android draw the same scene natively from the same files
 (`/api/atmos3d/manifest`, `/api/atmos3d/step`, `/geo/atmos3d-basemap.json`).
+
+**Seasonal visitor** (#1111): `A3DSeasonal.swift` / `A3DSeasonal.kt` port the web's
+`seasonal-path.ts` line for line and build the model as one indexed triangle batch
+(three.js-shaped box / sphere / cylinder / torus / capsule generators, the web's lights
+baked into vertex colours) plus reins (lines), a glow and a trail (points). Like the wind
+ribbons it outlives steps: each frame the CPU poses every vertex (node tree for the team's
+bob and leg swing) and bumps `revision`; the renderers re-upload positions, colours and,
+for points, sizes (`pointSizes` is mutable for this). Layer key `seasonal`, added to the
+visible set only on a 24/25 Dec step with the user's switch on (UserDefaults / SharedPreferences
+`a3d.seasonal` / `atmos3d:seasonal`). Swift and Kotlin meshes match to 5e-6 on the fixture.
 Nothing is computed on the phone: the clients port the web's drawing rules only.
 
 **Engine: Metal (iOS) and OpenGL ES 3 (Android)**, not the RealityKit / Filament

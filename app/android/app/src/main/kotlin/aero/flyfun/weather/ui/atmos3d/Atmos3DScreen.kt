@@ -5,11 +5,14 @@ import aero.flyfun.weather.model.atmos3d.A3DLayer
 import aero.flyfun.weather.model.atmos3d.A3DLegend
 import aero.flyfun.weather.model.atmos3d.A3DPreset
 import aero.flyfun.weather.model.atmos3d.A3DRoute3D
+import aero.flyfun.weather.model.atmos3d.A3DSeasonal
+import aero.flyfun.weather.model.atmos3d.A3DSeasonalPath
 import aero.flyfun.weather.model.atmos3d.A3DSettings
 import aero.flyfun.weather.model.atmos3d.A3DWind
 import aero.flyfun.weather.model.atmos3d.presetsFor
 import aero.flyfun.weather.viewmodel.Atmos3DOpen
 import aero.flyfun.weather.viewmodel.Atmos3DViewModel
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.opengl.GLSurfaceView
@@ -128,6 +131,17 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
         }.also { it.reducedMotion = reducedMotion }
     }
     val wind = remember { A3DWind(A3DWind.particles(reducedMotion)) }
+    // The seasonal visitor (#1111): only on steps valid on 24 / 25 Dec; the user's switch is kept.
+    val seasonal = remember { A3DSeasonal(reducedMotion).also { renderer.seasonal = it } }
+    val prefs = remember { context.getSharedPreferences(SEASONAL_PREFS, Context.MODE_PRIVATE) }
+    var seasonalOn by remember { mutableStateOf(prefs.getBoolean(SEASONAL_KEY, true)) }
+    val seasonalDay = state.scene != null && A3DSeasonalPath.isDay(state.stepData?.header?.valid)
+    LaunchedEffect(state.scene) {
+        val sc = state.scene
+        val data = state.stepData
+        viewRef[0]?.queueEvent { seasonal.set(if (sc != null) data else null, sc?.heightAt ?: { _, _, _ -> 0.0 }) }
+        viewRef[0]?.requestRender()
+    }
 
     // Scene and wind into the renderer.
     LaunchedEffect(state.scene) {
@@ -144,8 +158,11 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
         }
         viewRef[0]?.requestRender()
     }
-    LaunchedEffect(state.settings) {
-        renderer.visible = visibleLayers(state.settings)
+    LaunchedEffect(state.settings, seasonalDay, seasonalOn) {
+        val next = visibleLayers(state.settings) + (if (seasonalDay && seasonalOn) setOf(A3DSeasonal.LAYER) else emptySet())
+        // Shown again after being hidden: no trail streak from where it flew meanwhile.
+        if (A3DSeasonal.LAYER in next && A3DSeasonal.LAYER !in renderer.visible) viewRef[0]?.queueEvent { seasonal.resetTrail() }
+        renderer.visible = next
         viewRef[0]?.requestRender()
     }
 
@@ -373,7 +390,13 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
 
     if (showLayers) {
         ModalBottomSheet(onDismissRequest = { showLayers = false }) {
-            LayersSheet(state.settings) { vm.setSettings(it) }
+            LayersSheet(
+                state.settings, seasonal = if (seasonalDay) seasonalOn else null,
+                onSeasonal = { on ->
+                    seasonalOn = on
+                    prefs.edit().putBoolean(SEASONAL_KEY, on).apply()
+                },
+            ) { vm.setSettings(it) }
         }
     }
     if (showLegend) {
@@ -382,6 +405,9 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
         }
     }
 }
+
+private const val SEASONAL_PREFS = "atmos3d"
+private const val SEASONAL_KEY = "seasonal"
 
 /** Layer keys the renderer shows (web `applyLayerVisibility`): raw cells replace the puffs. */
 private fun visibleLayers(s: A3DSettings): Set<String> = buildSet {
@@ -479,12 +505,26 @@ private fun RoundButton(onClick: () -> Unit, label: String, content: @Composable
 }
 
 @Composable
-private fun LayersSheet(settings: A3DSettings, onChange: (A3DSettings) -> Unit) {
+private fun LayersSheet(
+    settings: A3DSettings,
+    /** The seasonal visitor's switch (#1111), null when the step is not one it flies on. */
+    seasonal: Boolean? = null,
+    onSeasonal: (Boolean) -> Unit = {},
+    onChange: (A3DSettings) -> Unit,
+) {
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         items(A3DLayer.entries) { layer ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = settings.on(layer), onCheckedChange = { onChange(settings.toggled(layer)) })
                 Text(layer.label)
+            }
+        }
+        if (seasonal != null) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = seasonal, onCheckedChange = onSeasonal, modifier = Modifier.testTag("atmos3d:seasonal"))
+                    Text("🎅")
+                }
             }
         }
         item {
@@ -522,7 +562,8 @@ private fun LegendSheet(state: Atmos3DViewModel.UiState, fps: Int) {
             item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
         }
         item { Text("What each mark is", style = MaterialTheme.typography.titleSmall) }
-        items(A3DLegend.items(h, state.settings, state.model)) { item ->
+        val seasonalItems = if (state.scene != null && A3DSeasonalPath.isDay(h?.valid)) listOf(A3DLegend.seasonalItem(state.drawnModel)) else emptyList()
+        items(A3DLegend.items(h, state.settings, state.model) + seasonalItems) { item ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     for (c in item.swatches) {
