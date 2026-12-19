@@ -308,3 +308,13 @@ def test_met_office_fronts_for_admins_or_once_public(client, data_dir, monkeypat
 def test_sources_without_traced_fronts_are_404(client):
     for source in ("meteofrance", "nope"):
         assert client.get(f"/api/synoptic-charts/{source}/fronts").status_code == 404
+
+
+def test_a_chart_that_cannot_be_traced_is_unavailable_not_an_error(client, data_dir, monkeypatch):
+    from weatherbrief.fetch import chart_fronts
+
+    _write(dwd_charts, data_dir, _DWD_CYCLE, "ana", _PNG)       # not a real image
+    url = f"/api/synoptic-charts/dwd/{_DWD_CYCLE}/ana/fronts"
+    assert client.get(url).status_code == 410
+    monkeypatch.setattr(chart_fronts, "trace_chart_file", lambda *a: pytest.fail("tried again"))
+    assert client.get(url).status_code == 410

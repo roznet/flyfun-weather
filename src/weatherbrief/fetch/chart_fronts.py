@@ -401,7 +401,7 @@ def trace_chart_file(path: Path, source: str, chart_type: str) -> list[dict[str,
 
 _trace_lock = threading.Lock()
 #: Charts this process could not trace, with their mtime: not retried every tick.
-_failed: dict[Path, int] = {}
+_failed: dict[Path, int | None] = {}
 
 
 def fronts_path(chart: Path) -> Path:
@@ -410,7 +410,8 @@ def fronts_path(chart: Path) -> Path:
 
 def chart_fronts(data_dir: Path, source: str, run_cycle: str, chart_id: str) -> dict[str, Any] | None:
     """The chart's fronts as a GeoJSON FeatureCollection, or None when the chart
-    is not in the cache."""
+    is not in the cache or cannot be traced (logged once, not retried until the
+    chart's file changes)."""
     chart = SOURCES[source][0].resolve_chart_path(data_dir, run_cycle, chart_id)
     if chart is None:
         return None
@@ -418,7 +419,28 @@ def chart_fronts(data_dir: Path, source: str, run_cycle: str, chart_id: str) -> 
     if saved is not None:
         return saved
     with _trace_lock:          # one at a time: a trace is a second or two of CPU
-        return _read_saved(chart) or _trace_and_save(data_dir, source, run_cycle, chart_id, chart)
+        saved = _read_saved(chart)
+        if saved is not None or _has_failed(chart):
+            return saved
+        try:
+            return _trace_and_save(data_dir, source, run_cycle, chart_id, chart)
+        except Exception:  # noqa: BLE001 — an unreadable image is a missing one
+            _failed[chart] = _mtime(chart)
+            logger.warning(
+                "Chart fronts: could not trace %s %s/%s", source, run_cycle, chart_id, exc_info=True)
+            return None
+
+
+def _mtime(path: Path) -> int | None:
+    """None when the file is gone: a cycle can be evicted at any moment."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _has_failed(chart: Path) -> bool:
+    return chart in _failed and _failed[chart] == _mtime(chart)
 
 
 def trace_missing(
@@ -427,9 +449,10 @@ def trace_missing(
     """Trace every chart of the newest ``cycles`` (None: all) that has no current
     GeoJSON, newest first, at most ``limit``. Returns ``["<cycle>/<chart_id>", …]``.
 
-    A chart that cannot be traced is logged and skipped, so one bad image never
-    stops the rest.
+    A chart that cannot be traced is skipped, so one bad image never stops the rest.
     """
+    for gone in [p for p in _failed if not p.exists()]:
+        _failed.pop(gone, None)
     module = SOURCES[source][0]
     names = module.list_cycles(data_dir)
     done: list[str] = []
@@ -438,15 +461,10 @@ def trace_missing(
             if limit is not None and len(done) >= limit:
                 return done
             chart = module.resolve_chart_path(data_dir, cycle, chart_id)
-            if chart is None or _failed.get(chart) == chart.stat().st_mtime_ns:
+            if chart is None or _has_failed(chart) or _read_saved(chart) is not None:
                 continue
-            try:
-                if _read_saved(chart) is None:
-                    chart_fronts(data_dir, source, cycle, chart_id)
-                    done.append(f"{cycle}/{chart_id}")
-            except Exception:  # noqa: BLE001 — see docstring
-                _failed[chart] = chart.stat().st_mtime_ns
-                logger.warning("Chart fronts: could not trace %s %s/%s", source, cycle, chart_id, exc_info=True)
+            if chart_fronts(data_dir, source, cycle, chart_id) is not None:
+                done.append(f"{cycle}/{chart_id}")
     return done
 
 
@@ -473,6 +491,7 @@ def _trace_and_save(
 ) -> dict[str, Any]:
     module, credit = SOURCES[source]
     digest = _sha256(chart)
+    # Only DWD repeats a chart across cycles; each Met Office run draws its own.
     features = _same_chart_traced(data_dir, run_cycle, chart_id, digest) if source == "dwd" else None
     if features is None:
         features = trace_chart_file(chart, source, module.chart_type_for(chart_id))

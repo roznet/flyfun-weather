@@ -242,3 +242,19 @@ def test_met_office_lines_are_saved_with_the_run_s_own_times(tmp_path):
     assert (body["valid_time"], body["init_time"]) == ("2026-12-19T12:00:00Z", "2026-12-18T12:00:00Z")
     assert "Met Office" in body["source"] and body["features"][0]["properties"]["kind"] == "cold"
     assert [(t["chart_id"], t["lead_h"]) for t in chart_fronts.front_times(tmp_path, "metoffice")] == [("ana", 0), ("024", 24)]
+
+
+def test_a_chart_evicted_while_tracing_does_not_stop_the_rest(tmp_path, monkeypatch):
+    _cycle(tmp_path, "2026-12-18T06Z", "ana")
+    going = _cycle(tmp_path, "2026-12-18T12Z", "ana")
+    real = chart_fronts.trace_chart_file
+
+    def trace(path, *args):
+        if path.parent == going:
+            path.unlink()
+        return real(path, *args)
+
+    monkeypatch.setattr(chart_fronts, "trace_chart_file", trace)
+    assert chart_fronts.trace_missing(tmp_path, "dwd") == ["2026-12-18T06Z/ana"]
+    assert chart_fronts.trace_missing(tmp_path, "dwd") == []
+    assert not any(tmp_path in p.parents for p in chart_fronts._failed)
