@@ -6,6 +6,7 @@ import aero.flyfun.weather.model.atmos3d.A3DColour
 import aero.flyfun.weather.model.atmos3d.A3DCull
 import aero.flyfun.weather.model.atmos3d.A3DPaper
 import aero.flyfun.weather.model.atmos3d.A3DPrimitive
+import aero.flyfun.weather.model.atmos3d.A3DSeasonal
 import aero.flyfun.weather.model.atmos3d.A3DSprite
 import aero.flyfun.weather.model.atmos3d.A3DStyle
 import aero.flyfun.weather.model.atmos3d.A3DWind
@@ -51,6 +52,9 @@ class A3DGlRenderer(
 
     /** The wind ribbons, stepped here each frame; null = off. */
     @Volatile var wind: A3DWind? = null
+
+    /** The seasonal visitor (#1111), stepped here each frame while shown; null = none. */
+    @Volatile var seasonal: A3DSeasonal? = null
 
     @Volatile var reducedMotion = false
 
@@ -121,6 +125,13 @@ class A3DGlRenderer(
             w.step(dt)
             animating = true
         }
+        val sv = seasonal
+        val seasonalOn = sv != null && sv.active && A3DSeasonal.LAYER in visible && scene != null
+        if (seasonalOn && sv != null) {
+            sv.radius = camera.orbit.r
+            sv.step(dt)
+            if (sv.moving) animating = true
+        }
         val fx = scene?.lightning
         if (fx != null && "convection" in visible) {
             fx.reducedMotion = reducedMotion
@@ -141,8 +152,11 @@ class A3DGlRenderer(
             val vp = camera.viewProjection()
             // Fog of the web scene: 380 .. 900 scene units, background colour.
             val fog = floatArrayOf(bg[0], bg[1], bg[2])
-            val list = if (w != null && w.active && "wind" in visible) {
-                (drawList + w.batch).sortedWith(compareBy({ b -> b.transparent }, { b -> b.order }))
+            var extra = emptyList<A3DBatch>()
+            if (w != null && w.active && "wind" in visible) extra = extra + w.batch
+            if (seasonalOn && sv != null) extra = extra + sv.batches
+            val list = if (extra.isNotEmpty()) {
+                (drawList + extra).sortedWith(compareBy({ b -> b.transparent }, { b -> b.order }))
             } else {
                 drawList
             }
@@ -248,6 +262,13 @@ class A3DGlRenderer(
                 GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, b.positions.size * 4, floats(b.positions), GLES30.GL_DYNAMIC_DRAW)
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, have.col)
                 GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, b.colors.size * 4, floats(b.colors), GLES30.GL_DYNAMIC_DRAW)
+                val ps = b.pointSizes
+                if (ps != null && have.size != 0) {
+                    // Animated point batches (the seasonal trail, #1111) change their sizes too.
+                    GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, have.size)
+                    GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, ps.size * 4, floats(ps), GLES30.GL_DYNAMIC_DRAW)
+                }
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
                 have.revision = b.revision
             }
             return have
@@ -283,13 +304,13 @@ class A3DGlRenderer(
         return g
     }
 
-    /** Free every buffer of the drawn scene (the wind batch is kept: it outlives steps). */
+    /** Free every buffer of the drawn scene (the wind and seasonal batches are kept: they outlive steps). */
     private fun release() {
-        val keep = wind?.batch
+        val keep = listOfNotNull(wind?.batch) + (seasonal?.batches ?: emptyList())
         val it = gpu.entries.iterator()
         while (it.hasNext()) {
             val (b, g) = it.next()
-            if (b === keep) continue
+            if (keep.any { it === b }) continue
             GLES30.glDeleteBuffers(5, intArrayOf(g.pos, g.col, g.size, g.idx, g.fall), 0)
             it.remove()
         }

@@ -21,6 +21,14 @@ import kotlin.math.roundToInt
 data class A3DLegendItem(val swatches: List<Int>, val title: String, val text: String)
 
 object A3DLegend {
+    /** The seasonal visitor's line (#1111), shown only on the steps it flies on. */
+    fun seasonalItem(model: String): A3DLegendItem = A3DLegendItem(
+        emptyList(), "🎅 Seasonal visitor",
+        "24 and 25 December only, not weather: he rides ${if (model == "icon") "ICON-EU" else "ECMWF"}'s wind at FL300 " +
+            "(300 hPa, or the highest level the step has), near the jet stream, so he drifts with it, and turns back " +
+            "at the edge of the data. The 🎅 switch in Layers hides him.",
+    )
+
     /** "Sat 12 Dec 12Z" in UTC. */
     fun fmtUtc(iso: String): String {
         val ms = IsoTime.parseEpochMs(iso) ?: return iso

@@ -25,7 +25,7 @@ struct Atmos3DView: View {
         ZStack {
             A3DSceneRepresentable(
                 controller: controller, scene: viewModel.scene, visible: viewModel.visibleLayers,
-                wind: viewModel.settings.wind > 0 ? viewModel.wind : nil, reducedMotion: viewModel.reducedMotion,
+                wind: viewModel.settings.wind > 0 ? viewModel.wind : nil, seasonal: viewModel.seasonal, reducedMotion: viewModel.reducedMotion,
                 token: viewModel.renderToken
             )
             .ignoresSafeArea()
@@ -79,7 +79,10 @@ struct Atmos3DView: View {
         .onChange(of: viewModel.step?.hour) { controller.tappedAirport = nil }
         .onChange(of: viewModel.model) { controller.tappedAirport = nil }
         .sheet(isPresented: $showLayers) {
-            Atmos3DLayersSheet(settings: Binding(get: { viewModel.settings }, set: { viewModel.setSettings($0) }))
+            Atmos3DLayersSheet(
+                settings: Binding(get: { viewModel.settings }, set: { viewModel.setSettings($0) }),
+                seasonal: viewModel.seasonalDay ? Binding(get: { viewModel.seasonalOn }, set: { viewModel.setSeasonalOn($0) }) : nil
+            )
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showLegend) {
@@ -261,6 +264,8 @@ struct Atmos3DView: View {
 /// Layer switches and choices (web panel): same names, same order, same defaults.
 struct Atmos3DLayersSheet: View {
     @Binding var settings: A3DSettings
+    /// The seasonal visitor's switch (#1111), only on the steps it flies on.
+    var seasonal: Binding<Bool>? = nil
 
     var body: some View {
         NavigationStack {
@@ -268,6 +273,9 @@ struct Atmos3DLayersSheet: View {
                 Section("Layers") {
                     ForEach(A3DLayer.allCases, id: \.self) { l in
                         Toggle(l.label, isOn: Binding(get: { settings.on(l) }, set: { _ in settings = settings.toggled(l) }))
+                    }
+                    if let seasonal {
+                        Toggle("🎅", isOn: seasonal).accessibilityLabel("Seasonal visitor")
                     }
                 }
                 Section {
@@ -306,7 +314,8 @@ struct Atmos3DLegendSheet: View {
                     }
                 }
                 Section("What each mark is") {
-                    ForEach(A3DLegend.items(viewModel.stepData?.header, viewModel.settings, model: viewModel.model)) { item in
+                    ForEach(A3DLegend.items(viewModel.stepData?.header, viewModel.settings, model: viewModel.model)
+                        + (viewModel.seasonalDay ? [A3DLegend.seasonalItem(model: viewModel.drawnModel)] : [])) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 ForEach(Array(item.swatches.enumerated()), id: \.offset) { _, hex in
