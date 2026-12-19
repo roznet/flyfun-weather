@@ -880,9 +880,8 @@ class ApiClient(
         get("/api/flights/${encodePathSegment(flightId)}/packs/${encodePathSegment(timestamp)}/route-3d")
 
     override suspend fun getNowAirportCard(icao: String): AirportObservation? {
-        val code = java.net.URLEncoder.encode(icao, Charsets.UTF_8)
         return try {
-            get("/api/maps/now/airports/$code")
+            get("/api/maps/now/airports/${encodePathSegment(icao)}")
         } catch (e: ApiError.NotFound) {
             null
         }
