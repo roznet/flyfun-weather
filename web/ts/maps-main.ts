@@ -22,9 +22,9 @@ import {
   type ReliefTerrain, type TerrainResponse,
 } from './visualization/relief-basemap';
 import {
-  DWD_FRONT_MAX_GAP_H, dwdChartLabel, dwdGapLabel, fetchDwdFrontIndex, fetchDwdFronts, pickDwdFrontTime,
-  type DwdFront, type DwdFrontIndex, type DwdFrontPick, type DwdFrontTime,
-} from './adapters/dwd-fronts-adapter';
+  CHART_FRONT_MAX_GAP_H, chartTimeLabel, chartGapLabel, fetchChartFrontIndex, fetchChartFronts, pickChartFrontTime,
+  type ChartFront, type ChartFrontIndex, type ChartFrontPick, type ChartFrontSource, type ChartFrontTime,
+} from './adapters/chart-fronts-adapter';
 import { parseBasemap, type Basemap } from './visualization/atmos3d/ground';
 import { atmos3dModel } from './visualization/atmos3d/loader';
 import { departureMs, fetchRoute3D, nearestStepHour, type Route3D } from './visualization/atmos3d/route';
@@ -120,13 +120,15 @@ let syn3d: Scene3DSettings = defaultSettings();
 let atmos3dModule: Promise<Atmos3DModule> | null = null;
 let atmos3dView: Atmos3DView | null = null;
 let synStepper: TimeStepper | null = null;
-// DWD's own fronts (2D and 3D): the charts' times, fetched once per session,
-// and the lines per chart.
-let synDwd = false;
-let dwdShown: DwdFront[] = [];
-let dwdIndex: Promise<DwdFrontIndex> | null = null;
-const dwdLines = new Map<string, Promise<DwdFront[]>>();
-let dwdToken = 0;
+// Fronts traced from a DWD or Met Office chart (2D and 3D): which source, its
+// charts' times and the lines per chart. Fetched again after a while, since
+// charts arrive, and forecasts are replaced, while the page is open.
+let synChartFronts: 'off' | ChartFrontSource = 'off';
+let chartFrontsShown: ChartFront[] = [];
+const CHART_FRONTS_TTL_MS = 10 * 60_000;
+let chartFrontIndex: { source: ChartFrontSource; at: number; data: Promise<ChartFrontIndex> } | null = null;
+const chartFrontLines = new Map<string, Promise<ChartFront[]>>();
+let chartFrontToken = 0;
 
 function currentLoadKey(): string {
   return `${synModel}|${synInit}|${synLevel}|${synHour}`;
@@ -251,7 +253,7 @@ function synopticUrlValues(): SynopticUrlValues {
     'syn.opacity': Math.round(synOpacity * 100),
     'syn.scale':   synScale,
     'syn.fronts':  synFrontsGate,
-    'syn.dwd':     synDwd ? 'on' : 'off',
+    'syn.cfronts': synChartFronts,
     'syn.view':    synopticMap?.currentView() ?? synViewInit,
     'syn.mode':    synMode,
     // Charts are not linked (they depend on the viewer's access).
@@ -893,7 +895,7 @@ function clearSynopticRoute(): void {
 }
 
 async function loadSynoptic(): Promise<void> {
-  void applyDwdFronts();
+  void applyChartFronts();
   if (synMode === '3d') {
     await show3D();
     return;
@@ -985,57 +987,75 @@ function loadFronts(myToken: number): void {
   });
 }
 
-/** Draw DWD's fronts when one of its charts is within reach of the shown time,
+/** Draw the chosen source's fronts when one of its charts is within reach of the shown time,
  *  else say where the nearest one is. Never moved between charts. */
-async function applyDwdFronts(): Promise<void> {
-  const my = ++dwdToken;
-  const draw = (shown: { fronts: DwdFront[]; time: DwdFrontTime } | null): void => {
-    synopticMap?.setDwdFronts(shown);
-    dwdShown = shown?.fronts ?? [];
-    atmos3dView?.setDwdFronts(dwdShown);
+async function applyChartFronts(): Promise<void> {
+  const my = ++chartFrontToken;
+  const draw = (shown: { fronts: ChartFront[]; time: ChartFrontTime; label: string } | null): void => {
+    synopticMap?.setChartFronts(shown);
+    chartFrontsShown = shown?.fronts ?? [];
+    atmos3dView?.setChartFronts(chartFrontsShown);
   };
-  const info = $('syn-dwd-info');
-  if (info) info.hidden = !synDwd;
-  if (!synDwd) { draw(null); return; }
+  const info = $('syn-chartfronts-info');
+  // Only the sources this viewer may see (Met Office: admins).
+  if (synChartFronts !== 'off' && synChartFronts !== 'dwd') {
+    const wanted = synChartFronts;
+    const manifest = await ensureChartsManifest();
+    if (my !== chartFrontToken) return;
+    if (!manifest.sources.some((s) => s.slug === wanted)) {
+      synChartFronts = 'off';
+      setActive('syn-chartfronts-picker', 'off', 'source');
+      syncUrl();
+    }
+  }
+  const source = synChartFronts;
+  if (info) info.hidden = source === 'off';
+  if (source === 'off') { draw(null); return; }
   const fail = (err: unknown): void => {
-    console.warn('DWD fronts failed:', err);
-    if (my !== dwdToken) return;
+    console.warn('Chart fronts failed:', err);
+    if (my !== chartFrontToken) return;
     draw(null);
-    info?.replaceChildren('DWD fronts did not load.');
+    info?.replaceChildren('Chart fronts did not load.');
   };
-  let index: DwdFrontIndex;
+  let index: ChartFrontIndex;
   try {
-    index = await (dwdIndex ??= fetchDwdFrontIndex());
-  } catch (err) { dwdIndex = null; fail(err); return; }
-  if (my !== dwdToken) return;
+    if (chartFrontIndex?.source !== source || Date.now() - chartFrontIndex.at > CHART_FRONTS_TTL_MS) {
+      chartFrontIndex = { source, at: Date.now(), data: fetchChartFrontIndex(source) };
+      chartFrontLines.clear();
+    }
+    index = await chartFrontIndex.data;
+  } catch (err) { chartFrontIndex = null; fail(err); return; }
+  if (my !== chartFrontToken) return;
   const snap = currentSnapshot();
   const targetMs = hewsonValidMs();
   if (!snap || targetMs == null) { draw(null); info?.replaceChildren(); return; }
   const initMs = new Date(snap.init_time).getTime();
   const lastMs = initMs + (snap.n_hours - 1) * snap.stride_hours * 3_600_000;
-  const pick = pickDwdFrontTime(index.times, targetMs, [initMs, lastMs]);
+  const pick = pickChartFrontTime(index.times, targetMs, [initMs, lastMs]);
   if (!pick?.shown) {
     draw(null);
-    renderDwdInfo(index, pick, null);
+    renderChartFrontInfo(source, index, pick, null);
     return;
   }
   const key = `${pick.time.run_cycle}/${pick.time.chart_id}`;
-  let lines = dwdLines.get(key);
-  if (!lines) { lines = fetchDwdFronts(pick.time); dwdLines.set(key, lines); }
+  let lines = chartFrontLines.get(key);
+  if (!lines) { lines = fetchChartFronts(source, pick.time); chartFrontLines.set(key, lines); }
   try {
     const fronts = await lines;
-    if (my !== dwdToken) return;
-    draw({ fronts, time: pick.time });
-    renderDwdInfo(index, pick, fronts.length);
-  } catch (err) { dwdLines.delete(key); fail(err); }
+    if (my !== chartFrontToken) return;
+    draw({ fronts, time: pick.time, label: index.label });
+    renderChartFrontInfo(source, index, pick, fronts.length);
+  } catch (err) { chartFrontLines.delete(key); fail(err); }
 }
 
 /** The line under the map: which chart, how far from the shown time, a link to
- *  it and DWD's credit; or the nearest chart, with a button to go there. */
-function renderDwdInfo(index: DwdFrontIndex, pick: DwdFrontPick | null, drawn: number | null): void {
-  const el = $('syn-dwd-info');
+ *  it and the source's credit; or the nearest chart, with a button to go there. */
+function renderChartFrontInfo(
+  source: ChartFrontSource, index: ChartFrontIndex, pick: ChartFrontPick | null, drawn: number | null,
+): void {
+  const el = $('syn-chartfronts-info');
   if (!el) return;
-  if (!pick) { el.replaceChildren('DWD fronts: no DWD chart within this model run.'); return; }
+  if (!pick) { el.replaceChildren(`${index.label} fronts: no chart within this model run.`); return; }
   const at = new Date(pick.time.valid_time);
   const when = `${utcDayOptionLabel(at, new Date())} ${utcTimeLabel(at)}`;
   if (drawn == null) {
@@ -1050,19 +1070,19 @@ function renderDwdInfo(index: DwdFrontIndex, pick: DwdFrontPick | null, drawn: n
       syncUrl();
       loadSynoptic();
     });
-    el.replaceChildren(`DWD fronts: none drawn within ${DWD_FRONT_MAX_GAP_H} h of this time. `, go);
+    el.replaceChildren(`${index.label} fronts: none drawn within ${CHART_FRONT_MAX_GAP_H} h of this time. `, go);
     return;
   }
   const link = document.createElement('a');
-  link.href = synopticChartUrl('dwd', pick.time.run_cycle, pick.time.chart_id);
+  link.href = synopticChartUrl(source, pick.time.run_cycle, pick.time.chart_id);
   link.target = '_blank';
   link.rel = 'noopener';
   link.textContent = 'original chart';
   const credit = document.createElement('span');
   credit.innerHTML = index.attribution_html; // our own server's constant
   el.replaceChildren(
-    `DWD fronts${drawn ? '' : ' (none on this chart)'}: traced by FlyFun from the DWD ${dwdChartLabel(pick.time)}, `
-    + `valid ${when}, ${dwdGapLabel(pick.gapH)} · `, link, ' · ', credit, ', modified',
+    `${index.label} fronts${drawn ? '' : ' (none on this chart)'}: traced by FlyFun from the ${index.label} ${chartTimeLabel(pick.time)}, `
+    + `valid ${when}, ${chartGapLabel(pick.gapH)} · `, link, ' · ', credit, `, modified${index.admin_only ? ' · shown to admins only' : ''}`,
   );
 }
 
@@ -1192,6 +1212,16 @@ function repopulateBasemapPicker(): void {
   const group = $('syn-basemap-picker');
   if (!group) return;
   const sources = synChartsManifest?.sources ?? [];
+  const fronts = $('syn-chartfronts-picker');
+  const mo = sources.find((s) => s.slug === 'metoffice');
+  if (fronts && mo && !fronts.querySelector('[data-source="metoffice"]')) {
+    const btn = document.createElement('button');
+    btn.className = 'btn-toggle';
+    btn.dataset.source = mo.slug;
+    btn.textContent = mo.label;
+    btn.classList.toggle('active', synChartFronts === mo.slug);
+    fronts.appendChild(btn);
+  }
   const buttons: { base: string; label: string }[] = [
     { base: 'osm', label: 'Map' }, { base: 'relief', label: 'Model relief' },
   ];
@@ -1403,10 +1433,10 @@ function updateBasemapInfo(
 }
 
 function wireSynopticControls(): void {
-  wireButtonGroup('syn-dwd-picker', 'dwd', (v) => {
-    synDwd = v === 'on';
+  wireButtonGroup('syn-chartfronts-picker', 'source', (v) => {
+    synChartFronts = v as typeof synChartFronts;
     syncUrl();
-    void applyDwdFronts();
+    void applyChartFronts();
   });
 
   wireButtonGroup('syn-mode-picker', 'mode', (v) => {
@@ -1574,8 +1604,8 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   synOpacity = init['syn.opacity'] / 100;
   synScale = init['syn.scale'];
   synFrontsGate = init['syn.fronts'];
-  synDwd = init['syn.dwd'] === 'on';
-  setActive('syn-dwd-picker', synDwd ? 'on' : 'off', 'dwd');
+  synChartFronts = init['syn.cfronts'] as typeof synChartFronts;
+  setActive('syn-chartfronts-picker', synChartFronts, 'source');
   synViewInit = init['syn.view'];
   synMode = init['syn.mode'];
   synBasemap = init['syn.base'];
@@ -1729,7 +1759,7 @@ async function show3D(fromAbove: GeoView | null = null): Promise<void> {
   if (fromAbove) view.enterFromAbove(fromAbove, synFrontsGate === 'off' ? null : synLevel);
   else view.restoreHeights(); // a return flight may have left the scene flat
   view.setActive(true);
-  view.setDwdFronts(dwdShown);
+  view.setChartFronts(chartFrontsShown);
   if (synRouteData && !synRouteApplied) {
     synRouteApplied = true;
     view.setRoute(synRouteData, { dipOff: synRouteDipOff });

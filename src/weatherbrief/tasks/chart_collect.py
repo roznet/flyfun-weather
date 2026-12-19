@@ -11,7 +11,7 @@ briefing asked for was lost for good. The collector asks every source on a
     only the current 1-2 validities and a missed 3 h slot is gone. Two small
     CARTES queries; an image is fetched only when its ``date_run`` changes.
 
-Fronts: each DWD chart's drawn fronts are then traced to a GeoJSON beside it
+Fronts: each DWD and Met Office chart's drawn fronts are then traced to a GeoJSON beside it
 (``fetch/chart_fronts.py``), whoever fetched the chart. Here and not in the
 refresh, which briefings wait for.
 
@@ -33,7 +33,7 @@ from weatherbrief.fetch.chart_cache import ChartCache, charts_budget_bytes, enfo
 logger = logging.getLogger(__name__)
 
 COLLECT_ENV = "WB_CHART_COLLECT"
-# Charts traced per tick: a day's new charts and then some, while a first run
+# Charts traced per tick and source: a day's new charts and then some, while a first run
 # over the cached cycles is spread out (1-2 s of CPU each).
 _TRACE_PER_TICK = 12
 # Backstop for DWD cycles when no budget is set (the pre-#1116 behaviour).
@@ -74,7 +74,7 @@ class CollectResult:
         parts += [f"{src} failed: {err}" for src, err in self.errors.items()]
         parts += [f"{src} evicted {len(names)}" for src, names in self.evicted.items()]
         if self.traced:
-            parts.append(f"fronts traced on {len(self.traced)} DWD charts")
+            parts.append(f"fronts traced on {len(self.traced)} charts")
         return "; ".join(parts) or "nothing new"
 
 
@@ -110,7 +110,9 @@ def collect_once(data_dir: Path) -> CollectResult:
     try:
         from weatherbrief.fetch import chart_fronts
 
-        result.traced = chart_fronts.trace_missing(data_dir, limit=_TRACE_PER_TICK)
+        for slug in chart_fronts.SOURCES:
+            done = chart_fronts.trace_missing(data_dir, slug, limit=_TRACE_PER_TICK)
+            result.traced += [f"{slug}/{name}" for name in done]
     except Exception:  # noqa: BLE001 — never at the expense of the charts themselves
         logger.warning("Chart collect: tracing fronts raised", exc_info=True)
 

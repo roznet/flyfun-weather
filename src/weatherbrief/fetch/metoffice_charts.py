@@ -315,6 +315,11 @@ def lonlat_to_chart_pixel(lon: float, lat: float, chart_type: str = "colour") ->
     return _cache.project(lon, lat, chart_type)
 
 
+def chart_pixel_to_lonlat(px, py, chart_type: str = "colour"):
+    """Native chart pixels (arrays) to WGS84 ``(lon, lat)`` arrays."""
+    return _cache.unproject(px, py, chart_type)
+
+
 def build_route_overlay(waypoints: list[tuple[str, float, float]]) -> dict:
     """Build the route-overlay JSON consumed by the frontend SVG renderer.
 

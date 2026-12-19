@@ -25,7 +25,7 @@ import { createBaseTileLayer, applyBaseTileTheme } from './map-tiles';
 import type { HewsonAllMetricsSlice, HewsonFront, HewsonSlice } from '../adapters/hewson-map-adapter';
 import { COLORMAPS, gradientCss, type HewsonMetric } from './hewson-colormaps';
 import { HewsonGridLayer } from './hewson-grid-layer';
-import { dwdChartLabel, type DwdFront, type DwdFrontTime } from '../adapters/dwd-fronts-adapter';
+import { chartTimeLabel, type ChartFront, type ChartFrontTime } from '../adapters/chart-fronts-adapter';
 import type { ChartProjection } from './chart-projection';
 import { clipLine, frontSymbols } from './front-symbols';
 import { bindMapView, DEFAULT_MAP_VIEW, formatMapView, parseMapView, type MapViewBinding } from '../utils/map-view';
@@ -47,11 +47,11 @@ const FRONT_COLORS: Record<string, string> = {
   occluded: '#9a1fc4',
 };
 
-// DWD's fronts: symbols as on its chart (half-width and spacing, screen px),
+// Fronts traced from a DWD or Met Office chart: symbols as on the chart (half-width and spacing, screen px),
 // and how far our own lines step back while they are shown.
-const DWD_SYMBOL_PX = 9;
-const DWD_SYMBOL_SPACING_PX = 75;
-const OWN_FRONTS_WITH_DWD = 0.55;
+const CHART_SYMBOL_PX = 9;
+const CHART_SYMBOL_SPACING_PX = 75;
+const OWN_FRONTS_WITH_CHART = 0.55;
 
 const HEWSON_METRIC_ORDER: HewsonMetric[] = [
   'theta_e', 'gradient', 'neg_laplacian', 'tfp', 'advection', 'tendency',
@@ -124,7 +124,7 @@ export class SynopticMap {
   private imageOverlay: L.ImageOverlay | null = null;
   private gridLayer: HewsonGridLayer | null = null;
   private frontsLayer: L.LayerGroup | null = null;
-  private dwdLayer: L.LayerGroup | null = null;
+  private chartFrontsLayer: L.LayerGroup | null = null;
   private legendEl: HTMLElement | null = null;
 
   private mode: BasemapMode = 'osm';
@@ -143,7 +143,7 @@ export class SynopticMap {
   // Re-applied across basemap rebuilds.
   private lastSlice: { slice: HewsonSlice; vmin?: number; vmax?: number } | null = null;
   private lastFronts: HewsonFront[] = [];
-  private dwdFronts: { fronts: DwdFront[]; time: DwdFrontTime } | null = null;
+  private chartFronts: { fronts: ChartFront[]; time: ChartFrontTime; label: string } | null = null;
   private opacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
 
   // Hover state — populated via setHoverGrid(); cleared when no grid is loaded.
@@ -330,7 +330,7 @@ export class SynopticMap {
       this.reliefGround = null;
       this.gridLayer = null;
       this.frontsLayer = null;
-      this.dwdLayer = null;
+      this.chartFrontsLayer = null;
     }
     this.removeLegend();
     this.buildMap(geo, view);
@@ -342,7 +342,7 @@ export class SynopticMap {
     }
     this.gridLayer?.setOpacity(this.opacity);
     if (this.lastFronts.length) this.drawFronts(this.lastFronts);
-    this.drawDwdFronts();
+    this.drawChartFronts();
 
     // On a geographic basemap (fitted to the previous area, or the linked
     // view): track, and report the move.
@@ -376,9 +376,9 @@ export class SynopticMap {
     this.gridLayer.addTo(this.map!);
 
     this.frontsLayer = L.layerGroup().addTo(this.map!);
-    this.dwdLayer = L.layerGroup().addTo(this.map!);
+    this.chartFrontsLayer = L.layerGroup().addTo(this.map!);
     // The symbols keep their size on screen, so they move along the line.
-    this.map!.on('zoomend', this.drawDwdFronts);
+    this.map!.on('zoomend', this.drawChartFronts);
 
     this.map!.on('mousemove', this.handleMouseMove);
     this.map!.on('mouseout', this.hideHover);
@@ -610,7 +610,7 @@ export class SynopticMap {
     this.frontsLayer.clearLayers();
     const relief = this.mode === 'relief';
     const colours = relief ? RELIEF_FRONT_COLOURS : FRONT_COLORS;
-    const fade = this.dwdFronts?.fronts.length ? OWN_FRONTS_WITH_DWD : 1;
+    const fade = this.chartFronts?.fronts.length ? OWN_FRONTS_WITH_CHART : 1;
     for (const f of fronts) {
       // API gives GeoJSON [lon, lat]; project into the active CRS.
       const latlngs = f.coordinates.map(([lon, lat]) => this.toLatLng(lat, lon));
@@ -639,23 +639,24 @@ export class SynopticMap {
     this.frontsLayer?.clearLayers();
   }
 
-  /** Draw DWD's own fronts (null: none). Our lines are redrawn fainter while
-   *  they are shown: both use red and blue, the symbols mark DWD's. */
-  setDwdFronts(shown: { fronts: DwdFront[]; time: DwdFrontTime } | null): void {
-    this.dwdFronts = shown;
-    this.drawDwdFronts();
+  /** Draw the fronts traced from a chart (null: none). Our lines are redrawn
+   *  fainter while they are shown: both use red and blue, the symbols mark the
+   *  chart's. `label`: whose chart. */
+  setChartFronts(shown: { fronts: ChartFront[]; time: ChartFrontTime; label: string } | null): void {
+    this.chartFronts = shown;
+    this.drawChartFronts();
     if (this.lastFronts.length) this.drawFronts(this.lastFronts);
   }
 
-  private drawDwdFronts = (): void => {
-    const layer = this.dwdLayer;
+  private drawChartFronts = (): void => {
+    const layer = this.chartFrontsLayer;
     const map = this.map;
     if (!layer || !map) return;
     layer.clearLayers();
-    if (!this.dwdFronts) return;
-    const { fronts, time } = this.dwdFronts;
+    if (!this.chartFronts) return;
+    const { fronts, time, label } = this.chartFronts;
     const colours = this.mode === 'relief' ? RELIEF_FRONT_COLOURS : FRONT_COLORS;
-    const tip = `DWD ${dwdChartLabel(time)}, valid ${time.valid_time.slice(0, 13).replace('T', ' ')}Z`;
+    const tip = `${label} ${chartTimeLabel(time)}, valid ${time.valid_time.slice(0, 13).replace('T', ' ')}Z`;
     for (const f of fronts) {
       for (const run of clipLine(f.coordinates, frameBounds(WIDE_FRAME))) {
         const latlngs = run.map(([lon, lat]) => this.toLatLng(lat, lon));
@@ -664,7 +665,7 @@ export class SynopticMap {
           color: RELIEF_FRONT_HALO, weight: 8, opacity: 0.85, lineJoin: 'round', interactive: false,
         }).addTo(layer);
         const px = latlngs.map((ll) => { const p = map.latLngToLayerPoint(ll); return [p.x, p.y] as [number, number]; });
-        for (const s of frontSymbols(px, f.kind, f.side, DWD_SYMBOL_PX, DWD_SYMBOL_SPACING_PX)) {
+        for (const s of frontSymbols(px, f.kind, f.side, CHART_SYMBOL_PX, CHART_SYMBOL_SPACING_PX)) {
           L.polygon(s.polygon.map(([x, y]) => map.layerPointToLatLng([x, y])), {
             color: RELIEF_FRONT_HALO, weight: 1, opacity: 0.85, fillColor: color, fillOpacity: 1, interactive: false,
           }).addTo(layer);

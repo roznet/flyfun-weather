@@ -15,8 +15,8 @@ import {
 } from './step-data';
 import { BG, disposeTree, makeTextures, type BuildCtx, type Textures } from './layers/common';
 import { buildCentres, buildIsobars, buildPaper, type Basemap } from './layers/paper';
-import type { DwdFront } from '../../adapters/dwd-fronts-adapter';
-import { buildDwdFronts } from './layers/dwd-fronts';
+import type { ChartFront } from '../../adapters/chart-fronts-adapter';
+import { buildChartFronts } from './layers/chart-fronts';
 import { buildFronts } from './layers/fronts';
 import { buildCells, buildClouds, tintIcing, type CloudLayer } from './layers/clouds';
 import { LightningFx, buildConvection } from './layers/convection';
@@ -61,8 +61,8 @@ export class Atmos3DScene {
   private basemap: Basemap | null = null;
   /** The flight drawn in the scene (#1089), or null. */
   private route: Route3D | null = null;
-  /** DWD's fronts on the ground; empty when off or no chart is near this time. */
-  private dwdFronts: readonly DwdFront[] = [];
+  /** A chart's fronts on the ground; empty when off or no chart is near this time. */
+  private chartFronts: readonly ChartFront[] = [];
   private settings: Scene3DSettings;
   readonly orb: Orbit = { ...OVERVIEW };
   private goal: Orbit | null = null;
@@ -150,10 +150,10 @@ export class Atmos3DScene {
     if (this.root && this.S) this.replaceGroup('route', () => this.makeRoute());
   }
 
-  /** Draw DWD's fronts on the ground (empty: none). */
-  setDwdFronts(fronts: readonly DwdFront[]): void {
-    this.dwdFronts = fronts;
-    if (this.root && this.S) this.replaceGroup('dwdFronts', () => buildDwdFronts(this.ctx(), fronts));
+  /** Draw a chart's fronts on the ground (empty: none). */
+  setChartFronts(fronts: readonly ChartFront[]): void {
+    this.chartFronts = fronts;
+    if (this.root && this.S) this.replaceGroup('chartFronts', () => buildChartFronts(this.ctx(), fronts));
   }
 
   private makeRoute(): THREE.Object3D {
@@ -261,7 +261,7 @@ export class Atmos3DScene {
     add('isobars', buildIsobars(ctx));
     add('centres', buildCentres(ctx));
     add('fronts', buildFronts(ctx));
-    add('dwdFronts', buildDwdFronts(ctx, this.dwdFronts));
+    add('chartFronts', buildChartFronts(ctx, this.chartFronts));
     this.clouds = buildClouds(ctx);
     add('clouds', this.clouds.group);
     add('convection', buildConvection(ctx));

@@ -1,4 +1,4 @@
-"""Tracing DWD's drawn fronts into lines, and the GeoJSON kept beside each chart."""
+"""Tracing the fronts drawn on DWD and Met Office charts into lines, and the GeoJSON kept beside each chart."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ def _stamp(init: str, lead: int, valid: str) -> dict:
 
 def test_fronts_are_saved_once_and_redone_when_the_chart_changes(tmp_path, monkeypatch):
     cdir = _cycle(tmp_path, "2026-12-18T12Z", "ana")
-    body = chart_fronts.chart_fronts(tmp_path, "2026-12-18T12Z", "ana")
+    body = chart_fronts.chart_fronts(tmp_path, "dwd", "2026-12-18T12Z", "ana")
     assert body["type"] == "FeatureCollection" and body["valid_time"] == "2026-12-18T12:00:00Z"
     (feature,) = body["features"]
     assert feature["properties"]["kind"] == "cold"
@@ -145,20 +145,25 @@ def test_fronts_are_saved_once_and_redone_when_the_chart_changes(tmp_path, monke
 
     calls = []
     monkeypatch.setattr(chart_fronts, "trace_chart_file", lambda *a: calls.append(a) or [])
-    assert chart_fronts.chart_fronts(tmp_path, "2026-12-18T12Z", "ana") == body and not calls
+    assert chart_fronts.chart_fronts(tmp_path, "dwd", "2026-12-18T12Z", "ana") == body and not calls
     im, _ = _chart((800, 653))
     im.save(cdir / "ana.png")
-    assert chart_fronts.chart_fronts(tmp_path, "2026-12-18T12Z", "ana")["features"] == [] and len(calls) == 1
-    assert chart_fronts.chart_fronts(tmp_path, "2026-12-18T12Z", "036") is None
+    assert chart_fronts.chart_fronts(tmp_path, "dwd", "2026-12-18T12Z", "ana")["features"] == [] and len(calls) == 1
+    assert chart_fronts.chart_fronts(tmp_path, "dwd", "2026-12-18T12Z", "036") is None
 
 
 def test_trace_missing_skips_a_bad_chart_and_honours_the_limit(tmp_path):
     _cycle(tmp_path, "2026-12-18T06Z", "ana")
     bad = _cycle(tmp_path, "2026-12-18T12Z", "ana", "036")
     (bad / "ana.png").write_bytes(b"not a png")
-    assert chart_fronts.trace_missing(tmp_path, limit=1) == ["2026-12-18T12Z/036"]
-    assert chart_fronts.trace_missing(tmp_path) == ["2026-12-18T06Z/ana"]
-    assert chart_fronts.trace_missing(tmp_path) == []
+    assert chart_fronts.trace_missing(tmp_path, "dwd", limit=1) == ["2026-12-18T12Z/036"]
+    assert chart_fronts.trace_missing(tmp_path, "dwd") == ["2026-12-18T06Z/ana"]
+    assert chart_fronts.trace_missing(tmp_path, "dwd") == []
+    # The bad chart is left alone until its file changes.
+    im, d = _chart((800, 653))
+    d.line([(300, 400), (500, 400)], fill=BLUE, width=7)
+    im.save(bad / "ana.png")
+    assert chart_fronts.trace_missing(tmp_path, "dwd") == ["2026-12-18T12Z/ana"]
 
 
 def test_collector_traces_what_is_cached_and_survives_a_failure(tmp_path, monkeypatch):
@@ -170,8 +175,8 @@ def test_collector_traces_what_is_cached_and_survives_a_failure(tmp_path, monkey
     monkeypatch.setattr(meteofrance_charts, "enabled", lambda: False)
     _cycle(tmp_path, "2026-12-18T12Z", "ana")
     result = chart_collect.collect_once(tmp_path)
-    assert result.traced == ["2026-12-18T12Z/ana"] and result.changed
-    assert "fronts traced on 1 DWD charts" in result.summary()
+    assert result.traced == ["dwd/2026-12-18T12Z/ana"] and result.changed
+    assert "fronts traced on 1 charts" in result.summary()
 
     def boom(*a, **k):
         raise RuntimeError("no")
@@ -188,7 +193,7 @@ def test_front_times_prefer_the_analysis_then_the_newest_run(tmp_path):
     _cycle(tmp_path, "2026-12-18T12Z", "ana", "036", "060", meta={
         "036": _stamp("2026-12-18T00:00:00Z", 36, "2026-12-19T12:00:00Z"),      # 060: run never read
     })
-    got = [(t["valid_time"], t["run_cycle"], t["chart_id"]) for t in chart_fronts.front_times(tmp_path)]
+    got = [(t["valid_time"], t["run_cycle"], t["chart_id"]) for t in chart_fronts.front_times(tmp_path, "dwd")]
     assert got == [
         ("2026-12-17T12:00:00Z", "2026-12-17T12Z", "ana"),
         ("2026-12-18T12:00:00Z", "2026-12-18T12Z", "ana"),
@@ -200,7 +205,40 @@ def test_a_copied_forecast_chart_is_not_traced_again(tmp_path, monkeypatch):
     stamp = {"036": _stamp("2026-12-18T00:00:00Z", 36, "2026-12-19T12:00:00Z")}
     _cycle(tmp_path, "2026-12-18T06Z", "036", meta=stamp)
     _cycle(tmp_path, "2026-12-18T12Z", "036", meta=stamp)
-    first = chart_fronts.chart_fronts(tmp_path, "2026-12-18T06Z", "036")
+    first = chart_fronts.chart_fronts(tmp_path, "dwd", "2026-12-18T06Z", "036")
     monkeypatch.setattr(chart_fronts, "trace_chart_file", lambda *a: pytest.fail("traced twice"))
-    copy = chart_fronts.chart_fronts(tmp_path, "2026-12-18T12Z", "036")
-    assert copy == {**first, "run_cycle": "2026-12-18T12Z"} and copy["features"]
+    copy = chart_fronts.chart_fronts(tmp_path, "dwd", "2026-12-18T12Z", "036")
+    assert copy["features"] == first["features"] != []
+    assert (copy["run_cycle"], copy["valid_time"]) == ("2026-12-18T12Z", first["valid_time"])
+
+
+# -- Met Office ---------------------------------------------------------------
+
+
+def test_met_office_thickness_contours_are_not_warm_fronts():
+    im = Image.new("RGB", (800, 540), (100, 205, 228))
+    d = ImageDraw.Draw(im)
+    d.line([(200, 300), (500, 300)], fill=(254, 50, 0), width=2)
+    for x in range(200, 600, 14):                                # dashed thickness line
+        d.line([(x, 400), (x + 8, 400)], fill=(196, 76, 85), width=1)
+    d.line([(10, 30), (250, 30)], fill=(229, 50, 229), width=3)  # the title box
+    (front,) = chart_fronts.trace_chart(np.array(im), "colour")
+    assert front.kind == "warm"
+    assert np.abs(front.points[:, 1] - 300.5).max() < 1.5
+    assert np.ptp(front.points[:, 0]) == pytest.approx(300, abs=4)
+
+
+def test_met_office_lines_are_saved_with_the_run_s_own_times(tmp_path):
+    from weatherbrief.fetch import metoffice_charts
+
+    cdir = metoffice_charts.cycle_dir(tmp_path, "2026-12-18T12Z")
+    cdir.mkdir(parents=True)
+    im = Image.new("RGB", (800, 540), (100, 205, 228))
+    ImageDraw.Draw(im).line([(300, 300), (500, 300)], fill=(0, 50, 254), width=2)
+    for chart_id in ("ana", "024"):
+        im.save(cdir / f"{chart_id}.gif")
+    assert chart_fronts.trace_missing(tmp_path, "metoffice") == ["2026-12-18T12Z/ana", "2026-12-18T12Z/024"]
+    body = json.loads((cdir / "024_fronts.geojson").read_text())
+    assert (body["valid_time"], body["init_time"]) == ("2026-12-19T12:00:00Z", "2026-12-18T12:00:00Z")
+    assert "Met Office" in body["source"] and body["features"][0]["properties"]["kind"] == "cold"
+    assert [(t["chart_id"], t["lead_h"]) for t in chart_fronts.front_times(tmp_path, "metoffice")] == [("ana", 0), ("024", 24)]
