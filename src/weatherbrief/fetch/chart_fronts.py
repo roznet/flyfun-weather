@@ -569,24 +569,23 @@ def _chart_times(data_dir: Path, source: str, run_cycle: str, chart_ids: Iterabl
 
 
 def front_times(data_dir: Path, source: str) -> list[dict[str, Any]]:
-    """One chart per valid time the source drew fronts for, oldest first: the
-    analysis if there is one, else the forecast of the newest run."""
+    """Every moment and run the source drew fronts for, one chart each: oldest
+    valid time first, and within one the newest run first (an analysis is the
+    newest there can be). The map picks the run."""
     module = SOURCES[source][0]
-    best: dict[datetime, tuple[tuple, dict[str, Any]]] = {}
+    found: dict[tuple[datetime, datetime], dict[str, Any]] = {}
     for cycle in module.list_cycles(data_dir)[-INDEX_CYCLES:]:
         _meta, present = module.cycle_snapshot(data_dir, cycle)
         for chart_id, when in _chart_times(data_dir, source, cycle, present).items():
-            rank = (when.init, cycle)          # an analysis has the newest run there can be
-            if when.valid in best and rank <= best[when.valid][0]:
-                continue
-            best[when.valid] = (rank, {
+            # DWD's forecast charts are copied from cycle to cycle: the newest copy wins.
+            found[when.valid, when.init] = {
                 "valid_time": _iso(when.valid),
                 "run_cycle": cycle,
                 "chart_id": chart_id,
                 "init_time": _iso(when.init),
                 "lead_h": round((when.valid - when.init).total_seconds() / 3600),
-            })
-    return [best[v][1] for v in sorted(best)]
+            }
+    return [found[k] for k in sorted(found, key=lambda k: (k[0], -k[1].timestamp()))]
 
 
 def _iso(dt: datetime) -> str:

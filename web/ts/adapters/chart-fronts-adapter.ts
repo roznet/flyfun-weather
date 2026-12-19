@@ -6,6 +6,8 @@
  *  the Met Office an analysis every 12 h and forecasts 12 h or more apart.
  *  A chart is shown only near its own time and never moved between charts. */
 
+import { utcRunLabel } from '../utils/utc-format';
+
 export type ChartFrontKind = 'cold' | 'warm' | 'occluded';
 
 export interface ChartFront {
@@ -67,7 +69,24 @@ export interface ChartFrontPick {
   shown: boolean;
 }
 
-/** The chart nearest the map's time (the earlier one on a tie), or null.
+/** The run whose forecast charts go with a chosen Init (ms). DWD draws them from
+ *  its 00Z run only, so a 12Z Init takes that day's. */
+export const chartRunForInit = (source: ChartFrontSource, initMs: number): number =>
+  source === 'dwd' ? Math.floor(initMs / 86_400_000) * 86_400_000 : initMs;
+
+/** The charts to choose from: for Init "Latest" (`initMs` null) all of them, for a
+ *  chosen run only its own forecasts. Analyses always stay: they show what
+ *  happened, not another run's forecast. */
+export function chartTimesForInit(
+  times: readonly ChartFrontTime[], source: ChartFrontSource, initMs: number | null,
+): readonly ChartFrontTime[] {
+  if (initMs == null) return times;
+  const run = chartRunForInit(source, initMs);
+  return times.filter((t) => t.chart_id === 'ana' || Date.parse(t.init_time) === run);
+}
+
+/** The chart nearest the map's time (the earlier time on a tie, then the newest
+ *  run, an analysis being the newest there can be), or null.
  *  `range`: the times the map can show (ms); a chart farther than the gap limit
  *  outside it can never be reached, so it is not offered. */
 export function pickChartFrontTime(
@@ -79,16 +98,17 @@ export function pickChartFrontTime(
     const at = Date.parse(time.valid_time);
     if (range && (at < range[0] - limit || at > range[1] + limit)) continue;
     const gap = at - targetMs;
-    if (!best || Math.abs(gap) < Math.abs(best.gap)) best = { time, gap };
+    const closer = best ? Math.abs(best.gap) - Math.abs(gap) : 1;
+    if (!best || closer > 0 || (gap === best.gap && Date.parse(time.init_time) > Date.parse(best.time.init_time))) best = { time, gap };
   }
   return best && {
     time: best.time, gapH: best.gap / 3_600_000, shown: Math.abs(best.gap) <= limit,
   };
 }
 
-/** "analysis" or "forecast +36 h". */
+/** "analysis" or "forecast +36 h from the 18 Dec 00Z run". */
 export const chartTimeLabel = (t: ChartFrontTime): string =>
-  t.chart_id === 'ana' ? 'analysis' : `forecast +${t.lead_h} h`;
+  t.chart_id === 'ana' ? 'analysis' : `forecast +${t.lead_h} h from the ${utcRunLabel(new Date(t.init_time))} run`;
 
 /** "at this map's time", "1 h before this map's time", "3 h after …". */
 export function chartGapLabel(gapH: number): string {

@@ -185,7 +185,7 @@ def test_collector_traces_what_is_cached_and_survives_a_failure(tmp_path, monkey
     assert chart_collect.collect_once(tmp_path).errors == {}
 
 
-def test_front_times_prefer_the_analysis_then_the_newest_run(tmp_path):
+def test_front_times_list_every_run_newest_first_within_a_time(tmp_path):
     _cycle(tmp_path, "2026-12-17T12Z", "ana", "036", "060", meta={
         "036": _stamp("2026-12-17T00:00:00Z", 36, "2026-12-18T12:00:00Z"),
         "060": _stamp("2026-12-17T00:00:00Z", 60, "2026-12-19T12:00:00Z"),
@@ -197,8 +197,18 @@ def test_front_times_prefer_the_analysis_then_the_newest_run(tmp_path):
     assert got == [
         ("2026-12-17T12:00:00Z", "2026-12-17T12Z", "ana"),
         ("2026-12-18T12:00:00Z", "2026-12-18T12Z", "ana"),
+        ("2026-12-18T12:00:00Z", "2026-12-17T12Z", "036"),
         ("2026-12-19T12:00:00Z", "2026-12-18T12Z", "036"),
+        ("2026-12-19T12:00:00Z", "2026-12-17T12Z", "060"),
     ]
+
+
+def test_front_times_name_a_copied_forecast_once(tmp_path):
+    stamp = {"036": _stamp("2026-12-18T00:00:00Z", 36, "2026-12-19T12:00:00Z")}
+    for cycle in ("2026-12-18T00Z", "2026-12-18T06Z"):
+        _cycle(tmp_path, cycle, "036", meta=stamp)
+    (only,) = chart_fronts.front_times(tmp_path, "dwd")
+    assert (only["run_cycle"], only["init_time"]) == ("2026-12-18T06Z", "2026-12-18T00:00:00Z")
 
 
 def test_a_copied_forecast_chart_is_not_traced_again(tmp_path, monkeypatch):

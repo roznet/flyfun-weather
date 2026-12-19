@@ -16,7 +16,7 @@ the Hewson gridded overlay + front polylines.
         of a chart whose manifest entry carries ``small_width`` (DWD analysis).
 
   GET /api/synoptic-charts/{source}/fronts
-      → the valid times DWD or the Met Office drew fronts for, each with its chart
+      → the charts DWD or the Met Office drew fronts on, one per valid time and run
   GET /api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts
       → the fronts traced from that chart, as GeoJSON
         (:mod:`weatherbrief.fetch.chart_fronts`)
@@ -97,7 +97,7 @@ def get_front_times(
     _user_id: str = Depends(current_user_id),
     db: Session = Depends(get_db, scope="function"),
 ):
-    """Valid times the source drew fronts for, oldest first, one chart each."""
+    """Charts with the source's fronts: valid time oldest first, then newest run first."""
     spec = _front_source(source, request, db)
     return {
         "label": spec.label,

@@ -269,10 +269,38 @@ test.describe('Maps page share links', () => {
 
   test('Synoptic: a run no longer in the manifest falls back to the newest, keeping the rest', async ({ page }) => {
     await page.goto('/maps.html?tab=synoptic&syn.init=2020-01-01T00:00:00Z&syn.level=700&syn.view=garbage');
-    await expect(page.locator('#syn-init-picker')).toHaveValue(SYN_NEW);
+    await expect(page.locator('#syn-init-picker')).toHaveValue(''); // "Latest"
     await expect(page.locator('#syn-level-picker button[data-level="700"]')).toHaveClass(/active/);
     await expect.poll(() => param(page.url(), 'syn.init')).toBeNull();
     expect(param(page.url(), 'syn.level')).toBe('700');
+  });
+
+  test('Synoptic: Init "Latest" takes chart fronts from any run, a chosen run only its own', async ({ page }) => {
+    const chart = (init: string, chart_id: string, lead_h: number, valid_time: string) =>
+      ({ init_time: init, chart_id, lead_h, valid_time, run_cycle: init.slice(0, 13) + 'Z' });
+    await page.route('**/api/synoptic-charts/dwd/fronts', (r) => r.fulfill({ json: {
+      label: 'DWD', attribution_html: 'Deutscher Wetterdienst', admin_only: false,
+      times: [
+        chart('2026-10-15T00:00:00Z', '036', 36, '2026-10-16T12:00:00Z'),
+        chart('2026-10-16T00:00:00Z', '036', 36, '2026-10-17T12:00:00Z'),
+      ],
+    } }));
+    await page.route('**/api/synoptic-charts/dwd/*/*/fronts', (r) => r.fulfill({ json: { features: [] } }));
+    await page.goto('/maps.html?tab=synoptic&syn.cfronts=dwd');
+    const init = page.locator('#syn-init-picker');
+    const info = page.locator('#syn-chartfronts-info');
+    await expect(init.locator('option:checked')).toHaveText('Latest');
+    await expect(info).toContainText(/forecast \+36 h from the 15 Oct( 2026)? 00Z run/);
+
+    // 12Z Init: DWD's 00Z charts of that day, whose first is for the 17th.
+    await init.selectOption(SYN_NEW);
+    await expect(info).toContainText(/no chart from the 16 Oct( 2026)? 00Z run within 3 h/);
+    expect(param(page.url(), 'syn.init')).toBe(SYN_NEW);
+    await info.getByRole('button').click();
+    await expect(info).toContainText(/forecast \+36 h from the 16 Oct( 2026)? 00Z run/);
+
+    await init.selectOption('');
+    await expect.poll(() => param(page.url(), 'syn.init')).toBeNull();
   });
 
   test('Historical: position joins the existing keys', async ({ page, browser }) => {

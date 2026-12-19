@@ -22,7 +22,7 @@ import {
   type ReliefTerrain, type TerrainResponse,
 } from './visualization/relief-basemap';
 import {
-  CHART_FRONT_MAX_GAP_H, chartTimeLabel, chartGapLabel, fetchChartFrontIndex, fetchChartFronts, pickChartFrontTime,
+  CHART_FRONT_MAX_GAP_H, chartRunForInit, chartTimeLabel, chartTimesForInit, chartGapLabel, fetchChartFrontIndex, fetchChartFronts, pickChartFrontTime,
   type ChartFront, type ChartFrontIndex, type ChartFrontPick, type ChartFrontSource, type ChartFrontTime,
 } from './adapters/chart-fronts-adapter';
 import { parseBasemap, type Basemap } from './visualization/atmos3d/ground';
@@ -73,7 +73,7 @@ let statsLoaded = false;
 let synManifest: HewsonManifest | null = null;
 let synModel = 'ecmwf';
 let synInit: string | null = null;       // ISO 8601 with Z, picked from manifest
-// True once the init is a choice (picked, or from a link) rather than "newest":
+// True once the init is a choice (picked, or from a link) rather than "Latest":
 // only then does `syn.init` go in the URL, so an untouched tab stays bare and a
 // link to the latest run keeps meaning the latest run.
 let synInitPinned = false;
@@ -773,6 +773,8 @@ function repopulateInitPicker(keepValidMs: number | null = null): void {
   // Newest first
   const sorted = [...list].sort((a, b) => b.init_time_unix - a.init_time_unix);
   sel.innerHTML = '';
+  // No date on it: the model's newest run, but each time's newest chart fronts.
+  sel.add(new Option('Latest', ''));
   for (const snap of sorted) {
     const opt = document.createElement('option');
     opt.value = snap.init_time;
@@ -780,13 +782,13 @@ function repopulateInitPicker(keepValidMs: number | null = null): void {
     opt.textContent = utcRunLabel(new Date(snap.init_time));
     sel.appendChild(opt);
   }
-  // Pick newest if current init isn't in this model's list (a linked run since
-  // pruned, or another model's run): back to "newest", so no longer pinned.
-  if (!sorted.find((s) => s.init_time === synInit)) {
+  // "Latest" follows this model's newest run. So does a chosen run this model
+  // doesn't have (since pruned, or another model's): no longer pinned.
+  if (!synInitPinned || !sorted.find((s) => s.init_time === synInit)) {
     synInit = sorted[0]?.init_time ?? null;
     synInitPinned = false;
   }
-  if (synInit) sel.value = synInit;
+  sel.value = synInitPinned && synInit ? synInit : '';
   reconfigureLevelPicker();
   reconfigureHourStepper(keepValidMs);
 }
@@ -1031,7 +1033,8 @@ async function applyChartFronts(): Promise<void> {
   if (!snap || targetMs == null) { draw(null); info?.replaceChildren(); return; }
   const initMs = new Date(snap.init_time).getTime();
   const lastMs = initMs + (snap.n_hours - 1) * snap.stride_hours * 3_600_000;
-  const pick = pickChartFrontTime(index.times, targetMs, [initMs, lastMs]);
+  const pick = pickChartFrontTime(
+    chartTimesForInit(index.times, source, synInitPinned ? initMs : null), targetMs, [initMs, lastMs]);
   if (!pick?.shown) {
     draw(null);
     renderChartFrontInfo(source, index, pick, null);
@@ -1055,7 +1058,10 @@ function renderChartFrontInfo(
 ): void {
   const el = $('syn-chartfronts-info');
   if (!el) return;
-  if (!pick) { el.replaceChildren(`${index.label} fronts: no chart within this model run.`); return; }
+  // With a chosen Init, only that run's charts (and analyses) are offered.
+  const ofRun = synInitPinned && synInit
+    ? ` from the ${utcRunLabel(new Date(chartRunForInit(source, Date.parse(synInit))))} run` : '';
+  if (!pick) { el.replaceChildren(`${index.label} fronts: no chart${ofRun || ' within this model run'}.`); return; }
   const at = new Date(pick.time.valid_time);
   const when = `${utcDayOptionLabel(at, new Date())} ${utcTimeLabel(at)}`;
   if (drawn == null) {
@@ -1070,7 +1076,7 @@ function renderChartFrontInfo(
       syncUrl();
       loadSynoptic();
     });
-    el.replaceChildren(`${index.label} fronts: none drawn within ${CHART_FRONT_MAX_GAP_H} h of this time. `, go);
+    el.replaceChildren(`${index.label} fronts: no chart${ofRun} within ${CHART_FRONT_MAX_GAP_H} h of this time. `, go);
     return;
   }
   const link = document.createElement('a');
@@ -1455,9 +1461,9 @@ function wireSynopticControls(): void {
   const initSel = $('syn-init-picker') as HTMLSelectElement | null;
   initSel?.addEventListener('change', () => {
     const keep = synopticValidMs();
-    synInit = initSel.value || null;
-    synInitPinned = synInit != null;
-    reconfigureHourStepper(keep);
+    synInitPinned = initSel.value !== '';
+    if (synInitPinned) synInit = initSel.value;
+    repopulateInitPicker(keep); // "Latest": finds the newest run
     syncUrl();
     loadSynoptic();
   });

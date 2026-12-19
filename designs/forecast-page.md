@@ -160,7 +160,7 @@ these layers are a tab and not extra layers on the forecast slider.
 
 ### Synoptic
 - Hewson frontal-analysis overlay (`synoptic-map.ts` + hewson adapters/colormaps). Inner controls are deep-linked as `syn.*` (see URL State); the basemap is not. See [frontal-detection.md](./frontal-detection.md).
-- **Time**: Init stays its own dropdown (it picks the run, not the time); the shared time control lists the run's valid times, each labelled with its lead (`12Z · +36h`). `syn.hour` stays the lead. **A change of run (init or model) keeps the valid time** (nearest step, clamped), not the lead, so runs compare at the same moment.
+- **Time**: Init stays its own dropdown (it picks the run, not the time), opening on "Latest" (the model's newest run; unpinned); the shared time control lists the run's valid times, each labelled with its lead (`12Z · +36h`). `syn.hour` stays the lead. **A change of run (init or model) keeps the valid time** (nearest step, clamped), not the lead, so runs compare at the same moment.
 - **2D | 3D switch** (#1072): 3D swaps the Leaflet map for the three.js scene of [atmos3d.md](./atmos3d.md) § Web 3D view, loaded as a separate chunk (`dist/atmos3d.js`) on the first switch. It follows the same model / init / hour pickers; the 2D-only controls (`.syn-2d-only`: level, field, scale, opacity, front gate, basemap) hide while 3D is on.
 
 ### Climatology

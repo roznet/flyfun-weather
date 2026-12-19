@@ -407,9 +407,14 @@ drew beside our Hewson ones.
   first request, in the request's thread (~1 s, one at a time). Not in the refresh: briefings wait for that. Redone when
   `TRACE_VERSION` or the chart's sha256 changes. It is evicted with the cycle and
   goes into the NAS archive with it. Dev has no collector, so dev traces on request.
-- **Endpoints**: `GET /api/synoptic-charts/{source}/fronts` (one chart per valid time:
-  the analysis, else the newest run's forecast) and
+- **Endpoints**: `GET /api/synoptic-charts/{source}/fronts` (one chart per valid time
+  and run, newest run first within a time) and
   `GET /api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts` (the GeoJSON).
+- **Run rule** (`chartTimesForInit`, follows the map's Init): "Latest" (default) takes the
+  analysis, else the newest run that has a chart for the time, so neighbouring times can
+  come from different runs (DWD's first forecast is +36 h). A chosen Init shows only that
+  run's forecasts, empty where it has none; for DWD that is the day's 00Z run, the only
+  one it draws forecasts from. Analyses show under any Init. The caption names the run.
 - **Time rule**: drawn within 3 h of the shown time, with the gap in the caption;
   otherwise hidden, with a button to the nearest chart. Never moved between
   charts: that would be our guess under the service's name.
