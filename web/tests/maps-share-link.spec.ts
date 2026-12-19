@@ -244,14 +244,13 @@ test.describe('Maps page share links', () => {
     await page.locator('#syn-metric-picker').selectOption('gradient');
     await page.locator('#syn-time').selectOption('06:00');
     await page.locator('#syn-opacity-slider').fill('80');
-    await page.locator('#syn-scale-picker button[data-scale="storm"]').click();
     await page.locator('#syn-fronts-picker').selectOption('strict');
     await moveMap(page, '#map-container-synoptic');
     const view = await settledView(page, 'syn.view');
     const url = await share(page);
     expect(Object.fromEntries([...new URL(url).searchParams].filter(([k]) => k.startsWith('syn.')))).toEqual({
       'syn.model': 'gfs', 'syn.init': SYN_OLD, 'syn.level': '700', 'syn.metric': 'gradient',
-      'syn.hour': '6', 'syn.opacity': '80', 'syn.scale': 'storm', 'syn.fronts': 'strict', 'syn.view': view,
+      'syn.hour': '6', 'syn.opacity': '80', 'syn.fronts': 'strict', 'syn.view': view,
     });
 
     const other = await openFresh(browser, url);
@@ -262,9 +261,17 @@ test.describe('Maps page share links', () => {
     await expect(other.locator('#syn-date')).toHaveValue('2026-10-16');
     await expect(other.locator('#syn-time')).toHaveValue('06:00');
     await expect(other.locator('#syn-opacity-slider')).toHaveValue('80');
-    await expect(other.locator('#syn-scale-picker button[data-scale="storm"]')).toHaveClass(/active/);
     await expect(other.locator('#syn-fronts-picker')).toHaveValue('strict');
     await expectSameView(other, '#map-container-synoptic', 'syn.view', view);
+  });
+
+  test('Synoptic: an old link with the removed Scale control opens normally (#1122)', async ({ page }) => {
+    await page.goto('/maps.html?tab=synoptic&syn.scale=storm&syn.level=700&syn.metric=gradient');
+    await expect(page.locator('#syn-level-picker button[data-level="700"]')).toHaveClass(/active/);
+    await expect(page.locator('#syn-metric-picker')).toHaveValue('gradient');
+    await expect(page.locator('#syn-scale-picker')).toHaveCount(0);
+    // The legend shows the one range left: 0 to 10 K / 100 km, not Storm's 20.
+    await expect(page.locator('.synoptic-legend-ticks')).toContainText('10.0 K / 100 km');
   });
 
   test('Synoptic: a run no longer in the manifest falls back to the newest, keeping the rest', async ({ page }) => {

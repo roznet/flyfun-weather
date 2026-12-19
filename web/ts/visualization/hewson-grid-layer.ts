@@ -39,21 +39,11 @@ export class HewsonGridLayer extends L.Layer {
     this.redraw();
   }
 
-  /** Replace the slice and trigger a redraw. */
-  setSlice(slice: HewsonSlice, vmin?: number, vmax?: number): void {
+  /** Replace the slice and trigger a redraw. The colour range is the
+   *  metric's fixed one from COLORMAPS. */
+  setSlice(slice: HewsonSlice): void {
     const spec = COLORMAPS[slice.metric as HewsonMetric] ?? COLORMAPS.gradient;
-    this.state = {
-      slice,
-      vmin: vmin ?? spec.defaultVmin,
-      vmax: vmax ?? spec.defaultVmax,
-    };
-    this.redraw();
-  }
-
-  /** Override the (vmin, vmax) without changing the slice. */
-  setVRange(vmin: number, vmax: number): void {
-    if (!this.state) return;
-    this.state = { ...this.state, vmin, vmax };
+    this.state = { slice, vmin: spec.vmin, vmax: spec.vmax };
     this.redraw();
   }
 

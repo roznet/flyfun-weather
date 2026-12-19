@@ -141,7 +141,7 @@ export class SynopticMap {
   private reliefGround: L.ImageOverlay | null = null;
 
   // Re-applied across basemap rebuilds.
-  private lastSlice: { slice: HewsonSlice; vmin?: number; vmax?: number } | null = null;
+  private lastSlice: HewsonSlice | null = null;
   private lastFronts: HewsonFront[] = [];
   private chartFronts: { fronts: ChartFront[]; time: ChartFrontTime; label: string } | null = null;
   private opacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
@@ -337,8 +337,8 @@ export class SynopticMap {
 
     // Re-apply rendered state onto the fresh layers.
     if (this.lastSlice) {
-      this.gridLayer?.setSlice(this.lastSlice.slice, this.lastSlice.vmin, this.lastSlice.vmax);
-      this.renderLegend(this.lastSlice.slice.metric as HewsonMetric, this.lastSlice.vmin, this.lastSlice.vmax);
+      this.gridLayer?.setSlice(this.lastSlice);
+      this.renderLegend(this.lastSlice.metric as HewsonMetric);
     }
     this.gridLayer?.setOpacity(this.opacity);
     if (this.lastFronts.length) this.drawFronts(this.lastFronts);
@@ -570,23 +570,16 @@ export class SynopticMap {
   // -------------------------------------------------------------------------
 
   /** Replace the rendered slice. Builds/refreshes the legend. */
-  setSlice(slice: HewsonSlice, vmin?: number, vmax?: number): void {
-    this.lastSlice = { slice, vmin, vmax };
+  setSlice(slice: HewsonSlice): void {
+    this.lastSlice = slice;
     if (!this.gridLayer) return;
-    this.gridLayer.setSlice(slice, vmin, vmax);
-    this.renderLegend(slice.metric as HewsonMetric, vmin, vmax);
+    this.gridLayer.setSlice(slice);
+    this.renderLegend(slice.metric as HewsonMetric);
   }
 
   setOpacity(o: number): void {
     this.opacity = Math.max(0, Math.min(1, o));
     this.gridLayer?.setOpacity(this.opacity);
-  }
-
-  /** Update the (vmin, vmax) of the current slice without re-fetching. */
-  setVRange(metric: HewsonMetric, vmin: number, vmax: number): void {
-    if (this.lastSlice) this.lastSlice = { ...this.lastSlice, vmin, vmax };
-    this.gridLayer?.setVRange(vmin, vmax);
-    this.renderLegend(metric, vmin, vmax);
   }
 
   clear(): void {
@@ -769,15 +762,11 @@ export class SynopticMap {
     if (this.hoverEl) this.hoverEl.style.display = 'none';
   };
 
-  private renderLegend(
-    metric: HewsonMetric,
-    vmin?: number,
-    vmax?: number,
-  ): void {
+  private renderLegend(metric: HewsonMetric): void {
     const spec = COLORMAPS[metric];
     if (!spec) return;
-    const lo = vmin ?? spec.defaultVmin;
-    const hi = vmax ?? spec.defaultVmax;
+    const lo = spec.vmin;
+    const hi = spec.vmax;
     const mid = (lo + hi) / 2;
 
     if (!this.legendEl) {
