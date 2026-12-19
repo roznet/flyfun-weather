@@ -55,7 +55,14 @@ Show: "Current version: X.Y (code N) — releasing to {target}".
 Stop with an error if any fail.
 
 - **2a — Server URL.** In `app/android/app/src/main/kotlin/aero/flyfun/weather/data/ApiClient.kt`, `DEFAULT_BASE_URL` picks `localhost.ro-z.me` only under `BuildConfig.DEBUG && isRunningOnEmulator()` and is `https://weather.flyfun.aero` otherwise; no other non-test Kotlin source hard-codes `localhost` (the `LocalhostRozMeDns` helper in flyfun-common, used only for a localhost URL, is fine).
-- **2b — Tests.** From `app/android`: `./gradlew test :app:testDebugUnitTest` (the four modules' JVM tests, what CI runs). There are no instrumented tests yet.
+- **2b — Tests and lint.** From `app/android`: `./gradlew test :app:testDebugUnitTest :app:lintDebug` (the four modules' JVM tests, plus lint). A lint **error** stops the release: `NewApi` means a call that crashes on the oldest Android we support (minSdk 31), which neither the JVM tests nor the API 34 emulator can see. One shipped in 1.6 to 1.8 that way.
+- **2b' — UI journeys.** They run nightly on an emulator (`android-ui-nightly.yml`). Show the latest run, job by job:
+  ```bash
+  gh run list --workflow android-ui-nightly.yml --limit 1 --json databaseId,headSha,conclusion
+  gh run view <id> --json jobs --jq '.jobs[]|"\(.name): \(.conclusion)"'
+  git diff --stat <headSha> -- app/android app/fixtures
+  ```
+  Covered when "UI journeys (emulator)" passed and that diff is empty apart from the version bump. Otherwise run them on the emulator: start the `flyfun-api34` AVD, then `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest`. **Always set `ANDROID_SERIAL`**: without it Gradle uses every connected device, the owner's phone included, and uninstalls the app afterwards. On a failure, rerun that test once; if it fails again, stop.
 - **2c — Uncommitted changes.** Nothing uncommitted under `app/android`; ask to commit or stash otherwise. Unrelated dirty files elsewhere can stay: stage only this skill's files, by path.
 - **2d — Branch.** On `main`; warn and ask if not.
 - **2e — Upload key.** `app/android/keystore.properties` exists (a symlink to `~/.googleplaystore/flyfun-weather-keystore.properties`; forms' key is a different file). Without it the bundle is unsigned and Play rejects it. Never print its contents.
