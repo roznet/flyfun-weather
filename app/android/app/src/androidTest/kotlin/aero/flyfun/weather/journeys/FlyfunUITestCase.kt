@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import aero.flyfun.weather.FlyFunWeatherApp
@@ -116,6 +118,20 @@ abstract class FlyfunUITestCase {
      */
     fun waitForBriefingLoaded() {
         waitForTag(briefingTabTestTag(BriefingTab.ADVISORY), "the briefing (with its Advisory tab) should be shown")
+    }
+
+    /** Open the briefed fixture flight (`fixture-1`) from the list. */
+    fun openFixture1Briefing() {
+        revealFlightList()
+        waitForTag(flightCard("fixture-1"), "the briefed fixture flight should be listed")
+            .performScrollTo()
+            .performClick()
+        waitForBriefingLoaded()
+    }
+
+    /** Switch to [tab]: the phone's bottom bar or the wide layout's tab row. */
+    fun switchToBriefingTab(tab: BriefingTab) {
+        waitForTag(briefingTabTestTag(tab), "the ${tab.title} tab should be offered").performClick()
     }
 
     companion object {

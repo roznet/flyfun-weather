@@ -18,6 +18,7 @@ import aero.flyfun.weather.data.ApiClient
 import aero.flyfun.weather.data.BriefingCache
 import aero.flyfun.weather.data.BriefingRepository
 import aero.flyfun.weather.data.CachingBriefingRepository
+import aero.flyfun.weather.data.FixtureBriefingData
 import aero.flyfun.weather.data.FixtureBriefingRepository
 import aero.flyfun.weather.data.FixtureSetupRepository
 import aero.flyfun.weather.data.FixtureTripRepository
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Auth state and global app dependencies equivalent to iOS `AppState`.
@@ -134,7 +136,7 @@ class AppStateViewModel(
         private set
 
     @Volatile
-    private var fixtureBriefingRepo = FixtureBriefingRepository(mockLive = true)
+    private var fixtureBriefingRepo: BriefingRepository = FixtureBriefingRepository(mockLive = true)
 
     @Volatile
     private var fixtureTripRepo = FixtureTripRepository()
@@ -402,7 +404,8 @@ class AppStateViewModel(
             // A broken showcase file must fail the screenshot run loudly.
             ShowcaseBriefingRepository(launch.showcasePaths.map { ShowcaseFixture.load(it) })
         } else {
-            FixtureBriefingRepository(mockLive = launch.mockLive)
+            val fixtures = FixtureBriefingRepository(mockLive = launch.mockLive)
+            if (launch.offline) offlineFixtureRepository(fixtures) else fixtures
         }
         fixtureTripRepo = FixtureTripRepository()
         fixtureSetupRepo = FixtureSetupRepository(setupCompleted = !launch.setupPending)
@@ -413,6 +416,28 @@ class AppStateViewModel(
         _isMockMode.value = true
         _isAuthenticated.value = true
         checkSetupNeeded()
+    }
+
+    /**
+     * The fixtures as a pilot who saved the briefed flight and then lost the network sees them
+     * (#895): its pack is downloaded into a scratch disk cache, then read back through the real
+     * [CachingBriefingRepository] with offline mode on, so a broken cache read fails the journey.
+     * Blocks while it seeds (debug UI-test launches only). Without a cache directory (JVM tests
+     * with no context) the plain fixtures are served.
+     */
+    private fun offlineFixtureRepository(fixtures: BriefingRepository): BriefingRepository {
+        val root = cacheRootDir ?: return fixtures
+        val cache = BriefingCache(root, scope = UI_TEST_CACHE_SCOPE)
+        runBlocking {
+            cache.clearAll()
+            val online = CachingBriefingRepository(online = fixtures, cache = cache)
+            val saved = online.listFlights().first { it.id == FixtureBriefingData.FLIGHT_ID }
+            online.getFlight(saved.id)
+            online.listPacks(saved.id)
+            val pack = online.latestPack(saved.id)
+            online.downloadPack(saved.id, pack.fetchTimestamp, flightTitle = saved.id, assessment = null, packMeta = pack)
+        }
+        return CachingBriefingRepository(online = fixtures, cache = cache, isOnline = { !_isOfflineMode.value })
     }
 
     /** Directly accept a JWT token (e.g. from OAuth callback or deep link). */
@@ -603,5 +628,7 @@ class AppStateViewModel(
         /** Registered in the manifest and on the server's allowed callback schemes (as on iOS). */
         const val AUTOROUTER_CALLBACK_SCHEME = "flyfunweather"
         const val TAG = "AppState"
+        /** Cache scope of the mock offline launch, apart from any signed-in user's. */
+        const val UI_TEST_CACHE_SCOPE = "uitest"
     }
 }

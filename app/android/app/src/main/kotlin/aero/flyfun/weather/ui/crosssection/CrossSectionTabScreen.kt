@@ -518,6 +518,7 @@ fun CrossSectionTabScreen(
             } else {
                 null
             },
+            modifier = Modifier.testTag("crossSectionCanvas"),
         )
 
         // 4b. Compare mode's controls under the chart (#1044): legend, family chips as a

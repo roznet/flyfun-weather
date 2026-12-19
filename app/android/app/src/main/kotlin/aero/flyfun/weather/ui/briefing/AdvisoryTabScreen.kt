@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -762,6 +763,7 @@ internal fun AdvisoryCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("advisoryExpand-${advisory.advisoryId}")
                     .clickable { toggleExpand() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -902,7 +904,10 @@ internal fun AdvisoryCard(
                         )
                     }
                     advisory.perModel.forEach { modelResult ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.testTag("advisoryDetailModel-${modelResult.model}"),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,

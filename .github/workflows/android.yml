@@ -44,9 +44,11 @@ jobs:
       # assembleDebugAndroidTest compiles the Compose UI journeys (src/androidTest) without
       # running them: they need an emulator, which runs nightly (android-ui-nightly.yml), so a
       # PR can't break their build unnoticed.
-      - name: Run JVM unit tests and compile the UI journeys
+      # lintDebug fails on errors only. NewApi is the one that matters: a call newer than
+      # minSdk crashes on the oldest Android, which no JVM test or API 34 emulator shows.
+      - name: Run JVM unit tests and lint, compile the UI journeys
         working-directory: app/android
-        run: ./gradlew test :app:testDebugUnitTest :app:assembleDebugAndroidTest --stacktrace
+        run: ./gradlew test :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest --stacktrace
 
       - name: Guard against a vacuous pass
         working-directory: app/android

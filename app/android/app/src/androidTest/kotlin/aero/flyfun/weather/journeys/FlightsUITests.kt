@@ -6,6 +6,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import aero.flyfun.weather.model.BriefingTab
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -63,5 +64,21 @@ class FlightsUITests : FlyfunUITestCase() {
 
         // Creating the flight opens it, so the app navigates to the new flight's briefing.
         waitForBriefingLoaded()
+    }
+
+    /**
+     * Journey 5: offline path. The list and the one saved briefing come from the disk cache
+     * (`AppStateViewModel.offlineFixtureRepository`), so the advisories and the cross-section
+     * show only if the saved pack reads back. Android has no offline banner on the list, which
+     * the iOS journey also checks.
+     */
+    @Test
+    fun testOfflineCachedBriefingOpens() {
+        launchMockApp(offline = true)
+        openFixture1Briefing()
+
+        waitForTag("advisoryExpand-convective", "the saved advisories should show offline")
+        switchToBriefingTab(BriefingTab.CROSS_SECTION)
+        waitForTag("crossSectionCanvas", "the saved cross-section should draw offline")
     }
 }

@@ -355,8 +355,11 @@ fun ObservedTabScreen(
 
                 // Item 3: Airport METAR/TAF + Runway Wind Dials (RouteObservationsSection)
                 item(key = "airports") {
+                    val observations = liveLayer?.routeObservations ?: snapshot?.routeObservations
                     RouteObservationsSection(
-                        observations = liveLayer?.routeObservations ?: snapshot?.routeObservations,
+                        // Tagged only with stations to show: the card also renders empty.
+                        modifier = if (observations?.airports.isNullOrEmpty()) Modifier else Modifier.testTag("observedStations"),
+                        observations = observations,
                         waypoints = waypoints,
                         airportConditions = advisories?.airportConditions,
                         onSelectFocus = handleFocus,

@@ -417,7 +417,9 @@ fun RouteMapTabScreen(
         ) {
             SlippyMapCanvas(
                 cameraState = cameraState,
-                modifier = Modifier.fillMaxSize(),
+                // Tagged only once there is a route to draw: a bare basemap is not a loaded map.
+                modifier = Modifier.fillMaxSize()
+                    .then(if (vizData?.points.orEmpty().size >= 2) Modifier.testTag("routeMapCanvas") else Modifier),
                 apiClient = briefingViewModel.apiClient,
                 observedTileLayers = imagery.layers,
                 defaultBounds = routeBounds,
