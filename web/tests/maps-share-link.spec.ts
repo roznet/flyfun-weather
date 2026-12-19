@@ -117,9 +117,10 @@ async function share(page: Page): Promise<string> {
 }
 
 /** Open a URL in a fresh context (no localStorage, no cookies) with the mocks. */
-async function openFresh(browser: Browser, url: string): Promise<Page> {
+async function openFresh(browser: Browser, url: string, now?: Date): Promise<Page> {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  if (now) await page.clock.install({ time: now });
   await mockApis(page);
   await page.goto(url);
   return page;
@@ -189,12 +190,25 @@ test.describe('Maps page share links', () => {
     const view = await settledView(page, 'fc.view');
     const url = await share(page);
     expect(param(url, 'fc.view')).toBe(view);
+    expect(param(url, 'fc.hour')).toBe(String(Number(time.slice(0, 2))));
 
     const other = await openFresh(browser, url);
     await expect(other.locator('#fc-date')).toHaveValue(date);
     await expect(other.locator('#fc-time')).toHaveValue(time);
     await expect(other.locator('#model-picker button[data-model="gfs"]')).toHaveClass(/active/);
     await expectSameView(other, '#map-container', 'fc.view', view);
+  });
+
+  test('Forecast: a shared 12Z view opens on 12Z, not on the hour nearest now', async ({ page, browser }) => {
+    const now = new Date();
+    now.setUTCHours(8, 0, 0, 0);  // the page opens on 09Z, one step before 12Z
+    await page.clock.install({ time: now });
+    await page.goto('/maps.html');
+    await expect(page.locator('#fc-time')).toHaveValue('09:00');
+    await page.locator('#fc-next').click();
+    await expect(page.locator('#fc-time')).toHaveValue('12:00');
+    const other = await openFresh(browser, await share(page), now);
+    await expect(other.locator('#fc-time')).toHaveValue('12:00');
   });
 
   test('Now: the sender\'s layers beat the viewer\'s saved ones, panel and position', async ({ page, browser }) => {

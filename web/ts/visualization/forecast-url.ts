@@ -74,7 +74,9 @@ export function resolveLinkedDate(date: string, offered: readonly number[], toda
 
 export const FORECAST_URL_SCHEMA = {
   'fc.day':    { default: 0,  values: [0, 1, 2, 3, 4, 5, 6] as readonly number[] },
-  'fc.hour':   { default: 12, values: [6, 9, 12, 15, 18] as readonly number[] },
+  // A link without it opens on the hour nearest now (smart default), so 12 is
+  // written too: elided, a shared 12Z view would open on another hour.
+  'fc.hour':   { default: 12, values: [6, 9, 12, 15, 18] as readonly number[], alwaysWrite: true },
   // Absolute UTC date of the slot (#840); wins over `fc.day` when present.
   // Empty = follow `fc.day` (bare URLs stay "today").
   'fc.date':   { default: '', codec: isoDateCodec },

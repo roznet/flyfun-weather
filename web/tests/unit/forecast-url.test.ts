@@ -73,3 +73,18 @@ describe('fc.date URL key', () => {
     expect(v['fc.day']).toBe(3);
   });
 });
+
+describe('fc.hour URL key', () => {
+  // Without the key the page opens on the hour nearest now, so a 12Z view
+  // must say 12 although 12 is the schema default.
+  it('is written even at its default, unlike the other keys', () => {
+    let url = '';
+    (globalThis as any).window = {
+      location: { pathname: '/maps.html', search: '', hash: '' },
+      history: { replaceState: (_s: unknown, _t: string, u: string) => { url = u; } },
+    };
+    const state = createUrlState(FORECAST_URL_SCHEMA);
+    state.write(state.read());
+    expect(url).toBe('/maps.html?fc.hour=12');
+  });
+});

@@ -46,6 +46,10 @@ export interface UrlField<T> {
   codec?: Codec<T>;
   /** Optional whitelist; unknown values fall back to default on read. */
   values?: readonly T[];
+  /** Write the value even when it equals `default`. For a key whose absence
+   *  means something other than `default` to the page (`fc.hour`: absent =
+   *  the hour nearest now), where eliding would change what a link shows. */
+  alwaysWrite?: boolean;
 }
 
 export type UrlSchema = Record<string, UrlField<any>>;
@@ -99,7 +103,7 @@ export interface UrlState<S extends UrlSchema> {
    *  missing or invalid keys. */
   read(): UrlValues<S>;
   /** Rewrite the URL from a full snapshot. Fields equal to their
-   *  default are elided. Uses `history.replaceState` so control
+   *  default are elided (unless `alwaysWrite`). Uses `history.replaceState` so control
    *  changes don't pile up in browser history. */
   write(values: UrlValues<S>): void;
 }
@@ -138,7 +142,7 @@ export function createUrlState<S extends UrlSchema>(schema: S): UrlState<S> {
     const params = new URLSearchParams(window.location.search);
     for (const [key, field] of fields) {
       const v = (values as any)[key];
-      if (v === field.default) {
+      if (v === field.default && !field.alwaysWrite) {
         params.delete(key);
         continue;
       }
