@@ -226,6 +226,7 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
                 b.positions.withUnsafeBytes { have.pos.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, have.pos.length)) }
                 b.colors.withUnsafeBytes { have.col.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, have.col.length)) }
                 if let size = have.size, let ps = b.pointSizes {
+                    assert(ps.count * MemoryLayout<Float>.stride <= size.length, "animated batch grew")
                     ps.withUnsafeBytes { size.contents().copyMemory(from: $0.baseAddress!, byteCount: min($0.count, size.length)) }
                 }
                 have.revision = b.revision

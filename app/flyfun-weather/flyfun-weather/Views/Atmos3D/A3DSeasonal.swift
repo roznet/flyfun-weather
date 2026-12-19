@@ -1,20 +1,26 @@
 import Foundation
 
 // Seasonal visitor (#1111, web `seasonal-path.ts` + `layers/seasonal.ts`): on steps valid on 24 or
-// 25 December (UTC) a small model built from primitives in code flies at the 300 hPa height,
-// carried by that level's wind plus a slow random wander, turning back near the lattice edge.
+// 25 December (UTC) a small model built from primitives in code flies a random wandering path above
+// all the step's weather, eased back towards the middle near the lattice edge. It does not follow
+// the wind: a December jet pinned it on the downwind edge.
 // Not weather. The model is unlit vertex colours with the web's fixed light baked in; each frame
 // the few thousand vertices are moved here and re-uploaded (like the wind ribbons). With reduced
 // motion it is parked and still. Same rules as the Android `A3DSeasonal.kt`.
 
 /// The pure flight rules, line for line with the web's `seasonal-path.ts`.
 nonisolated enum A3DSeasonalPath {
-    static let level = 300
+    /// Height used when the step has no cloud level, m.
     static let fallbackM = 9000.0
-    static let speed = 0.012
-    static let airspeed = 25.0
+    /// Clearance above the step's highest weather (cloud levels, tower tops), m.
+    static let clearanceM = 2000.0
+    /// Ground speed, degrees of latitude per second.
+    static let degPerS = 0.6
+    /// Heading random walk; kicks scale with the square root of dt, so the frame rate does not matter.
     static let wander = 0.9
-    static let edgeDeg = 4.0
+    /// Margin from the lattice edge, degrees, over which the pull home grows from nothing to full.
+    static let edgeDeg = 8.0
+    /// Turn rate towards the middle at the edge itself, rad/s.
     static let turnRate = 1.6
 
     struct State: Equatable {
@@ -34,14 +40,13 @@ nonisolated enum A3DSeasonalPath {
         return c.month == 12 && (c.day == 24 || c.day == 25)
     }
 
-    /// 300 hPa when the step has its wind, else the highest wind level, else nil.
-    static func pickLevel(_ levels: some Sequence<Int>) -> Int? {
-        var best: Int?
-        for l in levels {
-            if l == level { return l }
-            if best == nil || l < best! { best = l }
-        }
-        return best
+    /// The one height it flies at on a step, m: above the top level's geopotential anywhere and
+    /// every tower top, so no cloud hides it.
+    static func cruiseM(topGh: [Float]?, towerTops: [Double]) -> Double {
+        var top = fallbackM
+        for h in topGh ?? [] where Double(h) > top { top = Double(h) }
+        for t in towerTops where t.isFinite && t > top { top = t }
+        return top + clearanceM
     }
 
     static func start(_ g: A3DGrid) -> State {
@@ -55,43 +60,40 @@ nonisolated enum A3DSeasonalPath {
         return d
     }
 
+    /// How far into the edge margin a point is: 0 at `edgeDeg` or more from every side, 1 on the edge.
+    static func edgeness(_ g: A3DGrid, _ lat: Double, _ lon: Double) -> Double {
+        let near = min(lat - g.lat0, g.latMax - lat, lon - g.lon0, g.lonMax - lon)
+        return min(1, max(0, 1 - near / edgeDeg))
+    }
+
     /// One frame. `rand` returns [0, 1).
-    static func step(_ s: inout State, _ g: A3DGrid, u: [Float]?, v: [Float]?, dt: Double, rand: () -> Double) {
+    static func step(_ s: inout State, _ g: A3DGrid, dt: Double, rand: () -> Double) {
         let midLat = (g.lat0 + g.latMax) / 2, midLon = (g.lon0 + g.lonMax) / 2
-        var wu = u.map { a3dBilinear($0, g, s.lat, s.lon) } ?? 0
-        var wv = v.map { a3dBilinear($0, g, s.lat, s.lon) } ?? 0
-        let noData = wu.isNaN || wv.isNaN
-        if noData { wu = 0; wv = 0 }
-        let nearEdge = noData || s.lat < g.lat0 + edgeDeg || s.lat > g.latMax - edgeDeg
-            || s.lon < g.lon0 + edgeDeg || s.lon > g.lonMax - edgeDeg
-        if nearEdge {
+        let edge = edgeness(g, s.lat, s.lon)
+        if edge > 0 {
+            // Turn towards the middle, harder the closer to the edge, while the wander fades out.
             let home = atan2((midLon - s.lon) * cos(s.lat * .pi / 180), midLat - s.lat)
             let d = angleTo(s.heading, home)
-            s.heading += (d < 0 ? -1 : d > 0 ? 1 : 0) * min(abs(d), turnRate * dt)
-        } else {
-            s.heading += (rand() - 0.5) * 2 * wander * dt
+            s.heading += (d < 0 ? -1 : d > 0 ? 1 : 0) * min(abs(d), turnRate * edge * dt)
         }
-        let wk = nearEdge ? 0.0 : 1.0
-        let air = nearEdge ? airspeed * 2 : airspeed
-        let ve = wu * wk + air * sin(s.heading)
-        let vn = wv * wk + air * cos(s.heading)
-        s.lat += vn * speed * dt
-        s.lon += ve * speed * dt / max(0.2, cos(s.lat * .pi / 180))
+        s.heading += (rand() - 0.5) * 2 * wander * (1 - edge) * max(0, dt).squareRoot()
+        let dist = degPerS * dt
+        s.lat += cos(s.heading) * dist
+        s.lon += sin(s.heading) * dist / max(0.2, cos(s.lat * .pi / 180))
         s.lat = min(g.latMax, max(g.lat0, s.lat))
         s.lon = min(g.lonMax, max(g.lon0, s.lon))
-        if hypot(ve, vn) > 0.1 {
-            let d = angleTo(s.track, atan2(ve, vn))
-            let turn = d * min(1, dt * 3)
-            s.track += turn
-            s.turn = dt > 0 ? turn / dt : 0
-        }
+        // The model follows the heading, eased so it does not snap round.
+        let turn = angleTo(s.track, s.heading) * min(1, dt * 3)
+        s.track += turn
+        s.turn = dt > 0 ? turn / dt : 0
     }
 }
 
 /// Builds the model once (local vertices per node) and poses it each frame.
 nonisolated final class A3DSeasonal: @unchecked Sendable {
-    /// Model length is about 6.5 model units; one model unit is this many scene units at the overview.
-    static let sizeAtOverview = 0.9
+    /// Model length is about 6.5 model units; one model unit is this many scene units at the overview
+    /// (1 unit = 20 km): about 300 km nose to tail, as on the web.
+    static let sizeAtOverview = 2.4
     static let trailCount = 48
     static let trailDt = 0.06
     static let layer = "seasonal"
@@ -120,7 +122,8 @@ nonisolated final class A3DSeasonal: @unchecked Sendable {
     private let still: Bool
     private var state: A3DSeasonalPath.State?
     private var data: A3DStepData?
-    private var level: Int?
+    /// The step's cruise height, m (above all its weather).
+    private var cruiseM = 0.0
     private var y: (Double, Double, Double) -> Double = { _, _, _ in 0 }
     private var t = 0.0
     private var trailN = 0
@@ -167,7 +170,8 @@ nonisolated final class A3DSeasonal: @unchecked Sendable {
         y = heightAt
         day = step.map { A3DSeasonalPath.isDay($0.header.valid) } ?? false
         guard let step, day else { return }
-        level = A3DSeasonalPath.pickLevel(step.u.keys)
+        let top = step.levels.min().flatMap { step.levelIndex($0) }
+        cruiseM = A3DSeasonalPath.cruiseM(topGh: top.map { step.gh[$0] }, towerTops: step.header.towers.map(\.topM))
         let g = step.grid
         if let s = state, s.lat >= g.lat0, s.lat <= g.latMax, s.lon >= g.lon0, s.lon <= g.lonMax {
             // keep
@@ -184,8 +188,7 @@ nonisolated final class A3DSeasonal: @unchecked Sendable {
         guard active, var s = state, let d = data else { return false }
         if still { pose(); return false }
         t += dt
-        let u = level.flatMap { d.u[$0] }, v = level.flatMap { d.v[$0] }
-        A3DSeasonalPath.step(&s, d.grid, u: u, v: v, dt: dt) { rng.nextDouble() }
+        A3DSeasonalPath.step(&s, d.grid, dt: dt) { rng.nextDouble() }
         state = s
         let p = pose()
         trailAcc += dt
@@ -224,18 +227,7 @@ nonisolated final class A3DSeasonal: @unchecked Sendable {
 
     private func size() -> Double { Self.sizeAtOverview * min(1.4, max(0.1, radius / 250)) }
 
-    private func height(_ lat: Double, _ lon: Double) -> Double {
-        var m = A3DSeasonalPath.fallbackM
-        if let d = data, let l = level, let i = d.levelIndex(l) {
-            let g = d.grid
-            let r = Int(((lat - g.lat0) / g.dlat).rounded()), c = Int(((lon - g.lon0) / g.dlon).rounded())
-            if r >= 0, r < g.nlat, c >= 0, c < g.nlon {
-                let h = Double(d.gh[i][r * g.nlon + c])
-                if h.isFinite { m = h }
-            }
-        }
-        return y(lat, lon, m)
-    }
+    private func height(_ lat: Double, _ lon: Double) -> Double { y(lat, lon, cruiseM) }
 
     /// Write the posed vertices; returns the anchor (scene units).
     @discardableResult

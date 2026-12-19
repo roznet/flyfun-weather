@@ -9,11 +9,12 @@ import aero.flyfun.weather.model.atmos3d.decodeA3D
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import kotlin.math.hypot
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.random.Random
 
 /**
@@ -22,7 +23,6 @@ import kotlin.random.Random
  */
 class A3DSeasonalTest {
     private val g = A3DGrid(35.0, -17.5, 0.25, 0.25, 99, 229)
-    private fun field(v: Float) = FloatArray(g.nlat * g.nlon) { v }
 
     private fun fixture(name: String): File =
         listOf("../../../web/tests/fixtures/atmos3d/$name", "../../web/tests/fixtures/atmos3d/$name")
@@ -44,42 +44,45 @@ class A3DSeasonalTest {
         assertFalse(A3DSeasonalPath.isDay("not a date"))
     }
 
-    @Test fun rides300OrTheHighestWindLevel() {
-        assertEquals(300, A3DSeasonalPath.pickLevel(listOf(925, 850, 300, 250)))
-        assertEquals(500, A3DSeasonalPath.pickLevel(listOf(925, 850, 500)))
-        assertNull(A3DSeasonalPath.pickLevel(emptyList()))
-    }
-
-    @Test fun driftsWithTheWind() {
+    @Test fun fliesAtASteadyPaceAlongItsHeading() {
         val s = A3DSeasonalPath.start(g)
         val lon0 = s.lon
-        A3DSeasonalPath.step(s, g, field(60f), field(0f), 1.0) { 0.5 }
+        A3DSeasonalPath.step(s, g, 1.0) { 0.5 } // heading east, no wander
         assertTrue(s.lon > lon0 + 0.5)
         assertTrue(s.track > 0)
     }
 
-    @Test fun staysInTheLatticeInAGaleAndComesBack() {
+    @Test fun neverLeavesTheLatticeRoamsAndNeverFlickersAtAnEdge() {
         val s = A3DSeasonalPath.start(g)
         val rng = Random(7)
-        val u = field(90f)
-        val v = field(-40f)
         var inner = 0
+        var pinned = 0
+        var flips = 0
+        var minLon = s.lon
+        var maxLon = s.lon
         repeat(20_000) {
-            A3DSeasonalPath.step(s, g, u, v, 0.03) { rng.nextDouble() }
+            val before = s.track
+            A3DSeasonalPath.step(s, g, 1.0 / 60) { rng.nextDouble() }
             assertTrue(s.lat >= g.lat0 && s.lat <= g.latMax && s.lon >= g.lon0 && s.lon <= g.lonMax)
-            if (s.lon < g.lonMax - A3DSeasonalPath.EDGE_DEG && s.lat > g.lat0 + A3DSeasonalPath.EDGE_DEG) inner++
+            val e = A3DSeasonalPath.edgeness(g, s.lat, s.lon)
+            if (e < 0.5) inner++
+            if (e > 0.9) pinned++
+            if (abs(A3DSeasonalPath.angleTo(before, s.track)) > 0.2) flips++
+            minLon = min(minLon, s.lon)
+            maxLon = max(maxLon, s.lon)
         }
-        assertTrue(inner > 5_000)
+        assertTrue("inner $inner", inner > 15_000)
+        assertTrue("pinned $pinned", pinned < 1_000)
+        assertEquals(0, flips)
+        assertTrue(maxLon - minLon > 20)
     }
 
-    @Test fun keepsFlyingWithoutWindData() {
-        val s = A3DSeasonalPath.start(g)
-        val nan = field(Float.NaN)
-        val lat0 = s.lat
-        val lon0 = s.lon
-        repeat(50) { A3DSeasonalPath.step(s, g, nan, nan, 0.05) { 0.5 } }
-        assertTrue(s.lat.isFinite() && s.lon.isFinite())
-        assertTrue(hypot(s.lat - lat0, s.lon - lon0) > 0)
+    @Test fun cruisesAboveTheHighestCloudLevelAndEveryTowerTop() {
+        val gh = floatArrayOf(11800f, Float.NaN, 12350f, 11900f)
+        val c = A3DSeasonalPath.CLEARANCE_M
+        assertEquals(12350 + c, A3DSeasonalPath.cruiseM(gh, listOf(9000.0, 10500.0)), 0.0)
+        assertEquals(13600 + c, A3DSeasonalPath.cruiseM(gh, listOf(13600.0, Double.NaN)), 0.0)
+        assertEquals(A3DSeasonalPath.FALLBACK_M + c, A3DSeasonalPath.cruiseM(null, emptyList()), 0.0)
     }
 
     @Test fun modelIsActiveOnItsDaysAndStillWithReducedMotion() {

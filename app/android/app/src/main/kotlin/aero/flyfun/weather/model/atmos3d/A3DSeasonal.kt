@@ -7,10 +7,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -18,8 +16,9 @@ import kotlin.random.Random
 
 /*
  * Seasonal visitor (#1111, web `seasonal-path.ts` + `layers/seasonal.ts`): on steps valid on 24 or
- * 25 December (UTC) a small model built from primitives in code flies at the 300 hPa height,
- * carried by that level's wind plus a slow random wander, turning back near the lattice edge.
+ * 25 December (UTC) a small model built from primitives in code flies a random wandering path above
+ * all the step's weather, eased back towards the middle near the lattice edge. It does not follow
+ * the wind: a December jet pinned it on the downwind edge.
  * Not weather. The model is unlit vertex colours with the web's fixed light baked in; each frame
  * the few thousand vertices are moved here and re-uploaded (like the wind ribbons). With reduced
  * motion it is parked and still. Same rules as the iOS `A3DSeasonal.swift`.
@@ -27,12 +26,22 @@ import kotlin.random.Random
 
 /** The pure flight rules, line for line with the web's `seasonal-path.ts`. */
 object A3DSeasonalPath {
-    const val LEVEL = 300
+    /** Height used when the step has no cloud level, m. */
     const val FALLBACK_M = 9000.0
-    const val SPEED = 0.012
-    const val AIRSPEED = 25.0
+
+    /** Clearance above the step's highest weather (cloud levels, tower tops), m. */
+    const val CLEARANCE_M = 2000.0
+
+    /** Ground speed, degrees of latitude per second. */
+    const val DEG_PER_S = 0.6
+
+    /** Heading random walk; kicks scale with the square root of dt, so the frame rate does not matter. */
     const val WANDER = 0.9
-    const val EDGE_DEG = 4.0
+
+    /** Margin from the lattice edge, degrees, over which the pull home grows from nothing to full. */
+    const val EDGE_DEG = 8.0
+
+    /** Turn rate towards the middle at the edge itself, rad/s. */
     const val TURN_RATE = 1.6
 
     data class State(var lat: Double, var lon: Double, var heading: Double, var track: Double, var turn: Double)
@@ -44,14 +53,15 @@ object A3DSeasonalPath {
         return d.monthValue == 12 && (d.dayOfMonth == 24 || d.dayOfMonth == 25)
     }
 
-    /** 300 hPa when the step has its wind, else the highest wind level, else null. */
-    fun pickLevel(levels: Iterable<Int>): Int? {
-        var best: Int? = null
-        for (l in levels) {
-            if (l == LEVEL) return l
-            if (best == null || l < best) best = l
-        }
-        return best
+    /**
+     * The one height it flies at on a step, m: above the top level's geopotential anywhere and
+     * every tower top, so no cloud hides it.
+     */
+    fun cruiseM(topGh: FloatArray?, towerTops: List<Double>): Double {
+        var top = FALLBACK_M
+        topGh?.forEach { if (it > top) top = it.toDouble() }
+        for (t in towerTops) if (t.isFinite() && t > top) top = t
+        return top + CLEARANCE_M
     }
 
     fun start(g: A3DGrid): State = State((g.lat0 + g.latMax) / 2, (g.lon0 + g.lonMax) / 2, PI / 2, PI / 2, 0.0)
@@ -63,37 +73,33 @@ object A3DSeasonalPath {
         return d
     }
 
+    /** How far into the edge margin a point is: 0 at [EDGE_DEG] or more from every side, 1 on the edge. */
+    fun edgeness(g: A3DGrid, lat: Double, lon: Double): Double {
+        val near = minOf(lat - g.lat0, g.latMax - lat, lon - g.lon0, g.lonMax - lon)
+        return min(1.0, max(0.0, 1 - near / EDGE_DEG))
+    }
+
     /** One frame. [rand] returns [0, 1). */
-    fun step(s: State, g: A3DGrid, u: FloatArray?, v: FloatArray?, dt: Double, rand: () -> Double) {
+    fun step(s: State, g: A3DGrid, dt: Double, rand: () -> Double) {
         val midLat = (g.lat0 + g.latMax) / 2
         val midLon = (g.lon0 + g.lonMax) / 2
-        var wu = u?.let { bilinear(it, g, s.lat, s.lon) } ?: 0.0
-        var wv = v?.let { bilinear(it, g, s.lat, s.lon) } ?: 0.0
-        val noData = wu.isNaN() || wv.isNaN()
-        if (noData) { wu = 0.0; wv = 0.0 }
-        val nearEdge = noData || s.lat < g.lat0 + EDGE_DEG || s.lat > g.latMax - EDGE_DEG ||
-            s.lon < g.lon0 + EDGE_DEG || s.lon > g.lonMax - EDGE_DEG
-        if (nearEdge) {
+        val edge = edgeness(g, s.lat, s.lon)
+        if (edge > 0) {
+            // Turn towards the middle, harder the closer to the edge, while the wander fades out.
             val home = atan2((midLon - s.lon) * cos(s.lat * PI / 180), midLat - s.lat)
             val d = angleTo(s.heading, home)
-            s.heading += sign(d) * min(abs(d), TURN_RATE * dt)
-        } else {
-            s.heading += (rand() - 0.5) * 2 * WANDER * dt
+            s.heading += sign(d) * min(abs(d), TURN_RATE * edge * dt)
         }
-        val wk = if (nearEdge) 0.0 else 1.0
-        val air = if (nearEdge) AIRSPEED * 2 else AIRSPEED
-        val ve = wu * wk + air * sin(s.heading)
-        val vn = wv * wk + air * cos(s.heading)
-        s.lat += vn * SPEED * dt
-        s.lon += ve * SPEED * dt / max(0.2, cos(s.lat * PI / 180))
+        s.heading += (rand() - 0.5) * 2 * WANDER * (1 - edge) * sqrt(max(0.0, dt))
+        val dist = DEG_PER_S * dt
+        s.lat += cos(s.heading) * dist
+        s.lon += sin(s.heading) * dist / max(0.2, cos(s.lat * PI / 180))
         s.lat = min(g.latMax, max(g.lat0, s.lat))
         s.lon = min(g.lonMax, max(g.lon0, s.lon))
-        if (hypot(ve, vn) > 0.1) {
-            val d = angleTo(s.track, atan2(ve, vn))
-            val turn = d * min(1.0, dt * 3)
-            s.track += turn
-            s.turn = if (dt > 0) turn / dt else 0.0
-        }
+        // The model follows the heading, eased so it does not snap round.
+        val turn = angleTo(s.track, s.heading) * min(1.0, dt * 3)
+        s.track += turn
+        s.turn = if (dt > 0) turn / dt else 0.0
     }
 }
 
@@ -116,7 +122,9 @@ class A3DSeasonal(private val still: Boolean) {
 
     private var state: A3DSeasonalPath.State? = null
     private var data: A3DStepData? = null
-    private var level: Int? = null
+
+    /** The step's cruise height, m (above all its weather). */
+    private var cruiseM = 0.0
     private var y: (Double, Double, Double) -> Double = { _, _, _ -> 0.0 }
     private var t = 0.0
     private var trailN = 0
@@ -167,7 +175,8 @@ class A3DSeasonal(private val still: Boolean) {
         y = heightAt
         day = step != null && A3DSeasonalPath.isDay(step.header.valid)
         if (step == null || !day) return
-        level = A3DSeasonalPath.pickLevel(step.u.keys)
+        val top = step.levels.minOrNull()?.let { step.levelIndex(it) } ?: -1
+        cruiseM = A3DSeasonalPath.cruiseM(if (top >= 0) step.gh[top] else null, step.header.towers.map { it.topM })
         val g = step.grid
         val s = state
         if (s == null || s.lat < g.lat0 || s.lat > g.latMax || s.lon < g.lon0 || s.lon > g.lonMax) {
@@ -184,8 +193,7 @@ class A3DSeasonal(private val still: Boolean) {
         if (!active) return false
         if (still) { pose(); return false }
         t += dt
-        val l = level
-        A3DSeasonalPath.step(s, d.grid, l?.let { d.u[it] }, l?.let { d.v[it] }, dt) { rng.nextDouble() }
+        A3DSeasonalPath.step(s, d.grid, dt) { rng.nextDouble() }
         val p = pose()
         trailAcc += dt
         val tp = trail.positions
@@ -220,22 +228,7 @@ class A3DSeasonal(private val still: Boolean) {
 
     private fun size(): Double = SIZE_AT_OVERVIEW * min(1.4, max(0.1, radius / 250))
 
-    private fun height(lat: Double, lon: Double): Double {
-        var m = A3DSeasonalPath.FALLBACK_M
-        val d = data
-        val l = level
-        val i = if (d != null && l != null) d.levelIndex(l) else -1
-        if (d != null && i >= 0) {
-            val g = d.grid
-            val r = ((lat - g.lat0) / g.dlat).roundToInt()
-            val c = ((lon - g.lon0) / g.dlon).roundToInt()
-            if (r in 0 until g.nlat && c in 0 until g.nlon) {
-                val h = d.gh[i][r * g.nlon + c].toDouble()
-                if (h.isFinite()) m = h
-            }
-        }
-        return y(lat, lon, m)
-    }
+    private fun height(lat: Double, lon: Double): Double = y(lat, lon, cruiseM)
 
     /** Write the posed vertices; returns the anchor (scene units). */
     private fun pose(): FloatArray {
@@ -364,7 +357,7 @@ class A3DSeasonal(private val still: Boolean) {
 
     companion object {
         /** Model length is about 6.5 model units; one model unit is this many scene units at the overview. */
-        const val SIZE_AT_OVERVIEW = 0.9
+        const val SIZE_AT_OVERVIEW = 2.4
         const val TRAIL = 48
         const val TRAIL_DT = 0.06
         const val LAYER = "seasonal"

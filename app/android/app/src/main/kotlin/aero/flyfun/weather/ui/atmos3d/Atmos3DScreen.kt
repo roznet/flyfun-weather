@@ -83,6 +83,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -136,16 +138,12 @@ fun Atmos3DScreen(api: MapsApi, open: Atmos3DOpen, onClose: () -> Unit) {
     val prefs = remember { context.getSharedPreferences(SEASONAL_PREFS, Context.MODE_PRIVATE) }
     var seasonalOn by remember { mutableStateOf(prefs.getBoolean(SEASONAL_KEY, true)) }
     val seasonalDay = state.scene != null && A3DSeasonalPath.isDay(state.stepData?.header?.valid)
+
+    // Scene (with the seasonal visitor's step) and wind into the renderer.
     LaunchedEffect(state.scene) {
         val sc = state.scene
         val data = state.stepData
         viewRef[0]?.queueEvent { seasonal.set(if (sc != null) data else null, sc?.heightAt ?: { _, _, _ -> 0.0 }) }
-        viewRef[0]?.requestRender()
-    }
-
-    // Scene and wind into the renderer.
-    LaunchedEffect(state.scene) {
-        val sc = state.scene
         if (sc == null) renderer.clearScene() else renderer.setScene(sc)
     }
     LaunchedEffect(state.scene, state.settings.wind) {
@@ -523,7 +521,7 @@ private fun LayersSheet(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = seasonal, onCheckedChange = onSeasonal, modifier = Modifier.testTag("atmos3d:seasonal"))
-                    Text("🎅")
+                    Text("🎅", Modifier.semantics { contentDescription = "Seasonal visitor" })
                 }
             }
         }
@@ -562,7 +560,7 @@ private fun LegendSheet(state: Atmos3DViewModel.UiState, fps: Int) {
             item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
         }
         item { Text("What each mark is", style = MaterialTheme.typography.titleSmall) }
-        val seasonalItems = if (state.scene != null && A3DSeasonalPath.isDay(h?.valid)) listOf(A3DLegend.seasonalItem(state.drawnModel)) else emptyList()
+        val seasonalItems = if (state.scene != null && A3DSeasonalPath.isDay(h?.valid)) listOf(A3DLegend.seasonalItem()) else emptyList()
         items(A3DLegend.items(h, state.settings, state.model) + seasonalItems) { item ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

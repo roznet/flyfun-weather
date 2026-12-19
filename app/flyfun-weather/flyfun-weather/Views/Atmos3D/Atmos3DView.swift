@@ -315,7 +315,7 @@ struct Atmos3DLegendSheet: View {
                 }
                 Section("What each mark is") {
                     ForEach(A3DLegend.items(viewModel.stepData?.header, viewModel.settings, model: viewModel.model)
-                        + (viewModel.seasonalDay ? [A3DLegend.seasonalItem(model: viewModel.drawnModel)] : [])) { item in
+                        + (viewModel.seasonalDay ? [A3DLegend.seasonalItem()] : [])) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 ForEach(Array(item.swatches.enumerated()), id: \.offset) { _, hex in

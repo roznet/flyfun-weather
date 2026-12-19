@@ -381,7 +381,7 @@ Choices:
   handover fades kept), a `fall` attribute and a shared `uTime` uniform that
   `PrecipFx` (the group's `userData.fx`, like `LightningFx`) sets each frame.
   `frustumCulled = false`: the geometry's bounds sit on the ground.
-- **Seasonal visitor** (#1111, web only): on steps whose valid time is 24 or
+- **Seasonal visitor** (#1111): on steps whose valid time is 24 or
   25 December (UTC) a small primitive-built model (`layers/seasonal.ts`, its own
   ambient + directional light touching only its Lambert materials) flies flat,
   2 km above the step's highest weather (`seasonalCruiseM`: top level's `gh`
@@ -406,17 +406,16 @@ covers the switch, the lazy chunk and the links without needing WebGL.
 
 iOS and Android draw the same scene natively from the same files
 (`/api/atmos3d/manifest`, `/api/atmos3d/step`, `/geo/atmos3d-basemap.json`).
+Nothing is computed on the phone: the clients port the web's drawing rules only.
 
 **Seasonal visitor** (#1111): `A3DSeasonal.swift` / `A3DSeasonal.kt` port the web's
-`seasonal-path.ts` line for line and build the model as one indexed triangle batch
-(three.js-shaped box / sphere / cylinder / torus / capsule generators, the web's lights
-baked into vertex colours) plus reins (lines), a glow and a trail (points). Like the wind
-ribbons it outlives steps: each frame the CPU poses every vertex (node tree for the team's
-bob and leg swing) and bumps `revision`; the renderers re-upload positions, colours and,
-for points, sizes (`pointSizes` is mutable for this). Layer key `seasonal`, added to the
-visible set only on a 24/25 Dec step with the user's switch on (UserDefaults / SharedPreferences
-`a3d.seasonal` / `atmos3d:seasonal`). Swift and Kotlin meshes match to 5e-6 on the fixture.
-Nothing is computed on the phone: the clients port the web's drawing rules only.
+`seasonal-path.ts` (same constants, path, cruise height and size: change all three together)
+and build the model as one indexed triangle batch (three.js-shaped generators, the web's
+lights baked into vertex colours) plus reins, a glow and a trail. Like the wind ribbons it
+outlives steps: the CPU poses every vertex each frame and bumps `revision`; the renderers
+re-upload positions, colours and, for points, sizes (count fixed). Layer key `seasonal`,
+visible only on a 24/25 Dec step with the user's switch on (UserDefaults `a3d.seasonal`,
+SharedPreferences `atmos3d` / `seasonal`).
 
 **Engine: Metal (iOS) and OpenGL ES 3 (Android)**, not the RealityKit / Filament
 named in the issue. The scene is unlit vertex colours, 1 px lines and

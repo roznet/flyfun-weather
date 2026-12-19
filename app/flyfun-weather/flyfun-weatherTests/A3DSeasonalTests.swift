@@ -12,7 +12,6 @@ import Foundation
 
 @Suite struct A3DSeasonalTests {
     private let g = A3DGrid(lat0: 35, lon0: -17.5, dlat: 0.25, dlon: 0.25, nlat: 99, nlon: 229)
-    private func field(_ v: Float) -> [Float] { Array(repeating: v, count: g.nlat * g.nlon) }
 
     private func step(valid: String) throws -> A3DStepData {
         let data = try Data(contentsOf: Atmos3DTests.fixtureDir.appendingPathComponent("step.a3d"))
@@ -31,40 +30,42 @@ import Foundation
         #expect(!A3DSeasonalPath.isDay("not a date"))
     }
 
-    @Test func rides300OrTheHighestWindLevel() {
-        #expect(A3DSeasonalPath.pickLevel([925, 850, 300, 250]) == 300)
-        #expect(A3DSeasonalPath.pickLevel([925, 850, 500]) == 500)
-        #expect(A3DSeasonalPath.pickLevel([Int]()) == nil)
-    }
-
-    @Test func driftsWithTheWind() {
+    @Test func fliesAtASteadyPaceAlongItsHeading() {
         var s = A3DSeasonalPath.start(g)
         let lon0 = s.lon
-        A3DSeasonalPath.step(&s, g, u: field(60), v: field(0), dt: 1) { 0.5 }
+        A3DSeasonalPath.step(&s, g, dt: 1) { 0.5 } // heading east, no wander
         #expect(s.lon > lon0 + 0.5)
         #expect(s.track > 0)
     }
 
-    @Test func staysInTheLatticeInAGaleAndComesBack() {
+    @Test func neverLeavesTheLatticeRoamsAndNeverFlickersAtAnEdge() {
         var s = A3DSeasonalPath.start(g)
         var rng = A3DSeededRandom(seed: 7)
-        let u = field(90), v = field(-40)
-        var inner = 0
+        var inner = 0, pinned = 0, flips = 0, outside = 0
+        var minLon = s.lon, maxLon = s.lon
         for _ in 0..<20_000 {
-            A3DSeasonalPath.step(&s, g, u: u, v: v, dt: 0.03) { rng.nextDouble() }
-            #expect(s.lat >= g.lat0 && s.lat <= g.latMax && s.lon >= g.lon0 && s.lon <= g.lonMax)
-            if s.lon < g.lonMax - A3DSeasonalPath.edgeDeg && s.lat > g.lat0 + A3DSeasonalPath.edgeDeg { inner += 1 }
+            let before = s.track
+            A3DSeasonalPath.step(&s, g, dt: 1.0 / 60) { rng.nextDouble() }
+            if s.lat < g.lat0 || s.lat > g.latMax || s.lon < g.lon0 || s.lon > g.lonMax { outside += 1 }
+            let e = A3DSeasonalPath.edgeness(g, s.lat, s.lon)
+            if e < 0.5 { inner += 1 }
+            if e > 0.9 { pinned += 1 }
+            if abs(A3DSeasonalPath.angleTo(before, s.track)) > 0.2 { flips += 1 }
+            minLon = min(minLon, s.lon); maxLon = max(maxLon, s.lon)
         }
-        #expect(inner > 5_000)
+        #expect(outside == 0)
+        #expect(inner > 15_000)
+        #expect(pinned < 1_000)
+        #expect(flips == 0)
+        #expect(maxLon - minLon > 20)
     }
 
-    @Test func keepsFlyingWithoutWindData() {
-        var s = A3DSeasonalPath.start(g)
-        let nan = field(.nan)
-        let before = s
-        for _ in 0..<50 { A3DSeasonalPath.step(&s, g, u: nan, v: nan, dt: 0.05) { 0.5 } }
-        #expect(s.lat.isFinite && s.lon.isFinite)
-        #expect(hypot(s.lat - before.lat, s.lon - before.lon) > 0)
+    @Test func cruisesAboveTheHighestCloudLevelAndEveryTowerTop() {
+        let gh: [Float] = [11800, .nan, 12350, 11900]
+        let c = A3DSeasonalPath.clearanceM
+        #expect(A3DSeasonalPath.cruiseM(topGh: gh, towerTops: [9000, 10500]) == 12350 + c)
+        #expect(A3DSeasonalPath.cruiseM(topGh: gh, towerTops: [13600, .nan]) == 13600 + c)
+        #expect(A3DSeasonalPath.cruiseM(topGh: nil, towerTops: []) == A3DSeasonalPath.fallbackM + c)
     }
 
     @Test func modelIsActiveOnItsDaysAndStillWithReducedMotion() throws {
