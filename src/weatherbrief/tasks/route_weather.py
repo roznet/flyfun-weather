@@ -68,6 +68,37 @@ from weatherbrief.analysis.route_geometry import (  # noqa: E402
 )
 
 
+#: A METAR's visibility tops out at 9999 ("10 km or more"); CAVOK reads 10000.
+METAR_VISIBILITY_CAP_M = 9999
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Aware UTC; a naive value (old packs, tests) is taken as UTC."""
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _sounding_at_hour(hourly, model_name: str, cloud_source: str | None):
+    """A sounding for a model hour the pipeline did not analyse (#1105: the
+    METAR's hour), with its cloud axis resolved like the advisories'
+    (``cloud_source``), for ``reconcile_ceiling``. None when the hour has no
+    usable profile or the analysis fails: the ceiling then comes from the
+    model's own cloud diagnostics alone."""
+    if not hourly.pressure_levels:
+        return None
+    try:
+        from weatherbrief.analysis.sounding import analyze_sounding
+        from weatherbrief.tasks.advise import resolve_sounding
+
+        sounding = analyze_sounding(hourly.pressure_levels, hourly, model_key=model_name)
+        return resolve_sounding(sounding, cloud_source) if sounding is not None else None
+    except Exception:
+        logger.warning(
+            "Sounding at the METAR hour failed for %s %s; ceiling from the "
+            "model's cloud diagnostics only", model_name, hourly.time, exc_info=True,
+        )
+        return None
+
+
 def _interpolate_airport_time(
     departure: datetime,
     duration_hours: float,
@@ -339,6 +370,7 @@ def run_route_weather(
             obs.taf_issue_time = taf.observation_time
             _apply_taf_at_eta(obs, taf, airport_time)
             _apply_taf_hours(obs, taf, fetched_at, airport_time)
+            _apply_taf_trend(obs, taf, fetched_at, airport_time)
             if obs.taf_flight_category_at_eta is not None:
                 taf_categories.append(obs.taf_flight_category_at_eta)
 
@@ -546,6 +578,17 @@ def _apply_taf_hours(obs: AirportObservation, taf, now: datetime, eta: datetime)
         logger.warning("Failed to read the TAF by hour for %s", obs.icao, exc_info=True)
 
 
+def _apply_taf_trend(obs: AirportObservation, taf, now: datetime, eta: datetime) -> None:
+    """The TAF's BECMG/FM changes up to ETA + 1 h and their direction
+    (#1105). A failure costs the trend, never the airport."""
+    from weatherbrief.analysis.taf_reading import read_taf_trend
+
+    try:
+        obs.taf_trend = read_taf_trend(taf, now, eta)
+    except Exception:
+        logger.warning("Failed to read the TAF trend for %s", obs.icao, exc_info=True)
+
+
 def _classify_discrepancy(
     obs_cat: str | None,
     model_cat: str | None,
@@ -640,6 +683,11 @@ def run_observation_comparison(
     comparisons: list[ObservationComparison] = []
     has_conflicts = False
 
+    # Soundings analysed at a METAR's hour, keyed (waypoint, model, hour):
+    # airports near the same waypoint share one, and most METARs fall in the
+    # same hour (#1105).
+    obs_hour_soundings: dict = {}
+
     for obs in observations.airports:
         if not obs.has_metar or obs.metar_flight_category is None:
             continue
@@ -660,35 +708,66 @@ def run_observation_comparison(
 
         # Use first model's forecast as reference (typically best_match or primary)
         wf = wp_forecasts[0]
-        hourly = wf.at_time(airport_time)
-        if hourly is None:
+        model_name = wf.model.value if hasattr(wf.model, "value") else str(wf.model)
+        hourly_eta = wf.at_time(airport_time)
+        if hourly_eta is None:
             continue
+        field_elevation_ft = (airport_elevations or {}).get(obs.icao)
 
-        # Derive ceiling from sounding + NWP diagnostics (same as advisory system)
-        ceiling_ft = None
+        # The pipeline's sounding is the waypoint's at the ETA (resolved to
+        # the profile's cloud source above).
         rpa = rpa_by_icao.get(wp_icao)
-        if rpa is not None:
-            model_name = wf.model.value if hasattr(wf.model, "value") else str(wf.model)
-            sounding = rpa.sounding.get(model_name) if hasattr(rpa, "sounding") else None
-            # AGL so the comparison against the AGL METAR category is on the
-            # same datum (#441 finding #3). Elevation keyed on the observed
-            # airport (obs.icao), which is what the METAR reports above.
-            ceiling_ft = reconcile_ceiling(
-                sounding, hourly,
-                field_elevation_ft=(airport_elevations or {}).get(obs.icao),
-                model=model_name,
-            )
+        eta_sounding = None
+        if rpa is not None and hasattr(rpa, "sounding"):
+            eta_sounding = rpa.sounding.get(model_name)
+        # AGL so the comparison against the AGL METAR category is on the
+        # same datum (#441 finding #3). Elevation keyed on the observed
+        # airport (obs.icao), which is what the METAR reports above.
+        eta_fc = classify_flight_category(
+            reconcile_ceiling(
+                eta_sounding, hourly_eta,
+                field_elevation_ft=field_elevation_ft, model=model_name,
+            ) if rpa is not None else None,
+            visibility_m=hourly_eta.visibility_m,
+        )
 
-        model_fc = classify_flight_category(ceiling_ft, visibility_m=hourly.visibility_m)
+        # Compare the METAR with the model at the METAR's own time (#1105):
+        # a 05:50Z overcast weighed against the model's 08Z clearing reads
+        # as "worse than the models at departure" when the models were right.
+        # Without a METAR time (old packs), the ETA as before.
+        hourly = hourly_eta
+        model_fc = eta_fc
+        if obs.metar_time is not None:
+            hourly_obs = wf.at_time(obs.metar_time)
+            if hourly_obs is not None and hourly_obs is not hourly_eta:
+                hourly = hourly_obs
+                key = (wp_icao, model_name, hourly_obs.time)
+                if key not in obs_hour_soundings:
+                    obs_hour_soundings[key] = _sounding_at_hour(
+                        hourly_obs, model_name, cloud_source,
+                    )
+                model_fc = classify_flight_category(
+                    reconcile_ceiling(
+                        obs_hour_soundings[key], hourly_obs,
+                        field_elevation_ft=field_elevation_ft, model=model_name,
+                    ),
+                    visibility_m=hourly_obs.visibility_m,
+                )
 
         obs_cat = obs.metar_flight_category.upper()
         m_cat = model_fc.value.upper()
+        eta_cat = eta_fc.value.upper()
 
         match = _classify_discrepancy(obs_cat, m_cat)
 
+        # A METAR reports 9999 for "10 km or more", so against a model
+        # with more the difference means nothing (#1105: "vis delta
+        # -17353m" against a 27 km model). Kept when the model has less.
         vis_delta = None
         if obs.metar_visibility_m is not None and hourly.visibility_m is not None:
-            vis_delta = float(obs.metar_visibility_m) - hourly.visibility_m
+            capped = obs.metar_visibility_m >= METAR_VISIBILITY_CAP_M
+            if not (capped and hourly.visibility_m >= obs.metar_visibility_m):
+                vis_delta = float(obs.metar_visibility_m) - hourly.visibility_m
 
         wind_delta = None
         if obs.metar_wind_speed_kt is not None and hourly.wind_speed_10m_kt is not None:
@@ -718,9 +797,13 @@ def run_observation_comparison(
                 diff = abs(_ADV_ORDER.get(metar_adv, 0) - _ADV_ORDER.get(model_adv, 0))
                 wind_adv_match = "SIGNIFICANT" if diff == 1 else "CONFLICTING"
 
+        compared_at = _as_utc(hourly.time) if hourly is not hourly_eta else None
         detail_parts = []
         if obs_cat and m_cat and obs_cat != m_cat:
-            detail_parts.append(f"METAR {obs_cat} vs model {m_cat}")
+            at = f" at {compared_at:%H}Z" if compared_at is not None else ""
+            detail_parts.append(f"METAR {obs_cat} vs model {m_cat}{at}")
+        if compared_at is not None and detail_parts:
+            detail_parts.append(f"model {eta_cat} at ETA {_as_utc(airport_time):%H%M}Z")
         if vis_delta is not None and abs(vis_delta) > 2000:
             detail_parts.append(f"vis delta {vis_delta:+.0f}m")
         if wind_delta is not None and abs(wind_delta) > 5:
@@ -741,6 +824,14 @@ def run_observation_comparison(
             model_crosswind_kt=model_xw,
             wind_advisory_match=wind_adv_match,
             detail="; ".join(detail_parts),
+            obs_time=_as_utc(obs.metar_time) if obs.metar_time is not None else None,
+            model_time=_as_utc(hourly.time),
+            eta=_as_utc(airport_time),
+            hours_before_eta=(
+                round((_as_utc(airport_time) - _as_utc(obs.metar_time)).total_seconds() / 3600, 1)
+                if obs.metar_time is not None else None
+            ),
+            model_category_at_eta=eta_cat if compared_at is not None else None,
         )
         comparisons.append(comp)
 

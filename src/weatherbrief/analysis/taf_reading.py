@@ -154,3 +154,68 @@ def _read_hours(
             ))
         hour += timedelta(hours=1)
     return out
+
+
+#: The TAF trend (#1105) looks this far past the ETA: a BECMG that starts
+#: just after the ETA still tells the pilot which way the weather is going.
+TAF_TREND_AFTER_ETA = timedelta(hours=1)
+
+_CATEGORY_RANK = {"VFR": 0, "MVFR": 1, "IFR": 2, "LIFR": 3}
+
+
+def read_taf_trend(taf: Any, now: datetime, eta: datetime):
+    """The TAF's prevailing changes on the way to the ETA (#1105).
+
+    Lists the BECMG and FM groups that start by ``eta`` + 1 h and are not
+    complete before ``now`` (a BECMG still in progress counts), each with the
+    prevailing category once it is complete, and the direction from the
+    prevailing category read at ``now`` to the one after the last change.
+    TEMPO/PROB/INTER groups are left out: they are the at-ETA line's business
+    and do not change where the weather settles. The single at-ETA reading
+    hides a BECMG to VFR that completes after the ETA; this is what shows it.
+
+    Returns a ``TafTrend``, or ``None`` when the TAF covers neither ``now``
+    nor any later instant up to the window's end.
+    """
+    from weatherbrief.models.observations import TafChange, TafTrend
+
+    horizon = eta + TAF_TREND_AFTER_ETA
+    start_at = now
+    valid_from = getattr(taf, "validity_start", None)
+    if valid_from is not None and valid_from > now:
+        start_at = valid_from
+    if start_at > horizon:
+        return None
+    first = read_taf_at(taf, start_at)
+    if first is None:
+        return None
+
+    changes: list = []
+    for group in sorted(
+        (g for g in getattr(taf, "trends", None) or []
+         if (g.trend_type or "").upper() in ("BECMG", "FM") and g.validity_start is not None),
+        key=lambda g: g.validity_start,
+    ):
+        is_fm = (group.trend_type or "").upper() == "FM"
+        end = None if is_fm else group.validity_end
+        done_at = group.validity_start if is_fm or end is None else end
+        if group.validity_start > horizon or done_at <= start_at:
+            continue
+        after = read_taf_at(taf, done_at)
+        changes.append(TafChange(
+            type="FM" if is_fm else "BECMG",
+            start=group.validity_start,
+            end=end,
+            category=after.prevailing_category if after is not None else None,
+        ))
+
+    start_cat = first.prevailing_category
+    end_cat = next((c.category for c in reversed(changes) if c.category), start_cat)
+    direction = "steady"
+    if start_cat in _CATEGORY_RANK and end_cat in _CATEGORY_RANK:
+        delta = _CATEGORY_RANK[end_cat] - _CATEGORY_RANK[start_cat]
+        direction = "improving" if delta < 0 else "deteriorating" if delta > 0 else "steady"
+    return TafTrend(
+        start_category=start_cat, end_category=end_cat,
+        direction=direction, changes=changes,
+    )

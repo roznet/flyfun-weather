@@ -297,7 +297,9 @@ def observations_as_of(history: list[dict], snapshot: dict, progress=None):
     from euro_aip.briefing.weather.parser import WeatherParser
 
     from weatherbrief.models.observations import AirportObservation, RouteObservations
-    from weatherbrief.tasks.route_weather import _apply_taf_at_eta, _apply_taf_hours, _worst_category
+    from weatherbrief.tasks.route_weather import (
+        _apply_taf_at_eta, _apply_taf_hours, _apply_taf_trend, _worst_category,
+    )
 
     block = snapshot.get("observations")
     at = parse_utc(snapshot.get("tick_at"))
@@ -365,6 +367,7 @@ def observations_as_of(history: list[dict], snapshot: dict, progress=None):
                 except Exception:
                     logger.debug("TAF at ETA failed for %s", icao, exc_info=True)
                 _apply_taf_hours(obs, taf, at, eta)
+                _apply_taf_trend(obs, taf, at, eta)
         airports.append(obs)
 
     metar_cats = [a.metar_flight_category for a in airports if a.metar_flight_category]

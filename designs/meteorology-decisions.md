@@ -9134,3 +9134,61 @@ Display only, both models: nothing feeds an advisory or the route.
   proposed altitude is above / below every planned level.
 - **Single-level flights are unchanged** (same path, same hash, same grades).
 
+
+## 103. A METAR is compared with the model at its own time, and its age bounds the §44 rule (#1105)
+
+**Date:** 2026-12-19 · **Issue:** #1105 · **Amends:** §44 rule 4 (in `briefer_v7`, not yet the default) · **Code:** `tasks/route_weather.run_observation_comparison`, `analysis/taf_reading.read_taf_trend`, `configs/weather_digest/prompts/briefer_v7.md` · **Design:** [metar-taf-route-weather.md](./metar-taf-route-weather.md)
+
+### Context
+
+EDMA→EDMS 2026-12-15, built 06:17Z for an 08:15Z departure: the 05:50Z EDMA
+METAR (OVC022, MVFR) was compared with the models at 08Z and reached the
+digest as `[SIGNIFICANT] EDMA: METAR MVFR vs model VFR`. The digest led with
+"observations are worse than the models at departure"; the models' clearing
+by 08Z was right (SCT028 at 08:20Z). The neighbours' TAFs said BECMG to
+SCT/FEW from 08 to 11Z, but the LLM only saw their category at the ETA.
+
+### The decision
+
+- **The comparison is made at the METAR's observation time** (the model hour
+  nearest it), and carries the observation time, the gap to the ETA and the
+  model's category at the ETA. The digest line names them:
+  `[SIGNIFICANT] EDMA 0550Z (2.4 h before ETA): METAR MVFR vs model VFR at 06Z; model VFR at ETA 0815Z`.
+  Wind comparison and visibility difference move to the same hour; the UI's
+  Model column and agreement icon follow (they sit beside the METAR).
+- **The model category at the METAR hour is graded like the advisories'**:
+  a sounding analysed on that hour's levels, cloud axis resolved on the
+  profile's `cloud_source`, reconciled with the model's diagnostics. The
+  route's own soundings exist only at the ETA.
+- **No visibility difference against a capped METAR** (9999 = 10 km or more)
+  when the model has as much or more.
+- **The TAF line carries a trend**: BECMG/FM groups starting by ETA + 1 h
+  (in-progress ones included) with the category once complete, and a
+  direction from the prevailing category now to the one after the last
+  change. ETA + 1 h, not later: enough to show a change under way at the ETA
+  without narrating the afternoon.
+- **Prompt (`briefer_v7`)**: §44 rule 4 holds for an observation within about
+  **1 h** of the ETA, and at any gap while that airport's own TAF at the ETA
+  agrees with it. Earlier, when the airport's TAF at the ETA (or nearby TAF
+  trends without one) and the models both show improvement, the digest says
+  what was observed, when, and that it is expected to improve; never "worse
+  than the models at departure" from a report hours before. 1 h, the low end
+  of the issue's 1–2 h: the conservative side, since a later observation
+  keeps the colour-raising rule.
+
+### Status and validation
+
+`default.json` stays on `briefer_v6` until an `/eval-digest` run with
+`--prompt configs/weather_digest/prompts/briefer_v7.md` shows no loss on
+cases where an early observed-worse METAR did persist. The comparison and TAF
+trend changes reach every prompt at once (they are context, not rules).
+
+### Rejected options
+
+- **Comparing with the latest METAR at the ETA, flagging only its age:** keeps
+  the mixed-time category the LLM reads as "at departure".
+- **Reusing the ETA sounding at the METAR hour:** mixes an 08Z deck with 06Z
+  diagnostics; the ceiling would be neither hour's.
+- **A trend from the hourly TAF strip (`taf_hours`):** a category per hour
+  only shows a BECMG once complete, so the 08–11Z clearing was invisible at
+  an 08:15Z ETA + 1 h.

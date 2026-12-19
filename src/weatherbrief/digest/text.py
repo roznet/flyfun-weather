@@ -386,7 +386,7 @@ def _format_route_observations(obs: RouteObservations, terminals: dict[str, str]
 
     for comp in obs.comparisons:
         if comp.category_match != "CONFIRMING":
-            lines.append(f"  [{comp.category_match}] {comp.icao}: {comp.detail}")
+            lines.append(f"  {comp.context_line()}")
 
     lines.append("")
     return lines

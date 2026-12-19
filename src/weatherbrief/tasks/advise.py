@@ -319,6 +319,24 @@ def _resolve_sounding(
     return sounding
 
 
+def resolve_sounding(sounding, cloud_source: str | None):
+    """One sounding resolved per the profile's ``cloud_source`` (the other
+    engine axes at their defaults), by the rule :func:`_resolve_analyses`
+    applies to the route's soundings. For a sounding analysed outside the
+    route analyses: the METAR-hour sounding of the observation comparison
+    (#1105). Returns a ``model_copy`` (never mutates)."""
+    icing_method = ENGINE_METHOD_DEFAULTS["icing_method"]
+    cloud_source = cloud_source or ENGINE_METHOD_DEFAULTS["cloud_source"]
+    convective_method = ENGINE_METHOD_DEFAULTS["convective_method"]
+    swap_icing, swap_cloud, swap_convective = _swap_flags(
+        icing_method, cloud_source, convective_method,
+    )
+    return _resolve_sounding(
+        sounding, icing_method, cloud_source, convective_method,
+        swap_icing=swap_icing, swap_cloud=swap_cloud, swap_convective=swap_convective,
+    )
+
+
 def resolve_waypoint_analyses(
     analyses: list,
     engine_methods: Mapping[str, str | None] | None,
