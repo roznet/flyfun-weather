@@ -2,29 +2,9 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  colorFor, vRangeFor, gradientCss, COLORMAPS,
+  colorFor, gradientCss, COLORMAPS,
   type HewsonMetric,
 } from '../../ts/visualization/hewson-colormaps';
-
-describe('vRangeFor', () => {
-  it('returns the metric-specific default range', () => {
-    const r = vRangeFor('theta_e', 'default');
-    expect(r.vmin).toBe(COLORMAPS.theta_e.defaultVmin);
-    expect(r.vmax).toBe(COLORMAPS.theta_e.defaultVmax);
-  });
-
-  it('returns the storm range for storm scale', () => {
-    const r = vRangeFor('gradient', 'storm');
-    expect(r.vmin).toBe(COLORMAPS.gradient.stormVmin);
-    expect(r.vmax).toBe(COLORMAPS.gradient.stormVmax);
-  });
-
-  it('storm range is at least as wide as default (gradient)', () => {
-    const def = vRangeFor('gradient', 'default');
-    const storm = vRangeFor('gradient', 'storm');
-    expect(storm.vmax - storm.vmin).toBeGreaterThanOrEqual(def.vmax - def.vmin);
-  });
-});
 
 describe('colorFor', () => {
   it('returns transparent rgba for null', () => {
@@ -103,11 +83,19 @@ describe('COLORMAPS catalog integrity', () => {
     }
   });
 
-  it('storm range includes default range for sequential metrics', () => {
-    for (const [name, spec] of Object.entries(COLORMAPS)) {
-      if (spec.type !== 'sequential') continue;
-      expect(spec.stormVmin, `${name} stormVmin`).toBeLessThanOrEqual(spec.defaultVmin);
-      expect(spec.stormVmax, `${name} stormVmax`).toBeGreaterThanOrEqual(spec.defaultVmax);
-    }
+  // The single range per metric (#1122 removed the Storm range). Pinned so a
+  // change of colours on the Synoptic map is a deliberate one.
+  it('keeps the advisory-calibrated range per metric', () => {
+    const ranges = Object.fromEntries(
+      Object.entries(COLORMAPS).map(([name, spec]) => [name, [spec.vmin, spec.vmax]]),
+    );
+    expect(ranges).toEqual({
+      theta_e: [270, 340],
+      gradient: [0, 10],
+      neg_laplacian: [-2, 2],
+      tfp: [-2, 2],
+      advection: [-2, 2],
+      tendency: [-2, 2],
+    });
   });
 });

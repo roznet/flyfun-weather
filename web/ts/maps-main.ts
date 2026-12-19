@@ -45,7 +45,7 @@ import {
   formatLayerOverrides, parseLayerOverrides, defaultSettings, type Scene3DSettings,
 } from './visualization/atmos3d/state';
 import { CLIMATOLOGY_URL_SCHEMA, type ClimatologyUrlValues } from './visualization/climatology-url';
-import { type HewsonMetric, type ColorScale, vRangeFor } from './visualization/hewson-colormaps';
+import { type HewsonMetric } from './visualization/hewson-colormaps';
 import { initInfoPopup, showPopupContent } from './components/info-popup';
 import { TimeStepper, type TimeAxis, type TimeDate, type TimeSlot } from './components/time-stepper';
 import {
@@ -94,7 +94,6 @@ let synRouteData: Route3D | null = null;
 let synRouteDipOff = false;
 let synRouteApplied = false;
 let synOpacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
-let synScale: ColorScale = 'default';
 // Gate-detected front overlay: 'off' or a gate preset name. Dev/calibration —
 // draws TFP=0 axes on top of the grid for the current (model, init, level, hour).
 let synFrontsGate = 'default';
@@ -251,7 +250,6 @@ function synopticUrlValues(): SynopticUrlValues {
     'syn.metric':  synMetric,
     'syn.hour':    synHourAuto ? 0 : synHour,
     'syn.opacity': Math.round(synOpacity * 100),
-    'syn.scale':   synScale,
     'syn.fronts':  synFrontsGate,
     'syn.cfronts': synChartFronts,
     'syn.view':    synopticMap?.currentView() ?? synViewInit,
@@ -938,8 +936,7 @@ async function loadSynoptic(): Promise<void> {
   }
   if (myToken !== synLoadToken) return;  // user moved on
 
-  const { vmin, vmax } = vRangeFor(synMetric, synScale);
-  synopticMap.setSlice(firstSlice, vmin, vmax);
+  synopticMap.setSlice(firstSlice);
   synopticMap.setOpacity(synOpacity);
   if (info) {
     const validDt = new Date(firstSlice.valid_time);
@@ -1127,7 +1124,6 @@ function fetchAllMetricsInBackground(myToken: number): void {
  * ready yet (background load still in flight). */
 async function changeActiveMetric(): Promise<void> {
   if (!synopticMap) return;
-  const { vmin, vmax } = vRangeFor(synMetric, synScale);
 
   if (synActiveGrid) {
     const values = synActiveGrid.metrics[synMetric];
@@ -1152,7 +1148,7 @@ async function changeActiveMetric(): Promise<void> {
       lon: synActiveGrid.lon,
       values,
     };
-    synopticMap.setSlice(single, vmin, vmax);
+    synopticMap.setSlice(single);
     synopticMap.setOpacity(synOpacity);
     return;
   }
@@ -1172,7 +1168,7 @@ async function changeActiveMetric(): Promise<void> {
       hour: synHour,
     });
     if (myToken !== synLoadToken) return;
-    synopticMap.setSlice(slice, vmin, vmax);
+    synopticMap.setSlice(slice);
     synopticMap.setOpacity(synOpacity);
   } catch (err) {
     console.warn('Hewson metric refetch failed:', err);
@@ -1531,16 +1527,6 @@ function wireSynopticControls(): void {
   wireButtonGroup('syn-basemap-picker', 'base', (v) => {
     onBasemapChange(v);
   });
-
-  wireButtonGroup('syn-scale-picker', 'scale', (v) => {
-    synScale = v as ColorScale;
-    syncUrl();
-    // No refetch needed — just rescale the existing canvas + legend.
-    if (synopticMap) {
-      const { vmin, vmax } = vRangeFor(synMetric, synScale);
-      synopticMap.setVRange(synMetric, vmin, vmax);
-    }
-  });
 }
 
 async function initSynopticTab(): Promise<void> {
@@ -1608,7 +1594,6 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   // +0 h is the default, so never in a URL: no hour means "now".
   synHourAuto = synHour === 0;
   synOpacity = init['syn.opacity'] / 100;
-  synScale = init['syn.scale'];
   synFrontsGate = init['syn.fronts'];
   synChartFronts = init['syn.cfronts'] as typeof synChartFronts;
   setActive('syn-chartfronts-picker', synChartFronts, 'source');
@@ -1626,7 +1611,6 @@ function hydrateSynoptic(init: SynopticUrlValues): void {
   applySynopticModeChrome();
 
   setActive('syn-level-picker', String(synLevel), 'level');
-  setActive('syn-scale-picker', synScale, 'scale');
   const metricSel = $('syn-metric-picker') as HTMLSelectElement | null;
   if (metricSel) metricSel.value = synMetric;
   const frontsSel = $('syn-fronts-picker') as HTMLSelectElement | null;

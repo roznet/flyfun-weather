@@ -16,7 +16,7 @@
  * ("precip,-fronts"), then wind level (0 = off), cloud threshold and vertical
  * factor. The 3D camera is not linked. */
 
-import type { ColorScale, HewsonMetric } from './hewson-colormaps';
+import type { HewsonMetric } from './hewson-colormaps';
 import { mapViewField } from '../utils/map-view';
 import type { UrlValues } from '../utils/url-state';
 import {
@@ -41,7 +41,6 @@ export const SYNOPTIC_URL_SCHEMA = {
   'syn.hour':    { default: 0 },
   // Percent, so the int codec applies (the map takes 0..1).
   'syn.opacity': { default: 20, values: Array.from({ length: 101 }, (_, i) => i) as readonly number[] },
-  'syn.scale':   { default: 'default' as ColorScale, values: ['default', 'storm'] as readonly ColorScale[] },
   'syn.fronts':  { default: 'default', values: SYNOPTIC_FRONT_GATES },
   // Fronts traced from a source's charts (2D and 3D). A source the viewer may
   // not see (Met Office, admins only) falls back to off.
