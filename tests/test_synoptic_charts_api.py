@@ -264,3 +264,47 @@ def test_dwd_fronts_index_and_lines(client, data_dir):
 ])
 def test_dwd_fronts_bad_requests(client, path, status):
     assert client.get(f"/api/synoptic-charts/dwd/{path}/fronts").status_code == status
+
+
+def _met_office_front_chart(data_dir):
+    from PIL import Image, ImageDraw
+
+    cdir = metoffice_charts.cycle_dir(data_dir, _MO_CYCLE)
+    cdir.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGB", (800, 540), (100, 205, 228))
+    ImageDraw.Draw(im).line([(300, 300), (500, 300)], fill=(0, 50, 254), width=2)
+    im.save(cdir / "ana.gif")
+
+
+def test_met_office_fronts_are_hidden_from_non_admins(client, data_dir):
+    """Even when the lines are already saved beside the chart."""
+    from weatherbrief.fetch import chart_fronts
+
+    _met_office_front_chart(data_dir)
+    assert chart_fronts.trace_missing(data_dir, "metoffice") == [f"{_MO_CYCLE}/ana"]
+    for path in ("fronts", f"{_MO_CYCLE}/ana/fronts", "2026-01-01T00Z/ana/fronts", "nope/nope/fronts"):
+        resp = client.get(f"/api/synoptic-charts/metoffice/{path}")
+        assert resp.status_code == 404, path
+        assert resp.json() == {"detail": "Unknown chart source"}
+
+
+@pytest.mark.parametrize("admin, public", [(True, False), (False, True)])
+def test_met_office_fronts_for_admins_or_once_public(client, data_dir, monkeypatch, admin, public):
+    from weatherbrief.api import admin as admin_api
+
+    _met_office_front_chart(data_dir)
+    if admin:
+        monkeypatch.setattr(admin_api, "is_admin_request", lambda request, db: True)
+    if public:
+        monkeypatch.setenv("METOFFICE_CHARTS_PUBLIC", "1")
+    index = client.get("/api/synoptic-charts/metoffice/fronts").json()
+    assert index["label"] == "Met Office" and index["admin_only"] is admin
+    assert [t["chart_id"] for t in index["times"]] == ["ana"]
+    resp = client.get(f"/api/synoptic-charts/metoffice/{_MO_CYCLE}/ana/fronts")
+    assert resp.json()["features"][0]["properties"]["kind"] == "cold"
+    assert resp.headers["cache-control"].startswith("private")
+
+
+def test_sources_without_traced_fronts_are_404(client):
+    for source in ("meteofrance", "nope"):
+        assert client.get(f"/api/synoptic-charts/{source}/fronts").status_code == 404

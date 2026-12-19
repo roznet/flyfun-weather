@@ -379,10 +379,11 @@ history was gappy (34 of 110 DWD analyses missing 11-20..12-17).
   come in as charts only and `score-all` skips them; back-scoring them needs
   archived Hewson runs and is a separate step.
 
-## DWD fronts as lines
+## Chart fronts as lines (DWD, Met Office)
 
-The Synoptic map's "DWD fronts" switch (`syn.dwd`, off by default, 2D and 3D)
-draws the fronts DWD's forecasters drew beside our Hewson ones.
+The Synoptic map's "Chart fronts" picker (`syn.cfronts`: off / dwd / metoffice,
+off by default, 2D and 3D) draws the fronts DWD's or the Met Office's forecasters
+drew beside our Hewson ones.
 
 - **Tracing** (`fetch/chart_fronts.py`): each front colour is a mask, and a front
   is the cheapest end-to-end path through its ink that stays one line half-width
@@ -392,22 +393,29 @@ draws the fronts DWD's forecasters drew beside our Hewson ones.
   direction). On 80 analyses (20 Nov-18 Dec 2026) every front pixel in the
   /front-review domain was within a symbol's reach of a line. Forecast charts are
   800 px (~10 km a pixel). Their occlusion violet is also the cold-air fill, so
-  occluded lines wholly over Greenland (north of 62°N) are dropped.
+  occluded lines wholly over Greenland (north of 62°N) are dropped. Met Office
+  charts (800 px, 1-2 px lines) are traced at 4x; a piece must hold some of the
+  pure front colour, which keeps out the forecasts' dashed red thickness contours.
+  On 91 charts ~94 % of the front pixels are within 7 px (a symbol's height) of a
+  line. Dashed, weakening fronts are the weak spot.
+- **Met Office is admin-only** until it gives permission: the lines are a
+  redrawing of its chart, so both endpoints take the chart's gate
+  (`source_allowed`, `METOFFICE_CHARTS_PUBLIC`) and answer 404 otherwise. The
+  files are still written for every chart, beside it.
 - **Saved, not recomputed**: `<chart_id>_fronts.geojson` beside the chart (~20 KB),
-  written by the chart collector (`trace_missing`, up to 12 charts a tick) or on
-  first request. Not in the refresh: briefings wait for that. Redone when
+  written by the chart collector (`trace_missing`, up to 12 charts a tick and source) or on
+  first request, in the request's thread (~1 s, one at a time). Not in the refresh: briefings wait for that. Redone when
   `TRACE_VERSION` or the chart's sha256 changes. It is evicted with the cycle and
   goes into the NAS archive with it. Dev has no collector, so dev traces on request.
-- **Endpoints**: `GET /api/synoptic-charts/dwd/fronts` (one chart per valid time:
+- **Endpoints**: `GET /api/synoptic-charts/{source}/fronts` (one chart per valid time:
   the analysis, else the newest run's forecast) and
-  `GET /api/synoptic-charts/dwd/{run_cycle}/{chart_id}/fronts` (the GeoJSON).
+  `GET /api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts` (the GeoJSON).
 - **Time rule**: drawn within 3 h of the shown time, with the gap in the caption;
   otherwise hidden, with a button to the nearest chart. Never moved between
-  charts: that would be our guess under DWD's name.
-- **Look**: DWD has symbols, ours stay plain and fade while both show. In 3D the
-  DWD line lies on the ground (a surface analysis has no height), under ours.
-- **DWD only.** Met Office lines need their permission first. The DWD credit says
-  "modified" because the lines are traced.
+  charts: that would be our guess under the service's name.
+- **Look**: the chart's fronts have symbols, ours stay plain and fade while both show. In 3D the
+  chart's line lies on the ground (a surface analysis has no height), under ours.
+- The credit says "modified" because the lines are traced.
 - `/front-review` still scores against its own colour cells: an A/B over the same
   80 times gave the same gate ranking (boundary +0-1 pt, false +3-5 pts).
 

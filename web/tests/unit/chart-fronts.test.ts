@@ -1,31 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { dwdGapLabel, pickDwdFrontTime, type DwdFrontTime } from '../../ts/adapters/dwd-fronts-adapter';
+import { chartGapLabel, pickChartFrontTime, type ChartFrontTime } from '../../ts/adapters/chart-fronts-adapter';
 import { clipLine, frontSymbols } from '../../ts/visualization/front-symbols';
 
-const t = (valid_time: string, chart_id = 'ana'): DwdFrontTime =>
-  ({ valid_time, chart_id, run_cycle: 'c', init_time: null, lead_h: 0 });
+const t = (valid_time: string, chart_id = 'ana'): ChartFrontTime =>
+  ({ valid_time, chart_id, run_cycle: 'c', init_time: valid_time, lead_h: 0 });
 const TIMES = [t('2026-12-18T12:00:00Z'), t('2026-12-18T18:00:00Z'), t('2026-12-19T12:00:00Z', '036')];
 const ms = (s: string): number => Date.parse(`2026-12-${s}:00:00Z`);
 
-describe('pickDwdFrontTime', () => {
+describe('pickChartFrontTime', () => {
   it('draws a chart up to 3 h away, with its signed gap', () => {
-    expect(pickDwdFrontTime(TIMES, ms('19T09'))).toMatchObject({ time: TIMES[2], gapH: 3, shown: true });
-    expect(pickDwdFrontTime(TIMES, ms('18T20'))).toMatchObject({ time: TIMES[1], gapH: -2, shown: true });
+    expect(pickChartFrontTime(TIMES, ms('19T09'))).toMatchObject({ time: TIMES[2], gapH: 3, shown: true });
+    expect(pickChartFrontTime(TIMES, ms('18T20'))).toMatchObject({ time: TIMES[1], gapH: -2, shown: true });
   });
   it('does not draw a farther one but still names the nearest', () => {
-    expect(pickDwdFrontTime(TIMES, ms('19T06'))).toMatchObject({ time: TIMES[2], gapH: 6, shown: false });
+    expect(pickChartFrontTime(TIMES, ms('19T06'))).toMatchObject({ time: TIMES[2], gapH: 6, shown: false });
   });
   it('takes the earlier chart on a tie', () => {
-    expect(pickDwdFrontTime(TIMES, ms('18T15'))?.time).toBe(TIMES[0]);
+    expect(pickChartFrontTime(TIMES, ms('18T15'))?.time).toBe(TIMES[0]);
   });
   it('never offers a time the run cannot reach', () => {
     const range = [ms('18T18'), ms('19T06')] as const;
-    expect(pickDwdFrontTime(TIMES, ms('19T06'), range)).toMatchObject({ time: TIMES[1], shown: false });
-    expect(pickDwdFrontTime(TIMES, ms('25T00'), [ms('25T00'), ms('26T00')])).toBeNull();
+    expect(pickChartFrontTime(TIMES, ms('19T06'), range)).toMatchObject({ time: TIMES[1], shown: false });
+    expect(pickChartFrontTime(TIMES, ms('25T00'), [ms('25T00'), ms('26T00')])).toBeNull();
   });
   it('says the gap in words', () => {
-    expect(dwdGapLabel(0)).toBe("at this map's time");
-    expect(dwdGapLabel(-2)).toBe("2 h before this map's time");
+    expect(chartGapLabel(0)).toBe("at this map's time");
+    expect(chartGapLabel(-2)).toBe("2 h before this map's time");
   });
 });
 

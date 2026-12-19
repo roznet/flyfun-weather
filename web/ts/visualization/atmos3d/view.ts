@@ -22,7 +22,7 @@ import {
 import { StepData } from './step-data';
 import { SEASONAL_STORAGE_KEY } from './seasonal-path';
 import { aircraftText, type Route3D } from './route';
-import type { DwdFront } from '../../adapters/dwd-fronts-adapter';
+import type { ChartFront } from '../../adapters/chart-fronts-adapter';
 
 export interface PickerState {
   model: string;
@@ -511,9 +511,9 @@ export class Atmos3DView {
     this.flyToRouteOnce();
   }
 
-  /** DWD's fronts on the ground, under ours (empty: none). */
-  setDwdFronts(fronts: readonly DwdFront[]): void {
-    this.scene?.setDwdFronts(fronts);
+  /** A chart's fronts on the ground, under ours (empty: none). */
+  setChartFronts(fronts: readonly ChartFront[]): void {
+    this.scene?.setChartFronts(fronts);
   }
 
   private flyToRouteOnce(): void {

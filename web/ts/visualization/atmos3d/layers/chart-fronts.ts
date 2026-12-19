@@ -1,10 +1,10 @@
-/** DWD's drawn fronts as a line on the ground, under our Hewson fronts at
- *  height: DWD analyses the surface, so the line has no height of its own, and
+/** The fronts of a DWD or Met Office chart as a line on the ground, under our
+ *  Hewson fronts at height: the chart is of the surface, so the line has no height of its own, and
  *  the gap between the two shows how far the front leans. Symbols as on the
  *  chart, lying flat. */
 
 import * as THREE from 'three';
-import type { DwdFront } from '../../../adapters/dwd-fronts-adapter';
+import type { ChartFront } from '../../../adapters/chart-fronts-adapter';
 import { clipLine, frontSymbols } from '../../front-symbols';
 import { frameBounds, WIDE_FRAME } from '../../relief-basemap';
 import { px, pz } from '../step-data';
@@ -24,7 +24,7 @@ const ORDER = 4;
  *  above the line; mountains in front still hide it. */
 const ABOVE_GROUND = { polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -40 };
 
-export function buildDwdFronts(ctx: BuildCtx, fronts: readonly DwdFront[]): THREE.Group {
+export function buildChartFronts(ctx: BuildCtx, fronts: readonly ChartFront[]): THREE.Group {
   const g = new THREE.Group();
   for (const f of fronts) {
     const colour = KIND_COLOUR[f.kind] ?? OCCLUDED;

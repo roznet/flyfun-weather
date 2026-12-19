@@ -15,9 +15,9 @@ the Hewson gridded overlay + front polylines.
       → the chart bytes (immutable cache). ``?w=`` serves the downscaled copy
         of a chart whose manifest entry carries ``small_width`` (DWD analysis).
 
-  GET /api/synoptic-charts/dwd/fronts
-      → the valid times DWD drew fronts for, each with the chart to read
-  GET /api/synoptic-charts/dwd/{run_cycle}/{chart_id}/fronts
+  GET /api/synoptic-charts/{source}/fronts
+      → the valid times DWD or the Met Office drew fronts for, each with its chart
+  GET /api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts
       → the fronts traced from that chart, as GeoJSON
         (:mod:`weatherbrief.fetch.chart_fronts`)
 
@@ -37,6 +37,7 @@ from flyfun_common.db import current_user_id, get_db
 from weatherbrief.api._chart_serving import (
     RUN_CYCLE_RE,
     SOURCES,
+    ChartSourceSpec,
     build_source_manifest,
     get_source_or_404,
     serve_chart_bytes,
@@ -44,7 +45,7 @@ from weatherbrief.api._chart_serving import (
     source_allowed,
 )
 from weatherbrief import paths
-from weatherbrief.fetch import chart_fronts, dwd_charts
+from weatherbrief.fetch import chart_fronts, metoffice_charts
 
 router = APIRouter(prefix="/synoptic-charts", tags=["synoptic-charts"])
 
@@ -76,31 +77,57 @@ def get_manifest(
     return {"sources": sources}
 
 
-@router.get("/dwd/fronts")
-def get_dwd_front_times(_user_id: str = Depends(current_user_id)):
-    """Valid times with DWD-drawn fronts, oldest first, one chart each."""
+def _front_source(source: str, request: Request, db: Session) -> ChartSourceSpec:
+    """The source's spec if its fronts are traced and the caller may see its charts.
+
+    Lines traced from a chart are a redrawing of it, so they take the chart's own
+    gate: Met Office is admin-only until permission (``METOFFICE_CHARTS_PUBLIC``).
+    Always 404, so a non-admin can't tell a gated source from an unknown one.
+    """
+    spec = SOURCES.get(source)
+    if spec is None or source not in chart_fronts.SOURCES or not source_allowed(spec, request, db):
+        raise HTTPException(status_code=404, detail="Unknown chart source")
+    return spec
+
+
+@router.get("/{source}/fronts")
+def get_front_times(
+    source: str,
+    request: Request,
+    _user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
+):
+    """Valid times the source drew fronts for, oldest first, one chart each."""
+    spec = _front_source(source, request, db)
     return {
-        "attribution_html": SOURCES["dwd"].attribution_html,
-        "times": chart_fronts.front_times(_data_dir()),
+        "label": spec.label,
+        "attribution_html": spec.attribution_html,
+        "admin_only": spec.admin_gated and not metoffice_charts.public_enabled(),
+        "times": chart_fronts.front_times(_data_dir(), source),
     }
 
 
-@router.get("/dwd/{run_cycle}/{chart_id}/fronts")
-def get_dwd_fronts(
+@router.get("/{source}/{run_cycle}/{chart_id}/fronts")
+def get_fronts(
+    source: str,
     run_cycle: str,
     chart_id: str,
+    request: Request,
     response: Response,
     _user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
 ):
-    """Fronts traced from one DWD chart, as GeoJSON."""
-    if chart_id not in dwd_charts.CHART_IDS:
+    """Fronts traced from one chart, as GeoJSON."""
+    spec = _front_source(source, request, db)
+    if chart_id not in spec.module.CHART_IDS:
         raise HTTPException(status_code=400, detail="Invalid chart id")
     if not RUN_CYCLE_RE.match(run_cycle):
         raise HTTPException(status_code=400, detail="Invalid run cycle")
-    fronts = chart_fronts.chart_fronts(_data_dir(), run_cycle, chart_id)
+    fronts = chart_fronts.chart_fronts(_data_dir(), source, run_cycle, chart_id)
     if fronts is None:
         raise HTTPException(status_code=410, detail="Chart not available")
-    # Not immutable: DWD can replace a forecast chart within a cycle.
+    # Private: a gated source must not sit in a shared cache. Not immutable: a
+    # forecast chart can be replaced within a cycle.
     response.headers["Cache-Control"] = "private, max-age=600"
     return fronts
 
