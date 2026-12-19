@@ -194,3 +194,13 @@ def test_front_times_prefer_the_analysis_then_the_newest_run(tmp_path):
         ("2026-12-18T12:00:00Z", "2026-12-18T12Z", "ana"),
         ("2026-12-19T12:00:00Z", "2026-12-18T12Z", "036"),
     ]
+
+
+def test_a_copied_forecast_chart_is_not_traced_again(tmp_path, monkeypatch):
+    stamp = {"036": _stamp("2026-12-18T00:00:00Z", 36, "2026-12-19T12:00:00Z")}
+    _cycle(tmp_path, "2026-12-18T06Z", "036", meta=stamp)
+    _cycle(tmp_path, "2026-12-18T12Z", "036", meta=stamp)
+    first = chart_fronts.chart_fronts(tmp_path, "2026-12-18T06Z", "036")
+    monkeypatch.setattr(chart_fronts, "trace_chart_file", lambda *a: pytest.fail("traced twice"))
+    copy = chart_fronts.chart_fronts(tmp_path, "2026-12-18T12Z", "036")
+    assert copy == {**first, "run_cycle": "2026-12-18T12Z"} and copy["features"]

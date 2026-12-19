@@ -84,6 +84,7 @@ def _analysis_masks(rgb: np.ndarray) -> dict[str, np.ndarray]:
 def _icon_masks(rgb: np.ndarray) -> dict[str, np.ndarray]:
     """Forecast charts: weather symbols and temperature fills share the hues, so
     small pieces and broad fills are dropped."""
+    rgb = rgb.astype(np.int16)                # differences go negative
     masks = {}
     for kind, colour, tol in (
         ("warm", (255, 0, 0), 60), ("cold", (0, 0, 255), 60), ("occluded", (238, 130, 238), 30),
@@ -143,30 +144,41 @@ def _trace_piece(pix: np.ndarray, depth: np.ndarray, hw: float) -> np.ndarray | 
     return np.c_[np.interp(at, s, q[:, 0]), np.interp(at, s, q[:, 1])]
 
 
-def _trace_pieces(mask: np.ndarray, depth: np.ndarray, style: _ChartStyle) -> list[np.ndarray]:
+def _trace_pieces(mask: np.ndarray, style: _ChartStyle) -> tuple[list[np.ndarray], np.ndarray]:
+    """``(lines, symbol centres)`` of one colour's ink.
+
+    Each connected piece is measured in its own box: the analysis is 13.7 Mpx
+    with ink on under 1 % of it, and whole-chart distance maps cost over 1 GB.
+    A box one pixel larger than the piece gives the same distances.
+    """
     labels, _ = ndimage.label(mask, _EIGHT)
-    out = []
+    out, centres = [], []
     for i, sl in enumerate(ndimage.find_objects(labels), 1):
-        y, x = np.nonzero(labels[sl] == i)
-        todo = [(np.c_[x + sl[1].start, y + sl[0].start], 0.8)]
+        y0, x0 = max(sl[0].start - 1, 0), max(sl[1].start - 1, 0)
+        ink = labels[y0:sl[0].stop + 1, x0:sl[1].stop + 1] == i
+        depth = ndimage.distance_transform_edt(ink)
+        core, n = ndimage.label(depth > max(6.0, style.half_width * 1.5), _EIGHT)
+        centres += [(cx + x0, cy + y0) for cy, cx in ndimage.center_of_mass(core > 0, core, range(1, n + 1))]
+        y, x = np.nonzero(ink)
+        todo = [(np.c_[x + x0, y + y0], 0.8)]
         while todo:       # two fronts of one colour meeting: the main path, then what is left
             pix, min_reach = todo.pop()
             if len(pix) < 40:
                 continue
-            p = _trace_piece(pix, depth[pix[:, 1], pix[:, 0]], style.half_width)
+            p = _trace_piece(pix, depth[pix[:, 1] - y0, pix[:, 0] - x0], style.half_width)
             if p is None or _length(p) < min_reach * style.symbol_reach:
                 continue
             out.append(p)
             rest = pix[cKDTree(p).query(pix)[0] > 1.15 * style.symbol_reach]
             if len(rest):
-                x0, y0 = rest.min(axis=0)
+                rx, ry = rest.min(axis=0)
                 box = np.zeros((np.ptp(rest[:, 1]) + 1, np.ptp(rest[:, 0]) + 1), bool)
-                box[rest[:, 1] - y0, rest[:, 0] - x0] = True
+                box[rest[:, 1] - ry, rest[:, 0] - rx] = True
                 sub, n = ndimage.label(box, _EIGHT)
                 for k in range(1, n + 1):
                     yy, xx = np.nonzero(sub == k)
-                    todo.append((np.c_[xx + x0, yy + y0], 1.6))
-    return out
+                    todo.append((np.c_[xx + rx, yy + ry], 1.6))
+    return out, np.array(centres).reshape(-1, 2)
 
 
 # -- joining ------------------------------------------------------------------
@@ -296,17 +308,14 @@ def _share_junctions(fronts: list[TracedFront], tol: float) -> None:
 def trace_chart(rgb: np.ndarray, chart_type: str) -> list[TracedFront]:
     """Every front drawn on a DWD chart (``analysis`` or ``icon``), in chart pixels."""
     style = _STYLES[chart_type]
-    rgb = rgb.astype(int)
     up = style.upscale
     fronts: list[TracedFront] = []
     for kind, mask in (_analysis_masks if chart_type == "analysis" else _icon_masks)(rgb).items():
         if up > 1:
             mask = ndimage.zoom(mask.astype(float), up, order=1, grid_mode=True, mode="nearest") > 0.4
             mask = ndimage.binary_closing(mask, _EIGHT, iterations=5)
-        depth = ndimage.distance_transform_edt(mask)
-        core, n = ndimage.label(depth > max(6.0, style.half_width * 1.5), _EIGHT)
-        symbols = np.array(ndimage.center_of_mass(core > 0, core, range(1, n + 1))).reshape(-1, 2)[:, ::-1]
-        for p in _join_label_gaps(_trace_pieces(mask, depth, style)):
+        pieces, symbols = _trace_pieces(mask, style)
+        for p in _join_label_gaps(pieces):
             p = _smooth(p)
             fronts.append(TracedFront(kind, p, _symbol_side(p, symbols)))
     _share_junctions(fronts, style.junction_tol)
@@ -398,8 +407,29 @@ def trace_missing(
     return done
 
 
+def _same_chart_traced(data_dir: Path, run_cycle: str, chart_id: str, digest: str) -> list | None:
+    """Features already traced from identical bytes: DWD issues its forecast
+    charts once a day and each of the day's cycles holds a copy."""
+    cycles = dwd_charts.list_cycles(data_dir)
+    if chart_id == "ana" or run_cycle not in cycles:
+        return None
+    i = cycles.index(run_cycle)
+    for other in cycles[max(0, i - 4):i] + cycles[i + 1:i + 5]:
+        try:
+            path = dwd_charts.cycle_dir(data_dir, other) / f"{chart_id}_fronts.geojson"
+            body = json.loads(path.read_text())
+            if body["trace_version"] == TRACE_VERSION and body["chart_sha256"] == digest:
+                return body["features"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
 def _trace_and_save(data_dir: Path, run_cycle: str, chart_id: str, chart: Path) -> dict[str, Any]:
     digest = _sha256(chart)
+    features = _same_chart_traced(data_dir, run_cycle, chart_id, digest)
+    if features is None:
+        features = trace_chart_file(chart, dwd_charts.chart_type_for(chart_id))
     stamp = dwd_charts.forecast_stamps(data_dir, run_cycle).get(chart_id)
     valid = parse_run_cycle_dt(run_cycle) if chart_id == "ana" else stamp and stamp.valid_time
     body = {
@@ -411,7 +441,7 @@ def _trace_and_save(data_dir: Path, run_cycle: str, chart_id: str, chart: Path) 
         "init_time": _iso(stamp.init_time) if stamp else None,
         "trace_version": TRACE_VERSION,
         "chart_sha256": digest,
-        "features": trace_chart_file(chart, dwd_charts.chart_type_for(chart_id)),
+        "features": features,
     }
     try:
         atomic_write_bytes(fronts_path(chart), json.dumps(body, separators=(",", ":")).encode())
