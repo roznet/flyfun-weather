@@ -359,17 +359,19 @@ def test_consent_page_labels_unknown_connectors(client, db_session, redirect_uri
     assert ("Unverified app" in resp.text) is labelled_unverified
 
 
-# --- Origin check (report only) -------------------------------------------------------
+# --- Origin check ---------------------------------------------------------------------
 
 
-def test_origin_check_logs_but_does_not_refuse(client, caplog):
+@pytest.mark.parametrize("origin", ["https://other.example", "https://maps.flyfun.aero", "null"])
+def test_origin_check_refuses_cross_origin_cookie_posts(client, caplog, origin):
     with caplog.at_level(logging.WARNING, logger="flyfun_common.auth.origin"):
         resp = client.post(
             "/api/tokens", json={"name": "cross"}, cookies=_cookie(),
-            headers={"Origin": "https://other.example"},
+            headers={"Origin": origin},
         )
-    assert resp.status_code == 201, resp.text
-    assert any("Would refuse" in r.getMessage() for r in caplog.records)
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "Cross-origin request refused"
+    assert any("Refused cross-origin" in r.getMessage() for r in caplog.records)
 
 
 def test_origin_check_ignores_bearer_clients(client, caplog):

@@ -134,9 +134,9 @@ Some routes accept the web cookie or the apps' Bearer session JWT, never an `ff_
 
 The iOS and Android apps authenticate with a session JWT, so these routes work from them; the MCP server only calls flight, briefing and map routes.
 
-### Cross-origin check (report only)
+### Cross-origin check
 
-`OriginCheckMiddleware` (flyfun-common) is mounted with `report_only=True`: a cookie-authenticated POST/PUT/PATCH/DELETE whose `Origin` (or `Referer`) is neither the request's host nor `PUBLIC_BASE_URL`/`ALLOWED_ORIGINS` is logged as `Would refuse cross-origin ...` and goes through. Requests without the cookie (iOS, Android, MCP, webhooks) are never checked; `/auth/callback/*` (Apple's form_post) is exempt. Enforcement is a later change, once the logs show no legitimate caller would be refused.
+`OriginCheckMiddleware` (flyfun-common) refuses (403, logged as `Refused cross-origin ...`) a cookie-authenticated POST/PUT/PATCH/DELETE whose `Origin` (or `Referer`) is neither the request's host nor `PUBLIC_BASE_URL`/`ALLOWED_ORIGINS`. Requests without the cookie (iOS, Android, MCP, webhooks) are never checked; `/auth/callback/*` (Apple's form_post) is exempt. A sibling site that must post with the cookie needs its origin in `ALLOWED_ORIGINS`.
 
 ### Magic-link (email) flow
 

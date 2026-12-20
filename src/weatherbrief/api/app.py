@@ -494,17 +494,15 @@ def create_app() -> FastAPI:
 
     app.add_middleware(PlatformUsageMiddleware)
 
-    # Cookie-authenticated POST/PUT/PATCH/DELETE from another origin: logged
-    # only (report_only) for now; enforcement comes later, once the logs show
-    # no legitimate caller would be refused. It reads the raw Cookie header,
-    # so its position among the session middlewares doesn't change what it
-    # sees; it sits inside CORS so preflights and CORS headers are unaffected.
+    # Cookie-authenticated POST/PUT/PATCH/DELETE from another origin: 403. A
+    # sibling site that must post with the cookie goes in ALLOWED_ORIGINS.
+    # It reads the raw Cookie header, so its position among the session
+    # middlewares doesn't change what it sees; it sits inside CORS so preflights and CORS headers are unaffected.
     # Bearer clients (iOS, Android, MCP) send no cookie and are never checked.
     # The OAuth provider callbacks (Apple's form_post comes from
     # appleid.apple.com) are exempt.
     app.add_middleware(
         OriginCheckMiddleware,
-        report_only=True,
         exempt_paths=("/auth/callback",),
     )
 
