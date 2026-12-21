@@ -39,7 +39,8 @@ export interface ChartFrontIndex {
   times: ChartFrontTime[];
 }
 
-/** Farthest a chart may be from the map's time and still be drawn. */
+/** Farthest a chart may be from the map's time and still be drawn.
+ *  SYNC: `CHART_FRONT_MAX_GAP_H` in `atmos3d/fixture.py` (export notes). */
 export const CHART_FRONT_MAX_GAP_H = 3;
 
 async function getJson<T>(url: string): Promise<T> {
@@ -76,11 +77,12 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : nul
 const isPoint = (p: unknown): p is [number, number] =>
   Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 
-/** Read a fronts file, keeping only well-formed lines. Throws when it is not
- *  a FeatureCollection at all. */
+/** Read a fronts file, keeping only well-formed lines. Throws when it has no
+ *  `features` list at all (`type` is not required: the Maps page's test mocks
+ *  answer `{features: []}`). */
 export function parseChartFrontsFile(body: unknown): ChartFrontsFile {
   const b = body as Record<string, unknown> | null;
-  if (!b || typeof b !== 'object' || b.type !== 'FeatureCollection' || !Array.isArray(b.features)) {
+  if (!b || typeof b !== 'object' || !Array.isArray(b.features)) {
     throw new Error('not a chart fronts FeatureCollection');
   }
   const fronts: ChartFront[] = [];

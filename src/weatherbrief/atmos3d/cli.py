@@ -145,6 +145,9 @@ def _cmd_export_fixture(args) -> int:
           f"chart fronts {', '.join(c['path'] for c in r.chart_fronts) or 'none'}")
     for n in r.notes:
         print(f"  note: {n}")
+    if any(source == "metoffice" for source, _, _ in charts):
+        print("  note: Met Office fronts are admin-only in the app; a public page showing them "
+              "needs the Met Office's permission")
     return 0
 
 

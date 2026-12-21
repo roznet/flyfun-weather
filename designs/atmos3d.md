@@ -698,9 +698,12 @@ label is read off the `source` sentence and the sentence is the credit. The cred
 line (`chartFrontsCreditLine`, `#a3d-embed-credit`, plain text) stays with `hud=0`
 because the licence asks for it. No time gate: the caller picks the chart; a chart
 more than `CHART_FRONT_MAX_GAP_H` from the step only warns in the console. A file
-that fails clears the layer with a warning, never `wb-embed:error`. `wb-embed:ready`
+that fails clears the layer with a warning and posts `wb-embed:chart-fronts-failed
+{url, message}`, never `wb-embed:error`. `wb-embed:ready`
 carries `chartFronts` (the url drawn, or null). No licence check either: Met Office
-lines in a public talk need its permission, the embedder's job.
+lines in a public talk need its permission, the embedder's job (the export prints a
+reminder). Parsing needs only a `features` list, not `type`: the Maps e2e mocks send
+`{features: []}`.
 
 **Camera strings (#1114, `camera.ts`).** `cam` is a preset name (any case) or
 `lat,lon,widthKm,heading,tilt[,altKm]`: the target, the width visible there,
