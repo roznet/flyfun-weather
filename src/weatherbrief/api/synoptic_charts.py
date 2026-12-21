@@ -40,6 +40,7 @@ from weatherbrief.api._chart_serving import (
     ChartSourceSpec,
     build_source_manifest,
     get_source_or_404,
+    served_chart_fronts,
     serve_chart_bytes,
     serve_small_dwd_analysis,
     source_allowed,
@@ -123,7 +124,7 @@ def get_fronts(
         raise HTTPException(status_code=400, detail="Invalid chart id")
     if not RUN_CYCLE_RE.match(run_cycle):
         raise HTTPException(status_code=400, detail="Invalid run cycle")
-    fronts = chart_fronts.chart_fronts(_data_dir(), source, run_cycle, chart_id)
+    fronts = served_chart_fronts(_data_dir(), source, run_cycle, chart_id)
     if fronts is None:
         raise HTTPException(status_code=410, detail="Chart not available")
     # Private: a gated source must not sit in a shared cache. Not immutable: a

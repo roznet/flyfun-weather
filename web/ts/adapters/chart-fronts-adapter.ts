@@ -6,7 +6,7 @@
  *  the Met Office an analysis every 12 h and forecasts 12 h or more apart.
  *  A chart is shown only near its own time and never moved between charts. */
 
-import { utcRunLabel } from '../utils/utc-format';
+import { utcDayOptionLabel, utcRunLabel, utcTimeLabel } from '../utils/utc-format';
 
 export type ChartFrontKind = 'cold' | 'warm' | 'occluded';
 
@@ -51,14 +51,71 @@ async function getJson<T>(url: string): Promise<T> {
 export const fetchChartFrontIndex = (source: ChartFrontSource): Promise<ChartFrontIndex> =>
   getJson(`/api/synoptic-charts/${source}/fronts`);
 
-interface FrontsGeoJson {
-  features: { properties: { kind: ChartFrontKind; side: number }; geometry: { coordinates: [number, number][] } }[];
+export async function fetchChartFronts(source: ChartFrontSource, t: ChartFrontTime): Promise<ChartFront[]> {
+  const body = await getJson<unknown>(
+    `/api/synoptic-charts/${source}/${encodeURIComponent(t.run_cycle)}/${encodeURIComponent(t.chart_id)}/fronts`);
+  return parseChartFrontsFile(body).fronts;
 }
 
-export async function fetchChartFronts(source: ChartFrontSource, t: ChartFrontTime): Promise<ChartFront[]> {
-  const body = await getJson<FrontsGeoJson>(
-    `/api/synoptic-charts/${source}/${encodeURIComponent(t.run_cycle)}/${encodeURIComponent(t.chart_id)}/fronts`);
-  return body.features.map((f) => ({ ...f.properties, coordinates: f.geometry.coordinates }));
+/** One chart's fronts file: the API's `/fronts` answer, or the
+ *  `<chart>_fronts.geojson` saved beside the chart (which has no `label` or
+ *  `attribution`: the server adds them when serving). */
+export interface ChartFrontsFile {
+  fronts: ChartFront[];
+  /** "DWD", "Met Office"; read off `source` when the file has no `label`. */
+  label: string;
+  /** The credit to show with the lines, as plain text. */
+  attribution: string;
+  /** The chart's time, or null when the file does not say (a DWD forecast
+   *  chart whose stamp was never read). */
+  time: ChartFrontTime | null;
+}
+
+const KINDS: readonly string[] = ['cold', 'warm', 'occluded'];
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+const isPoint = (p: unknown): p is [number, number] =>
+  Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+
+/** Read a fronts file, keeping only well-formed lines. Throws when it is not
+ *  a FeatureCollection at all. */
+export function parseChartFrontsFile(body: unknown): ChartFrontsFile {
+  const b = body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object' || b.type !== 'FeatureCollection' || !Array.isArray(b.features)) {
+    throw new Error('not a chart fronts FeatureCollection');
+  }
+  const fronts: ChartFront[] = [];
+  for (const f of b.features as { properties?: Record<string, unknown>; geometry?: { coordinates?: unknown } }[]) {
+    const kind = f?.properties?.kind;
+    const coords = f?.geometry?.coordinates;
+    if (typeof kind !== 'string' || !KINDS.includes(kind) || !Array.isArray(coords) || coords.length < 2 || !coords.every(isPoint)) continue;
+    const side = Number(f.properties?.side);
+    fronts.push({
+      kind: kind as ChartFrontKind,
+      side: side > 0 ? 1 : side < 0 ? -1 : 0,
+      coordinates: coords.map((p) => [p[0], p[1]] as [number, number]),
+    });
+  }
+  const credit = str(b.source) ?? '';
+  const label = str(b.label) ?? (/Met Office/.test(credit) ? 'Met Office' : /DWD|Deutscher Wetterdienst/.test(credit) ? 'DWD' : 'Chart');
+  const valid = str(b.valid_time);
+  const init = str(b.init_time);
+  const time = valid && init && Number.isFinite(Date.parse(valid)) && Number.isFinite(Date.parse(init)) ? {
+    valid_time: valid, init_time: init,
+    run_cycle: str(b.run_cycle) ?? '', chart_id: str(b.chart_id) ?? '',
+    lead_h: Math.round((Date.parse(valid) - Date.parse(init)) / 3_600_000),
+  } : null;
+  return { fronts, label, attribution: str(b.attribution) ?? credit, time };
+}
+
+/** The one-line credit under a chart's fronts drawn on their own (the 3D
+ *  embed page): "DWD fronts, forecast +60 h from the 21 Dec 00Z run, valid
+ *  Wed 23 Dec 12Z · © Deutscher Wetterdienst (DWD), CC BY 4.0, modified". */
+export function chartFrontsCreditLine(file: ChartFrontsFile, now: Date = new Date()): string {
+  const credit = file.attribution ? ` · ${file.attribution}, modified` : ' · modified';
+  if (!file.time) return `${file.label} fronts${credit}`;
+  const at = new Date(file.time.valid_time);
+  const when = `${utcDayOptionLabel(at, now)} ${utcTimeLabel(at)}`;
+  return `${file.label} fronts, ${chartTimeLabel(file.time)}, valid ${when}${credit}`;
 }
 
 export interface ChartFrontPick {

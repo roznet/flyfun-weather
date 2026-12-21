@@ -100,6 +100,27 @@ def _cmd_inspect(args) -> int:
     return 0
 
 
+def parse_chart_fronts_arg(value: str) -> list[tuple[str, str, str]]:
+    """``dwd:2026-12-21T00Z/060,metoffice:2026-12-21T00Z/ana`` → ``[(source, cycle, chart)]``."""
+    from weatherbrief.api._chart_serving import RUN_CYCLE_RE
+    from weatherbrief.fetch import chart_fronts
+
+    out = []
+    for item in (v.strip() for v in value.split(",")):
+        if not item:
+            continue
+        source, _, rest = item.partition(":")
+        run_cycle, _, chart_id = rest.partition("/")
+        if source not in chart_fronts.SOURCES:
+            raise ValueError(f"{item}: source must be one of {', '.join(chart_fronts.SOURCES)}")
+        if not RUN_CYCLE_RE.match(run_cycle):
+            raise ValueError(f"{item}: run cycle must look like 2026-12-21T00Z")
+        if chart_id not in chart_fronts.SOURCES[source][0].CHART_IDS:
+            raise ValueError(f"{item}: no chart {chart_id!r} for {source}")
+        out.append((source, run_cycle, chart_id))
+    return out
+
+
 def _cmd_export_fixture(args) -> int:
     from weatherbrief.atmos3d.fixture import export_fixture, route_payload_for_pack
 
@@ -107,15 +128,21 @@ def _cmd_export_fixture(args) -> int:
         print("--flight and --pack go together", file=sys.stderr)
         return 2
     hours = [int(h) for h in args.hours.split(",") if h.strip()]
+    try:
+        charts = parse_chart_fronts_arg(args.chart_fronts) if args.chart_fronts else []
+    except ValueError as e:
+        print(f"--chart-fronts: {e}", file=sys.stderr)
+        return 2
     route = route_payload_for_pack(args.flight, args.pack) if args.flight else None
     r = export_fixture(
         model=args.model, init=args.init, hours=hours, out=Path(args.out),
         archive=Path(args.archive) if args.archive else None, route_payload=route,
-        airports=args.airports, title=args.title, output_dir=args.output_dir,
+        airports=args.airports, chart_fronts=charts, title=args.title, output_dir=args.output_dir,
     )
     print(f"{r.out}: {len(r.hours)} steps (+{', +'.join(map(str, r.hours))} h), "
           f"{r.bytes / 1e6:.1f} MB, route {'yes' if r.route else 'no'}, "
-          f"airports at {r.airports or 'none'}")
+          f"airports at {r.airports or 'none'}, "
+          f"chart fronts {', '.join(c['path'] for c in r.chart_fronts) or 'none'}")
     for n in r.notes:
         print(f"  note: {n}")
     return 0
@@ -164,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--flight", default=None)
     ex.add_argument("--pack", default=None, help="the pack's fetch timestamp")
     ex.add_argument("--airports", action="store_true", help="forecast-map dots (best effort)")
+    ex.add_argument("--chart-fronts", default=None,
+                    help="charts whose traced fronts go in, e.g. dwd:2026-12-21T00Z/060,metoffice:2026-12-21T00Z/048")
     ex.add_argument("--title", default=None)
     ex.add_argument("--output-dir", default=None)
     ex.set_defaults(fn=_cmd_export_fixture)

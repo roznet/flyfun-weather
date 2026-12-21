@@ -409,7 +409,10 @@ drew beside our Hewson ones.
   goes into the NAS archive with it. Dev has no collector, so dev traces on request.
 - **Endpoints**: `GET /api/synoptic-charts/{source}/fronts` (one chart per valid time
   and run, newest run first within a time) and
-  `GET /api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts` (the GeoJSON).
+  `GET /api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts` (the GeoJSON,
+  plus `label` and a plain-text `attribution` added at serving by
+  `_chart_serving.served_chart_fronts`, so a copied answer credits itself: the 3D
+  talk page reads it, #1128; the saved file's `source` stays a sentence, not a slug).
 - **Run rule** (`chartTimesForInit`, follows the map's Init): "Latest" (default) takes the
   analysis, else the newest run that has a chart for the time, so neighbouring times can
   come from different runs (DWD's first forecast is +36 h). A chosen Init shows only that

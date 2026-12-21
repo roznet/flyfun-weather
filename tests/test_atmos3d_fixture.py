@@ -94,3 +94,59 @@ def test_refuses_to_replace_a_directory_that_is_not_a_fixture(tmp_path):
     export_fixture(model="icon", init=INIT, hours=[9, 12], out=tmp_path / "empty",
                    output_dir=tmp_path / "atmos3d")
     _check(tmp_path / "empty")
+
+
+# --- chart fronts (#1128) ----------------------------------------------------
+
+
+def _dwd_front_chart(data_dir, cycle="2026-12-19T12Z"):
+    from PIL import Image, ImageDraw
+
+    from weatherbrief.fetch import dwd_charts
+
+    cdir = dwd_charts.cycle_dir(data_dir, cycle)
+    cdir.mkdir(parents=True)
+    im = Image.new("RGB", (900, 700), (200, 200, 200))
+    ImageDraw.Draw(im).line([(100, 300), (800, 300)], fill=(0, 0, 255), width=7)
+    im.save(cdir / "ana.png")
+
+
+def test_export_carries_the_chart_fronts_asked_for(tmp_path):
+    _served_run(tmp_path / "atmos3d")
+    _dwd_front_chart(tmp_path / "data")
+    _dwd_front_chart(tmp_path / "data", "2026-12-18T00Z")
+    r = export_fixture(model="icon", init=INIT, hours=[9, 12], out=tmp_path / "fx",
+                       output_dir=tmp_path / "atmos3d", data_dir=tmp_path / "data",
+                       chart_fronts=[("dwd", "2026-12-19T12Z", "ana"), ("dwd", "2026-12-18T00Z", "ana")])
+    _check(tmp_path / "fx")
+    listed = json.loads((tmp_path / "fx" / FIXTURE_NAME).read_text())["chart_fronts"]
+    assert listed == r.chart_fronts
+    assert [c["path"] for c in listed] == ["chart-fronts/dwd-2026-12-19T12Z-ana.geojson",
+                                           "chart-fronts/dwd-2026-12-18T00Z-ana.geojson"]
+    assert listed[0]["valid_time"] == "2026-12-19T12:00:00Z" and listed[0]["fronts"] == 1
+    body = json.loads((tmp_path / "fx" / listed[0]["path"]).read_text())
+    assert body["type"] == "FeatureCollection" and body["label"] == "DWD"
+    assert body["attribution"].startswith("© Deutscher Wetterdienst")
+    assert body["features"][0]["properties"]["kind"] == "cold"
+    # The 18 Dec chart is far from every step: exported all the same, with a note.
+    assert [n for n in r.notes if "2026-12-18T00Z/ana" in n and "3 h" in n]
+
+
+def test_a_missing_chart_fails_the_export(tmp_path):
+    _served_run(tmp_path / "atmos3d")
+    with pytest.raises(FileNotFoundError, match="dwd chart 2026-12-19T12Z/ana"):
+        export_fixture(model="icon", init=INIT, hours=[9, 12], out=tmp_path / "fx",
+                       output_dir=tmp_path / "atmos3d", data_dir=tmp_path / "data",
+                       chart_fronts=[("dwd", "2026-12-19T12Z", "ana")])
+    assert not (tmp_path / "fx").exists()
+
+
+def test_chart_fronts_argument():
+    from weatherbrief.atmos3d.cli import parse_chart_fronts_arg
+
+    assert parse_chart_fronts_arg("dwd:2026-12-21T00Z/060, metoffice:2026-12-21T00Z/ana") == [
+        ("dwd", "2026-12-21T00Z", "060"), ("metoffice", "2026-12-21T00Z", "ana")]
+    for bad in ("meteofrance:2026-12-21T00Z/ana", "dwd:2026-12-21/ana", "dwd:2026-12-21T00Z/048",
+                "dwd:../x/ana"):
+        with pytest.raises(ValueError):
+            parse_chart_fronts_arg(bad)

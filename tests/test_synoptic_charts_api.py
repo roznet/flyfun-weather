@@ -257,6 +257,9 @@ def test_dwd_fronts_index_and_lines(client, data_dir):
     (feature,) = resp.json()["features"]
     assert feature["properties"]["kind"] == "cold"
     assert (cdir / "ana_fronts.geojson").exists()
+    # Served with the source's name and plain-text credit (the 3D embed shows them, #1128).
+    assert resp.json()["label"] == "DWD"
+    assert resp.json()["attribution"] == "© Deutscher Wetterdienst (DWD), CC BY 4.0"
 
 
 @pytest.mark.parametrize("path, status", [
