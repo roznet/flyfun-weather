@@ -39,6 +39,9 @@ class ChartSourceSpec:
     module: ModuleType
     media_type: str
     attribution_html: str
+    # The same credit as plain text, for a page that must not insert HTML from a
+    # file (the static 3D page, #1128): the chart fronts answer carries it.
+    attribution_text: str
     # Met Office reuse is gated until authorisation; DWD is open.
     admin_gated: bool
     # Whether this source may back the flight-independent Synoptic Forecast
@@ -61,6 +64,7 @@ SOURCES: dict[str, ChartSourceSpec] = {
             'Source: <a href="https://www.dwd.de/" target="_blank" '
             'rel="noopener">Deutscher Wetterdienst (DWD)</a>, CC BY 4.0'
         ),
+        attribution_text="© Deutscher Wetterdienst (DWD), CC BY 4.0",
         admin_gated=False,
     ),
     "metoffice": ChartSourceSpec(
@@ -72,6 +76,7 @@ SOURCES: dict[str, ChartSourceSpec] = {
             'Source: <a href="https://www.metoffice.gov.uk/" target="_blank" '
             'rel="noopener">Met Office</a> · © Crown copyright'
         ),
+        attribution_text="© Met Office, Crown copyright",
         admin_gated=True,
     ),
     "meteofrance": ChartSourceSpec(
@@ -83,6 +88,7 @@ SOURCES: dict[str, ChartSourceSpec] = {
             'Source: <a href="https://aviation.meteo.fr/" target="_blank" '
             'rel="noopener">Météo-France</a> — AEROWEB'
         ),
+        attribution_text="Météo-France, AEROWEB",
         # Not admin-gated: the gate is per-route (French airspace), applied at
         # the flight-scoped endpoint where a route exists, not per-user.
         admin_gated=False,
@@ -238,3 +244,18 @@ def build_source_manifest(data_dir: Path, spec: ChartSourceSpec) -> dict[str, An
         "attribution_html": spec.attribution_html,
         "charts": charts,
     }
+
+
+def served_chart_fronts(data_dir: Path, source: str, run_cycle: str, chart_id: str) -> dict[str, Any] | None:
+    """One chart's traced fronts as ``/api/synoptic-charts/{source}/{run_cycle}/{chart_id}/fronts``
+    serves them: the saved GeoJSON plus the source's ``label`` and plain-text
+    ``attribution``, so a file copied from this answer (the 3D talk fixture,
+    #1128) can credit its source with no per-source table. None when the chart
+    is missing or cannot be traced. The caller checks the source and its gate."""
+    from weatherbrief.fetch import chart_fronts
+
+    body = chart_fronts.chart_fronts(data_dir, source, run_cycle, chart_id)
+    if body is None:
+        return None
+    spec = SOURCES[source]
+    return {**body, "label": spec.label, "attribution": spec.attribution_text}

@@ -1,7 +1,8 @@
 """Static 3D fixture for talks and demos: one run, a few hours, a flight's route.
 
     python -m weatherbrief.atmos3d export-fixture --model icon --init 2026-12-19T00Z \\
-        --hours 9,12,15 [--archive RUN.tar.gz] [--flight ID --pack TS] [--airports] --out DIR
+        --hours 9,12,15 [--archive RUN.tar.gz] [--flight ID --pack TS] [--airports] \\
+        [--chart-fronts dwd:2026-12-21T00Z/060,metoffice:2026-12-21T00Z/048] --out DIR
 
 The 3D view reads it with no server (``atmos3d-embed.html?fixture=<url of DIR>``):
 
@@ -11,6 +12,10 @@ The 3D view reads it with no server (``atmos3d-embed.html?fixture=<url of DIR>``
     DIR/route-3d.json            the flight's /route-3d answer (optional)
     DIR/airports/<HHH>.json      the forecast map's answer at each step's valid time
                                  (optional, best effort: the snapshot rows may be gone)
+    DIR/chart-fronts/<source>-<cycle>-<chart>.geojson
+                                 the fronts DWD / the Met Office drew on those charts,
+                                 the API's /fronts answer (optional; the page draws
+                                 one with ``&chartFronts=chart-fronts/<file>``)
 
 A run is read from the served directory (prod keeps 48 h, or more with
 ``WB_ATMOS3D_KEEP_GB``) or from a NAS archive tar (``<init>/`` inside).
@@ -50,6 +55,7 @@ class FixtureResult:
     bytes: int = 0
     route: bool = False
     airports: list[int] = field(default_factory=list)
+    chart_fronts: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
@@ -79,8 +85,10 @@ def export_fixture(
     archive: Path | None = None,
     route_payload: dict | None = None,
     airports: bool = False,
+    chart_fronts: list[tuple[str, str, str]] | None = None,
     title: str | None = None,
     output_dir=None,
+    data_dir: Path | None = None,
 ) -> FixtureResult:
     """Write the fixture to ``out`` (replaced if it exists).
 
@@ -88,6 +96,10 @@ def export_fixture(
     once complete, so a failed export leaves the previous fixture intact. An
     existing ``out`` that is not empty and has no ``fixture.json`` is refused:
     a mistyped ``--out`` must not wipe an unrelated directory.
+
+    ``chart_fronts``: ``(source, run_cycle, chart_id)`` of charts whose traced
+    fronts go in too, read from the chart cache under ``data_dir`` (default
+    ``DATA_DIR``). One that is not there is an error, like a missing hour.
     """
     out = Path(out).expanduser().resolve()
     if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / FIXTURE_NAME).is_file())):
@@ -99,7 +111,8 @@ def export_fixture(
     try:
         res = _build_fixture(model=model, init=init, hours=hours, out=out, stage=stage,
                              archive=archive, route_payload=route_payload, airports=airports,
-                             title=title, output_dir=output_dir)
+                             chart_fronts=chart_fronts or [], title=title, output_dir=output_dir,
+                             data_dir=data_dir)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -110,7 +123,7 @@ def export_fixture(
 
 
 def _build_fixture(*, model, init, hours, out, stage, archive, route_payload, airports,
-                   title, output_dir) -> FixtureResult:
+                   chart_fronts, title, output_dir, data_dir) -> FixtureResult:
     with tempfile.TemporaryDirectory() as td:
         src = _source_dir(model, init, Path(archive) if archive else None, Path(td), output_dir)
         manifest = json.loads((src / MANIFEST_NAME).read_text())
@@ -137,13 +150,58 @@ def _build_fixture(*, model, init, hours, out, stage, archive, route_payload, ai
     if airports:
         res.airports, notes = _export_airports(stage, run)
         res.notes += notes
+    if chart_fronts:
+        res.chart_fronts, notes = _export_chart_fronts(stage, run, chart_fronts, data_dir)
+        res.notes += notes
     meta = {
         "format": FIXTURE_FORMAT, "title": title, "model": model, "init": run["init"],
         "hours": res.hours, "valid": {str(s["hour"]): s["valid"] for s in run["steps"]},
-        "route": res.route, "airports": res.airports, "exported_at": init_to_iso_z(datetime.now(init.tzinfo)),
+        "route": res.route, "airports": res.airports, "chart_fronts": res.chart_fronts,
+        "exported_at": init_to_iso_z(datetime.now(init.tzinfo)),
     }
     (stage / FIXTURE_NAME).write_text(json.dumps(meta, indent=1))
     return res
+
+
+#: A chart this far from every step is noted (the page draws it all the same):
+#: the Maps page's ``CHART_FRONT_MAX_GAP_H``.
+CHART_FRONT_MAX_GAP_H = 3
+
+
+def chart_fronts_file_name(source: str, run_cycle: str, chart_id: str) -> str:
+    return f"{source}-{run_cycle}-{chart_id}.geojson"
+
+
+def _export_chart_fronts(
+    out: Path, run: dict, charts: list[tuple[str, str, str]], data_dir: Path | None,
+) -> tuple[list[dict], list[str]]:
+    """Each chart's fronts as the API serves them (with label and credit)."""
+    from weatherbrief import paths
+    from weatherbrief.api._chart_serving import served_chart_fronts
+
+    root = Path(data_dir) if data_dir is not None else paths.data_dir()
+    cdir = out / "chart-fronts"
+    cdir.mkdir(exist_ok=True)
+    valid = [parse_iso_z(s["valid"]) for s in run["steps"]]
+    listed, notes = [], []
+    for source, run_cycle, chart_id in charts:
+        body = served_chart_fronts(root, source, run_cycle, chart_id)
+        if body is None:
+            raise FileNotFoundError(f"no {source} chart {run_cycle}/{chart_id} with fronts in {root}")
+        name = chart_fronts_file_name(source, run_cycle, chart_id)
+        (cdir / name).write_text(json.dumps(body, separators=(",", ":")))
+        listed.append({
+            "source": source, "run_cycle": run_cycle, "chart_id": chart_id,
+            "valid_time": body.get("valid_time"), "fronts": len(body.get("features") or []),
+            "path": f"chart-fronts/{name}",
+        })
+        at = parse_iso_z(body["valid_time"]) if body.get("valid_time") else None
+        if at is None:
+            notes.append(f"{source} {run_cycle}/{chart_id}: valid time unknown")
+        elif min(abs((at - v).total_seconds()) for v in valid) > CHART_FRONT_MAX_GAP_H * 3600:
+            notes.append(f"{source} {run_cycle}/{chart_id}: valid {body['valid_time']}, "
+                         f"more than {CHART_FRONT_MAX_GAP_H} h from every step")
+    return listed, notes
 
 
 def _export_airports(out: Path, run: dict) -> tuple[list[int], list[str]]:

@@ -30,6 +30,13 @@
     }
     #a3d-embed-toast.manual { pointer-events: auto; user-select: all; }
     #a3d-embed-toast[hidden] { display: none; }
+    /* The chart fronts' credit (#1128): kept with hud=0, the licence asks for it. */
+    #a3d-embed-credit {
+      position: absolute; left: 8px; bottom: 6px; z-index: 20; max-width: calc(100% - 16px);
+      padding: 2px 8px; border-radius: 4px; font: 11px system-ui, sans-serif;
+      background: rgba(15,23,42,.6); color: #cbd5e1; pointer-events: none;
+    }
+    #a3d-embed-credit[hidden] { display: none; }
     body.no-hud .a3d-hud { display: none; }
     body.no-hud #a3d-embed-hours { top: 12px; right: auto; left: 50%; transform: translateX(-50%); }
   </style>
@@ -39,6 +46,7 @@
   <div id="a3d-embed-hours"></div>
   <div id="a3d-embed-status">Loading…</div>
   <div id="a3d-embed-toast" role="status" hidden></div>
+  <div id="a3d-embed-credit" hidden></div>
   <script src="dist/atmos3d-embed.js"></script>
 </body>
 </html>

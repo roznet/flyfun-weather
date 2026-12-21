@@ -668,7 +668,11 @@ regardless.
 pack, no viewer check: operator tool), `airports/HHH.json` (the forecast map at
 each valid time, best effort: the snapshot rows are pruned eventually). Run it
 where the run, the DB and the pack are: the prod container, or locally after
-`import_flight.py` with a run from the NAS archive. The export builds in a
+`import_flight.py` with a run from the NAS archive. `--chart-fronts
+dwd:<cycle>/<chart>,metoffice:<cycle>/<chart>` adds `chart-fronts/<source>-<cycle>-<chart>.geojson`
+(the API's `/fronts` answer, `served_chart_fronts`, from `DATA_DIR`'s chart cache),
+listed under `chart_fronts` in `fixture.json`; a chart not in the cache fails the
+export, one more than 3 h from every step only gets a note. The export builds in a
 `.<out>.export-<pid>` sibling and swaps it in only once complete, so a failed
 export keeps the previous fixture; an existing non-empty `--out` without
 `fixture.json` is refused rather than wiped.
@@ -683,6 +687,20 @@ draws hour buttons for the fixture's hours, sets the route, and posts
 `wb-embed:hour` (camera kept), `wb-embed:camera` (fly there; jump under reduced
 motion) and `wb-embed:camera-get` (answered by `wb-embed:camera`), only from the
 parent frame.
+
+**Chart fronts on the talk page (#1128).** `&chartFronts=<url>` (relative to the
+page) or the message `wb-embed:chart-fronts {url}` (`null` removes) draws one DWD /
+Met Office fronts file through `view.setChartFronts`, as the Maps page does, with no
+reload; the last ask wins (token). Read by `parseChartFrontsFile`
+(chart-fronts-adapter, shared with `fetchChartFronts`), which keeps only well-formed
+lines and accepts the raw saved file too: no `label`/`attribution` there, so the
+label is read off the `source` sentence and the sentence is the credit. The credit
+line (`chartFrontsCreditLine`, `#a3d-embed-credit`, plain text) stays with `hud=0`
+because the licence asks for it. No time gate: the caller picks the chart; a chart
+more than `CHART_FRONT_MAX_GAP_H` from the step only warns in the console. A file
+that fails clears the layer with a warning, never `wb-embed:error`. `wb-embed:ready`
+carries `chartFronts` (the url drawn, or null). No licence check either: Met Office
+lines in a public talk need its permission, the embedder's job.
 
 **Camera strings (#1114, `camera.ts`).** `cam` is a preset name (any case) or
 `lat,lon,widthKm,heading,tilt[,altKm]`: the target, the width visible there,

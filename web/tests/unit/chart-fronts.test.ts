@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chartGapLabel, chartTimeLabel, chartTimesForInit, pickChartFrontTime, type ChartFrontTime,
+  chartFrontsCreditLine, chartGapLabel, chartTimeLabel, chartTimesForInit, parseChartFrontsFile, pickChartFrontTime,
+  type ChartFrontTime,
 } from '../../ts/adapters/chart-fronts-adapter';
 import { clipLine, frontSymbols } from '../../ts/visualization/front-symbols';
 
@@ -89,4 +90,52 @@ describe('frontSymbols', () => {
 it('clipLine keeps only the runs inside the box', () => {
   const line: [number, number][] = [[-60, 50], [-40, 50], [-30, 50], [0, 80], [5, 50], [6, 50]];
   expect(clipLine(line, [[35, -45], [72, 40]])).toEqual([[[-40, 50], [-30, 50]], [[5, 50], [6, 50]]]);
+});
+
+describe('parseChartFrontsFile (#1128)', () => {
+  const line = (kind: string, side: number, coordinates: unknown) =>
+    ({ type: 'Feature', properties: { kind, side }, geometry: { type: 'LineString', coordinates } });
+  const served = {
+    type: 'FeatureCollection', source: 'Traced from a Deutscher Wetterdienst (DWD) surface chart',
+    run_cycle: '2026-12-21T06Z', chart_id: '060', valid_time: '2026-12-23T12:00:00Z', init_time: '2026-12-21T00:00:00Z',
+    label: 'DWD', attribution: '© Deutscher Wetterdienst (DWD), CC BY 4.0',
+    features: [
+      line('cold', -1, [[0, 50], [5, 52]]),
+      line('warm', 2, [[1, 1]]), // one point: not a line
+      line('trough', 1, [[0, 0], [1, 1]]), // not a front kind
+      line('occluded', 0, [[0, 0], ['x', 1]]),
+    ],
+  };
+
+  it('keeps only well-formed lines and reads the chart time', () => {
+    const f = parseChartFrontsFile(served);
+    expect(f.fronts).toEqual([{ kind: 'cold', side: -1, coordinates: [[0, 50], [5, 52]] }]);
+    expect(f.label).toBe('DWD');
+    expect(f.time).toMatchObject({ chart_id: '060', lead_h: 60, valid_time: '2026-12-23T12:00:00Z' });
+  });
+
+  it('writes the credit line, analysis or forecast', () => {
+    const now = new Date('2026-12-21T12:00:00Z');
+    expect(chartFrontsCreditLine(parseChartFrontsFile(served), now)).toBe(
+      'DWD fronts, forecast +60 h from the 21 Dec 00Z run, valid Wed 23 Dec 12Z · © Deutscher Wetterdienst (DWD), CC BY 4.0, modified');
+    const ana = { ...served, chart_id: 'ana', valid_time: '2026-12-21T06:00:00Z', init_time: '2026-12-21T06:00:00Z' };
+    expect(chartFrontsCreditLine(parseChartFrontsFile(ana), now)).toBe(
+      'DWD fronts, analysis, valid Mon 21 Dec 06Z · © Deutscher Wetterdienst (DWD), CC BY 4.0, modified');
+  });
+
+  it('falls back to the saved file’s source credit when it has no label', () => {
+    const { label: _l, attribution: _a, ...saved } = served;
+    const mo = { ...saved, source: 'Traced from a Met Office surface pressure chart, © Crown copyright', valid_time: null };
+    const f = parseChartFrontsFile(mo);
+    expect(f.label).toBe('Met Office');
+    expect(f.time).toBeNull();
+    expect(chartFrontsCreditLine(f)).toBe('Met Office fronts · Traced from a Met Office surface pressure chart, © Crown copyright, modified');
+    expect(parseChartFrontsFile(saved).label).toBe('DWD');
+  });
+
+  it('refuses what is not a FeatureCollection', () => {
+    for (const bad of [null, 'x', {}, { type: 'FeatureCollection' }, { type: 'Feature', features: [] }]) {
+      expect(() => parseChartFrontsFile(bad)).toThrow();
+    }
+  });
 });
