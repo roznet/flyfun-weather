@@ -72,6 +72,26 @@ _DIMENSION_GRID_TYPES = {"regular_ll", "regular_gg"}
 # GRIB2 grid definition template 101: ICON's native triangular grid (#974).
 _NATIVE_GRID_TYPE = "unstructured_grid"
 
+# ECMWF full GRIB2 (IFS Cycle 50r2, #1126): these fields keep their shortName
+# but move to WMO units and new paramIds. Multiplying by the factor brings them
+# back to the units every ECMWF consumer was written for (precipitation in m of
+# water, cloud cover as a 0-1 fraction), so GRIB1 runs (archive, replays) and
+# GRIB2 runs decode to the same numbers. Keyed on paramId, never on a date: the
+# GRIB1 paramIds (228, 143, 144, 228216, 164, 186-188) are absent and stay x1.
+# Opt-in per call (``iter_messages(unit_scale=...)``): other models use the same
+# WMO paramIds in their own units (ICON TOT_PREC, AROME tp are kg m-2 there and
+# read as such), so this must never apply globally.
+ECMWF_LEGACY_UNIT_SCALE: dict[int, float] = {
+    228228: 1e-3,  # tp: kg m-2 -> m (was 228, m)
+    228143: 1e-3,  # cp: kg m-2 -> m (was 143)
+    228144: 1e-3,  # sf: kg m-2 -> m (was 144)
+    231001: 1e-3,  # fzrawe: kg m-2 -> m (was 228216 fzra)
+    228164: 1e-2,  # tcc: % -> 0-1 (was 164)
+    3073: 1e-2,    # lcc: % -> 0-1 (was 186)
+    3074: 1e-2,    # mcc: % -> 0-1 (was 187)
+    3075: 1e-2,    # hcc: % -> 0-1 (was 188)
+}
+
 
 @dataclass(frozen=True)
 class GribGrid:
@@ -96,10 +116,10 @@ class GribMessage:
 
     __slots__ = (
         "_gid", "var", "type_of_level", "level", "param_id", "header",
-        "grid_key", "grid_type", "uuid", "short_name",
+        "grid_key", "grid_type", "uuid", "short_name", "scale",
     )
 
-    def __init__(self, gid) -> None:
+    def __init__(self, gid, unit_scale: "dict[int, float] | None" = None) -> None:
         import eccodes
 
         self._gid = gid
@@ -119,6 +139,8 @@ class GribMessage:
             self.param_id = int(eccodes.codes_get(gid, "paramId"))
         except Exception:
             self.param_id = 0
+        # Factor applied to the unpacked values (``ECMWF_LEGACY_UNIT_SCALE``).
+        self.scale = unit_scale.get(self.param_id, 1.0) if unit_scale else 1.0
         # Anything that would make cfgrib add a dimension beyond the level
         # (a second step, date or ensemble member for the same variable/level).
         self.header = (
@@ -196,6 +218,8 @@ class GribMessage:
         if grid.alternative_row_scanning:
             arr[1::2, :] = arr[1::2, ::-1]
         arr[arr == _MISSING_VALUE] = np.nan
+        if self.scale != 1.0:
+            arr *= np.float32(self.scale)
         return arr
 
     def native_values(self) -> np.ndarray | None:
@@ -212,6 +236,8 @@ class GribMessage:
         eccodes.codes_set(gid, "missingValue", _MISSING_VALUE)
         arr = eccodes.codes_get_values(gid).astype(np.float32)
         arr[arr == _MISSING_VALUE] = np.nan
+        if self.scale != 1.0:
+            arr *= np.float32(self.scale)
         return arr
 
 
@@ -239,8 +265,15 @@ def _as_path(source: Path | str | bytes) -> Iterator[Path]:
         yield Path(source)
 
 
-def iter_messages(source: Path | str | bytes) -> Iterator[GribMessage]:
+def iter_messages(
+    source: Path | str | bytes,
+    *,
+    unit_scale: "dict[int, float] | None" = None,
+) -> Iterator[GribMessage]:
     """Yield every message in a GRIB file (or byte blob), in file order.
+
+    ``unit_scale``: paramId -> factor applied to unpacked values; ECMWF readers
+    pass ``ECMWF_LEGACY_UNIT_SCALE`` (#1126). None leaves every value as encoded.
 
     Each handle is released when the iterator advances (or is closed), so at
     most one message's values are ever held by this function. Read values
@@ -253,7 +286,7 @@ def iter_messages(source: Path | str | bytes) -> Iterator[GribMessage]:
             gid = eccodes.codes_grib_new_from_file(f)
             if gid is None:
                 break
-            msg = GribMessage(gid)
+            msg = GribMessage(gid, unit_scale)
             try:
                 yield msg
             finally:

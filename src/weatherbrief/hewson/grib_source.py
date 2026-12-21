@@ -178,6 +178,7 @@ def read_lattice_vars(
     lon: np.ndarray,
     *,
     partial: bool = False,
+    unit_scale: dict[int, float] | None = None,
 ) -> dict[int, dict[str, np.ndarray]]:
     """Read any set of variables on the target lattice from one step's GRIB.
 
@@ -200,11 +201,17 @@ def read_lattice_vars(
     the flag. A (var, level) is returned once any grid supplied any point.
     ICON native grids are unaffected (they still need the whole lattice).
     The default is unchanged, so the Hewson reads are byte-identical.
+
+    ``unit_scale``: paramId -> factor, passed to ``iter_messages``. ECMWF a1
+    readers pass ``grib_reader.ECMWF_LEGACY_UNIT_SCALE`` so IFS 50r2 full-GRIB2
+    precipitation and cloud cover come back in the GRIB1 units (#1126).
     """
     from weatherbrief.fetch.grib.grib_reader import iter_messages
 
     if partial:
-        return _read_lattice_vars_partial(sources, variables, levels, lat, lon)
+        return _read_lattice_vars_partial(
+            sources, variables, levels, lat, lon, unit_scale=unit_scale,
+        )
 
     if isinstance(sources, (Path, str, bytes, bytearray)):
         sources = [sources]
@@ -223,7 +230,7 @@ def read_lattice_vars(
     native_cache: dict[str, np.ndarray | None] = {}
 
     for source in sources:
-        for msg in iter_messages(source):
+        for msg in iter_messages(source, unit_scale=unit_scale):
             var = wanted_vars.get(msg.var.lower())
             if var is None:
                 continue
@@ -272,6 +279,8 @@ def _read_lattice_vars_partial(
     levels: Sequence[int] | None,
     lat: np.ndarray,
     lon: np.ndarray,
+    *,
+    unit_scale: dict[int, float] | None = None,
 ) -> dict[int, dict[str, np.ndarray]]:
     """``read_lattice_vars(partial=True)``: stitch regular sub-grids."""
     from weatherbrief.fetch.grib.grib_reader import iter_messages
@@ -294,7 +303,7 @@ def _read_lattice_vars_partial(
     native_cache: dict[str, np.ndarray | None] = {}
 
     for source in sources:
-        for msg in iter_messages(source):
+        for msg in iter_messages(source, unit_scale=unit_scale):
             var = wanted_vars.get(msg.var.lower())
             if var is None:
                 continue
