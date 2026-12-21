@@ -107,8 +107,11 @@ ssh <SERVER_SSH> "cd <SERVER_PROJECT_DIR> && docker compose restart"
 2. Note the time, then rebuild — `SINCE` is what proves the image is new in step 4:
    ```bash
    date -u +%Y-%m-%dT%H:%M:%SZ        # SINCE
-   ssh <SERVER_SSH> "cd <SERVER_PROJECT_DIR> && git checkout main && git pull && docker compose up -d --build"
+   ssh <SERVER_SSH> "cd <SERVER_PROJECT_DIR> && git checkout main && git pull && docker compose build --pull && docker compose up -d"
    ```
+   `--pull` makes the build fetch the newest `python:3.13-slim` first, so every rebuild also takes the base
+   image's Debian security fixes (without it Docker reuses the base cached on the server: 2026-11-05 until
+   2026-12-21). It downloads only when the base changed; that one build then reinstalls the dependencies.
    `git checkout main` is what returns the server to `main` after a `prod-prev` rollback (§D5).
    Logs survive the rebuild in journald (`journalctl CONTAINER_NAME=weatherbrief`).
 3. **If preflight listed migrations**, run them now:
@@ -126,7 +129,7 @@ ssh <SERVER_SSH> "cd <SERVER_PROJECT_DIR> && docker compose restart"
    `SINCE`, sha256 of the changed files inside the container vs `origin/main`, alembic at
    `origin/main`'s head, an ORM read of `briefing_packs` (`/health` is 200 even when that
    table is unreadable), public `/health`. Any problem → the deploy is not done: diagnose
-   (`docker compose build weatherbrief && docker compose up -d` fixes a build the Docker
+   (`docker compose build --pull weatherbrief && docker compose up -d` fixes a build the Docker
    upgrade race killed), never move on.
 5. **Compute nodes** (prod first, then nodes, so a node never runs ahead of the box that
    ingests its output):
@@ -163,7 +166,7 @@ non-fast-forward means a **rollback deploy**: rerun with `--rollback` (`--force-
 ### Reverting to the previous version
 
 ```bash
-ssh <SERVER_SSH> "cd <SERVER_PROJECT_DIR> && git fetch origin && git checkout -B prod-prev origin/prod-prev && docker compose up -d --build"
+ssh <SERVER_SSH> "cd <SERVER_PROJECT_DIR> && git fetch origin && git checkout -B prod-prev origin/prod-prev && docker compose build --pull && docker compose up -d"
 ```
 
 **If migrations ran in the bad deploy**, decide whether they need an `alembic downgrade`
