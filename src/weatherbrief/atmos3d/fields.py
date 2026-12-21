@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from weatherbrief.atmos3d.frame import COLUMN_LEVELS, EUROPE_LAT, EUROPE_LON
+from weatherbrief.fetch.grib.grib_reader import ECMWF_LEGACY_UNIT_SCALE
 from weatherbrief.hewson.grib_source import read_lattice_vars
 
 logger = logging.getLogger(__name__)
@@ -64,7 +65,10 @@ def read_step_fields(
     levels: Sequence[int] = COLUMN_LEVELS,
 ) -> StepFields:
     """Read a1 + a2 for one step; raise if a field the build needs is absent."""
-    surface = read_lattice_vars(a1, A1_VARS, None, lat, lon, partial=True)[0]
+    # a1 units: IFS 50r2 full GRIB2 moves tp/cp to kg m-2 and tcc to % (#1126).
+    surface = read_lattice_vars(
+        a1, A1_VARS, None, lat, lon, partial=True, unit_scale=ECMWF_LEGACY_UNIT_SCALE,
+    )[0]
     lv = read_lattice_vars(a2, A2_VARS, levels, lat, lon, partial=True)
     missing = [v for v in _A1_REQUIRED if v not in surface]
     missing += [f"{v}@{p}" for p in levels for v in _A2_REQUIRED if v not in lv[p]]
@@ -106,4 +110,6 @@ def _warn_gaps(
 
 def read_accumulations(a1: Path | bytes, *, lat=EUROPE_LAT, lon=EUROPE_LON) -> dict[str, np.ndarray]:
     """Only ``cp``/``tp`` of an a1 file: the previous step of a rate."""
-    return read_lattice_vars(a1, ("cp", "tp"), None, lat, lon, partial=True)[0]
+    return read_lattice_vars(
+        a1, ("cp", "tp"), None, lat, lon, partial=True, unit_scale=ECMWF_LEGACY_UNIT_SCALE,
+    )[0]

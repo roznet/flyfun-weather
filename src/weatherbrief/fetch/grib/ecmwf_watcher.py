@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -321,8 +322,16 @@ def check_ecmwf_completeness(
 def purge_old_ecmwf_deliveries(
     data_dir: Path | None = None,
     max_age_hours: float = 72,
+    experiment_max_age_hours: float | None = None,
 ) -> int:
     """Delete ECMWF delivery files and sentinels older than max_age_hours.
+
+    Test-feed files (a non-operational expver, ``ECMWFFileInfo.is_experiment``)
+    use ``experiment_max_age_hours`` instead: ECMWF publishes the IFS 50r2
+    beta into the same folder as the operational feed, which would double the
+    folder's size (#1126). Default ``ECMWF_EXPERIMENT_KEEP_HOURS`` from the
+    environment, else 12 h: long enough to pull a beta run to another machine,
+    never longer than ``max_age_hours``.
 
     Only deletes:
     - Files that successfully parse as ECMWF filenames
@@ -338,7 +347,18 @@ def purge_old_ecmwf_deliveries(
     if not d.exists():
         return 0
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
+    if experiment_max_age_hours is None:
+        try:
+            experiment_max_age_hours = float(
+                os.environ.get("ECMWF_EXPERIMENT_KEEP_HOURS", "12")
+            )
+        except ValueError:
+            experiment_max_age_hours = 12.0
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=max_age_hours)
+    experiment_cutoff = now - timedelta(
+        hours=min(experiment_max_age_hours, max_age_hours)
+    )
     removed = 0
 
     for path in list(d.iterdir()):
@@ -378,7 +398,7 @@ def purge_old_ecmwf_deliveries(
         if info is None:
             continue
 
-        if info.base_time < cutoff:
+        if info.base_time < (experiment_cutoff if info.is_experiment else cutoff):
             path.unlink(missing_ok=True)
             removed += 1
 

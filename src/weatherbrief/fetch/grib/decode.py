@@ -283,6 +283,9 @@ _ECMWF_CLOUD_DIAG_FIELD_MAP: dict[str, str] = {
     # interpolated. ``fzra`` is accumulated since init like ``tp``.
     "ptype": "precip_type_code",           # code, nearest cell
     "fzra": "freezing_rain_m",             # m water equiv, accumulated since init
+    # IFS 50r2 full GRIB2 (#1126): fzra becomes paramId 231001 ``fzrawe`` in
+    # kg m-2; grib_reader's ECMWF_LEGACY_UNIT_SCALE brings it back to m.
+    "fzrawe": "freezing_rain_m",
     # NOTE: ``kx``/``totalx`` are mapped once above (k_index_c / total_totals_c).
     # The model-native convective indices feeding the convective character
     # advisory (issue #294, nwp_k_index / nwp_total_totals) derive from those
@@ -292,6 +295,11 @@ _ECMWF_CLOUD_DIAG_FIELD_MAP: dict[str, str] = {
 
 # ECMWF a1 fields that are categories: nearest cell, no seam blending (#411).
 _ECMWF_CATEGORICAL_FIELDS = frozenset({"ptype"})
+
+# ECMWF a1 fields that IFS 50r2 full GRIB2 delivers with several time windows
+# per step (``max_i10fg``, cfVarName ``fg10``: 1h/3h/6h); the shortest is kept
+# (#1126, ``_gather_series``).
+_ECMWF_WINDOWED_FIELDS = frozenset({"fg10"})
 
 # Variables that are 0–1 fractions in ECMWF GRIB and need ×100 to become %.
 _ECMWF_FRAC_TO_PCT = {"cc"}
@@ -4615,6 +4623,17 @@ class _Series:
         return self.levels[lev][0][1]
 
 
+def _step_window_hours(step_range: str) -> float:
+    """Width of a ``stepRange`` such as ``"9-12"`` (3); a bare step is 0."""
+    start, sep, end = step_range.partition("-")
+    if not sep:
+        return 0.0
+    try:
+        return float(end) - float(start)
+    except ValueError:
+        return float("inf")
+
+
 def _gather_series(
     source: Path | bytes,
     latitudes: list[float],
@@ -4623,6 +4642,8 @@ def _gather_series(
     *,
     bridge_seams: bool = False,
     nearest_vars: frozenset[str] = frozenset(),
+    unit_scale: "dict[int, float] | None" = None,
+    shortest_window_vars: frozenset[str] = frozenset(),
 ) -> list[_Series]:
     """Read ``source`` once, gathering each selected message at every target.
 
@@ -4637,6 +4658,14 @@ def _gather_series(
     ``nearest_vars``: lower-case short names gathered from the nearest cell
     instead of bilinearly (categorical fields, #411). They keep no edge rows,
     so a seam point gets no value rather than a blended category.
+
+    ``unit_scale``: passed to ``iter_messages`` (ECMWF: ``ECMWF_LEGACY_UNIT_SCALE``).
+
+    ``shortest_window_vars``: lower-case names of statistically processed
+    fields that may arrive with several time windows ending at the step (IFS
+    50r2 ``max_i10fg``: 1h, 3h and 6h, #1126). Only the shortest window is kept
+    per level, which is the old "since previous post-processing" field. A
+    single-window field is unaffected.
     """
     import numpy as np
 
@@ -4654,7 +4683,7 @@ def _gather_series(
     grids: dict[str, tuple[int, object, object, bool]] = {}
     series: dict[tuple[str, str, str], _Series] = {}
 
-    for msg in iter_messages(source):
+    for msg in iter_messages(source, unit_scale=unit_scale):
         if not select(msg):
             continue
         entry = grids.get(msg.grid_key)
@@ -4680,6 +4709,15 @@ def _gather_series(
         if s is None:
             s = _Series(msg.var, msg.type_of_level, msg.param_id, rank, bw, grid)
             series[skey] = s
+        if shortest_window_vars and msg.var.lower() in shortest_window_vars:
+            held = s.levels.get(msg.level)
+            if held:
+                width = _step_window_hours(msg.header[2])
+                if width >= _step_window_hours(held[0][0][2]):
+                    continue  # a window at least as wide is already held
+                # Narrower window: it replaces the held one (values and edges).
+                del s.levels[msg.level]
+                s.edges.pop(msg.level, None)
         gathered = None
         if msg.uuid:
             if bw.inb_idx.size:
@@ -4785,7 +4823,12 @@ def _decode_ecmwf_pressure_direct(
             and msg.var.lower() in _ECMWF_FULL_VAR_MAP
         )
 
-    series = _gather_series(file_path, latitudes, longitudes, select, bridge_seams=True)
+    from weatherbrief.fetch.grib.grib_reader import ECMWF_LEGACY_UNIT_SCALE
+
+    series = _gather_series(
+        file_path, latitudes, longitudes, select, bridge_seams=True,
+        unit_scale=ECMWF_LEGACY_UNIT_SCALE,
+    )
     seams = _series_seams(series, latitudes, longitudes)
     # (p_hpa, field) → points already holding a value: first grid wins. The
     # NaN / first-wins test and the scale run on whole rows; only the values
@@ -4854,9 +4897,13 @@ def _decode_ecmwf_surface_direct(
     def select(msg) -> bool:
         return msg.var.lower() in _ECMWF_CLOUD_DIAG_FIELD_MAP
 
+    from weatherbrief.fetch.grib.grib_reader import ECMWF_LEGACY_UNIT_SCALE
+
     series = _gather_series(
         file_path, latitudes, longitudes, select, bridge_seams=True,
         nearest_vars=_ECMWF_CATEGORICAL_FIELDS,
+        unit_scale=ECMWF_LEGACY_UNIT_SCALE,
+        shortest_window_vars=_ECMWF_WINDOWED_FIELDS,
     )
     # Surface fields: two-sided seam points only (#679). A held value would
     # replace Open-Meteo's correctly placed ECMWF surface value with one from
