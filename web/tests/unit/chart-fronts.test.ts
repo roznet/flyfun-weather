@@ -133,9 +133,10 @@ describe('parseChartFrontsFile (#1128)', () => {
     expect(parseChartFrontsFile(saved).label).toBe('DWD');
   });
 
-  it('refuses what is not a FeatureCollection', () => {
-    for (const bad of [null, 'x', {}, { type: 'FeatureCollection' }, { type: 'Feature', features: [] }]) {
+  it('refuses what has no features list, accepts a bare one', () => {
+    for (const bad of [null, 'x', {}, { type: 'FeatureCollection' }, { features: 'x' }]) {
       expect(() => parseChartFrontsFile(bad)).toThrow();
     }
+    expect(parseChartFrontsFile({ features: [] })).toMatchObject({ fronts: [], label: 'Chart', time: null });
   });
 });

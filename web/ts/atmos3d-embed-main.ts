@@ -49,7 +49,9 @@
  * - in `{type: 'wb-embed:camera-get'}`: answered by `{type: 'wb-embed:camera', cam}`.
  * - in `{type: 'wb-embed:chart-fronts', url}`: draw that fronts file instead
  *   (`url: null` removes them), no reload; camera and hour stay.
- * Out: `{type: 'wb-embed:ready', hours, hour, route, cam, chartFronts}` once the first step
+ * Out: `{type: 'wb-embed:chart-fronts-failed', url, message}` when a fronts file
+ * (URL or message) did not load or parse, and
+ * `{type: 'wb-embed:ready', hours, hour, route, cam, chartFronts}` once the first step
  * is drawn, and `{type: 'wb-embed:error', message}` on a failure.
  */
 
@@ -154,6 +156,7 @@ async function main(): Promise<void> {
         next = { url, file: parseChartFrontsFile(await r.json()) };
       } catch (err) {
         console.warn(`3D embed: chart fronts ${url} not drawn:`, err);
+        if (my === frontsToken) post({ type: 'wb-embed:chart-fronts-failed', url, message: err instanceof Error ? err.message : String(err) });
       }
     }
     if (my !== frontsToken) return;
