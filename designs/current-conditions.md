@@ -314,6 +314,18 @@ OPERA keys are fully deterministic —
 times it should have and fetches what is missing: no listing, no crawl, and a
 404 is simply "not published yet".
 
+ORD keeps a **backup** of the cache at ECMWF with the same keys
+(`https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`).
+`ord_stores.py` tries the primary, then the backup, **per frame**. A 404 falls
+through without counting against the store: a stopped store answers 404 to
+everything (21 Dec 2026, nothing after 05:30Z), but so does a healthy one for a
+frame it has not published. An error or timeout sets the store aside for 10
+minutes. The backup also wins on ordinary days (20 Dec 2026, DBZH delay p90 /
+max: primary 13 / 145 min, backup 4.4 / 4.5 min), so "served by the backup" is
+not an alarm: every 30 minutes the collector asks the primary for a
+30-minute-old frame and warns only if that is missing. The sidecar's `url` says
+which store a frame came from.
+
 Note the **EUMETSAT** endpoint, the primary since 8 Dec 2026 (the old
 CloudFerro host `s3.waw3-1.cloudferro.com` is empty, and the bucket does not
 exist on AWS). A wrong host is invisible: its 404s read as "not published yet".
@@ -554,7 +566,7 @@ back in through the digest.
 |---|---|
 | `WB_OBSERVED_ENABLED` | Master gate. Off by default — the collector needs EUMETSAT credentials and ~440 MB of disk, so a deployment opts in. Gates the scheduler loop, the API router, the registry rows and the pipeline stage. |
 | `WB_OBSERVED_SOURCES` | Comma-separated subset. Radar without EUMETSAT credentials is half the feature working, not a broken one. |
-| `WB_OPERA_BASE_URL` | Override for the OPERA cache base (endpoint + bucket, no trailing slash). Unset = the ORD primary on EUMETSAT's cloud (`https://s3.r1.cloud.eumetsat.int/openradar-24h`, moved from CloudFerro on 8 Dec 2026). Used when MeteoGate moves to its backup (`https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`, same key layout); remove it to switch back. Like any env var, it takes a container recreate to apply. |
+| `WB_OPERA_BASE_URL` | Pins the OPERA cache to one base (endpoint + bucket, no trailing slash) and **turns the fallback off**. Unset = the ORD primary on EUMETSAT's cloud, then its ECMWF backup (`ord_stores.py`). Only for a store serving bad data, or a new address. Like any env var, it takes a container recreate to apply. |
 | `EUMETSAT_CONSUMER_KEY` / `_SECRET` | Data Store OAuth credentials. |
 | `WB_OBSERVED_ARCHIVE_ENABLED` | Verification collection (#575): archive the watchlist samples on every METAR ingest tick. Needs `WB_OBSERVED_ENABLED` as well. |
 | `WB_CELLS_INGEST_ENABLED` | Cell overlay pushed by the home node (#656) — its own gate, independent of this one; see `cells-overlay.md`. |

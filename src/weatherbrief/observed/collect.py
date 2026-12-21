@@ -8,7 +8,9 @@ Two very different acquisition shapes:
 * **OPERA** keys are fully deterministic — ``s3://openradar-24h/YYYY/MM/DD/
   OPERA/COMP/OPERA@YYYYMMDDTHHMM@0@{DBZH,RATE}.h5`` — so the collector
   computes the frame times it should have and fetches the ones it is missing.
-  No listing, no crawl, and a 404 is simply "not published yet".
+  No listing, no crawl, and a 404 is simply "not published yet".  The cache
+  has a primary and a backup; each frame is taken from whichever has it
+  (:mod:`.ord_stores`).
 * **EUMETSAT** products are discovered through ``eumdac`` over a time window
   and arrive zipped, so the collector searches, downloads and unwraps.
 
@@ -33,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+from . import ord_stores
 from .ctth import CTTH_COLLECTION, LI_COLLECTION
 from .frames import (
     ALL_SOURCES,
@@ -42,34 +45,9 @@ from .frames import (
     SOURCE_SPECS,
     FrameStore,
 )
-from .opera import OPERA_S3_BUCKET, opera_key
+from .opera import opera_key
 
 logger = logging.getLogger(__name__)
-
-# The ORD open cache is hosted by EUMETSAT's European Weather Cloud, NOT AWS.
-# The bucket name alone does not locate it: `https://openradar-24h.s3.amazonaws.com`
-# answers `NoSuchBucket`, and since a 404 is treated below as "not published
-# yet", a wrong host makes the radar half of this feature collect nothing at
-# all, forever, without logging a single error.  Keep the host explicit.
-#
-# The primary moved on 8 Dec 2026 (ORD documentation, "Access"): it was
-# ``https://s3.waw3-1.cloudferro.com/openradar-24h``, which stopped receiving
-# frames on 11 Nov 2026 20:10Z and is empty now.  Same bucket name, same keys.
-OPERA_S3_ENDPOINT = "https://s3.r1.cloud.eumetsat.int"
-OPERA_BASE_URL = f"{OPERA_S3_ENDPOINT}/{OPERA_S3_BUCKET}"
-
-# Override for the whole base (endpoint + bucket), for when MeteoGate moves
-# the cache to its backup, as it did between 11 Nov and 8 Dec 2026:
-# ``https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup``, same keys.
-# Unset returns to the primary, so switching back is removing the variable.
-OPERA_BASE_URL_ENV = "WB_OPERA_BASE_URL"
-
-
-def opera_base_url() -> str:
-    """Base URL the collector fetches OPERA keys from (no trailing slash)."""
-    override = os.environ.get(OPERA_BASE_URL_ENV, "").strip().rstrip("/")
-    return override or OPERA_BASE_URL
-
 
 # Observed delivery lag from a frame's nominal time to its appearance in the
 # cache.  Fetching before this has elapsed just spends a 404.
@@ -186,14 +164,14 @@ def collect_opera(
     warning for a caller that probes one not-yet-published slot on purpose
     (the cells loop's tight radar poll, #666).
     """
-    from . import dpc, opera
+    from . import dpc
 
     spec = SOURCE_SPECS[source]
     now = now or datetime.now(timezone.utc)
     result = CollectResult(source=source)
     sess = session or requests.Session()
     dpc_tick = dpc.DpcTick()
-    base_url = opera_base_url()
+    backup_used = False
 
     for valid_time in expected_frame_times(source, now, lookback=lookback):
         if result.fetched >= max_fetch:
@@ -202,38 +180,16 @@ def collect_opera(
             result.skipped += 1
             result.latest_valid_time = result.latest_valid_time or valid_time
             continue
-        url = f"{base_url}/{opera_key(valid_time, spec.quantity)}"
-        try:
-            response = sess.get(url, timeout=_REQUEST_TIMEOUT)
-        except requests.RequestException as exc:
-            result.failed += 1
-            result.errors.append(f"{valid_time:%H:%M} {exc}")
+        found = _fetch_opera_frame(source, store, valid_time, sess, result)
+        if found is None:
             continue
-        if response.status_code == 404:
-            # Not published yet, or this cadence slot simply does not exist.
-            result.missing += 1
-            continue
-        if response.status_code != 200:
-            result.failed += 1
-            result.errors.append(f"{valid_time:%H:%M} HTTP {response.status_code}")
-            continue
-
-        payload = response.content
-        path = store.write_payload(source, valid_time, payload)
-        try:
-            meta = opera.read_metadata(path, spec.quantity)
-        except Exception as exc:
-            logger.warning("Unreadable OPERA frame %s: %s", path, exc)
-            path.unlink(missing_ok=True)
-            result.failed += 1
-            result.errors.append(f"{valid_time:%H:%M} unreadable: {exc}")
-            continue
-        meta["url"] = url
+        base_url, path, meta = found
+        backup_used = backup_used or base_url == ord_stores.OPERA_BACKUP_BASE_URL
         _pair_dpc_fill(meta, path, spec, valid_time, sess, dpc_tick)
         store.write_sidecar(source, valid_time, meta)
         _build_map_canvas(store, source, valid_time)
         result.fetched += 1
-        result.bytes_in += len(payload)
+        result.bytes_in += path.stat().st_size
         if result.latest_valid_time is None or valid_time > result.latest_valid_time:
             result.latest_valid_time = valid_time
 
@@ -245,17 +201,66 @@ def collect_opera(
     if warn_if_empty and result.fetched == 0 and result.skipped == 0 and result.missing > 0:
         logger.warning(
             "OPERA %s: all %d expected frames missing over the last %s — "
-            "nothing stored either. Check the endpoint (%s, override with "
+            "nothing stored either. Check the endpoints (%s, override with "
             "%s) before assuming the provider is quiet.",
             source,
             result.missing,
             lookback,
-            base_url,
-            OPERA_BASE_URL_ENV,
+            ", ".join(ord_stores.configured_bases()),
+            ord_stores.OPERA_BASE_URL_ENV,
         )
+    # Not when the backup is pinned: the primary is not in use then.
+    if backup_used and len(ord_stores.configured_bases()) > 1:
+        ord_stores.note_backup_used(sess, now)
 
     result.purged = store.purge(source, now=now)
     return result
+
+
+def _fetch_opera_frame(source: str, store: FrameStore, valid_time: datetime, session,
+                       result: CollectResult):
+    """Download one frame from the first store that has a readable copy.
+
+    Returns ``(base_url, path, meta)`` with the payload on disk, or ``None``
+    after counting the slot once in ``result``: failed if a store went wrong,
+    missing if every store asked said 404.
+    """
+    from . import opera
+
+    quantity = SOURCE_SPECS[source].quantity
+    errors: list[str] = []
+    for base_url in ord_stores.bases():
+        url = f"{base_url}/{opera_key(valid_time, quantity)}"
+        try:
+            response = session.get(url, timeout=_REQUEST_TIMEOUT)
+        except requests.RequestException as exc:
+            ord_stores.mark_failed(base_url, exc)
+            errors.append(f"{valid_time:%H:%M} {exc}")
+            continue
+        if response.status_code == 404:
+            # Not published yet, not published here, or this cadence slot
+            # simply does not exist.
+            continue
+        if response.status_code != 200:
+            ord_stores.mark_failed(base_url, f"HTTP {response.status_code}")
+            errors.append(f"{valid_time:%H:%M} HTTP {response.status_code}")
+            continue
+        path = store.write_payload(source, valid_time, response.content)
+        try:
+            meta = opera.read_metadata(path, quantity)
+        except Exception as exc:
+            logger.warning("Unreadable OPERA frame %s from %s: %s", path, base_url, exc)
+            path.unlink(missing_ok=True)
+            errors.append(f"{valid_time:%H:%M} unreadable: {exc}")
+            continue
+        meta["url"] = url
+        return base_url, path, meta
+    if errors:
+        result.failed += 1
+        result.errors.extend(errors)
+    else:
+        result.missing += 1
+    return None
 
 
 def _pair_dpc_fill(meta: dict, path, spec, valid_time: datetime, session, tick=None) -> None:

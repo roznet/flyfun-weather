@@ -35,6 +35,7 @@ from urllib.parse import quote
 
 import numpy as np
 
+from . import ord_stores
 from .radar_sites import RadarSite, refresh_sites, volumes_root
 
 logger = logging.getLogger(__name__)
@@ -429,11 +430,10 @@ class VolumeCollector:
     def __init__(self, store: VolumeStore | None = None, *, session=None, base_url: str | None = None):
         import requests
 
-        from .collect import opera_base_url
-
         self.store = store or VolumeStore()
         self.session = session or requests.Session()
-        self.base_url = (base_url or opera_base_url()).rstrip("/")
+        # One base when given; otherwise the ORD primary, then its backup.
+        self.bases = (base_url.rstrip("/"),) if base_url else ord_stores.configured_bases()
         self._listed_at: dict[str, datetime] = {}
         self._kind: dict[str, str] = {}
         self._no_folder_until: dict[str, datetime] = {}
@@ -474,6 +474,51 @@ class VolumeCollector:
         retry_at = self._no_folder_until.get(node)
         if retry_at is not None and now < retry_at:
             return
+        # A stopped store still lists, just nothing recent: no candidates means
+        # ask the next one, like an error does.
+        base_url, candidates, error = "", [], None
+        for base_url in ord_stores.available(self.bases):
+            try:
+                candidates = self._list_candidates(base_url, node, now, result)
+            except Exception as exc:
+                ord_stores.mark_failed(base_url, exc)
+                error = exc
+                continue
+            if candidates:
+                break
+        if error is not None and not candidates:
+            raise error  # not "no folder": one store could not say
+        if node not in self._kind:
+            self._no_folder_until[node] = now + NO_FOLDER_RETRY
+            return
+        self._no_folder_until.pop(node, None)
+        covered: set[float] = set()
+        for _, key, name, elevations in sorted(candidates, key=lambda c: c[0], reverse=True):
+            if elevations <= covered:
+                continue
+            covered |= elevations
+            if self.store.has(node, name):
+                continue
+            try:
+                response = self.session.get(f"{base_url}/{quote(key, safe='/@')}", timeout=_REQUEST_TIMEOUT)
+            except Exception as exc:
+                # The next pass lists the other store.
+                ord_stores.mark_failed(base_url, exc)
+                raise
+            if response.status_code != 200:
+                if response.status_code != 404:
+                    ord_stores.mark_failed(base_url, f"HTTP {response.status_code}")
+                result.failed += 1
+                result.errors.append(f"{name}: HTTP {response.status_code}")
+                continue
+            self.store.write(node, name, response.content)
+            result.fetched += 1
+            result.bytes_in += len(response.content)
+
+    def _list_candidates(
+        self, base_url: str, node: str, now: datetime, result: VolumeCollectResult
+    ) -> list[tuple[datetime, str, str, set[float]]]:
+        """``node``'s recent DBZH keys on one store: (time, key, name, tilts)."""
         country = node[:2].upper()
         cutoff = now - MAX_SWEEP_AGE
         # The day folder of the cutoff and of now: a window across midnight
@@ -484,13 +529,13 @@ class VolumeCollector:
             day_prefix = f"{day:%Y/%m/%d}/{country}/{node}/"
             kind = self._kind.get(node)
             if kind is None:
-                kind = _subdir(self.session, self.base_url, day_prefix)
+                kind = _subdir(self.session, base_url, day_prefix)
                 if kind is None:
                     continue
                 self._kind[node] = kind
             prefix = f"{day_prefix}{kind}/{node}@"
             start_after = f"{day_prefix}{kind}/{node}@{cutoff:%Y%m%dT%H%M}" if day == cutoff.date() else ""
-            keys = _list_keys(self.session, self.base_url, prefix, start_after)
+            keys = _list_keys(self.session, base_url, prefix, start_after)
             result.listed += 1
             for key in keys:
                 name = key.rsplit("/", 1)[-1]
@@ -503,22 +548,4 @@ class VolumeCollector:
                 if not elevations:
                     continue
                 candidates.append((parsed[1], key, name, elevations))
-        if node not in self._kind:
-            self._no_folder_until[node] = now + NO_FOLDER_RETRY
-            return
-        self._no_folder_until.pop(node, None)
-        covered: set[float] = set()
-        for _, key, name, elevations in sorted(candidates, key=lambda c: c[0], reverse=True):
-            if elevations <= covered:
-                continue
-            covered |= elevations
-            if self.store.has(node, name):
-                continue
-            response = self.session.get(f"{self.base_url}/{quote(key, safe='/@')}", timeout=_REQUEST_TIMEOUT)
-            if response.status_code != 200:
-                result.failed += 1
-                result.errors.append(f"{name}: HTTP {response.status_code}")
-                continue
-            self.store.write(node, name, response.content)
-            result.fetched += 1
-            result.bytes_in += len(response.content)
+        return candidates

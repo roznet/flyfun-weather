@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from weatherbrief.observed import ord_stores
 from weatherbrief.observed.sampler import SampleStation
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -20,6 +21,14 @@ DATA_DIR = Path(__file__).parent / "data"
 STATION = SampleStation("LFAT", 50.517, 1.627)
 # A station in the fixture's deliberate no-radar-coverage half.
 STATION_NO_COVERAGE = SampleStation("WEST", 50.517, 0.5)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_ord_stores():
+    """What a test teaches the process about the ORD stores ends with it."""
+    ord_stores.reset()
+    yield
+    ord_stores.reset()
 
 
 @pytest.fixture
