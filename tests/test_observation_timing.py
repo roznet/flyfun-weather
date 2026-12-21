@@ -130,6 +130,17 @@ class TestComparisonAtMetarTime:
         assert comp.obs_time is None and comp.hours_before_eta is None
         assert comp.context_line() == "[SIGNIFICANT] EDMA: METAR MVFR vs model VFR"
 
+    @pytest.mark.parametrize("hours", [{8: 27000.0}, {2: 5000.0, 8: 27000.0}])
+    def test_no_model_hour_near_the_metar_falls_back_to_the_eta_and_says_so(self, route, hours):
+        """at_time clamps: an hour far from the METAR is not "the model then"."""
+        result = run_observation_comparison(
+            _obs("MVFR", metar_time=_utc(4, 50)), _forecast(hours), _utc(8, 15), route,
+        )
+        comp = result.comparisons[0]
+        assert comp.model_time == _utc(8)
+        assert comp.model_category_at_eta is None
+        assert comp.detail == "METAR MVFR vs model VFR at ETA 0815Z"
+
     def test_capped_metar_visibility_has_no_difference_against_more(self, route):
         result = run_observation_comparison(
             _obs("VFR", vis=9999), _forecast({6: 27000.0, 8: 27000.0}), _utc(8, 15), route,
@@ -211,6 +222,24 @@ class TestCeilingAtMetarHour:
         )
         assert result.comparisons[0].model_category == "VFR"
 
+    @pytest.mark.parametrize("eta_has_sounding", [True, False])
+    def test_detail_says_when_the_ceiling_lost_its_sounding(self, route, monkeypatch, eta_has_sounding):
+        from weatherbrief.models.analysis import RoutePointAnalysis, SoundingAnalysis
+        from weatherbrief.tasks import route_weather
+
+        monkeypatch.setattr(route_weather, "_sounding_at_hour", lambda *a, **k: None)
+        point = RoutePointAnalysis(
+            point_index=0, lat=48.425, lon=10.932, distance_from_origin_nm=0.0,
+            waypoint_icao="EDMA", interpolated_time=_utc(8, 15), forecast_hour=_utc(8),
+            track_deg=60.0,
+            sounding={"gfs": SoundingAnalysis()} if eta_has_sounding else {},
+        )
+        result = run_observation_comparison(
+            _obs("MVFR"), _forecast({6: 27000.0, 8: 27000.0}), _utc(8, 15), route,
+            route_analyses=[point],
+        )
+        assert ("cloud diagnostics only" in result.comparisons[0].detail) is eta_has_sounding
+
 
 class TestTafTrend:
 
@@ -243,6 +272,26 @@ class TestTafTrend:
         trend = self._trend("TAF ZZAD 150522Z 1506/1612 VRB03KT 9999 SCT030 FM150900 27010KT 6000 BKN008")
         assert trend.direction == "deteriorating"
         assert trend.text() == "FM 0900Z [IFR]: deteriorating (VFR→IFR)"
+
+    def test_overlapping_becmgs_end_with_the_last_to_complete(self):
+        """The cloud lifts 08-09Z while the visibility is still improving
+        07-12Z: read at 09Z that is IFR, once both are complete it is VFR."""
+        trend = self._trend(
+            "TAF ZZAH 150522Z 1506/1612 VRB03KT 3000 BR BKN008 "
+            "BECMG 1507/1512 9999 NSW BECMG 1508/1509 SCT030"
+        )
+        assert [c.category for c in trend.changes] == ["VFR", "IFR"]
+        assert (trend.start_category, trend.end_category) == ("IFR", "VFR")
+        assert trend.direction == "improving"
+
+    def test_text_is_in_utc_whatever_the_offset(self):
+        from datetime import timedelta
+
+        cet = timezone(timedelta(hours=1))
+        trend = TafTrend(changes=[TafChange(
+            type="BECMG", start=_utc(8).astimezone(cet), end=_utc(11).astimezone(cet),
+        )])
+        assert trend.text().startswith("BECMG 08-11Z")
 
     def test_tempo_is_not_a_trend(self):
         trend = self._trend("TAF ZZAE 150522Z 1506/1612 VRB03KT 9999 SCT030 TEMPO 1507/1510 BKN008")

@@ -9154,6 +9154,8 @@ SCT/FEW from 08 to 11Z, but the LLM only saw their category at the ETA.
   nearest it), and carries the observation time, the gap to the ETA and the
   model's category at the ETA. The digest line names them:
   `[SIGNIFICANT] EDMA 0550Z (2.4 h before ETA): METAR MVFR vs model VFR at 06Z; model VFR at ETA 0815Z`.
+  With no model hour within 90 min of the METAR (outside the fetched window),
+  the ETA hour is used and named as such.
   Wind comparison and visibility difference move to the same hour; the UI's
   Model column and agreement icon follow (they sit beside the METAR).
 - **The model category at the METAR hour is graded like the advisories'**:

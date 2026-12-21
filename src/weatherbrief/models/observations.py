@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field, computed_field
 
 from weatherbrief.models.observed import ObservedConditions
 from weatherbrief.models.runway_wind import RunwayWindPicture
+
+
+def as_utc(dt: datetime) -> datetime:
+    """Aware UTC; a naive value (old packs, tests) is taken as UTC."""
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
 _COMPASS8 = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -109,9 +114,10 @@ class TafTrend(BaseModel):
             return f"no BECMG/FM before ETA+1h, steady{cat}"
         groups = []
         for c in self.changes:
+            start = as_utc(c.start)
             when = (
-                f"{c.start:%H}-{c.end:%H}Z" if c.type == "BECMG" and c.end is not None
-                else f"{c.start:%H%M}Z"
+                f"{start:%H}-{as_utc(c.end):%H}Z" if c.type == "BECMG" and c.end is not None
+                else f"{start:%H%M}Z"
             )
             cat = f" [{c.category}]" if c.category else ""
             groups.append(f"{c.type} {when}{cat}")
@@ -424,7 +430,7 @@ class ObservationComparison(BaseModel):
         conditions at departure."""
         head = f"[{self.category_match}] {self.icao}"
         if self.obs_time is not None:
-            head += f" {self.obs_time:%H%M}Z"
+            head += f" {as_utc(self.obs_time):%H%M}Z"
             gap = self.hours_before_eta
             if gap is not None:
                 if gap >= 0.5:

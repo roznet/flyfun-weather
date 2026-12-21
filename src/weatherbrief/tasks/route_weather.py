@@ -18,6 +18,7 @@ from weatherbrief.models.observations import (
     RouteObservations,
     RouteSigmets,
     SigmetAlongRoute,
+    as_utc,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,9 +73,11 @@ from weatherbrief.analysis.route_geometry import (  # noqa: E402
 METAR_VISIBILITY_CAP_M = 9999
 
 
-def _as_utc(dt: datetime) -> datetime:
-    """Aware UTC; a naive value (old packs, tests) is taken as UTC."""
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+#: The METAR is compared with the model at its own time only when a model hour
+#: is this close to it (half a 3-hourly step). ``at_time`` clamps to the
+#: forecast's first/last hour, which would otherwise pass for a same-time
+#: comparison (#1105).
+METAR_MODEL_HOUR_MAX_GAP = timedelta(minutes=90)
 
 
 def _sounding_at_hour(hourly, model_name: str, cloud_source: str | None):
@@ -737,15 +740,23 @@ def run_observation_comparison(
         # Without a METAR time (old packs), the ETA as before.
         hourly = hourly_eta
         model_fc = eta_fc
+        no_model_at_obs = False
+        ceiling_from_diagnostics = False
         if obs.metar_time is not None:
             hourly_obs = wf.at_time(obs.metar_time)
-            if hourly_obs is not None and hourly_obs is not hourly_eta:
+            no_model_at_obs = hourly_obs is None or (
+                abs(as_utc(hourly_obs.time) - as_utc(obs.metar_time)) > METAR_MODEL_HOUR_MAX_GAP
+            )
+            if not no_model_at_obs and hourly_obs is not hourly_eta:
                 hourly = hourly_obs
                 key = (wp_icao, model_name, hourly_obs.time)
                 if key not in obs_hour_soundings:
                     obs_hour_soundings[key] = _sounding_at_hour(
                         hourly_obs, model_name, cloud_source,
                     )
+                ceiling_from_diagnostics = (
+                    obs_hour_soundings[key] is None and eta_sounding is not None
+                )
                 model_fc = classify_flight_category(
                     reconcile_ceiling(
                         obs_hour_soundings[key], hourly_obs,
@@ -797,13 +808,20 @@ def run_observation_comparison(
                 diff = abs(_ADV_ORDER.get(metar_adv, 0) - _ADV_ORDER.get(model_adv, 0))
                 wind_adv_match = "SIGNIFICANT" if diff == 1 else "CONFLICTING"
 
-        compared_at = _as_utc(hourly.time) if hourly is not hourly_eta else None
+        compared_at = as_utc(hourly.time) if hourly is not hourly_eta else None
         detail_parts = []
         if obs_cat and m_cat and obs_cat != m_cat:
-            at = f" at {compared_at:%H}Z" if compared_at is not None else ""
+            at = ""
+            if compared_at is not None:
+                at = f" at {compared_at:%H}Z"
+            elif no_model_at_obs:
+                # No model hour near the METAR: say it is the ETA's.
+                at = f" at ETA {as_utc(airport_time):%H%M}Z"
             detail_parts.append(f"METAR {obs_cat} vs model {m_cat}{at}")
+            if ceiling_from_diagnostics:
+                detail_parts.append("model ceiling from its cloud diagnostics only")
         if compared_at is not None and detail_parts:
-            detail_parts.append(f"model {eta_cat} at ETA {_as_utc(airport_time):%H%M}Z")
+            detail_parts.append(f"model {eta_cat} at ETA {as_utc(airport_time):%H%M}Z")
         if vis_delta is not None and abs(vis_delta) > 2000:
             detail_parts.append(f"vis delta {vis_delta:+.0f}m")
         if wind_delta is not None and abs(wind_delta) > 5:
@@ -824,11 +842,11 @@ def run_observation_comparison(
             model_crosswind_kt=model_xw,
             wind_advisory_match=wind_adv_match,
             detail="; ".join(detail_parts),
-            obs_time=_as_utc(obs.metar_time) if obs.metar_time is not None else None,
-            model_time=_as_utc(hourly.time),
-            eta=_as_utc(airport_time),
+            obs_time=as_utc(obs.metar_time) if obs.metar_time is not None else None,
+            model_time=as_utc(hourly.time),
+            eta=as_utc(airport_time),
             hours_before_eta=(
-                round((_as_utc(airport_time) - _as_utc(obs.metar_time)).total_seconds() / 3600, 1)
+                round((as_utc(airport_time) - as_utc(obs.metar_time)).total_seconds() / 3600, 1)
                 if obs.metar_time is not None else None
             ),
             model_category_at_eta=eta_cat if compared_at is not None else None,

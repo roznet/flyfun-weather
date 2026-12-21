@@ -191,6 +191,7 @@ def read_taf_trend(taf: Any, now: datetime, eta: datetime):
         return None
 
     changes: list = []
+    settled: list[tuple[datetime, str]] = []  # (complete at, category then)
     for group in sorted(
         (g for g in getattr(taf, "trends", None) or []
          if (g.trend_type or "").upper() in ("BECMG", "FM") and g.validity_start is not None),
@@ -202,6 +203,8 @@ def read_taf_trend(taf: Any, now: datetime, eta: datetime):
         if group.validity_start > horizon or done_at <= start_at:
             continue
         after = read_taf_at(taf, done_at)
+        if after is not None and after.prevailing_category:
+            settled.append((done_at, after.prevailing_category))
         changes.append(TafChange(
             type="FM" if is_fm else "BECMG",
             start=group.validity_start,
@@ -210,7 +213,8 @@ def read_taf_trend(taf: Any, now: datetime, eta: datetime):
         ))
 
     start_cat = first.prevailing_category
-    end_cat = next((c.category for c in reversed(changes) if c.category), start_cat)
+    # The last change to complete, not the last to start: BECMGs can overlap.
+    end_cat = max(settled, key=lambda s: s[0])[1] if settled else start_cat
     direction = "steady"
     if start_cat in _CATEGORY_RANK and end_cat in _CATEGORY_RANK:
         delta = _CATEGORY_RANK[end_cat] - _CATEGORY_RANK[start_cat]

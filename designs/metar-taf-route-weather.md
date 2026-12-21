@@ -207,7 +207,7 @@ corridor station's: EGTF → EGLL, EGLK → EGLF. Rules and rationale:
 ### Comparison (`run_observation_comparison`)
 
 For each airport with a METAR:
-1. Compute per-airport interpolated time (ETA), then take the model at the nearest waypoint at the **METAR's observation time** (#1105) via `WaypointForecast.at_time(metar_time)`; the ETA hour is read too, for `model_category_at_eta`. No `metar_time` (old data) → the ETA, as before. `at_time` picks the nearest hour (it clamps), so `model_time` records which hour was used
+1. Compute per-airport interpolated time (ETA), then take the model at the nearest waypoint at the **METAR's observation time** (#1105) via `WaypointForecast.at_time(metar_time)`; the ETA hour is read too, for `model_category_at_eta`. No `metar_time` (old data) → the ETA, as before. `at_time` picks the nearest hour (it clamps), so a nearest hour more than 90 min from the METAR (`METAR_MODEL_HOUR_MAX_GAP`) falls back to the ETA hour and the detail says `at ETA hhmmZ`; `model_time` records which hour was used
 2. Derive model flight category via `classify_flight_category()` (ceiling below + visibility)
 3. Classify discrepancy by flight category distance:
    - `CONFIRMING`: same category (diff=0)
@@ -217,7 +217,7 @@ For each airport with a METAR:
 
 **Why the METAR time (#1105):** comparing a 05:50Z METAR with the model at an 08:15Z ETA mixed two times: the digest read "worse than the models at departure" when the models' clearing by 08Z was right. The UI's Model column and agreement icon move with it (they sit beside the METAR); the TAF column stays at the ETA. The wind comparison (model wind advisory, wind delta) is at the METAR hour too.
 
-**Ceiling at the METAR hour:** the route analyses hold the waypoint's sounding at its ETA only. For a METAR in another model hour, `_sounding_at_hour` runs `analyze_sounding` on that hour's `pressure_levels`, resolves its cloud axis with `advise.resolve_sounding(sounding, cloud_source)` (the same rule as the advisories), and caches it per (waypoint, model, hour). No levels or a failed analysis → the model's own cloud diagnostics alone (logged). Same hour as the ETA → the route analysis, exactly as before.
+**Ceiling at the METAR hour:** the route analyses hold the waypoint's sounding at its ETA only. For a METAR in another model hour, `_sounding_at_hour` runs `analyze_sounding` on that hour's `pressure_levels`, resolves its cloud axis with `advise.resolve_sounding(sounding, cloud_source)` (the same rule as the advisories), and caches it per (waypoint, model, hour). No levels or a failed analysis → the model's own cloud diagnostics alone (logged, and the detail says `model ceiling from its cloud diagnostics only` when the ETA had a sounding). Same hour as the ETA → the route analysis, exactly as before.
 
 **Model ceiling**: When `route_analyses` are provided, the model ceiling is derived via `reconcile_ceiling(sounding, hourly, field_elevation_ft=..., model=...)` (same path the advisory system uses — sounding ceiling reconciled against NWP cloud diagnostics) on the nearest `RoutePointAnalysis`'s per-model sounding, then fed to `classify_flight_category(ceiling_ft, visibility_m=)` (metres, unrounded; VFR from 8000 m, meteorology-decisions §48). This allows ceiling-driven IFR comparisons. Falls back to visibility-only when route analyses are unavailable.
 
