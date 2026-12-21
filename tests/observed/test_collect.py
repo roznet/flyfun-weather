@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from weatherbrief.observed import collect
+from weatherbrief.observed import collect, ord_stores
 from weatherbrief.observed.frames import (
     SOURCE_EUMETSAT_CTTH,
     SOURCE_OPERA_DBZH,
@@ -144,11 +144,11 @@ def test_opera_endpoint_is_the_eumetsat_primary_not_aws():
     logging anything. Every other collector test injects a fake session, so
     nothing else in the suite ever looks at the host.
     """
-    assert collect.OPERA_BASE_URL == "https://s3.r1.cloud.eumetsat.int/openradar-24h"
+    assert ord_stores.OPERA_BASE_URL == "https://s3.r1.cloud.eumetsat.int/openradar-24h"
     # The pre-Dec-2026 primary, empty since the move: never fall back to it.
-    assert "cloudferro" not in collect.OPERA_BASE_URL
-    assert "amazonaws" not in collect.OPERA_BASE_URL
-    assert collect.OPERA_BASE_URL.startswith("https://")
+    assert "cloudferro" not in ord_stores.OPERA_BASE_URL
+    assert "amazonaws" not in ord_stores.OPERA_BASE_URL
+    assert ord_stores.OPERA_BASE_URL.startswith("https://")
 
 
 def test_collect_requests_the_deterministic_key_on_that_endpoint(store, dbzh_path):
@@ -159,16 +159,9 @@ def test_collect_requests_the_deterministic_key_on_that_endpoint(store, dbzh_pat
     )
     assert session.urls
     url = session.urls[0]
-    assert url.startswith(collect.OPERA_BASE_URL + "/")
+    assert url.startswith(ord_stores.OPERA_BASE_URL + "/")
     # …/YYYY/MM/DD/OPERA/COMP/OPERA@YYYYMMDDTHHMM@0@DBZH.h5
     assert url.endswith("/2026/08/25/OPERA/COMP/OPERA@20260825T1400@0@DBZH.h5")
-
-
-def test_opera_base_url_defaults_to_the_primary(monkeypatch):
-    monkeypatch.delenv("WB_OPERA_BASE_URL", raising=False)
-    assert collect.opera_base_url() == collect.OPERA_BASE_URL
-    monkeypatch.setenv("WB_OPERA_BASE_URL", "   ")
-    assert collect.opera_base_url() == collect.OPERA_BASE_URL
 
 
 def test_opera_base_url_override_is_used_for_fetches(monkeypatch, store, dbzh_path):

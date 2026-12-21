@@ -18,6 +18,8 @@ https://s3.r1.cloud.eumetsat.int/openradar-24h/
 
 - `<CC>` is `node[:2].upper()`. `SCAN` holds one tilt per file (DE, FR, CH,
   SE ...), `PVOL` a whole volume (NL, DK, BE, ES ...).
+- The ECMWF backup of the bucket is used when the primary errors or lists no
+  sweep younger than 20 minutes for a radar (`ord_stores.py`, shared with OPERA).
 - The elevation list and quantity list in the key vary by country and by
   cycle: FR spreads its tilts over a 15-minute cycle, NL bundles nine moments
   per file, BE writes two DBZH volumes per time (two scan strategies). So the
@@ -99,7 +101,7 @@ metric `observed_radar`) on web, iOS and Android, from one decoded
 |---|---|
 | `WB_RADAR_VOLUMES` | Turns on demand, collection and the profile. Off by default; also needs `WB_OBSERVED_ENABLED`. |
 | `WB_RADAR_VOLUMES_SKIP` | Comma-separated radar nodes never fetched (e.g. `nldhl,nlhrw`: NL files bundle all moments, ~0.6 GB/h each). |
-| `WB_OPERA_BASE_URL` | Shared with OPERA: the bucket base. |
+| `WB_OPERA_BASE_URL` | Shared with OPERA: pins one bucket base and turns the backup fallback off. |
 
 ## Testing
 
