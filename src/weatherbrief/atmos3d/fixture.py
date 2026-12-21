@@ -15,7 +15,8 @@ The 3D view reads it with no server (``atmos3d-embed.html?fixture=<url of DIR>``
     DIR/chart-fronts/<source>-<cycle>-<chart>.geojson
                                  the fronts DWD / the Met Office drew on those charts,
                                  the API's /fronts answer (optional; the page draws
-                                 one with ``&chartFronts=chart-fronts/<file>``)
+                                 one with ``&chartFronts=<url of DIR>/chart-fronts/<file>``,
+                                 relative to the page, not to the fixture)
 
 A run is read from the served directory (prod keeps 48 h, or more with
 ``WB_ATMOS3D_KEEP_GB``) or from a NAS archive tar (``<init>/`` inside).
@@ -164,7 +165,7 @@ def _build_fixture(*, model, init, hours, out, stage, archive, route_payload, ai
 
 
 #: A chart this far from every step is noted (the page draws it all the same):
-#: the Maps page's ``CHART_FRONT_MAX_GAP_H``.
+#: SYNC: ``CHART_FRONT_MAX_GAP_H`` in ``web/ts/adapters/chart-fronts-adapter.ts``.
 CHART_FRONT_MAX_GAP_H = 3
 
 

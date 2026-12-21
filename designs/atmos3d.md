@@ -699,7 +699,9 @@ line (`chartFrontsCreditLine`, `#a3d-embed-credit`, plain text) stays with `hud=
 because the licence asks for it. No time gate: the caller picks the chart; a chart
 more than `CHART_FRONT_MAX_GAP_H` from the step only warns in the console. A file
 that fails clears the layer with a warning and posts `wb-embed:chart-fronts-failed
-{url, message}`, never `wb-embed:error`. `wb-embed:ready`
+{url, message}`, never `wb-embed:error`; a failure already superseded by a newer ask
+only warns in the console. The file must be on an origin the page's CSP `connect-src`
+allows (itself or `*.flyfun.aero` on weather.flyfun.aero). `wb-embed:ready`
 carries `chartFronts` (the url drawn, or null). No licence check either: Met Office
 lines in a public talk need its permission, the embedder's job (the export prints a
 reminder). Parsing needs only a `features` list, not `type`: the Maps e2e mocks send
