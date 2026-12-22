@@ -9,7 +9,7 @@ idea 2 is an offline test first. The others are recorded here, not planned.
 | # | Idea | From | Status |
 |---|---|---|---|
 | 1 | Corridor cloud on the cross-section (20 / 30 km) | DWD | **#1131, built** ([cloud-corridor.md](../cloud-corridor.md)) |
-| 2 | ICON cloud layers from native levels | our own code reading | **#1132** |
+| 2 | ICON cloud layers from native levels | our own code reading | **#1132**, collecting |
 | 3 | Descriptive layer labels | Wang et al. | not planned |
 | 4 | Flat deck vs cumulus hint (EIS) | ECMWF IFS | not planned |
 | 5 | Chance of a clear gap through several layers | COSP sub-columns | not planned |
@@ -79,6 +79,26 @@ default or make it a profile option.
 
 Drawn layers are built after resampling to 25 hPa levels (~700 ft low down,
 lowest 1000 hPa), so thin low stratus could fall between levels. Unmeasured.
+
+**Test in progress (2026-12-22).** DWD keeps a run for about a day, so no past
+morning can be fetched: `scripts/icon_native_cloud_compare.py` collects
+forward (mini cron, 00Z run, valid 06Z and 09Z, ICON-EU levels 45-74 and
+ICON-D2 30-65 at the watchlist airports, plus METARs), then `score` builds both
+layer sets with `build_nwp_cloud_layers_from_fraction` and scores "ceiling
+below 1,500 ft" against the METAR, with DWD's `CEILING` as a third answer.
+Heights for both come from HHL, so the only difference is vertical sampling.
+Registered in `scripts/ops/experiments.toml` (`icon-native-low-cloud`).
+
+What the code already shows, before any data:
+
+- Nothing below the 1000 hPa level is seen on pressure levels: at QNH 1036 that
+  level is ~950 ft up, so stratus under it is missed or its base reads high.
+- Resampling also moves a deck's base: a clear level and a cloudy one 700 ft
+  apart put the base halfway, a few hundred feet off either way.
+- `_derive_clc_cloud_layers` (decode.py, the native band scan that fills
+  missing band base/top) drops cloud found on one level only: base and top
+  coincide and the band check skips it. Confirmed by a direct call; not fixed,
+  since it only fills gaps and the test decides what replaces it.
 
 ### 3. Descriptive layer labels
 
