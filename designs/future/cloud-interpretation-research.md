@@ -8,7 +8,7 @@ idea 2 is an offline test first. The others are recorded here, not planned.
 
 | # | Idea | From | Status |
 |---|---|---|---|
-| 1 | Corridor cloud on the cross-section (20 / 30 km) | DWD | **#1131** |
+| 1 | Corridor cloud on the cross-section (20 / 30 km) | DWD | **#1131, built** ([cloud-corridor.md](../cloud-corridor.md)) |
 | 2 | ICON cloud layers from native levels | our own code reading | **#1132** |
 | 3 | Descriptive layer labels | Wang et al. | not planned |
 | 4 | Flat deck vs cumulus hint (EIS) | ECMWF IFS | not planned |

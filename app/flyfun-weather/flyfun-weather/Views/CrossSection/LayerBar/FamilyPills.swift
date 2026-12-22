@@ -93,6 +93,34 @@ struct FamilyPills: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cloud style, \(style.label)")
+        // Corridor cloud (#1131): only when this briefing has it for the model
+        // and NWP cloud is drawn.
+        if csVM.cloudViewAvailable && csVM.isCloudSourceOn(.nwp) {
+            let view = csVM.cloudView
+            Menu {
+                Picker("Cloud at", selection: Binding(
+                    get: { csVM.cloudView },
+                    set: { csVM.setCloudView($0) }
+                )) {
+                    ForEach(CloudView.allCases) { Text($0.label).tag($0) }
+                }
+                Text(CloudView.help)
+            } label: {
+                HStack(spacing: 3) {
+                    Text(view.label)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Theme.bg, in: Capsule())
+                .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cloud at, \(view.label)")
+            .accessibilityIdentifier("cloudViewMenu")
+        }
     }
 }
 

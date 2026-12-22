@@ -1611,6 +1611,63 @@ def decode_icon_eu_per_point_chunked(
     longitudes: list[float],
     target_pressures_hpa: list[int] | None = None,
 ) -> tuple[list[dict[int, dict[str, float]]], list[dict[str, float]]]:
+    """See :func:`_decode_icon_chunked_impl`; the route points only."""
+    results, clc_layers, _ = _decode_icon_chunked_impl(
+        var_bytes, latitudes, longitudes, target_pressures_hpa,
+    )
+    return results, clc_layers
+
+
+def decode_icon_eu_per_point_chunked_corridor(
+    var_bytes: "dict[str, bytes | Path]",
+    latitudes: list[float],
+    longitudes: list[float],
+    corridor_latitudes: list[float],
+    corridor_longitudes: list[float],
+    target_pressures_hpa: list[int] | None = None,
+) -> tuple[
+    list[dict[int, dict[str, float]]],
+    list[dict[str, float]],
+    "tuple[list[int], np.ndarray] | None",
+]:
+    """:func:`decode_icon_eu_per_point_chunked` plus cover at corridor samples (#1131).
+
+    Only ``P`` and ``CLC`` are read at the extra samples, from the fields
+    already unpacked for the route points, then ``CLC`` is put on the same
+    pressure levels as the route. The third item is ``(levels_hpa, cover)``
+    with ``cover`` an ``(n_samples, n_levels)`` float array, NaN where a
+    sample has no value (outside the grid, below the model ground), or None
+    when ``CLC`` could not be read.
+    """
+    return _decode_icon_chunked_impl(
+        var_bytes, latitudes, longitudes, target_pressures_hpa,
+        corridor_latitudes=corridor_latitudes,
+        corridor_longitudes=corridor_longitudes,
+    )
+
+
+def _split_level_columns(
+    data: dict[int, list[float | None]], n_route: int,
+) -> tuple[dict[int, list[float | None]], dict[int, list[float | None]]]:
+    """Split ``{level: [route..., corridor...]}`` into its two parts."""
+    route = {lev: col[:n_route] for lev, col in data.items()}
+    extra = {lev: col[n_route:] for lev, col in data.items()}
+    return route, extra
+
+
+def _decode_icon_chunked_impl(
+    var_bytes: "dict[str, bytes | Path]",
+    latitudes: list[float],
+    longitudes: list[float],
+    target_pressures_hpa: list[int] | None = None,
+    *,
+    corridor_latitudes: list[float] | None = None,
+    corridor_longitudes: list[float] | None = None,
+) -> tuple[
+    list[dict[int, dict[str, float]]],
+    list[dict[str, float]],
+    "tuple[list[int], np.ndarray] | None",
+]:
     """Decode ICON-EU model-level GRIB2 per-variable to limit peak memory.
 
     Instead of decoding all variables at once (~800MB), this processes one
@@ -1631,6 +1688,8 @@ def decode_icon_eu_per_point_chunked(
         - List of dicts (one per point): [{pressure_hpa: {field: value}}, ...]
         - List of dicts (one per point): CLC-derived cloud layer boundaries
           with keys like ``low_base_ft``, ``low_top_ft``, etc.
+        - Corridor cover ``(levels_hpa, cover)`` when corridor samples were
+          given (see :func:`decode_icon_eu_per_point_chunked_corridor`), else None.
     """
     import gc
 
@@ -1640,21 +1699,36 @@ def decode_icon_eu_per_point_chunked(
         target_pressures_hpa = TARGET_PRESSURE_LEVELS_HPA
 
     n_points = len(latitudes)
+    # Corridor samples (#1131) ride along on the P and CLC reads only.
+    corr_lats = list(corridor_latitudes or [])
+    corr_lons = list(corridor_longitudes or [])
+    n_corr = len(corr_lats) if len(corr_lats) == len(corr_lons) else 0
+    corridor_pressure: dict[int, list[float | None]] = {}
+    corridor_out: "tuple[list[int], np.ndarray] | None" = None
+
+    def _read(raw, with_corridor: bool) -> dict[int, list[float | None]]:
+        if with_corridor and n_corr:
+            return _decode_icon_eu_single_var(
+                raw, list(latitudes) + corr_lats, list(longitudes) + corr_lons,
+            )
+        return _decode_icon_eu_single_var(raw, latitudes, longitudes)
 
     # Step 1: Decode P (pressure) variable — needed for vertical interpolation.
     # pop() (not get()) so the dict releases the compressed bytes as each
     # variable is consumed — otherwise the whole ~260 MB/hour input set stays
     # resident and the later `del` frees nothing. (#441 efficiency)
     p_bytes = var_bytes.pop("p", b"")
-    pressure_data = _decode_icon_eu_single_var(p_bytes, latitudes, longitudes)
+    pressure_data = _read(p_bytes, True)
     del p_bytes
     gc.collect()
+    if n_corr and pressure_data:
+        pressure_data, corridor_pressure = _split_level_columns(pressure_data, n_points)
 
     empty_clc_layers: list[dict[str, float]] = [{} for _ in range(n_points)]
 
     if not pressure_data:
         logger.warning("No pressure (P) data found in ICON-EU GRIB — cannot interpolate")
-        return [{} for _ in range(n_points)], empty_clc_layers
+        return [{} for _ in range(n_points)], empty_clc_layers, None
 
     model_levels = sorted(pressure_data.keys())
     p_matrix = _icon_level_matrix(pressure_data, model_levels, n_points)
@@ -1682,12 +1756,19 @@ def decode_icon_eu_per_point_chunked(
         raw = var_bytes.pop(var_name, b"")  # release bytes as consumed (#441)
         if not raw:
             continue
-        field_data = _decode_icon_eu_single_var(raw, latitudes, longitudes)
+        with_corridor = var_name == "clc" and bool(corridor_pressure)
+        field_data = _read(raw, with_corridor)
         del raw
         gc.collect()
 
         if not field_data:
             continue
+        if with_corridor:
+            field_data, corridor_clc = _split_level_columns(field_data, n_points)
+            corridor_out = _icon_corridor_cover(
+                corridor_pressure, corridor_clc, n_corr, target_pressures_hpa,
+            )
+            del corridor_clc
 
         # All points in one batched log-p interpolation (#704).
         _interpolate_icon_field_into(
@@ -1704,7 +1785,43 @@ def decode_icon_eu_per_point_chunked(
         del field_data
         gc.collect()
 
-    return results, clc_cloud_layers
+    return results, clc_cloud_layers, corridor_out
+
+
+def _icon_corridor_cover(
+    pressure_data: dict[int, list[float | None]],
+    clc_data: dict[int, list[float | None]],
+    n_samples: int,
+    target_pressures_hpa: list[int],
+) -> "tuple[list[int], np.ndarray]":
+    """CLC at corridor samples on the route's pressure levels (#1131).
+
+    Same log-p interpolation and bounds as the route column, so the sample at
+    offset 0 reads exactly what the route point reads.
+    """
+    import numpy as np
+
+    from weatherbrief.fetch.grib.icon_eu_levels import (
+        bounds_for_field,
+        interpolate_columns_to_pressure_levels,
+    )
+
+    levels = sorted(pressure_data.keys())
+    p_matrix = _icon_level_matrix(pressure_data, levels, n_samples)
+    v_matrix = _icon_level_matrix(clc_data, levels, n_samples)
+    per_sample = interpolate_columns_to_pressure_levels(
+        p_matrix, v_matrix, target_pressures_hpa,
+        bounds=bounds_for_field("cloud_area_fraction_pct"),
+    )
+    targets = sorted({int(t) for t in target_pressures_hpa}, reverse=True)
+    col = {p: j for j, p in enumerate(targets)}
+    cover = np.full((n_samples, len(targets)), np.nan, dtype=np.float64)
+    for i, d in enumerate(per_sample):
+        for p, v in d.items():
+            j = col.get(int(p))
+            if j is not None and v is not None:
+                cover[i, j] = v
+    return targets, cover
 
 
 def decode_icon_eu_per_point(
@@ -4763,6 +4880,51 @@ def _add_seam_level(seams: _SeamAccumulator | None, si: int, s: _Series, lev: fl
     edges = s.edges.get(lev)
     if edges is not None:
         seams.add(si, key, _EdgeRows(edges))
+
+
+def decode_ecmwf_pressure_per_point_corridor(
+    file_path: Path,
+    latitudes: list[float],
+    longitudes: list[float],
+    corridor_latitudes: list[float],
+    corridor_longitudes: list[float],
+) -> "tuple[list[dict[int, dict[str, float]]], list[bool], tuple[list[int], np.ndarray] | None]":
+    """:func:`decode_ecmwf_pressure_per_point` plus ``cc`` at corridor samples (#1131).
+
+    One read of the file for both: the samples are appended to the route
+    points, and only their cover is kept. The route part is exactly what
+    :func:`decode_ecmwf_pressure_per_point` returns. The third item is
+    ``(levels_hpa, cover)``, ``cover`` an ``(n_samples, n_levels)`` float array
+    (NaN where a sample has no value), or None when no sample got a cover.
+    """
+    import numpy as np
+
+    n = len(latitudes)
+    if not corridor_latitudes or len(corridor_latitudes) != len(corridor_longitudes):
+        pl, cov = decode_ecmwf_pressure_per_point(file_path, latitudes, longitudes)
+        return pl, cov, None
+    pl_all, cov_all = decode_ecmwf_pressure_per_point(
+        file_path,
+        list(latitudes) + list(corridor_latitudes),
+        list(longitudes) + list(corridor_longitudes),
+    )
+    extra = pl_all[n:]
+    levels = sorted(
+        {int(p) for d in extra for p, f in d.items() if "cloud_area_fraction_pct" in f},
+        reverse=True,
+    )
+    corridor = None
+    if levels:
+        col = {p: j for j, p in enumerate(levels)}
+        cover = np.full((len(extra), len(levels)), np.nan, dtype=np.float64)
+        for i, d in enumerate(extra):
+            for p, f in d.items():
+                v = f.get("cloud_area_fraction_pct")
+                j = col.get(int(p))
+                if v is not None and j is not None:
+                    cover[i, j] = v
+        corridor = (levels, cover)
+    return pl_all[:n], cov_all[:n], corridor
 
 
 def _decode_ecmwf_pressure_direct(

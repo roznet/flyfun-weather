@@ -1,8 +1,8 @@
 /** Extract visualization-ready data from a RouteAnalysesManifest for a given model. */
 
-import type { ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedRadarProfile, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
+import type { CorridorCloudLayer, ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedRadarProfile, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
 import type { RouteWindOverlay } from '../adapters/api-adapter';
-import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedSource, VizObservedTopBin, VizRadarProfile } from './types';
+import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedSource, VizObservedTopBin, VizRadarProfile, CloudView } from './types';
 import type { FrontCrossing, FrontProximity, RouteFrontsManifest } from '../types/fronts';
 import { computeSurfaceObscurationFromCloudLayers } from './surface-obscuration';
 import { randomOverlapPct } from './scales';
@@ -36,6 +36,35 @@ export interface ExtractVizOptions {
   /** "Now" for the current-conditions overlay (epoch ms): a SIGMET not yet
    *  valid then is left off it (#683). Defaults to the clock; tests pin it. */
   now?: number;
+  /** NWP cloud view (#1131). 'max' / 'graded' draw the server's corridor
+   *  layers in place of the route's own where a point has them; everything
+   *  else (obscuration, fallback gating) keeps reading the route. */
+  cloudView?: CloudView;
+}
+
+/** True when the manifest carries corridor cloud for this model (#1131). */
+export function hasCorridorCloud(manifest: RouteAnalysesManifest | null | undefined, model: string): boolean {
+  if (!manifest?.cloud_corridor) return false;
+  return manifest.analyses.some((a) => a.corridor_cloud_layers?.[model] !== undefined);
+}
+
+/** The corridor layers of one point as viz layers (#1131). `graded` carries
+ *  the server's shade; `max` draws them at full strength. */
+export function corridorVizLayers(
+  layers: CorridorCloudLayer[],
+  view: Exclude<CloudView, 'route'>,
+): VizCloudLayer[] {
+  return layers.map((cl) => ({
+    baseFt: cl.base_ft,
+    topFt: cl.top_ft,
+    coverage: cl.coverage,
+    meanCloudCoverPct: cl.mean_cloud_cover_pct ?? undefined,
+    meanTemperatureC: cl.mean_temperature_c ?? undefined,
+    source: cl.source ?? 'nwp_3d_corridor',
+    corridorSharePct: cl.cloudy_share_pct ?? undefined,
+    corridorBknSharePct: cl.bkn_share_pct ?? undefined,
+    corridorShade: view === 'graded' ? cl.shade : undefined,
+  }));
 }
 
 export function extractVizData(
@@ -83,7 +112,13 @@ export function extractVizData(
     const terrainFt = interpolateTerrainElevation(terrainProfile, rpa.distance_from_origin_nm);
     const sun = sunByDistance.get(Math.round(rpa.distance_from_origin_nm * 10)) ?? null;
 
-    points.push(extractPoint(rpa, sounding, wind, model, terrainFt, sun, manifest.cruise_altitude_ft));
+    const point = extractPoint(rpa, sounding, wind, model, terrainFt, sun, manifest.cruise_altitude_ft);
+    const view = opts?.cloudView ?? 'route';
+    const corridor = view !== 'route' ? rpa.corridor_cloud_layers?.[model] : undefined;
+    if (corridor !== undefined && view !== 'route') {
+      point.nwpCloudLayers = corridorVizLayers(corridor, view);
+    }
+    points.push(point);
 
     if (rpa.waypoint_icao) {
       waypointMarkers.push({

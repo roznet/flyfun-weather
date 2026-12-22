@@ -770,7 +770,7 @@ private fun DrawScope.drawSquareCloudBands(
                 dewpointDepressionC = layer.meanDewpointDepressionC,
                 coveragePct = layer.coveragePct,
                 theme = theme,
-            )
+            ).shaded(layer.corridorShade)
             if (fill.alpha <= 0.01f) continue
             val yTop = transform.altitudeToY(layer.topFt)
             val yBot = transform.altitudeToY(layer.baseFt)
@@ -789,7 +789,13 @@ private data class MatchedCloudBand(
     var coverage: String,
     var meanDd: Double?,
     var coveragePct: Double?,
+    /** Graded corridor view (#1131): the band's opacity factor, null for full strength. */
+    var shade: Double? = null,
 )
+
+/** Graded corridor view (#1131): fade a cloud fill by the server's shade. */
+private fun Color.shaded(shade: Double?): Color =
+    if (shade == null || shade >= 1.0) this else copy(alpha = (alpha * shade.toFloat()).coerceIn(0f, 1f))
 
 private fun buildMatchedCloudBands(
     points: List<VizPoint>,
@@ -829,6 +835,9 @@ private fun buildMatchedCloudBands(
                 if (l.coveragePct != null) {
                     band.coveragePct = max(band.coveragePct ?: 0.0, l.coveragePct)
                 }
+                if (l.corridorShade != null) {
+                    band.shade = max(band.shade ?: 0.0, l.corridorShade)
+                }
                 nextActive.add(band)
             } else {
                 // Taper unmatched band to midpoint toward current point
@@ -856,6 +865,7 @@ private fun buildMatchedCloudBands(
                     coverage = l.coverage,
                     meanDd = l.meanDewpointDepressionC,
                     coveragePct = l.coveragePct,
+                    shade = l.corridorShade,
                 ),
             )
         }
@@ -881,7 +891,7 @@ private fun DrawScope.drawSoftCloudBands(
             dewpointDepressionC = band.meanDd,
             coveragePct = band.coveragePct,
             theme = theme,
-        )
+        ).shaded(band.shade)
         if (fill.alpha <= 0.01f) continue
 
         val stepCount = max(16, band.points.size * 5)
@@ -963,7 +973,7 @@ private fun DrawScope.drawNaturalCloudBands(
                 dewpointDepressionC = layer.meanDewpointDepressionC,
                 coveragePct = layer.coveragePct,
                 theme = theme,
-            )
+            ).shaded(layer.corridorShade)
             if (fill.alpha <= 0.01f) return@forEachIndexed
 
             val covLower = layer.coverage.lowercase(Locale.US)

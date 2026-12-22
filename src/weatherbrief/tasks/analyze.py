@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+from weatherbrief.analysis.cloud_corridor import CorridorStore, load_corridor, point_corridor_layers
 from weatherbrief.analysis.advisories._helpers import terrain_at_distance
 from weatherbrief.analysis.comparison import compare_models
 from weatherbrief.analysis.flight_path import flight_path_mode, route_flight_path
@@ -302,8 +303,12 @@ def analyze_all_route_points(
     elevation: ElevationProfile | None = None,
     flight_path: FlightPath | None = None,
     path_times: bool = False,
+    corridor: CorridorStore | None = None,
 ) -> list[RoutePointAnalysis]:
     """Analyze all route points across all models.
+
+    ``corridor`` (#1131) is the pack's sampled corridor cloud: each point gets
+    its corridor layers per model (display only, nothing else reads them).
 
     ``flight_path`` (#1005) stamps each point with its planned altitude and
     phase; with ``path_times`` (``WB_FLIGHT_PATH=live``) the point times come
@@ -386,6 +391,10 @@ def analyze_all_route_points(
             cruise_temperature_c=cruise_temps,
             planned_altitude_ft=path_point.altitude_ft if path_point is not None else None,
             phase=path_point.phase if path_point is not None else None,
+            corridor_cloud_layers=(
+                point_corridor_layers(corridor, i, forecasts_by_model)
+                if corridor is not None else {}
+            ),
         ))
 
     # Post-processing: compute E-Shear turbulence using horizontal wind shear
@@ -506,6 +515,13 @@ def run_analysis(
                 cross_sections=cross_sections, departure_time=target_dt,
                 level_changes=getattr(route, "level_changes", None),
             )
+            corridor = load_corridor(pack_dir)
+            if corridor is not None and corridor.n_points != len(route_points):
+                logger.warning(
+                    "Corridor cloud: %d points stored, route has %d; not used",
+                    corridor.n_points, len(route_points),
+                )
+                corridor = None
             rp_analyses = analyze_all_route_points(
                 cross_sections, route_points, target_dt,
                 route.flight_duration_hours, route.cruise_altitude_ft,
@@ -514,6 +530,7 @@ def run_analysis(
                 elevation=elevation,
                 flight_path=flight_path,
                 path_times=path_mode == "live",
+                corridor=corridor,
             )
             route_analyses_manifest = RouteAnalysesManifest(
                 route_name=route.name,
@@ -526,6 +543,11 @@ def run_analysis(
                 analyses=rp_analyses,
                 flight_path=flight_path,
                 flight_path_mode=path_mode if flight_path is not None else None,
+                cloud_corridor=(
+                    corridor.info()
+                    if corridor is not None and any(r.corridor_cloud_layers for r in rp_analyses)
+                    else None
+                ),
             )
             # Solar analysis (issue #227): night/twilight shading + sun-side note.
             # Glare (takeoff/landing) needs airport wind, only available in the

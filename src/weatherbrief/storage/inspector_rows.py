@@ -221,8 +221,37 @@ def _obscuration_row(z: dict) -> dict:
                  {"scale": "obscuration", "value": sev}, "Surface obscuration")
 
 
-def model_rows(sounding: dict | None, terrain_ft: float, sun: dict | None = None) -> list[dict]:
-    """Every row for one (point, model) column, top-down, column rows last."""
+def _corridor_rows(layers: list[dict] | None) -> list[dict]:
+    """Corridor cloud (#1131): the worst case in the 30 km line across track."""
+    rows: list[dict] = []
+    for cl in layers or []:
+        cover = cl.get("mean_cloud_cover_pct")
+        share = cl.get("cloudy_share_pct")
+        bkn = cl.get("bkn_share_pct")
+        tail = ""
+        if share is not None:
+            tail = f" · {round(share)}% of corridor cloudy"
+            if bkn:
+                tail += f", {round(bkn)}% BKN+"
+        text = (f"Corridor: {cl['coverage']} {fmt_fl(cl['base_ft'])}–{fmt_fl(cl['top_ft'])}"
+                + _extras([_fmt_cc(cover)]) + tail)
+        rows.append(_band("nwp-cloud-bands", cl["base_ft"], cl["top_ft"], text,
+                          {"scale": "nwp_cloud", "value": cover, "coverage": cl["coverage"]},
+                          "Corridor cloud"))
+    return rows
+
+
+def model_rows(
+    sounding: dict | None,
+    terrain_ft: float,
+    sun: dict | None = None,
+    corridor: list[dict] | None = None,
+) -> list[dict]:
+    """Every row for one (point, model) column, top-down, column rows last.
+
+    ``corridor`` (#1131) is the point's corridor cloud layers for the model;
+    they read as NWP cloud rows saying how much of the corridor is cloudy.
+    """
     rows: list[dict] = []
     if terrain_ft > 0:
         rows.append(_band("terrain", 0, terrain_ft, f"Terrain: {_fmt_ft(terrain_ft)} ft"))
@@ -247,6 +276,7 @@ def model_rows(sounding: dict | None, terrain_ft: float, sun: dict | None = None
                 + _extras([_fmt_cc(cover), _fmt_t(cl.get("mean_temperature_c"))]) + tag)
         rows.append(_band("nwp-cloud-bands", cl["base_ft"], cl["top_ft"], text,
                           {"scale": "nwp_cloud", "value": cover, "coverage": cl["coverage"]}))
+    rows += _corridor_rows(corridor)
 
     rows += _icing_rows(sounding.get("icing_zones"), "icing-bands", "Icing (Ogimet-DD)")
     rows += _icing_rows(sounding.get("icing_ogimet_nwp_zones"), "icing-ogimet-nwp-bands",
@@ -419,7 +449,10 @@ def build_inspector_rows(ra_data: dict, elevation: dict | None) -> dict:
         })
         sun = sun_by_dist.get(round(dist * 10))
         for m in models:
-            per_model[m].append(model_rows((rpa.get("sounding") or {}).get(m), terrain, sun))
+            per_model[m].append(model_rows(
+                (rpa.get("sounding") or {}).get(m), terrain, sun,
+                corridor=(rpa.get("corridor_cloud_layers") or {}).get(m),
+            ))
     return {"version": INSPECTOR_VERSION, "points": points, "models": per_model}
 
 

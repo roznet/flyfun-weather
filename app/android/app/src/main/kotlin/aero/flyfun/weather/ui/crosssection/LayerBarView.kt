@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import aero.flyfun.weather.model.viz.CloudView
 import aero.flyfun.weather.model.viz.CloudStyle
 import aero.flyfun.weather.model.viz.ColorScales
 import aero.flyfun.weather.model.viz.CrossSectionLayerDef
@@ -117,6 +118,10 @@ fun LayerBarView(
     compareOn: Boolean = false,
     compareCount: Int = 0,
     onEnterCompare: (() -> Unit)? = null,
+    /** NWP cloud view (#1131); the picker shows only when [cloudViewAvailable]. */
+    cloudView: CloudView = CloudView.ROUTE,
+    cloudViewAvailable: Boolean = false,
+    onSetCloudView: (CloudView) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showConfigSheet by remember { mutableStateOf(false) }
@@ -184,6 +189,9 @@ fun LayerBarView(
                             },
                             onSetCloudStyle = onSetCloudStyle,
                             onToggleLayer = onToggleLayer,
+                            cloudView = cloudView,
+                            cloudViewAvailable = cloudViewAvailable,
+                            onSetCloudView = onSetCloudView,
                             onShowAbout = { aboutFamily = family },
                             onClose = { onToggleExpandedFamily(family) },
                         )
@@ -669,6 +677,9 @@ private fun FamilyDetailRow(
     onSelectFamilyMethod: (String) -> Unit,
     onSetCloudStyle: (CloudStyle) -> Unit,
     onToggleLayer: (String) -> Unit,
+    cloudView: CloudView = CloudView.ROUTE,
+    cloudViewAvailable: Boolean = false,
+    onSetCloudView: (CloudView) -> Unit = {},
     onShowAbout: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -777,6 +788,25 @@ private fun FamilyDetailRow(
                                 onClick = { onSetCloudStyle(style) },
                             )
                         }
+
+                        // Corridor cloud (#1131): only with corridor data and NWP cloud drawn.
+                        if (cloudViewAvailable && nwpOn) {
+                            CloudView.entries.forEach { view ->
+                                MethodRadioChip(
+                                    label = view.label,
+                                    selected = cloudView == view,
+                                    enabled = true,
+                                    onClick = { onSetCloudView(view) },
+                                )
+                            }
+                        }
+                    }
+                    if (cloudViewAvailable && isNwpCloudActive(effectiveLayers)) {
+                        Text(
+                            text = CloudView.HELP,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 
