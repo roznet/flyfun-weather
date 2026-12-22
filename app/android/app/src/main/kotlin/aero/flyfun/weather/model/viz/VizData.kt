@@ -3,6 +3,7 @@ package aero.flyfun.weather.model.viz
 import aero.flyfun.weather.model.AdvisoriesResponse
 import aero.flyfun.weather.model.AdvisoryHighlights
 import aero.flyfun.weather.model.ElevationResponse
+import aero.flyfun.weather.model.EnhancedCloudLayer
 import aero.flyfun.weather.model.FlightResponse
 import aero.flyfun.weather.model.FrontChain
 import aero.flyfun.weather.model.ModelDivergence
@@ -25,7 +26,32 @@ data class VizCloudLayer(
     val coverage: String = "sct",
     val meanDewpointDepressionC: Double? = null,
     val coveragePct: Double? = null,
+    /** Corridor layers only (#1131): share (%) of the corridor that is cloudy / at BKN or more. */
+    val corridorSharePct: Double? = null,
+    val corridorBknSharePct: Double? = null,
+    /** Graded view only (#1131): the server's opacity factor (0..1); null draws at full strength. */
+    val corridorShade: Double? = null,
 )
+
+/**
+ * Which NWP cloud the cross-section draws (#1131): at the route (default), the most cloud in a
+ * line 15 km either side of track, or that maximum shaded by how much of the corridor is cloudy.
+ * Ids match the web `vizSettings.cloudView`.
+ */
+enum class CloudView(val id: String, val label: String) {
+    ROUTE("route", "Route only"),
+    MAX("max", "30 km: most cloud"),
+    GRADED("graded", "30 km: graded");
+
+    companion object {
+        const val HELP = "NWP cloud at the route, or the most cloud in a line 15 km either side of " +
+            "track. The 30 km views show the worst case nearby: layers from opposite sides of the " +
+            "track can appear stacked. Graded fades a layer by how much of the corridor is cloudy. " +
+            "Display only: advisories use the route."
+
+        fun byId(id: String?): CloudView = entries.firstOrNull { it.id == id } ?: ROUTE
+    }
+}
 
 data class VizIcingZone(
     val baseFt: Double,
@@ -254,6 +280,26 @@ object VizDataExtractor {
         return 0.0
     }
 
+    /** True when the manifest carries corridor cloud for this model (#1131). Same rule as web `hasCorridorCloud`. */
+    fun hasCorridorCloud(routeAnalyses: RouteAnalysesResponse?, model: String): Boolean {
+        if (routeAnalyses?.cloudCorridor == null) return false
+        return routeAnalyses.analyses.any { it.corridorCloudLayers?.containsKey(model) == true }
+    }
+
+    /** The server's corridor layers as viz layers (#1131). Port of web `corridorVizLayers`. */
+    fun corridorVizLayers(layers: List<EnhancedCloudLayer>, graded: Boolean): List<VizCloudLayer> =
+        layers.map { cl ->
+            VizCloudLayer(
+                baseFt = cl.baseFt,
+                topFt = cl.topFt,
+                coverage = (cl.coverage ?: "sct").lowercase(),
+                coveragePct = cl.meanCloudCoverPct,
+                corridorSharePct = cl.cloudySharePct,
+                corridorBknSharePct = cl.bknSharePct,
+                corridorShade = if (graded) (cl.shade ?: 1.0) else null,
+            )
+        }
+
     fun extractVizData(
         routeAnalyses: RouteAnalysesResponse?,
         elevation: ElevationResponse? = null,
@@ -263,6 +309,7 @@ object VizDataExtractor {
         flight: FlightResponse? = null,
         activeAdvisoryHighlightId: String? = null,
         routeFronts: RouteFrontsResponse? = null,
+        cloudView: CloudView = CloudView.ROUTE,
     ): VizRouteData? {
         if (routeAnalyses == null) return null
 
@@ -338,6 +385,7 @@ object VizDataExtractor {
                 terrainElevationFt = terrainFt,
                 cruiseAltitudeFt = cruiseAltitudeFt,
                 observedStation = obsStation,
+                cloudView = cloudView,
             )
         }
 
@@ -395,6 +443,7 @@ object VizDataExtractor {
         terrainElevationFt: Double,
         cruiseAltitudeFt: Double,
         observedStation: ObservedStationRef?,
+        cloudView: CloudView = CloudView.ROUTE,
     ): VizPoint {
         val indices = sounding?.indices
         val conv = sounding?.convective
@@ -420,14 +469,21 @@ object VizDataExtractor {
         }
 
         val hasNativeNwpClouds = sounding?.nwpCloudLayers != null
-        val nwpCloudLayers = sounding?.nwpCloudLayers.orEmpty().map { cl ->
-            VizCloudLayer(
-                baseFt = cl.baseFt,
-                topFt = cl.topFt,
-                coverage = (cl.coverage ?: "sct").lowercase(),
-                meanDewpointDepressionC = cl.meanDewpointDepressionC,
-                coveragePct = cl.meanCloudCoverPct,
-            )
+        // Corridor view (#1131): the server's corridor layers stand in for the route's where this
+        // point has them; everything else keeps reading the route.
+        val corridor = if (cloudView != CloudView.ROUTE) rpa.corridorCloudLayers?.get(model) else null
+        val nwpCloudLayers = if (corridor != null) {
+            corridorVizLayers(corridor, graded = cloudView == CloudView.GRADED)
+        } else {
+            sounding?.nwpCloudLayers.orEmpty().map { cl ->
+                VizCloudLayer(
+                    baseFt = cl.baseFt,
+                    topFt = cl.topFt,
+                    coverage = (cl.coverage ?: "sct").lowercase(),
+                    meanDewpointDepressionC = cl.meanDewpointDepressionC,
+                    coveragePct = cl.meanCloudCoverPct,
+                )
+            }
         }
 
         val icingZones = sounding?.icingZones.orEmpty().map { iz ->

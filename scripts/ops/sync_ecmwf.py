@@ -13,7 +13,9 @@
   `*.idx` FIRST: cfgrib indexes store the server's absolute path, are rejected locally and,
   being written with an exclusive create, never replaced -- every decode would full-scan
   (~30-40 s vs ~3 s per request).
-- Then checks the local file count against the sentinel's files=N, warns on leftover *.idx,
+- Then checks the local file count against the sentinel's files=N (operational files only;
+  test-feed files of the same init, e.g. the IFS 50r2 beta, come along and are counted on
+  their own line, #1126), warns on leftover *.idx,
   and lists stale runs (sentinel older than 24 h, never the one just synced) -- it never
   deletes them: `--delete-stale TAG...` does, as a separate step after the user agreed.
 
@@ -61,9 +63,27 @@ def sentinel_files(text: str) -> tuple[int, int] | None:
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def run_files(dest: Path, tag: str) -> list[Path]:
+# ..._fc_<base>_<valid>_<step>[_<expver>][.ext]: a test feed (IFS 50r2 beta, #1126)
+# lands in the same server folder with an expver suffix; "1"/"0001" is operational.
+# Same expver grammar as ecmwf_fetch._FILENAME_RE.
+_EXPVER = re.compile(r"_fc_\d{8}T\d{6}Z_\d{8}T\d{6}Z_[^_.]+_([A-Z]?\d+|[A-Za-z0-9]{4})(?:\.[a-z0-9]+)?$")
+
+
+def is_experiment_file(name: str) -> bool:
+    m = _EXPVER.search(name)
+    return bool(m) and m.group(1) not in ("1", "0001")
+
+
+def run_files(dest: Path, tag: str, *, experiments: bool = False) -> list[Path]:
+    """The run's operational files, or (``experiments=True``) its test-feed files.
+
+    rsync's ``brg_*_fc_<RUN_TS>_*`` filter pulls both, so a beta run sharing the
+    init time rides along; it must not inflate the sentinel's files=N count.
+    """
     marker = f"_fc_{run_ts(tag)}_"
-    return [p for p in dest.glob("brg_*") if marker in p.name and not p.name.endswith(".idx")]
+    return [p for p in dest.glob("brg_*")
+            if marker in p.name and not p.name.endswith(".idx")
+            and is_experiment_file(p.name) == experiments]
 
 
 def stale_runs(dest: Path, keep: str | None, now: float | None = None) -> list[tuple[str, float, int, int]]:
@@ -176,6 +196,10 @@ def cmd_sync(a, rep: Report, dest: Path) -> None:
                 f"sentinel files={want[0]}/{want[1]}")
     else:
         rep.add("file count", UNKNOWN, f"{have} local", "sentinel has no files=N/M")
+    beta = len(run_files(dest, tag, experiments=True))
+    if beta:
+        rep.add("test-feed files", OK, f"{beta} local",
+                "same init, non-operational expver (e.g. IFS 50r2 beta); prod ignores them")
     idx = list(dest.glob("*.idx"))
     if idx:
         rep.add("stale indexes", WARN, f"{len(idx)} *.idx in {dest}",
@@ -210,7 +234,7 @@ def cmd_delete(a, rep: Report, dest: Path) -> None:
         if not sentinel.exists():
             rep.add("delete", PROBLEM, tag, f"no {sentinel.name} in {dest}")
             continue
-        files = run_files(dest, tag)
+        files = run_files(dest, tag) + run_files(dest, tag, experiments=True)
         size = sum(f.stat().st_size for f in files)
         for f in files:
             f.unlink()

@@ -2101,6 +2101,28 @@ export interface RoutePointAnalysis {
   model_divergence: ModelDivergence[];
   /** model -> temperature (°C) at the elected cruise level. Absent on old packs. */
   cruise_temperature_c?: Record<string, number>;
+  /** Cloud in a line across the track (#1131): model -> layers from the most
+   *  cloud in the corridor. Absent on old packs; a model missing from it has
+   *  no corridor data at this point; an empty list is a clear corridor. */
+  corridor_cloud_layers?: Record<string, CorridorCloudLayer[]>;
+}
+
+/** A layer built from the corridor maximum (#1131), with its share of the
+ *  corridor that is cloudy. `shade` is the Graded view's opacity factor,
+ *  built on the server so every client shades the same way. */
+export interface CorridorCloudLayer extends EnhancedCloudLayer {
+  cloudy_share_pct: number | null;
+  bkn_share_pct: number | null;
+  shade: number;
+}
+
+/** How a briefing's corridor cloud was sampled (#1131). */
+export interface CloudCorridorInfo {
+  width_km: number;
+  sample_spacing_km: number;
+  samples_per_point: number;
+  models: Record<string, string>;
+  version: number;
 }
 
 export interface NightInterval {
@@ -2167,6 +2189,8 @@ export interface RouteAnalysesManifest {
   flight_path?: FlightPath | null;
   /** WB_FLIGHT_PATH mode the path was built under: the cards grade on it only when 'live'. */
   flight_path_mode?: 'shadow' | 'live' | null;
+  /** Corridor cloud sampling (#1131) — absent on old packs and when no model had it. */
+  cloud_corridor?: CloudCorridorInfo | null;
 }
 
 /** The briefing's flight path (#1005), computed on the server. */

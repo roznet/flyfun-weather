@@ -37,7 +37,10 @@ enum CloudBandSource {
             // coverage category — matches web `NWP_SOURCE.matchedColor`.
             let covA = cl.meanCloudCoverPct ?? ColorScales.coverageToPct(cl.coverage)
             let covB = matched.map { $0.meanCloudCoverPct ?? ColorScales.coverageToPct($0.coverage) } ?? covA
-            return ColorScales.nwpCloudRGBA(pct: (covA + covB) / 2)
+            let rgba = ColorScales.nwpCloudRGBA(pct: (covA + covB) / 2)
+            // Graded corridor view (#1131): fade by the corridor's cloudy share.
+            let shade = VizCloudLayer.shade(cl, matched)
+            return shade < 1 ? RGBA(r: rgba.r, g: rgba.g, b: rgba.b, a: rgba.a * shade) : rgba
         }
     }
 

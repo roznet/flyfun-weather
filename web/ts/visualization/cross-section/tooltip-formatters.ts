@@ -21,6 +21,7 @@ import { sldRiskColor } from './layers/sld-bands';
 import { echoColor } from './layers/observed-surface';
 import { radarColumnAt, RADAR_DRAW_MIN_DBZ } from './layers/observed-radar';
 import { RADAR_NOT_SEEN } from '../data-extract';
+import { t } from '../../i18n/i18n';
 
 export interface LayerTooltipDef {
   /** Primary layer id (the toggle that owns the data). */
@@ -70,6 +71,16 @@ const fmtRi = (ri?: number | null): string =>
 
 const sldTag = (sld?: boolean): string => sld ? ' +SLD' : '';
 
+/** Corridor layers (#1131): how much of the corridor is cloudy. The layer is
+ *  the worst case nearby, so the share says how much of it is really there. */
+export function fmtCorridor(cl: VizCloudLayer): string {
+  if (cl.corridorSharePct == null) return '';
+  const bkn = cl.corridorBknSharePct != null && cl.corridorBknSharePct > 0
+    ? `, ${t('viz.cloudView.tooltipBkn', { pct: Math.round(cl.corridorBknSharePct) })}`
+    : '';
+  return ` · ${t('viz.cloudView.tooltipShare', { pct: Math.round(cl.corridorSharePct) })}${bkn}`;
+}
+
 /** Wrap a list of "key value" parts in parentheses, dropping empties. */
 function extras(parts: string[]): string {
   const filtered = parts.filter(Boolean);
@@ -97,7 +108,8 @@ const cloudNWP: LayerTooltipDef = {
     const tag = cl.source === 'grib' ? ' [band]' : '';
     return `NWP: ${cl.coverage} ${fmtFL(cl.baseFt)}–${fmtFL(cl.topFt)}`
       + extras([fmtCC(cl.meanCloudCoverPct), fmtT(cl.meanTemperatureC)])
-      + tag;
+      + tag
+      + fmtCorridor(cl);
   },
   swatch: (cl: VizCloudLayer) => nwpCloudFill(cl.meanCloudCoverPct ?? coverageToPct(cl.coverage)),
 };

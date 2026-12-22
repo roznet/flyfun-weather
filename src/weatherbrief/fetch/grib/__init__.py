@@ -1892,6 +1892,20 @@ def _dispatch_decode(
     return _get_dispatcher().submit_one(worker_fn_name, args, eff).result()
 
 
+def _corridor_for(route_points: list[RoutePoint]):
+    """The active corridor collector (#1131) when it matches these points.
+
+    None (no corridor sampling) outside a briefing fetch, or when the
+    enrichment runs on other points than the ones the corridor was laid on.
+    """
+    from weatherbrief.analysis.cloud_corridor import active_collector
+
+    collector = active_collector()
+    if collector is None or collector.geometry.n_points != len(route_points):
+        return None
+    return collector
+
+
 def _dispatch_decode_parallel(
     jobs: list[tuple[str, tuple]],
     *,
@@ -2734,13 +2748,23 @@ def _enrich_ecmwf_inner(
     # decode pool's workers actually parallelise (issue #133).
     job_keys: list[tuple[str, int]] = []  # ("a1"|"a2", step_hours)
     job_list: list[tuple[str, tuple]] = []
+    # Corridor cloud (#1131): the a2 decode also reads cc across the track.
+    corridor = _corridor_for(route_points)
     for step_hours, parts, _ in window_steps:
         if "a2" in parts:
             job_keys.append(("a2", step_hours))
-            job_list.append((
-                "decode_ecmwf_pressure",
-                (str(parts["a2"]), point_lats, point_lons),
-            ))
+            if corridor is not None:
+                job_list.append((
+                    "decode_ecmwf_pressure_corridor",
+                    (str(parts["a2"]), point_lats, point_lons,
+                     list(corridor.geometry.latitudes), list(corridor.geometry.longitudes),
+                     corridor.geometry.samples_per_point),
+                ))
+            else:
+                job_list.append((
+                    "decode_ecmwf_pressure",
+                    (str(parts["a2"]), point_lats, point_lons),
+                ))
         if "a1" in parts:
             job_keys.append(("a1", step_hours))
             job_list.append((
@@ -2756,11 +2780,18 @@ def _enrich_ecmwf_inner(
 
     a2_results: dict[int, tuple[list[dict[int, dict[str, float]]], list[bool]]] = {}
     a1_results: dict[int, tuple[list[dict[str, float]], list[bool]]] = {}
+    a2_corridor: dict[int, Any] = {}
     for (kind, step_hours), result in zip(job_keys, raw_results):
         if kind == "a2":
+            if corridor is not None:
+                pl_data_c, pl_cov_c, a2_corridor[step_hours] = result
+                result = (pl_data_c, pl_cov_c)
             a2_results[step_hours] = result
         else:
             a1_results[step_hours] = result
+    if corridor is not None:
+        for step_hours, _, valid_time in window_steps:
+            corridor.add("ecmwf", "ecmwf", valid_time, a2_corridor.get(step_hours))
 
     enriched_steps = 0
     for step_hours, parts, valid_time in window_steps:
@@ -5396,6 +5427,9 @@ def _decode_and_merge_icon_eu(
     # below — reusing one hour's clouds for every hour was stale. (#441 #4)
     n_points = len(ctx.point_lats)
     clc_layers_by_fhour: dict[int, list[dict[str, float]]] = {}
+    # Corridor cloud (#1131): CLC across the track, read with the route's P/CLC.
+    corridor = _corridor_for(route_points)
+    corridor_by_fhour: dict[int, Any] = {}
 
     # Build per-fhour decode jobs up-front. A given fhour either has the
     # legacy combined cache (one ``decode_icon_legacy`` job) or per-variable
@@ -5478,10 +5512,18 @@ def _decode_and_merge_icon_eu(
             )
             continue
         if var_paths and not missing_vars:
-            fhour_jobs[fhour] = (
-                "decode_icon_chunked",
-                (var_paths, ctx.point_lats, ctx.point_lons),
-            )
+            if corridor is not None:
+                fhour_jobs[fhour] = (
+                    "decode_icon_chunked_corridor",
+                    (var_paths, ctx.point_lats, ctx.point_lons,
+                     list(corridor.geometry.latitudes), list(corridor.geometry.longitudes),
+                     corridor.geometry.samples_per_point),
+                )
+            else:
+                fhour_jobs[fhour] = (
+                    "decode_icon_chunked",
+                    (var_paths, ctx.point_lats, ctx.point_lons),
+                )
 
     # Fan out all fhour decodes in parallel — the dominant cost on this path.
     # Sequential dispatch was using only one pool worker even with workers>=2;
@@ -5508,6 +5550,9 @@ def _decode_and_merge_icon_eu(
             # alias all legacy fhours' clc_layers, a latent footgun if any
             # downstream merge ever writes back into the slot.
             decoded_by_fhour[fhour] = (raw, [{} for _ in range(n_points)])
+        elif worker_name == "decode_icon_chunked_corridor":
+            decoded, clc_layers, corridor_by_fhour[fhour] = raw
+            decoded_by_fhour[fhour] = (decoded, clc_layers)
         else:
             decoded, clc_layers = raw
             decoded_by_fhour[fhour] = (decoded, clc_layers)
@@ -5532,6 +5577,8 @@ def _decode_and_merge_icon_eu(
             clc_layers_by_fhour[fhour] = clc_layers
 
         valid_utc = _forecast_hour_to_utc(ctx.init_date, ctx.init_hour, fhour)
+        if corridor is not None:
+            corridor.add("icon", variant.slug, valid_utc, corridor_by_fhour.pop(fhour, None))
         surface_points = surface_by_fhour.get(fhour) or []
         replaced = _replace_pressure_levels_from_grib(
             icon_sections, all_forecasts, route_points, decoded_points,
@@ -5552,6 +5599,8 @@ def _decode_and_merge_icon_eu(
 
     if not total_enriched:
         logger.warning("No %s GRIB2 data retrieved for enrichment", variant.slug)
+        if corridor is not None:
+            corridor.reset("icon")
         return None, None
 
     logger.info(

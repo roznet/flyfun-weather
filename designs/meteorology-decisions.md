@@ -9194,3 +9194,34 @@ trend changes reach every prompt at once (they are context, not rules).
 - **A trend from the hourly TAF strip (`taf_hours`):** a category per hour
   only shows a BECMG once complete, so the 08–11Z clearing was invisible at
   an 08:15Z ETA + 1 h.
+
+---
+
+## 104. Corridor cloud is display only (#1131)
+
+**Date:** 2026-12-22 · **Status:** built.
+
+The cross-section can show the most cloud in a 30 km line across the track
+(15 km each side), and a graded version faded by how much of the corridor is
+cloudy ([cloud-corridor.md](./cloud-corridor.md)). It is a picture of the
+worst case nearby, for the pilot to judge.
+
+- **Nothing graded reads it**: advisories, ceiling, icing, the digest and the
+  soundings stay on the route. The values sit on
+  `RoutePointAnalysis.corridor_cloud_layers`, outside `SoundingAnalysis`.
+- **Default view stays Route only**; no profile option.
+- **Missing samples are unknown, not clear**: a level needs half its samples.
+- **Corridor cover never below the route's** (the route point is a sample, and
+  the layer builder takes the max of both), **nor its layers thinner**: a layer
+  ends at its own category's bound, so route SCT 47 % drew 3,400 ft where
+  corridor BKN 51 % drew 145 ft, and 14 % of the route's ECMWF cloud depth was
+  missing from Max on the first real briefing. The corridor layer is extended
+  to the route layer's edge. Rejected: ending every corridor layer at the FEW
+  bound, which draws a thicker layer than the route even when the cover is
+  the same.
+
+**Rejected:** feeding the corridor maximum into the ceiling or the cloud
+advisories (would raise grades for cloud the route never meets; out of the
+issue's scope); a disc around each point (the issue chose the line, which is
+what is flown past); averaging the corridor (hides the worst case the view is
+for).

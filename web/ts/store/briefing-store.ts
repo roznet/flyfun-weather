@@ -7,7 +7,7 @@ import type { RouteFrontsManifest } from '../types/fronts';
 import type { CompareAgreement } from '../types/compare';
 import type { RouteWindOverlay, TimeOptionsResponse } from '../adapters/api-adapter';
 import type { DisplayMode, Tier } from '../types/metrics';
-import type { VizLayout, VizSettings } from '../visualization/types';
+import type { CloudView, VizLayout, VizSettings } from '../visualization/types';
 import { getTierDefaults } from '../helpers/metrics-helper';
 import { getDefaultEnabled, getPreset } from '../visualization/cross-section/layer-registry';
 import type { ResolvedView } from '../visualization/cross-section/advisory-presets';
@@ -287,6 +287,9 @@ export interface BriefingState {
    *  Same lens semantics as {@link toggleVizLayer}, one store update (#597). */
   setVizLayers: (overrides: Record<string, boolean>) => void;
   setCloudStyle: (style: 'natural' | 'soft' | 'square') => void;
+  /** NWP cloud view (#1131): route / corridor max / graded. A display
+   *  choice, so it leaves the focus lens alone. */
+  setCloudView: (view: CloudView) => void;
   setAdvisoryAltitudeOverride: (alt: number | null) => void;
   recalculateAdvisories: () => Promise<void>;
   /** Lever move (#259): set the override and index the cached altitude table
@@ -904,6 +907,14 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
     if (current.cloudStyle === style) return;
     // Changing the cloud style is a user-initiated view change → Custom.
     const updated = { ...current, cloudStyle: style, activePreset: null };
+    set({ vizSettings: updated });
+    saveVizSettings(updated);
+  },
+
+  setCloudView: (view: CloudView) => {
+    const current = get().vizSettings;
+    if ((current.cloudView ?? 'route') === view) return;
+    const updated = { ...current, cloudView: view };
     set({ vizSettings: updated });
     saveVizSettings(updated);
   },

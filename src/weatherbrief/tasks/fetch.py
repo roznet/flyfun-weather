@@ -11,6 +11,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -191,6 +192,44 @@ class FetchResult:
     # actually served, up front or as a GRIB-primary fallback (#957). A slot
     # built wholly from GRIB is absent: no meta.json was asked for it.
     open_meteo_init_times: dict[str, int] = field(default_factory=dict)
+
+
+def _save_corridor(collector, pack_dir: Path) -> None:
+    """Write the corridor cloud sidecar (#1131). Never fails the fetch."""
+    try:
+        path = collector.save(pack_dir)
+        if path is not None:
+            logger.info(
+                "Corridor cloud: %s (%d bytes, slots %s)",
+                path.name, path.stat().st_size,
+                {k: (v.variant, len(v.hours)) for k, v in collector.slots.items()},
+            )
+    except Exception:
+        logger.warning("Corridor cloud: save failed", exc_info=True)
+
+
+def _corridor_context(route_points, pack_dir: Path | None):
+    """Corridor sampling for this fetch (#1131), or a no-op context.
+
+    Display data only, so it never puts the GRIB enrichment at risk: a
+    geometry failure falls back to no corridor. Any sidecar from an earlier
+    fetch into the same pack is removed first, so analysis can never pair
+    old-run corridor cloud with this run's soundings.
+    """
+    if not pack_dir:
+        return nullcontext()
+    try:
+        from weatherbrief.analysis.cloud_corridor import (
+            SIDECAR_FILENAME,
+            collecting,
+            corridor_geometry,
+        )
+
+        (pack_dir / SIDECAR_FILENAME).unlink(missing_ok=True)
+        return collecting(corridor_geometry(route_points))
+    except Exception:
+        logger.warning("Corridor cloud: not sampled for this fetch", exc_info=True)
+        return nullcontext()
 
 
 def _model_label(model: str) -> str:
@@ -734,20 +773,26 @@ def run_fetch(
         try:
             from weatherbrief.fetch.grib import enrich_forecasts
 
-            grib_init_times, grib_skip_reasons, grib_sources = enrich_forecasts(
-                cross_sections, all_forecasts, route_points,
-                departure_time, data_dir=data_dir,
-                flight_duration_hours=route.flight_duration_hours,
-                progress_callback=progress_callback,
-                # `as_of_time` pins GRIB run-selection to runs initialized before
-                # it. Set for historical flights (departure) and for in-progress
-                # flights (also departure, so the run covers the window); None for
-                # normal future flights, which then use the freshest run.
-                as_of_time=as_of_time,
-                grib_primary=grib_primary_models,
-            )
+            # Corridor cloud (#1131): sampled during the decode, for a briefing
+            # pack only (display data, saved beside the other artifacts).
+            corridor_ctx = _corridor_context(route_points, pack_dir)
+            with corridor_ctx as corridor_collector:
+                grib_init_times, grib_skip_reasons, grib_sources = enrich_forecasts(
+                    cross_sections, all_forecasts, route_points,
+                    departure_time, data_dir=data_dir,
+                    flight_duration_hours=route.flight_duration_hours,
+                    progress_callback=progress_callback,
+                    # `as_of_time` pins GRIB run-selection to runs initialized before
+                    # it. Set for historical flights (departure) and for in-progress
+                    # flights (also departure, so the run covers the window); None for
+                    # normal future flights, which then use the freshest run.
+                    as_of_time=as_of_time,
+                    grib_primary=grib_primary_models,
+                )
             grib_enriched = True
             logger.info("GRIB2 enrichment applied")
+            if corridor_collector is not None and pack_dir:
+                _save_corridor(corridor_collector, pack_dir)
         except Exception:
             grib_enrichment_failed = True
             logger.warning(

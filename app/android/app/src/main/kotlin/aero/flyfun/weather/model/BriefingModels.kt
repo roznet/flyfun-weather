@@ -1370,6 +1370,20 @@ data class RouteAnalysesResponse(
     /** `"shadow"`, `"live"` or absent. Only a live path is drawn. */
     @SerialName("flight_path_mode")
     val flightPathMode: String? = null,
+    /** How the corridor cloud was sampled (#1131). Absent on older packs. */
+    @SerialName("cloud_corridor")
+    val cloudCorridor: CloudCorridorInfo? = null,
+)
+
+/** Corridor cloud sampling of a briefing (#1131): a line across the track at every route point. */
+@Serializable
+data class CloudCorridorInfo(
+    @SerialName("width_km")
+    val widthKm: Double = 0.0,
+    @SerialName("sample_spacing_km")
+    val sampleSpacingKm: Double? = null,
+    @SerialName("samples_per_point")
+    val samplesPerPoint: Int? = null,
 )
 
 /**
@@ -1423,6 +1437,13 @@ data class RoutePointAnalysis(
     val plannedAltitudeFt: Double? = null,
     /** `"climb"`, `"cruise"` or `"descent"`. Absent on older packs. */
     val phase: String? = null,
+    /**
+     * Cloud in a line across the track (#1131): model -> layers built on the server from the
+     * most cloud in the corridor. A model missing here has no corridor data at this point; an
+     * empty list is a clear corridor.
+     */
+    @SerialName("corridor_cloud_layers")
+    val corridorCloudLayers: Map<String, List<EnhancedCloudLayer>>? = null,
 ) {
     val id: Int
         get() = pointIndex
@@ -1555,6 +1576,14 @@ data class EnhancedCloudLayer(
     val meanDewpointDepressionC: Double? = null,
     @SerialName("mean_cloud_cover_pct")
     val meanCloudCoverPct: Double? = null,
+    /** Corridor layers only (#1131): share (%) of the corridor at FEW or more. */
+    @SerialName("cloudy_share_pct")
+    val cloudySharePct: Double? = null,
+    /** Corridor layers only (#1131): share (%) of the corridor at BKN or more. */
+    @SerialName("bkn_share_pct")
+    val bknSharePct: Double? = null,
+    /** Corridor layers only (#1131): the Graded view's opacity factor (0..1), built on the server. */
+    val shade: Double? = null,
 )
 
 @Serializable

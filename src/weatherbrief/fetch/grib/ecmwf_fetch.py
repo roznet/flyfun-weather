@@ -101,7 +101,7 @@ _FILENAME_RE = re.compile(
     r"_(?P<base_time>\d{8}T\d{6}Z)"
     r"_(?P<valid_time>\d{8}T\d{6}Z)"
     r"_(?P<step>[^_]+)"
-    r"(?:_(?P<expver>[A-Z]?\d+))?"
+    r"(?:_(?P<expver>[A-Z]?\d+|[A-Za-z0-9]{4}))?"
     r"$"
 )
 
@@ -159,15 +159,25 @@ class ECMWFFileInfo:
         ECMWF delivers operational files with expver "0001" (4-digit) but
         the filename may truncate to "1".  Confirmed from sample data.
 
-        TPREd Release Candidate feeds (IFS Cycle 50r1, 12-May-2026) use
-        expver "X0080". Treated as experimental by default so prod stays
-        strict; set ECMWF_ACCEPT_RCP_EXPVER=1 in staging to consume them.
+        Test feeds (TPREd Release Candidate of IFS Cycle 50r1 used "X0080";
+        the IFS 50r2 full-GRIB2 beta, #1126, will carry its own expver and
+        arrive in the same delivery folder) are experimental by default so
+        prod stays strict. ``ECMWF_ACCEPT_EXPVER`` (comma list, e.g.
+        "X0080" or the 50r2 beta's tag) opts a staging host into consuming
+        them; the older ``ECMWF_ACCEPT_RCP_EXPVER=1`` still accepts "X0080".
         """
         if self.experiment in (None, "1", "0001"):
             return True
-        if self.experiment == "X0080" and os.environ.get("ECMWF_ACCEPT_RCP_EXPVER") == "1":
-            return True
-        return False
+        return self.experiment in accepted_experiments()
+
+
+def accepted_experiments() -> frozenset[str]:
+    """Test expvers this host treats as operational (env, read per call)."""
+    raw = os.environ.get("ECMWF_ACCEPT_EXPVER", "")
+    tags = {t.strip() for t in raw.split(",") if t.strip()}
+    if os.environ.get("ECMWF_ACCEPT_RCP_EXPVER") == "1":
+        tags.add("X0080")
+    return frozenset(tags)
 
 
 def _parse_timestamp(ts: str) -> datetime:

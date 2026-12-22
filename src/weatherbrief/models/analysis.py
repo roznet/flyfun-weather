@@ -943,6 +943,34 @@ class EnhancedCloudLayer(BaseModel):
     source: str = "dd"
 
 
+class CorridorCloudLayer(EnhancedCloudLayer):
+    """A cloud layer built from the most cloud in a line across the track (#1131).
+
+    Geometry and coverage come from the maximum cover among the corridor
+    samples at each level, so the layer is the worst case nearby. The shares
+    say how much of the corridor is cloudy, averaged over the layer's levels.
+    """
+
+    # Share of the valid corridor samples at FEW or more (cover >= 12.5 %).
+    cloudy_share_pct: float | None = None
+    # Share of the valid corridor samples at BKN or more (cover >= 50 %).
+    bkn_share_pct: float | None = None
+    # Opacity factor for the "Graded" view, 0..1, from ``cloudy_share_pct``.
+    # Built on the server so every client shades the same way.
+    shade: float = 1.0
+
+
+class CloudCorridorInfo(BaseModel):
+    """How a briefing's corridor cloud was sampled (#1131)."""
+
+    width_km: float
+    sample_spacing_km: float
+    samples_per_point: int
+    # model -> the variant actually sampled (``icon_eu`` / ``icon_d2`` / ``ecmwf``).
+    models: dict[str, str] = Field(default_factory=dict)
+    version: int = 1
+
+
 # EnhancedCloudLayer.source values that are MODEL-NATIVE (independent of the
 # DD envelope): GFS band geometry, ECMWF/ICON 3D cloud fraction, HRRR
 # condensate microphysics. Consumers that branch on nativeness — the
@@ -1435,6 +1463,13 @@ class RoutePointAnalysis(BaseModel):
     # only when it is live.
     planned_altitude_ft: float | None = None
     phase: Literal["climb", "cruise", "descent"] | None = None
+    # Cloud in a line across the track (#1131): model -> layers built from the
+    # most cloud in the corridor, each carrying the share of the corridor that
+    # is cloudy. Display only: no advisory, ceiling, icing or digest reads it.
+    # A model absent from the dict has no corridor data at this point (old
+    # pack, a model without cover per level, an hour that was not sampled);
+    # an empty list means the corridor is clear.
+    corridor_cloud_layers: dict[str, list[CorridorCloudLayer]] = Field(default_factory=dict)
 
 
 class NightInterval(BaseModel):
@@ -1521,6 +1556,9 @@ class RouteAnalysesManifest(BaseModel):
     # was built under (``shadow`` / ``live``). None on old packs and when off.
     flight_path: FlightPath | None = None
     flight_path_mode: str | None = None
+    # How the corridor cloud on the points was sampled (#1131). None on packs
+    # built before it, or when no model had corridor data.
+    cloud_corridor: CloudCorridorInfo | None = None
 
 
 class RoutePointWindOverlay(BaseModel):

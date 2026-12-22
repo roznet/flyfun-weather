@@ -69,6 +69,11 @@ export interface VizSettings {
    *  so re-checking a cloud source after unchecking all keeps the user's
    *  choice instead of snapping back to the default. */
   cloudStyle?: 'natural' | 'soft' | 'square';
+  /** Which NWP cloud the cross-section draws (#1131): at the route ('route',
+   *  the default), the most cloud in the corridor ('max'), or that maximum
+   *  shaded by how much of the corridor is cloudy ('graded'). Only offered
+   *  when the briefing has corridor data. */
+  cloudView?: CloudView;
   /** Show the experimental Hewson front overlay on the route map (#196).
    *  Default off; only has effect when front data is present. */
   mapFrontsVisible?: boolean;
@@ -588,10 +593,19 @@ export interface AltitudeLines {
   elAltitudeFt: number | null;
 }
 
+/** NWP cloud view (#1131). */
+export type CloudView = 'route' | 'max' | 'graded';
+
 export interface VizCloudLayer {
   baseFt: number;
   topFt: number;
   coverage: string;
+  /** Corridor layers only (#1131): share (%) of the corridor at FEW or more. */
+  corridorSharePct?: number;
+  /** Corridor layers only (#1131): share (%) of the corridor at BKN or more. */
+  corridorBknSharePct?: number;
+  /** Graded view only (#1131): server-built opacity factor (0..1). */
+  corridorShade?: number;
   /** Mean dewpoint depression in °C (0–3). Lower = denser cloud. */
   meanDewpointDepressionC?: number;
   /** Peak/band cloud cover fraction (%) — populated for nwp_3d and grib sources. */

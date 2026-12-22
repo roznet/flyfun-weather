@@ -15,6 +15,16 @@ nonisolated struct RouteAnalysesResponse: Codable, Sendable {
     var flightPath: FlightPathResponse? = nil
     /// `"shadow"` or `"live"`; only a live path is drawn.
     var flightPathMode: String? = nil
+    /// How the corridor cloud was sampled (#1131). nil on packs built before it.
+    var cloudCorridor: CloudCorridorInfo? = nil
+}
+
+/// Corridor cloud sampling of a briefing (#1131): a line across the track at
+/// every route point, `widthKm` wide in total.
+nonisolated struct CloudCorridorInfo: Codable, Sendable {
+    let widthKm: Double
+    var sampleSpacingKm: Double? = nil
+    var samplesPerPoint: Int? = nil
 }
 
 /// The fields of the server's `FlightPath` the app reads. `profile` is
@@ -51,6 +61,10 @@ nonisolated struct RoutePointAnalysis: Codable, Sendable {
     var plannedAltitudeFt: Double? = nil
     /// `"climb"`, `"cruise"` or `"descent"`.
     var phase: String? = nil
+    /// Cloud in a line across the track (#1131): model -> layers built on the
+    /// server from the most cloud in the corridor. A model missing here has no
+    /// corridor data at this point; an empty list is a clear corridor.
+    var corridorCloudLayers: [String: [EnhancedCloudLayer]]? = nil
 }
 
 /// Full sounding analysis for cross-section rendering.
@@ -104,6 +118,12 @@ nonisolated struct EnhancedCloudLayer: Codable, Sendable {
     /// `mean_cloud_cover_pct` — model cloud fraction for NWP layers (band
     /// cover% for GRIB, mean CAF for nwp_3d); nil for DD layers.
     let meanCloudCoverPct: Double?
+    /// Corridor layers only (#1131): share (%) of the corridor at FEW or more,
+    /// at BKN or more, and the Graded view's opacity factor (0–1), all built
+    /// on the server.
+    var cloudySharePct: Double? = nil
+    var bknSharePct: Double? = nil
+    var shade: Double? = nil
 }
 
 nonisolated struct IcingZone: Codable, Sendable {

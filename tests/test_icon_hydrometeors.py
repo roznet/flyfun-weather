@@ -78,7 +78,8 @@ class TestPerVariantVariableList:
 
         from weatherbrief.fetch.grib import decode as decode_mod
 
-        src = inspect.getsource(decode_mod.decode_icon_eu_per_point_chunked)
+        # The list lives in the shared body since the corridor variant (#1131).
+        src = inspect.getsource(decode_mod._decode_icon_chunked_impl)
         for var in ("qr", "qs", "qg"):
             assert f'("{var}"' in src
 

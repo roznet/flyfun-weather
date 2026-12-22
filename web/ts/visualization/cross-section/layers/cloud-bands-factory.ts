@@ -77,13 +77,34 @@ const DD_SOURCE: SourceSpec = {
   },
 };
 
+/** Graded corridor view (#1131): the server-built opacity factor of a
+ *  (possibly matched) layer, 1 when the layer carries none. */
+export function corridorShade(cl: VizCloudLayer, matched: VizCloudLayer | null): number {
+  const a = cl.corridorShade;
+  const b = matched?.corridorShade;
+  if (a == null && b == null) return 1;
+  if (a != null && b != null) return (a + b) / 2;
+  return (a ?? b) as number;
+}
+
+/** Multiply the alpha of an `rgba()` string; other strings pass through. */
+function scaleAlpha(color: string, factor: number): string {
+  if (factor >= 1) return color;
+  const m = color.match(/rgba\(([^)]+)\)/);
+  if (!m) return color;
+  const parts = m[1].split(',').map((s) => s.trim());
+  if (parts.length < 4) return color;
+  const alpha = Number(parts[3]) * factor;
+  return `rgba(${parts[0]}, ${parts[1]}, ${parts[2]}, ${alpha.toFixed(3)})`;
+}
+
 const NWP_SOURCE: SourceSpec = {
   key: 'nwp',
   getZones: (p) => p.nwpCloudLayers ?? [],
   matchedColor: (cl, matched) => {
     const covA = cl.meanCloudCoverPct ?? coverageToPct(cl.coverage);
     const covB = matched ? (matched.meanCloudCoverPct ?? coverageToPct(matched.coverage)) : covA;
-    return nwpCloudFill((covA + covB) / 2);
+    return scaleAlpha(nwpCloudFill((covA + covB) / 2), corridorShade(cl, matched));
   },
 };
 
@@ -398,6 +419,9 @@ function paintSoft(
   if (dd !== undefined) {
     ddFactor = Math.max(0.3, 1.0 - dd / 4.0);
   }
+
+  // Graded corridor view (#1131): share of the corridor that is cloudy.
+  ddFactor *= corridorShade(cl, matched);
 
   let minY = Infinity, maxY = -Infinity;
   for (const bp of bandPoints) {
