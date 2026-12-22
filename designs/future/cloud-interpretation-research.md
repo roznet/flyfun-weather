@@ -2,8 +2,9 @@
 
 **Date:** 2026-12-22 · **Status:** research note, nothing implemented.
 
-**Decision (2026-12-22): only ideas 1 and 2 are being pursued for now**, each
-starting with an offline test. The others are recorded here, not planned.
+**Decision (2026-12-22): only ideas 1 and 2 are being pursued for now.**
+Idea 1 is to be built as an optional view, with today's view as the default;
+idea 2 is an offline test first. The others are recorded here, not planned.
 
 | # | Idea | From | Status |
 |---|---|---|---|
@@ -71,7 +72,8 @@ daily mean: far too coarse for a route.
 Worst case plus the share of the corridor that is cloudy, drawn behind on-route
 cloud. Width in km, not cells: five cells is ~45 km on ECMWF and ~11 km on
 ICON-D2. Display only, because a maximum fed to advisories would grade more
-flights amber or red.
+flights amber or red. Once pilots have used it, decide whether to change the
+default or make it a profile option.
 
 ### 2. ICON native levels (#1132)
 
