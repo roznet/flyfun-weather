@@ -59,20 +59,16 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-# DWD's legacy lat-lon feed ended 2026-11-30: the native-grid feed is the only
-# one left, whatever the caller's environment says.
-os.environ["WB_ICON_FEED"] = "v1"
+import numpy as np
+import requests
 
-import numpy as np  # noqa: E402
-import requests  # noqa: E402
-
-from weatherbrief.analysis.sounding.clouds import build_nwp_cloud_layers_from_fraction  # noqa: E402
-from weatherbrief.fetch.grib.icon_eu_levels import (  # noqa: E402
+from weatherbrief.analysis.sounding.clouds import build_nwp_cloud_layers_from_fraction
+from weatherbrief.fetch.grib.icon_eu_levels import (
     bounds_for_field,
     interpolate_columns_to_pressure_levels,
 )
-from weatherbrief.fetch.variables import EXTENDED_PRESSURE_LEVELS  # noqa: E402
-from weatherbrief.models.analysis import CloudCoverage, PressureLevelData  # noqa: E402
+from weatherbrief.fetch.variables import EXTENDED_PRESSURE_LEVELS
+from weatherbrief.models.analysis import CloudCoverage, PressureLevelData
 
 logger = logging.getLogger("icon_native_cloud")
 
@@ -749,6 +745,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--end", help="score to YYYY-MM-DD")
     ap.add_argument("--force", action="store_true", help="collect again over an existing run")
     args = ap.parse_args(argv)
+    # DWD's legacy lat-lon feed ended 2026-11-30: the native-grid feed is the
+    # only one left. Set here, not at import, so loading this module (tests)
+    # does not switch the feed for the rest of the process.
+    os.environ["WB_ICON_FEED"] = "v1"
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     out = args.out or _default_out()
