@@ -435,3 +435,35 @@ def test_analysis_soundings_identical_with_corridor(monkeypatch, tmp_path):
     route_cov = max(cl.mean_cloud_cover_pct or 0 for cl in plain[0].sounding["ecmwf"].nwp_cloud_layers)
     corr_cov = max(cl.mean_cloud_cover_pct or 0 for cl in with_c[0].corridor_cloud_layers["ecmwf"])
     assert corr_cov >= route_cov
+
+
+def test_unknown_corridor_level_keeps_route_cloud():
+    """A level with no corridor value (MISSING) keeps the route's own cover."""
+    from weatherbrief.analysis.sounding.clouds import build_nwp_cloud_layers_from_fraction
+
+    route = _column({1000: 0.0, 925: 0.0, 850: 70.0, 700: 0.0, 600: 0.0, 500: 0.0})
+    mx = _arr({1000: 0, 925: 0, 850: None, 700: 0, 600: 0, 500: 0})
+    layers = build_corridor_layers(route, _LEVELS, mx, mx, mx)
+    route_layers = build_nwp_cloud_layers_from_fraction(route)
+    assert [(lay.coverage, lay.base_ft, lay.top_ft) for lay in layers] == \
+        [(lay.coverage, lay.base_ft, lay.top_ft) for lay in route_layers]
+
+
+def test_corridor_context_clears_stale_sidecar_and_never_raises(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+
+    from weatherbrief.tasks import fetch as fetch_mod
+
+    stale = tmp_path / cc.SIDECAR_FILENAME
+    stale.write_bytes(b"old run")
+    ctx = fetch_mod._corridor_context(_route(2), tmp_path)
+    assert not stale.exists()
+    with ctx as col:
+        assert isinstance(col, CorridorCollector)
+    assert isinstance(fetch_mod._corridor_context(_route(2), None), nullcontext)
+
+    def boom(*a, **k):
+        raise RuntimeError("bad track")
+
+    monkeypatch.setattr(cc, "corridor_geometry", boom)
+    assert isinstance(fetch_mod._corridor_context(_route(2), tmp_path), nullcontext)

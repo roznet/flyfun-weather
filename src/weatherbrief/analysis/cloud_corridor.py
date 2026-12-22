@@ -490,11 +490,13 @@ def build_corridor_layers(
     for lv in pressure_levels:
         j = by_p.get(int(lv.pressure_hpa))
         corr = _val(max_pct, j) if j is not None else None
+        route = lv.cloud_area_fraction_pct
         if corr is None:
-            cover = None
+            # Unknown in the corridor (or a level not stored): keep the
+            # route's own cover, so Max never drops cloud the route has.
+            cover = route
         else:
             any_value = True
-            route = lv.cloud_area_fraction_pct
             cover = max(corr, route) if route is not None else corr
         merged.append(lv.model_copy(update={"cloud_area_fraction_pct": cover}))
     if not any_value:
@@ -506,11 +508,13 @@ def build_corridor_layers(
 
     out: list[CorridorCloudLayer] = []
     for layer in layers:
-        lo = min(layer.base_pressure_hpa or 0, layer.top_pressure_hpa or 0)
-        hi = max(layer.base_pressure_hpa or 0, layer.top_pressure_hpa or 0)
-        inside = [j for p, j in by_p.items() if lo <= p <= hi]
-        if not inside and by_p:
-            mid = (lo + hi) / 2.0
+        bounds = [p for p in (layer.base_pressure_hpa, layer.top_pressure_hpa) if p is not None]
+        inside: list[int] = []
+        if len(bounds) == 2:
+            lo, hi = min(bounds), max(bounds)
+            inside = [j for p, j in by_p.items() if lo <= p <= hi]
+        if not inside and bounds and by_p:
+            mid = sum(bounds) / len(bounds)
             inside = [by_p[min(by_p, key=lambda p: abs(p - mid))]]
         few_vals = [v for j in inside if (v := _val(few_share_pct, j)) is not None]
         bkn_vals = [v for j in inside if (v := _val(bkn_share_pct, j)) is not None]

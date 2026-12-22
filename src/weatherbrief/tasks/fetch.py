@@ -208,6 +208,30 @@ def _save_corridor(collector, pack_dir: Path) -> None:
         logger.warning("Corridor cloud: save failed", exc_info=True)
 
 
+def _corridor_context(route_points, pack_dir: Path | None):
+    """Corridor sampling for this fetch (#1131), or a no-op context.
+
+    Display data only, so it never puts the GRIB enrichment at risk: a
+    geometry failure falls back to no corridor. Any sidecar from an earlier
+    fetch into the same pack is removed first, so analysis can never pair
+    old-run corridor cloud with this run's soundings.
+    """
+    if not pack_dir:
+        return nullcontext()
+    try:
+        from weatherbrief.analysis.cloud_corridor import (
+            SIDECAR_FILENAME,
+            collecting,
+            corridor_geometry,
+        )
+
+        (pack_dir / SIDECAR_FILENAME).unlink(missing_ok=True)
+        return collecting(corridor_geometry(route_points))
+    except Exception:
+        logger.warning("Corridor cloud: not sampled for this fetch", exc_info=True)
+        return nullcontext()
+
+
 def _model_label(model: str) -> str:
     """Display name in a fetch notice (``meteofrance`` -> ``AROME``)."""
     return model_short_label(model)
@@ -747,14 +771,11 @@ def run_fetch(
     if enrich_grib and cross_sections:
         _notify("grib_enrichment")
         try:
-            from weatherbrief.analysis.cloud_corridor import collecting, corridor_geometry
             from weatherbrief.fetch.grib import enrich_forecasts
 
             # Corridor cloud (#1131): sampled during the decode, for a briefing
             # pack only (display data, saved beside the other artifacts).
-            corridor_ctx = (
-                collecting(corridor_geometry(route_points)) if pack_dir else nullcontext()
-            )
+            corridor_ctx = _corridor_context(route_points, pack_dir)
             with corridor_ctx as corridor_collector:
                 grib_init_times, grib_skip_reasons, grib_sources = enrich_forecasts(
                     cross_sections, all_forecasts, route_points,
