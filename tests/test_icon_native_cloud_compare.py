@@ -256,3 +256,21 @@ def test_missing_step_raises_and_a_second_run_fills_it(tmp_path, monkeypatch):
     assert nc.collect_run(*args) == 1
     assert fetched == [9]  # 06Z kept from the first run
     assert [v["fh"] for v in nc._read_json(nc.run_path(tmp_path, "icon-eu", run))["valid"]] == [6, 9]
+
+
+def test_missing_steps_lists_gaps_only_once_the_day_is_over():
+    def at(d, h):
+        return datetime(2026, 12, d, h, tzinfo=UTC)
+
+    have = {at(22, 6), at(22, 9), at(23, 6)}
+    assert nc.missing_steps(have, at(24, 12)) == [at(23, 9)]  # the 24th can still come
+    assert nc.missing_steps(have, at(24, 16)) == [at(23, 9), at(24, 6), at(24, 9)]
+    assert nc.missing_steps(set(), at(24, 16)) == []
+
+
+def test_brief_report_keeps_one_table_per_model():
+    rows = [_row(400, None, 450), _row(None, None, None, icao="ZZBB")]
+    brief, full = nc.render_report(rows, brief=True), nc.render_report(rows)
+    assert brief.count("| pressure |") == 1 and full.count("| pressure |") == 5
+    assert "Mornings: 1" in brief and "Native hits that the pressure method misses: 1" in brief
+    assert "| day |" in full and "| day |" not in brief

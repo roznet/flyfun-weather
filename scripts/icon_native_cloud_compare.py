@@ -31,14 +31,14 @@ Commands::
     collect  METARs for the watchlist, then ICON-EU and ICON-D2 P, CLC (lowest
              model levels), CEILING and HHL at those airports for the chosen
              morning valid times; one JSON file per model and run
-    status   runs collected, samples per model, METARs on file
+    status   runs collected, steps missed, samples per model, METARs on file
     score    the comparison table, per model, with the day mix and QNH split
 
-Cron on the compute node (daily, after the 09Z METARs; the 00Z run). The second
-slot only fills steps the first one missed, before DWD drops the run; a run with
-a step still missing exits non-zero (hours are UTC, shift them for local cron)::
-
-    15 10,14 * * * cd <repo> && venv/bin/python scripts/icon_native_cloud_compare.py collect
+Runs on the Mac mini from a LaunchDaemon (``aero.flyfun.icon-low-cloud``, runner
+``~/bin/flyfun-icon-low-cloud.sh``, both kept in the owner's scripts repo) at
+10:15 and 14:15 UTC: after the 09Z METARs, for the 00Z run. The second pass only
+fills steps the first one missed, before DWD drops the run. A pass that leaves a
+step missing exits non-zero.
 
 Output lives under ``--out`` (default ``$DATA_DIR/icon_native_cloud``): a few MB
 a day, no GRIB kept, nothing pruned. Delete the directory when the study ends.
@@ -409,8 +409,12 @@ def _table(title: str, t: dict[str, Tally]) -> list[str]:
     return lines + [""]
 
 
-def render_report(rows: list[Scored]) -> str:
-    """Markdown: per model the day mix, the overall table and its splits."""
+def render_report(rows: list[Scored], brief: bool = False) -> str:
+    """Markdown: per model the day mix, the overall table and its splits.
+
+    ``brief`` keeps the day counts, the overall table and the miss count, for
+    the experiments check.
+    """
     days = classify_days(rows)
     out: list[str] = [
         "# ICON low cloud: pressure vs native levels (#1132)", "",
@@ -433,31 +437,36 @@ def render_report(rows: list[Scored]) -> str:
             f"Mornings: {len(mdays)} ({n_low} low cloud, {n_low_hq} of them with mean QNH > "
             f"{HIGH_QNH_HPA:.0f}; {n_clear} clear). Issue minimum (5 low cloud incl. some high "
             f"QNH, 5 clear): {'met' if ready else 'not met yet'}.", "",
+        ]
+        day_table = [
             "| day | stations | low ceiling | share | mean QNH (low stations) | kind |",
             "|---|---|---|---|---|---|",
         ]
         for d in sorted(mdays):
             v = mdays[d]
             q = "-" if v["qnh_low"] is None else f"{v['qnh_low']:.0f}"
-            out.append(f"| {d} | {v['stations']} | {v['low']} | {_pct(v['share'])} | {q} | {v['kind']} |")
-        out.append("")
+            day_table.append(f"| {d} | {v['stations']} | {v['low']} | {_pct(v['share'])} | {q} | {v['kind']} |")
+        if not brief:
+            out += day_table + [""]
         out += _table("All samples", tally(mrows))
-        out += _table(
+        splits = _table(
             f"QNH above {HIGH_QNH_HPA:.0f} hPa",
             tally(mrows, lambda r: r.qnh_hpa is not None and r.qnh_hpa > HIGH_QNH_HPA),
         )
-        out += _table(
+        splits += _table(
             "Low cloud mornings only",
             tally(mrows, lambda r: mdays.get(r.day, {}).get("kind") == "low cloud"),
         )
-        out += _table(
+        splits += _table(
             "Clear mornings only",
             tally(mrows, lambda r: mdays.get(r.day, {}).get("kind") == "clear"),
         )
-        out += _table(
+        splits += _table(
             f"Model terrain within {TERRAIN_GAP_M:.0f} m of the station",
             tally(mrows, lambda r: r.terrain_gap_m is not None and r.terrain_gap_m <= TERRAIN_GAP_M),
         )
+        if not brief:
+            out += splits
         # Why the pressure method misses: the METAR ceiling under its lowest level.
         miss = [
             r for r in mrows
@@ -790,19 +799,40 @@ def cmd_collect(out: Path, models: list[str], run: datetime, valid_hours: list[i
     return rc
 
 
+def missing_steps(have: set[datetime], now: datetime) -> list[datetime]:
+    """Default valid times not on file, from the first day collected to ``now``.
+
+    A step counts once the day's last pass (14:15Z) has had time to fetch it.
+    """
+    if not have:
+        return []
+    out = []
+    day = min(have).replace(hour=0)
+    while day <= now:
+        if now >= day + timedelta(hours=15):
+            out += [v for v in valid_times(day, list(DEFAULT_VALID_HOURS)) if v not in have]
+        day += timedelta(days=1)
+    return out
+
+
 def cmd_status(out: Path) -> None:
     metars = load_metars(out)
     for model in MODEL_LEVELS:
         files = sorted((out / model).glob("*.json.gz"))
         n = matched = 0
+        have: set[datetime] = set()
         for f in files:
             for v in _read_json(f).get("valid", []):
                 t = datetime.fromisoformat(v["valid"])
                 n += len(v["samples"])
+                have.add(t)
                 matched += sum(match_metar(metars.get(s["icao"], []), t) is not None
                                for s in v["samples"])
         last = files[-1].name.split(".")[0] if files else "-"
         print(f"{model:8} runs {len(files):3}  samples {n:6}  with METAR {matched:6}  last run {last}")
+        lost = missing_steps(have, datetime.now(UTC))
+        shown = ", ".join(f"{v:%d %b %HZ}" for v in lost[-8:])
+        print(f"{model:8} missing steps {len(lost)}" + (f" (latest: {shown})" if lost else ""))
     print(f"metars   stations {len(metars):4}  reports {sum(len(v) for v in metars.values())}")
 
 
@@ -831,6 +861,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="valid hours UTC, comma separated")
     ap.add_argument("--start", help="score from YYYY-MM-DD")
     ap.add_argument("--end", help="score to YYYY-MM-DD")
+    ap.add_argument("--brief", action="store_true", help="score: day counts and the overall table only")
     ap.add_argument("--force", action="store_true", help="collect again over an existing run")
     args = ap.parse_args(argv)
     # DWD's legacy lat-lon feed ended 2026-11-30: the native-grid feed is the
@@ -856,7 +887,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     start = date.fromisoformat(args.start) if args.start else None
     end = date.fromisoformat(args.end) if args.end else None
-    print(render_report([r for r in load_scored(out, start, end) if r.model in models]))
+    print(render_report([r for r in load_scored(out, start, end) if r.model in models], args.brief))
     return 0
 
 

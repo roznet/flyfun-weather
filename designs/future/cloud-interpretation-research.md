@@ -82,7 +82,7 @@ lowest 1000 hPa), so thin low stratus could fall between levels. Unmeasured.
 
 **Test in progress (2026-12-22).** DWD keeps a run for about a day, so no past
 morning can be fetched: `scripts/icon_native_cloud_compare.py` collects
-forward (mini cron, 00Z run, valid 06Z and 09Z, ICON-EU levels 45-74 and
+forward (LaunchDaemon on the mini, 10:15 and 14:15Z, 00Z run, valid 06Z and 09Z, ICON-EU levels 45-74 and
 ICON-D2 30-65 at the watchlist airports, plus METARs), then `score` builds both
 layer sets with `build_nwp_cloud_layers_from_fraction` and scores "ceiling
 below 1,500 ft" against the METAR, with DWD's `CEILING` as a third answer.

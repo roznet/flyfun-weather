@@ -43,13 +43,13 @@ issue = 1132
 host = "node"
 commands = [
   "cd {NODE_REPO} && {NODE_VENV}/bin/python scripts/icon_native_cloud_compare.py status",
-  "cd {NODE_REPO} && {NODE_VENV}/bin/python scripts/icon_native_cloud_compare.py score",
+  "cd {NODE_REPO} && {NODE_VENV}/bin/python scripts/icon_native_cloud_compare.py score --brief",
 ]
-keep = ["^icon-", "^metars", "^## ", "^Mornings:", "^\\| (pressure|native|icon_ceiling) ", "^\\*\\*All samples", "^Native hits"]
+keep = ["^icon-", "^metars", "^## ", "^Mornings:", "^\\| (method|pressure|native|icon_ceiling) ", "^Native hits"]
 max_lines = 30
 decide_by = "2027-01-31"
 decision = "Do native levels clearly cut low-ceiling misses (BKN/OVC below 1,500 ft) without many more false alarms, for ICON-EU and ICON-D2? Yes: open a follow-up to change the layer builder. No: close 1132 and record it in meteorology-decisions. Then delete the collector."
-good = "One new run per model each morning; the score header says the issue minimum is met (5 low cloud mornings incl. high QNH, 5 clear) before deciding."
+good = "Collecting: runs +1 per model each day, last run is today (after 10:30Z), missing steps 0 (a missed one is lost for good after a day: look at ~/flyfun-data/logs/icon-low-cloud-YYYYMMDD.log on the mini), about 1,210 samples a day for ICON-EU and 530 for ICON-D2, with METAR above 95% of samples. Result: read native against pressure: higher POD with FAR about the same is a win, higher POD with FAR up as much is not. Do not decide before Mornings says the issue minimum is met for both models (5 low cloud incl. high QNH, 5 clear). First day (2026-12-22, low QNH): native POD +9 / +11 points, FAR +6 / +7."
 thread = "Issue 1132: ICON low cloud native levels"
 
 [us-pirep-icing-ecmwf]
