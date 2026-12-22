@@ -72,6 +72,9 @@ _DIMENSION_GRID_TYPES = {"regular_ll", "regular_gg"}
 # GRIB2 grid definition template 101: ICON's native triangular grid (#974).
 _NATIVE_GRID_TYPE = "unstructured_grid"
 
+# Index of ``stepRange`` in ``GribMessage.header``.
+HEADER_STEP_RANGE = 2
+
 # ECMWF full GRIB2 (IFS Cycle 50r2, #1126): these fields keep their shortName
 # but move to WMO units and new paramIds. Multiplying by the factor brings them
 # back to the units every ECMWF consumer was written for (precipitation in m of
@@ -143,6 +146,7 @@ class GribMessage:
         self.scale = unit_scale.get(self.param_id, 1.0) if unit_scale else 1.0
         # Anything that would make cfgrib add a dimension beyond the level
         # (a second step, date or ensemble member for the same variable/level).
+        # ``HEADER_STEP_RANGE`` indexes this tuple: keep the two in step.
         self.header = (
             _get_str(gid, "dataDate"),
             _get_str(gid, "dataTime"),

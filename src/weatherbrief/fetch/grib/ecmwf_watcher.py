@@ -326,12 +326,14 @@ def purge_old_ecmwf_deliveries(
 ) -> int:
     """Delete ECMWF delivery files and sentinels older than max_age_hours.
 
-    Test-feed files (a non-operational expver, ``ECMWFFileInfo.is_experiment``)
-    use ``experiment_max_age_hours`` instead: ECMWF publishes the IFS 50r2
-    beta into the same folder as the operational feed, which would double the
-    folder's size (#1126). Default ``ECMWF_EXPERIMENT_KEEP_HOURS`` from the
+    Test-feed files (an expver this host does not accept, i.e. not
+    ``ECMWFFileInfo.is_operational``) use ``experiment_max_age_hours`` instead:
+    ECMWF publishes the IFS 50r2 beta into the same folder as the operational
+    feed, which would double the folder's size (#1126). Default ``ECMWF_EXPERIMENT_KEEP_HOURS`` from the
     environment, else 12 h: long enough to pull a beta run to another machine,
-    never longer than ``max_age_hours``.
+    never longer than ``max_age_hours``. A host that lists the expver in
+    ``ECMWF_ACCEPT_EXPVER`` decodes those files, so there they keep the
+    operational age.
 
     Only deletes:
     - Files that successfully parse as ECMWF filenames
@@ -398,7 +400,7 @@ def purge_old_ecmwf_deliveries(
         if info is None:
             continue
 
-        if info.base_time < (experiment_cutoff if info.is_experiment else cutoff):
+        if info.base_time < (cutoff if info.is_operational else experiment_cutoff):
             path.unlink(missing_ok=True)
             removed += 1
 

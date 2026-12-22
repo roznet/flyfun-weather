@@ -159,6 +159,37 @@ def test_gust_keeps_the_shortest_window(tmp_path, order):
     assert got == want
 
 
+@pytest.mark.parametrize("order", [("9-12", "6-12"), ("6-12", "9-12")])
+def test_gust_without_a_one_hour_window_uses_the_three_hour_one(tmp_path, order):
+    """ecCodes names the 3h window ``fg10_3``: it must be read, and beat 6h."""
+    gusts = {_short(m)[1]: m for m in _messages() if _short(m)[0] == "max_i10fg"}
+    want = [
+        read_lattice_vars(_write(tmp_path, "three.grib2", [gusts["9-12"]]), ("fg10_3",), None,
+                          np.array([la]), np.array([lo]), partial=True)[0]["fg10_3"].item()
+        for la, lo in zip(LATS, LONS)
+    ]
+    got = _gust_value(_write(tmp_path, "no_1h.grib2", [gusts[k] for k in order]))
+    assert got == pytest.approx(want, rel=1e-5)
+
+
+def test_corrupt_shorter_window_keeps_the_wider_one(tmp_path, monkeypatch):
+    """A 1h gust that cannot be read must not take the good 3h value with it."""
+    from weatherbrief.fetch.grib import grib_reader
+
+    gusts = {_short(m)[1]: m for m in _messages() if _short(m)[0] == "max_i10fg"}
+    path = _write(tmp_path, "wide_then_corrupt.grib2", [gusts["9-12"], gusts["11-12"]])
+    want = _gust_value(_write(tmp_path, "wide.grib2", [gusts["9-12"]]))
+    real = grib_reader.GribMessage.values
+
+    def values(self, grid):
+        if self.header[grib_reader.HEADER_STEP_RANGE] == "11-12":
+            return None  # what a value-count mismatch returns
+        return real(self, grid)
+
+    monkeypatch.setattr(grib_reader.GribMessage, "values", values)
+    assert _gust_value(path) == want
+
+
 def test_lattice_reader_scales_only_when_asked():
     lat = np.array([51.0, 48.0])
     lon = np.array([0.0, 2.0])
@@ -206,7 +237,7 @@ def test_beta_files_never_count_as_operational(tmp_path, monkeypatch):
     assert len(files) == 4
     assert all(f.experiment is None for f in files)
     beta = parse_ecmwf_filename(tmp_path / _name(0, "a1", "2250"))
-    assert beta is not None and beta.is_experiment and not beta.is_operational
+    assert beta is not None and beta.experiment == "2250" and not beta.is_operational
 
 
 def test_beta_opt_in_by_expver_list(monkeypatch, tmp_path):
@@ -251,6 +282,19 @@ def test_purge_drops_beta_files_sooner(tmp_path, monkeypatch):
     assert op.exists() and not beta.exists()
 
 
+def test_purge_keeps_beta_files_on_a_host_that_decodes_them(tmp_path, monkeypatch):
+    monkeypatch.setenv("ECMWF_EXPERIMENT_KEEP_HOURS", "12")
+    monkeypatch.setenv("ECMWF_ACCEPT_EXPVER", "2250")
+    init = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=20)
+    stamp = f"{init:%Y%m%dT%H%M%SZ}"
+    base = f"brg_a1_ifs-ens-cf_od_oper_fc_{stamp}_{stamp}_0h"
+    accepted, other = tmp_path / f"{base}_2250", tmp_path / f"{base}_i7yv"
+    accepted.touch()
+    other.touch()
+    assert purge_old_ecmwf_deliveries(tmp_path, max_age_hours=36) == 1
+    assert accepted.exists() and not other.exists()
+
+
 def test_sync_counts_beta_files_apart(tmp_path):
     import sys
 
@@ -260,7 +304,8 @@ def test_sync_counts_beta_files_apart(tmp_path):
     names = ["brg_a1_x_od_oper_fc_20261219T000000Z_20261219T000000Z_0h",
              "brg_a1_x_od_oper_fc_20261219T000000Z_20261219T000000Z_0h_0001",
              "brg_a1_x_od_oper_fc_20261219T000000Z_20261219T000000Z_0h_2250",
-             "brg_a1_x_od_oper_fc_20261219T000000Z_20261219T010000Z_1h_X0080.grib2"]
+             "brg_a1_x_od_oper_fc_20261219T000000Z_20261219T010000Z_1h_X0080.grib2",
+             "brg_a1_x_od_oper_fc_20261219T000000Z_20261219T020000Z_2h_i7yv"]
     for n in names:
         (tmp_path / n).touch()
     ops = sorted(p.name for p in sync_ecmwf.run_files(tmp_path, "20261219_00z"))

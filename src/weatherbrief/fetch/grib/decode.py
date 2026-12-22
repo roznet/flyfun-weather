@@ -297,9 +297,10 @@ _ECMWF_CLOUD_DIAG_FIELD_MAP: dict[str, str] = {
 _ECMWF_CATEGORICAL_FIELDS = frozenset({"ptype"})
 
 # ECMWF a1 fields that IFS 50r2 full GRIB2 delivers with several time windows
-# per step (``max_i10fg``, cfVarName ``fg10``: 1h/3h/6h); the shortest is kept
-# (#1126, ``_gather_series``).
-_ECMWF_WINDOWED_FIELDS = frozenset({"fg10"})
+# per step (``max_i10fg``: 1h/3h/6h); the shortest is kept (#1126,
+# ``_gather_series``). Delivered name -> the name it is read as: ecCodes calls
+# the 3h window ``fg10_3`` and the 1h and 6h ones ``fg10``.
+_ECMWF_WINDOWED_FIELDS = {"fg10": "fg10", "fg10_3": "fg10"}
 
 # Variables that are 0–1 fractions in ECMWF GRIB and need ×100 to become %.
 _ECMWF_FRAC_TO_PCT = {"cc"}
@@ -4760,7 +4761,7 @@ def _gather_series(
     bridge_seams: bool = False,
     nearest_vars: frozenset[str] = frozenset(),
     unit_scale: "dict[int, float] | None" = None,
-    shortest_window_vars: frozenset[str] = frozenset(),
+    shortest_window_vars: "dict[str, str] | None" = None,
 ) -> list[_Series]:
     """Read ``source`` once, gathering each selected message at every target.
 
@@ -4778,8 +4779,8 @@ def _gather_series(
 
     ``unit_scale``: passed to ``iter_messages`` (ECMWF: ``ECMWF_LEGACY_UNIT_SCALE``).
 
-    ``shortest_window_vars``: lower-case names of statistically processed
-    fields that may arrive with several time windows ending at the step (IFS
+    ``shortest_window_vars``: lower-case delivered name -> common name, for
+    statistically processed fields that may arrive with several time windows ending at the step (IFS
     50r2 ``max_i10fg``: 1h, 3h and 6h, #1126). Only the shortest window is kept
     per level, which is the old "since previous post-processing" field. A
     single-window field is unaffected.
@@ -4787,6 +4788,7 @@ def _gather_series(
     import numpy as np
 
     from weatherbrief.fetch.grib.grib_reader import (
+        HEADER_STEP_RANGE,
         gather_bilinear,
         gather_nearest,
         iter_messages,
@@ -4821,20 +4823,24 @@ def _gather_series(
         rank, grid, bw, near_edge = entry
         if grid is None or bw is None:
             continue
-        skey = (msg.var, msg.type_of_level, msg.grid_key)
+        windowed = (shortest_window_vars or {}).get(msg.var.lower())
+        var = windowed or msg.var
+        skey = (var, msg.type_of_level, msg.grid_key)
         s = series.get(skey)
         if s is None:
-            s = _Series(msg.var, msg.type_of_level, msg.param_id, rank, bw, grid)
+            s = _Series(var, msg.type_of_level, msg.param_id, rank, bw, grid)
             series[skey] = s
-        if shortest_window_vars and msg.var.lower() in shortest_window_vars:
+        # A narrower window replaces the held one (values and edges), but only
+        # once its own values have been read: a corrupt message must not take
+        # the good wider window with it.
+        replaces = False
+        if windowed:
             held = s.levels.get(msg.level)
             if held:
-                width = _step_window_hours(msg.header[2])
-                if width >= _step_window_hours(held[0][0][2]):
-                    continue  # a window at least as wide is already held
-                # Narrower window: it replaces the held one (values and edges).
-                del s.levels[msg.level]
-                s.edges.pop(msg.level, None)
+                width = _step_window_hours(msg.header[HEADER_STEP_RANGE])
+                if width >= _step_window_hours(held[0][0][HEADER_STEP_RANGE]):
+                    continue  # a window at least as narrow is already held
+                replaces = True
         gathered = None
         if msg.uuid:
             if bw.inb_idx.size:
@@ -4846,6 +4852,8 @@ def _gather_series(
                     )
                     continue
                 gathered = gather_native(values, bw)
+            if replaces:
+                del s.levels[msg.level]
             s.levels.setdefault(msg.level, []).append((msg.header, gathered))
             continue
         if bw.inb_idx.size or near_edge:
@@ -4867,10 +4875,12 @@ def _gather_series(
                     gather_nearest(values, bw) if categorical
                     else gather_bilinear(values, bw)
                 )
-            if near_edge and not categorical and msg.level not in s.levels:
+            if near_edge and not categorical and (replaces or msg.level not in s.levels):
                 top, bot = int(np.argmax(grid.lats)), int(np.argmin(grid.lats))
                 # Copies: a row view would keep the whole field alive.
                 s.edges[msg.level] = {top: values[top].copy(), bot: values[bot].copy()}
+        if replaces:
+            del s.levels[msg.level]
         s.levels.setdefault(msg.level, []).append((msg.header, gathered))
 
     return sorted(
@@ -5057,7 +5067,8 @@ def _decode_ecmwf_surface_direct(
         return results, covered
 
     def select(msg) -> bool:
-        return msg.var.lower() in _ECMWF_CLOUD_DIAG_FIELD_MAP
+        var = msg.var.lower()
+        return _ECMWF_WINDOWED_FIELDS.get(var, var) in _ECMWF_CLOUD_DIAG_FIELD_MAP
 
     from weatherbrief.fetch.grib.grib_reader import ECMWF_LEGACY_UNIT_SCALE
 

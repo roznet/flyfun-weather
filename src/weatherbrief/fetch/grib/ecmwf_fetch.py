@@ -101,7 +101,7 @@ _FILENAME_RE = re.compile(
     r"_(?P<base_time>\d{8}T\d{6}Z)"
     r"_(?P<valid_time>\d{8}T\d{6}Z)"
     r"_(?P<step>[^_]+)"
-    r"(?:_(?P<expver>[A-Z]?\d+))?"
+    r"(?:_(?P<expver>[A-Z]?\d+|[A-Za-z0-9]{4}))?"
     r"$"
 )
 
@@ -169,11 +169,6 @@ class ECMWFFileInfo:
         if self.experiment in (None, "1", "0001"):
             return True
         return self.experiment in accepted_experiments()
-
-    @property
-    def is_experiment(self) -> bool:
-        """True for a test-feed file (any non-operational expver)."""
-        return self.experiment not in (None, "1", "0001")
 
 
 def accepted_experiments() -> frozenset[str]:

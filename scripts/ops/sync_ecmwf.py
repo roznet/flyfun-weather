@@ -65,7 +65,8 @@ def sentinel_files(text: str) -> tuple[int, int] | None:
 
 # ..._fc_<base>_<valid>_<step>[_<expver>][.ext]: a test feed (IFS 50r2 beta, #1126)
 # lands in the same server folder with an expver suffix; "1"/"0001" is operational.
-_EXPVER = re.compile(r"_fc_\d{8}T\d{6}Z_\d{8}T\d{6}Z_[^_.]+_([A-Z]?\d+)(?:\.[a-z0-9]+)?$")
+# Same expver grammar as ecmwf_fetch._FILENAME_RE.
+_EXPVER = re.compile(r"_fc_\d{8}T\d{6}Z_\d{8}T\d{6}Z_[^_.]+_([A-Z]?\d+|[A-Za-z0-9]{4})(?:\.[a-z0-9]+)?$")
 
 
 def is_experiment_file(name: str) -> bool:
