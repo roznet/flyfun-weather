@@ -88,6 +88,10 @@ layer sets with `build_nwp_cloud_layers_from_fraction` and scores "ceiling
 below 1,500 ft" against the METAR, with DWD's `CEILING` as a third answer.
 Heights for both come from HHL, so the only difference is vertical sampling.
 Registered in `scripts/ops/experiments.toml` (`icon-native-low-cloud`).
+Running `collect` again fills only the missing steps. METARs are asked for by
+valid time in small batches, because aviationweather.gov silently cuts every
+answer at 400 reports. The score also has a table limited to stations within
+60 m of the model terrain, since the two bases have different zero heights.
 
 What the code already shows, before any data:
 

@@ -150,9 +150,8 @@ def test_report_day_mix_and_threshold():
     for d in range(10, 15):
         rows += [_row(None, None, None, day=date(2026, 12, d), icao=f"ZZ{i:02d}") for i in range(10)]
     text = nc.render_report(rows)
-    assert "10 low cloud" not in text
     assert "(5 low cloud, 5 of them with mean QNH > 1025; 5 clear)" in text
-    assert "met." in text
+    assert "(5 low cloud incl. some high QNH, 5 clear): met." in text
     assert "Native hits that the pressure method misses: 10; of those, 10" in text
 
 
@@ -178,3 +177,82 @@ def test_load_scored_roundtrip(tmp_path):
     assert r.obs_ft == 300 and r.qnh_hpa == 1036
     assert r.model_ft["pressure"] is None and r.model_ft["native"] < 300
     assert r.model_ft["icon_ceiling"] == pytest.approx(150 * nc.M_TO_FT)
+
+
+def test_levels_rounding_to_the_same_hpa_stay_bottom_up():
+    # 1000.4 and 999.6 hPa both round to 1000: the lower one must come first.
+    col = nc.Column(p_pa=[90000.0, 99960.0, 100040.0], clc_pct=[0.0, 95.0, 0.0],
+                    z_m=[900.0, 40.0, 10.0], surface_m=0.0)
+    assert [lv.geopotential_height_m for lv in nc.native_levels(col)] == [10.0, 40.0, 900.0]
+    # Base between 10 m (clear) and 40 m (overcast).
+    assert 10 * nc.M_TO_FT < nc.score_sample(col, None)["native"] < 40 * nc.M_TO_FT
+
+
+def test_valid_times_roll_over_midnight():
+    run = datetime(2026, 12, 22, 18, tzinfo=UTC)
+    assert nc.valid_times(run, [21, 6]) == [
+        datetime(2026, 12, 22, 21, tzinfo=UTC), datetime(2026, 12, 23, 6, tzinfo=UTC),
+    ]
+
+
+class _Awc:
+    """Fake AWC: 3 reports per station, cut at the row cap; first call is a 502."""
+
+    def __init__(self):
+        self.dates = []
+        self.failed = False
+
+    def get(self, url, params, timeout):
+        resp = nc.requests.Response()
+        if not self.failed:
+            self.failed = True
+            resp.status_code = 502
+            return resp
+        self.dates.append(params["date"])
+        rows = [{"icaoId": i, "obsTime": k} for i in params["ids"].split(",") for k in range(3)]
+        resp.status_code = 200
+        resp._content = json.dumps(rows[:nc.AWC_MAX_ROWS]).encode()
+        return resp
+
+
+def test_fetch_metars_retries_and_never_loses_stations_to_the_cap(monkeypatch):
+    monkeypatch.setattr(nc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(nc, "AWC_BATCH", 300)  # 900 rows: over the cap, must split
+    awc = _Awc()
+    icaos = [f"Z{i:03d}" for i in range(300)]
+    got = nc.fetch_metars(awc, icaos, [datetime(2026, 12, 22, 6, tzinfo=UTC)])
+    assert len(got) == 900 and {e["icaoId"] for e in got} == set(icaos)
+    assert set(awc.dates) == {"20261222_0620"}
+
+
+def test_missing_step_raises_and_a_second_run_fills_it(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from weatherbrief.fetch.grib import decode as dec
+    from weatherbrief.fetch.grib import icon_eu_fetch as ief
+
+    levels = nc.MODEL_LEVELS["icon-eu"]
+    fetched, down = [], {9}
+
+    def per_variable(d, h, fh, lv, variables, session, variant):
+        fetched.append(fh)
+        return {} if fh in down else {v: v for v in variables}
+
+    monkeypatch.setattr(ief, "ensure_icon_native_grid", lambda *a: SimpleNamespace(uuid="g"))
+    monkeypatch.setattr(ief, "fetch_icon_eu_per_variable", per_variable)
+    monkeypatch.setattr(ief, "fetch_icon_eu_single_level", lambda d, h, fhs, *a, **k: {fhs[0]: b""})
+    monkeypatch.setattr(dec, "_decode_icon_eu_single_var", lambda b, la, lo: {k: [1.0] for k in levels})
+    monkeypatch.setattr(dec, "decode_icon_eu_cloud_diag_per_point", lambda b, la, lo: [{"ceiling_m": 200.0}])
+    monkeypatch.setattr(nc, "_grib_cache_root", lambda: tmp_path)
+    monkeypatch.setattr(nc, "_hhl_columns", lambda *a: {
+        "ZZAA": {k: 1000.0 - k for k in range(levels[0], levels[-1] + 2)}})
+
+    run = datetime(2026, 12, 22, 0, tzinfo=UTC)
+    args = (tmp_path, "icon-eu", run, [6, 9], {"ZZAA": (50.0, 5.0)}, None)
+    with pytest.raises(RuntimeError, match="f009 not collected"):
+        nc.collect_run(*args)
+    down.clear()
+    fetched.clear()
+    assert nc.collect_run(*args) == 1
+    assert fetched == [9]  # 06Z kept from the first run
+    assert [v["fh"] for v in nc._read_json(nc.run_path(tmp_path, "icon-eu", run))["valid"]] == [6, 9]
