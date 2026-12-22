@@ -9212,7 +9212,13 @@ worst case nearby, for the pilot to judge.
 - **Default view stays Route only**; no profile option.
 - **Missing samples are unknown, not clear**: a level needs half its samples.
 - **Corridor cover never below the route's** (the route point is a sample, and
-  the layer builder takes the max of both).
+  the layer builder takes the max of both), **nor its layers thinner**: a layer
+  ends at its own category's bound, so route SCT 47 % drew 3,400 ft where
+  corridor BKN 51 % drew 145 ft, and 14 % of the route's ECMWF cloud depth was
+  missing from Max on the first real briefing. The corridor layer is extended
+  to the route layer's edge. Rejected: ending every corridor layer at the FEW
+  bound, which draws a thicker layer than the route even when the cover is
+  the same.
 
 **Rejected:** feeding the corridor maximum into the ceiling or the cloud
 advisories (would raise grades for cloud the route never meets; out of the

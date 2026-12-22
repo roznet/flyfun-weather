@@ -30,7 +30,8 @@ how much of the corridor is cloudy). Origin: DWD practice, see
    The route part of both is identical to the plain decode (tests pin it).
    Cost: the extra points go through the full per-point interpolation of
    that read (all ECMWF a2 variables, ICON P and CLC), about 16x the points;
-   unpacking still dominates (+8 % on a synthetic ECMWF a2 decode).
+   unpacking still dominates (real ECMWF a2 file, 45 points: 133 to
+   151 ms).
 3. **Reduction in the worker** (`reduce_corridor`). Per point, level and hour:
    max cover, share of samples >= FEW (12.5 %), share >= BKN (50 %), as uint8,
    255 = unknown. A level is unknown when fewer than half its samples decoded
@@ -45,7 +46,8 @@ how much of the corridor is cloudy). Origin: DWD practice, see
 5. **Layers at analysis time** (`point_corridor_layers`, called from
    `analyze_all_route_points`). The route sounding gives the heights; each
    level's cover becomes `max(corridor max, route cover)` (the route's own cover where the corridor level is unknown); the usual
-   `build_nwp_cloud_layers_from_fraction` builds layers; each layer carries
+   `build_nwp_cloud_layers_from_fraction` builds layers, extended where they
+   would leave part of a route layer out (`_cover_route_layers`); each layer carries
    the mean FEW and BKN shares of the stored levels inside it and a `shade`
    (0.25 + 0.75 x share). Stored hour nearest the analysis time, used only
    within 90 min. Output: `RoutePointAnalysis.corridor_cloud_layers[model]`
@@ -84,7 +86,8 @@ All three only swap layers; nothing is computed on the phone.
 - **Layers built on the route's heights**: the corridor's own column heights
   are not stored; at 15 km the height of a pressure level barely changes.
 - **Only the active ICON variant and ECMWF** are stored (no ICON-EU when D2
-  filled the slot), so about 35-60 KB per briefing (synthetic), under the
+  filled the slot), so a 10 KB sidecar and 86 KB of route-analyses JSON
+  (18 KB gzipped) on a real 430 NM briefing with ECMWF and ICON-D2, under the
   issue's 125 KB estimate.
 
 ## Gotchas

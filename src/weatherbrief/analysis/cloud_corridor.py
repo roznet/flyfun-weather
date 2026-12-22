@@ -459,6 +459,55 @@ def graded_shade(cloudy_share_pct: float | None) -> float:
     return round(GRADED_SHADE_FLOOR + (1.0 - GRADED_SHADE_FLOOR) * share, 3)
 
 
+def _cover_route_layers(layers: list, route_layers: Sequence) -> list:
+    """Extend corridor layers over any part of a route layer they leave out.
+
+    A layer ends where cover crosses its own category's bound, so raising the
+    cover into the next category can draw a *thinner* layer (SCT 47 % spans
+    3,400 ft where BKN 51 % spans 145 ft). Each uncovered stretch goes to the
+    corridor layer it touches, the denser one when it lies between two.
+    Every stretch touches one: a route layer's levels are cloudy in the
+    corridor maximum too.
+    """
+    out = sorted(layers, key=lambda la: la.base_ft)
+    for route in route_layers:
+        # (edge_ft, edge_hpa) below the next corridor layer still to visit.
+        lo = (route.base_ft, route.base_pressure_hpa)
+        below: int | None = None
+        for i in range(len(out) + 1):
+            above = i if i < len(out) else None
+            if above is not None and out[above].top_ft < lo[0]:
+                continue
+            hi = (route.top_ft, route.top_pressure_hpa)
+            if above is not None and out[above].base_ft <= hi[0]:
+                hi = (out[above].base_ft, out[above].base_pressure_hpa)
+            else:
+                above = None
+            if hi[0] > lo[0]:
+                grow_down = above is not None and (
+                    below is None
+                    or (out[above].mean_cloud_cover_pct or 0) >= (out[below].mean_cloud_cover_pct or 0)
+                )
+                if grow_down:
+                    la = out[above]
+                    out[above] = la.model_copy(update={
+                        "base_ft": lo[0], "base_pressure_hpa": lo[1],
+                        "thickness_ft": la.top_ft - lo[0]})
+                elif below is not None:
+                    la = out[below]
+                    out[below] = la.model_copy(update={
+                        "top_ft": hi[0], "top_pressure_hpa": hi[1],
+                        "thickness_ft": hi[0] - la.base_ft})
+            if above is None:
+                break
+            below = above
+            if out[above].top_ft >= lo[0]:
+                lo = (out[above].top_ft, out[above].top_pressure_hpa)
+            if lo[0] >= route.top_ft:
+                break
+    return out
+
+
 def build_corridor_layers(
     pressure_levels: Sequence[PressureLevelData],
     levels_hpa: Sequence[int],
@@ -470,7 +519,8 @@ def build_corridor_layers(
 
     The route column gives the heights (and temperatures); its cover is
     replaced by the corridor maximum, never below the route's own cover, so the
-    "Max" view never shows less than "Route only". Each layer then carries the
+    "Max" view never shows less than "Route only" (nor a thinner layer, see
+    ``_cover_route_layers``). Each layer then carries the
     mean shares over the stored levels inside it.
 
     Returns None when no level has a corridor value (nothing to draw), else the
@@ -505,6 +555,8 @@ def build_corridor_layers(
     layers = build_nwp_cloud_layers_from_fraction(merged)
     if layers is None:
         return None
+    layers = _cover_route_layers(
+        layers, build_nwp_cloud_layers_from_fraction(list(pressure_levels)) or [])
 
     out: list[CorridorCloudLayer] = []
     for layer in layers:

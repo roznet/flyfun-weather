@@ -449,6 +449,39 @@ def test_unknown_corridor_level_keeps_route_cloud():
         [(lay.coverage, lay.base_ft, lay.top_ft) for lay in route_layers]
 
 
+def test_more_cover_never_draws_a_thinner_layer():
+    """A cover raised into the next category must not shrink the layer.
+
+    Seen on a real briefing: route SCT 47 % drew 3,400 ft, corridor BKN 51 %
+    drew 145 ft, because each category ended at its own threshold.
+    """
+    from weatherbrief.analysis.sounding.clouds import build_nwp_cloud_layers_from_fraction
+
+    route = _column({1000: 0.0, 925: 0.0, 850: 0.0, 700: 47.0, 600: 0.0, 500: 0.0})
+    mx = _arr({1000: 0, 925: 0, 850: 0, 700: 51, 600: 0, 500: 0})
+    (r,) = build_nwp_cloud_layers_from_fraction(route)
+    (m,) = build_corridor_layers(route, _LEVELS, mx, mx, mx)
+    assert m.coverage.value == "bkn"
+    assert m.base_ft <= r.base_ft and m.top_ft >= r.top_ft
+
+
+def test_max_covers_all_route_cloud_on_random_columns():
+    from weatherbrief.analysis.sounding.clouds import build_nwp_cloud_layers_from_fraction
+
+    rng = np.random.default_rng(1131)
+    n = len(_LEVELS)
+    for _ in range(500):
+        cover = np.where(rng.random(n) < 0.4, 0.0, rng.uniform(0, 100, n))
+        route = _column(dict(zip(_LEVELS, cover.tolist())))
+        raised = np.minimum(100, np.ceil(cover + rng.choice([0, 0, 10, 40], n))).astype(int)
+        mx = _arr(dict(zip(_LEVELS, raised.tolist())))
+        layers = build_corridor_layers(route, _LEVELS, mx, mx, mx)
+        for r in build_nwp_cloud_layers_from_fraction(route):
+            for ft in np.linspace(r.base_ft, r.top_ft, 25):
+                # 1 ft: layer edges are rounded to whole feet.
+                assert any(m.base_ft - 1 <= ft <= m.top_ft + 1 for m in layers), (cover, raised, ft)
+
+
 def test_corridor_context_clears_stale_sidecar_and_never_raises(tmp_path, monkeypatch):
     from contextlib import nullcontext
 
