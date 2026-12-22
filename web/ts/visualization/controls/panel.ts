@@ -1,6 +1,6 @@
 /** Visualization control panel: layout toggle, model selector, layer checkboxes, map controls. */
 
-import type { VizLayout, VizSettings, LayerGroup } from '../types';
+import type { VizLayout, VizSettings, LayerGroup, CloudView } from '../types';
 import type { DisplayMode } from '../../types/metrics';
 import {
   getLayerGroups, getPreferredLayerForGroup, getPresets, getPreset,
@@ -54,6 +54,12 @@ export interface LayerTogglesOptions {
   /** Fired when the user picks a different cloud style. Wire to the store
    *  so the choice persists alongside other viz settings. */
   onCloudStyleChange?: (style: 'natural' | 'soft' | 'square') => void;
+  /** NWP cloud view (#1131): route, corridor max or graded. The picker is
+   *  shown only when {@link cloudViewAvailable} (the briefing has corridor
+   *  data for the selected model). */
+  cloudView?: CloudView;
+  cloudViewAvailable?: boolean;
+  onCloudViewChange?: (view: CloudView) => void;
   /** Set several layers in one user edit (`None`, a compact family chip off).
    *  Without it each layer goes through `onToggle`, and on the briefing page
    *  every one of those re-renders the whole panel (#597). Callers must treat
@@ -116,6 +122,8 @@ function cloudCompoundHtml(
   unavailable: Set<string> | undefined,
   persistedStyle: 'natural' | 'soft' | 'square' | undefined,
   substituted: Set<string> | undefined,
+  cloudView?: CloudView,
+  cloudViewAvailable?: boolean,
 ): string {
   const { ddEnabled, nwpEnabled, style } = cloudState(enabledLayers, persistedStyle);
   // A source is "unavailable" iff its natural-style id (the canonical
@@ -155,7 +163,29 @@ function cloudCompoundHtml(
   html += `<option value="natural"${style === 'natural' ? ' selected' : ''}>${t('viz.cloudStyle.natural')}</option>`;
   html += `<option value="soft"${style === 'soft' ? ' selected' : ''}>${t('viz.cloudStyle.soft')}</option>`;
   html += `</select>`;
+  html += cloudViewHtml(cloudView, cloudViewAvailable && nwpEnabled && !nwpUnavail);
   return html;
+}
+
+/** The NWP cloud view picker (#1131): Route only / 30 km max / 30 km graded.
+ *  Absent when the briefing has no corridor data or NWP cloud is off. */
+export function cloudViewHtml(view: CloudView | undefined, available: boolean | undefined): string {
+  if (!available) return '';
+  const current = view ?? 'route';
+  const opt = (v: CloudView, key: string): string =>
+    `<option value="${v}"${current === v ? ' selected' : ''}>${escapeHtml(t(key))}</option>`;
+  return `<select class="viz-model-select" data-cloud-view aria-label="${escapeHtml(t('viz.cloudView.label'))}"`
+    + ` data-hint="${escapeHtml(t('viz.cloudView.hint'))}">`
+    + opt('route', 'viz.cloudView.route')
+    + opt('max', 'viz.cloudView.max')
+    + opt('graded', 'viz.cloudView.graded')
+    + `</select>`;
+}
+
+function wireCloudView(container: HTMLElement, onChange?: (view: CloudView) => void): void {
+  const sel = container.querySelector<HTMLSelectElement>('[data-cloud-view]');
+  if (!sel || !onChange) return;
+  sel.addEventListener('change', () => onChange(sel.value as CloudView));
 }
 
 /** Fired on `window` after the layer bar replaces its own subtree (opening or
@@ -313,7 +343,10 @@ function familyDetailHtml(
     let layers = group.layers;
     if (group.group === 'clouds') {
       html += `<span class="viz-pills">`;
-      html += cloudCompoundHtml(enabledLayers, unavailableLayers, cloudStyle, substitutedLayers);
+      html += cloudCompoundHtml(
+        enabledLayers, unavailableLayers, cloudStyle, substitutedLayers,
+        opts.cloudView, opts.cloudViewAvailable,
+      );
       html += `</span>`;
       layers = layers.filter((l) => !ALL_CLOUD_LAYER_IDS.includes(l.id));
       if (layers.length === 0) continue;
@@ -758,6 +791,7 @@ function wireToggleBlock(
 
   wireHintSlot(root);
   wireCloudCompound(root, enabledLayers, onToggle, opts.onCloudStyleChange, opts.onLayersSet);
+  wireCloudView(root, opts.onCloudViewChange);
   wireLayerInfoButtons(root);
   wireLayerBar(root, enabledLayers, opts, onToggle, (next) => {
     wireToggleBlock(next, enabledLayers, opts, onToggle);
@@ -795,6 +829,8 @@ export interface VizControlCallbacks {
    *  conventions. Separate from the focus lens because they compose (#591). */
   onEmulationChange?: (presetId: string | null) => void;
   onCloudStyleChange?: (style: 'natural' | 'soft' | 'square') => void;
+  /** See {@link LayerTogglesOptions.onCloudViewChange} (#1131). */
+  onCloudViewChange?: (view: CloudView) => void;
   /** See {@link LayerTogglesOptions.onLayersSet}. */
   onLayersSet?: (overrides: Record<string, boolean>) => void;
 }
@@ -839,6 +875,7 @@ export function renderVizControls(
   unavailableLayers?: Set<string>,
   substitutedLayers?: Set<string>,
   hiddenGroups?: Set<LayerGroup>,
+  cloudViewAvailable?: boolean,
 ): void {
   let html = '<div class="viz-toolbar">';
 
@@ -943,6 +980,9 @@ export function renderVizControls(
     aboutFamily: aboutFamilyIn(container),
     onCloudStyleChange: callbacks.onCloudStyleChange,
     onLayersSet: callbacks.onLayersSet,
+    cloudView: settings.cloudView,
+    cloudViewAvailable,
+    onCloudViewChange: callbacks.onCloudViewChange,
   };
   if (settings.layout !== 'map') {
     html += layerTogglesHtml(settings.enabledLayers, toggleOpts);

@@ -112,6 +112,11 @@ Four synchronized client visualizations: canvas cross-section (28 registered lay
 Key exports: `CrossSectionRenderer`, `CompareSectionRenderer`, `build_compare_agreement`, `CompareSectionPainter`, `CompareModeController`, `RouteGraphRenderer`, `RouteMapRenderer`, `SkewTRenderer`, `extractVizData`, `getAllLayers`, `getLayerLegend`, `getActiveTheme`, `setActiveTheme`
 → Full doc: visualization.md
 
+### cloud-corridor
+Corridor cloud on the cross-section (#1131): Route only / 30 km most cloud / 30 km graded views. Cloud cover sampled in the GRIB decode workers on a 30 km line across the track (15 samples, ICON P+CLC, ECMWF cc), reduced to max / share >= FEW / share >= BKN per point, level and hour, stored as `cloud_corridor.npz` in the pack; layers built at analysis on the route's heights into `RoutePointAnalysis.corridor_cloud_layers`. Display only (meteorology-decisions §104).
+Key exports: `corridor_geometry`, `collecting`, `reduce_corridor`, `load_corridor`, `point_corridor_layers`, `hasCorridorCloud`, `corridorVizLayers`
+→ Full doc: cloud-corridor.md
+
 ### skewt-canvas
 Dynamic client-rendered Skew-T log-P diagram (replaces static MetPy PNGs): canvas grid, T/Td/parcel curves, CAPE/CIN shading, overlay bands (clouds/icing/inversions/convective), dual-axis side panel (14 variables, theme-grouped), hover tooltip + cross-section-linked cursor, and a multi-model Compare mode. Sidecar-first: derived variables come from `sounding_profiles.json.gz` written at refresh, recompute only as fallback.
 Key exports: `SkewTRenderer`, `SkewTTransform`, `attachSkewTInteraction`, `SkewTCompareRenderer`, `attachSkewTCompareInteraction`, `renderSkewtCompareControls`, `renderCompareSidePanel`, `VARIABLE_REGISTRY`, `VARIABLE_GROUPS`, `SKEWT_OVERLAYS`

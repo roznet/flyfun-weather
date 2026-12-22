@@ -37,7 +37,7 @@ import { mountRibbon, stormDetailHtml } from './visualization/observed/ribbon-vi
 import { openFlexibilityExplainer } from './components/flexibility-explainer';
 import { CrossSectionRenderer } from './visualization/cross-section/renderer';
 import type { LayerGroup, VizRouteData } from './visualization/types';
-import { extractVizData, getUnavailableLayers } from './visualization/data-extract';
+import { extractVizData, getUnavailableLayers, hasCorridorCloud } from './visualization/data-extract';
 import { getAllLayers, getCompactLayerOverrides, getPreset, methodsFromPreset } from './visualization/cross-section/layer-registry';
 import {
   isAdvisoryPreset,
@@ -1787,6 +1787,7 @@ async function init(): Promise<void> {
     const layout = state.vizSettings.layout;
     applyLayoutClass(layout);
 
+    const cloudViewAvailable = hasCorridorCloud(state.routeAnalyses, state.selectedModel);
     const extractOpts = {
       windOverlay: state.windOverlay,
       effectiveCruiseAltitudeFt: getEffectiveCruiseOverride(state),
@@ -1798,6 +1799,8 @@ async function init(): Promise<void> {
       // snapshot already in memory rather than asking the server again.
       observedConditions: state.snapshot?.observed_conditions,
       observedRadiusNm: state.vizSettings.observedRadiusNm ?? null,
+      // Corridor cloud (#1131): only where this briefing has it for the model.
+      cloudView: cloudViewAvailable ? (state.vizSettings.cloudView ?? 'route') : 'route',
     };
     const data = extractVizData(state.routeAnalyses, state.selectedModel, state.flight?.flight_ceiling_ft, state.elevationProfile, extractOpts);
     // Advisory highlight geometry (#373): derived reactively from the tracked
@@ -1848,7 +1851,9 @@ async function init(): Promise<void> {
         if (compareModels[m] !== false) {
           datasets.push({
             model: m,
-            data: extractVizData(state.routeAnalyses!, m, state.flight?.flight_ceiling_ft, state.elevationProfile, extractOpts),
+            // Compare paints the route's own cloud: the corridor view (#1131)
+            // is a single-model display choice.
+            data: extractVizData(state.routeAnalyses!, m, state.flight?.flight_ceiling_ft, state.elevationProfile, { ...extractOpts, cloudView: 'route' }),
           });
         }
       }
@@ -2149,8 +2154,9 @@ async function init(): Promise<void> {
           presetId ? undefined : flyfunOverrides(),
         ),
         onCloudStyleChange: (style) => store.getState().setCloudStyle(style),
+        onCloudViewChange: (view) => store.getState().setCloudView(view),
         onLayersSet: (overrides) => store.getState().setVizLayers(overrides),
-      }, state.selectedModel, availableModels.length > 0 ? availableModels : undefined, state.displayMode, preferredMethods, unavailable, substitutedLayers, hiddenGroups);
+      }, state.selectedModel, availableModels.length > 0 ? availableModels : undefined, state.displayMode, preferredMethods, unavailable, substitutedLayers, hiddenGroups, cloudViewAvailable);
 
       // Render route graph controls (below graph)
       if (routeGraphControlsContainer && showCrossSection) {

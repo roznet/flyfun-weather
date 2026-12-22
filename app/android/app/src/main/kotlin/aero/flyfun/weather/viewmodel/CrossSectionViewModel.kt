@@ -11,6 +11,7 @@ import aero.flyfun.weather.model.RoutePointAnalysis
 import aero.flyfun.weather.model.SnapshotResponse
 import aero.flyfun.weather.model.viz.AdvisoryPreset
 import aero.flyfun.weather.model.viz.CloudStyle
+import aero.flyfun.weather.model.viz.CloudView
 import aero.flyfun.weather.model.viz.CrossSectionPresets
 import aero.flyfun.weather.model.viz.CrossSectionTheme
 import aero.flyfun.weather.model.viz.CrossSectionThemes
@@ -72,6 +73,15 @@ class CrossSectionViewModel : ViewModel() {
 
     private val _cloudStyle = MutableStateFlow(CloudStyle.SQUARE)
     val cloudStyle: StateFlow<CloudStyle> = _cloudStyle.asStateFlow()
+
+    /** Which NWP cloud is drawn (#1131): route, corridor max or graded. Applied only where the
+     *  briefing has corridor data for the drawn model. */
+    private val _cloudView = MutableStateFlow(CloudView.ROUTE)
+    val cloudView: StateFlow<CloudView> = _cloudView.asStateFlow()
+
+    /** True when the loaded briefing has corridor cloud for the drawn model, so the picker shows. */
+    private val _cloudViewAvailable = MutableStateFlow(false)
+    val cloudViewAvailable: StateFlow<Boolean> = _cloudViewAvailable.asStateFlow()
 
     /** Whether the advisory highlight scrim + ribbon draw. A visibility switch only:
      *  turning it off keeps the advisory selected, so the pilot can flick between the
@@ -340,6 +350,13 @@ class CrossSectionViewModel : ViewModel() {
         _cloudStyle.value = style
     }
 
+    /** Switch the NWP cloud view (#1131) and redraw. A display choice: layers and lens stay. */
+    fun setCloudView(view: CloudView) {
+        if (_cloudView.value == view) return
+        _cloudView.value = view
+        rebuildVizData()
+    }
+
     fun setRouteGraphVisible(visible: Boolean) {
         _isRouteGraphVisible.value = visible
     }
@@ -377,6 +394,8 @@ class CrossSectionViewModel : ViewModel() {
             return
         }
 
+        val corridorAvailable = VizDataExtractor.hasCorridorCloud(manifest, model)
+        _cloudViewAvailable.value = corridorAvailable
         val data = VizDataExtractor.extractVizData(
             routeAnalyses = manifest,
             elevation = cachedElevation,
@@ -386,6 +405,7 @@ class CrossSectionViewModel : ViewModel() {
             flight = cachedFlight,
             activeAdvisoryHighlightId = activeAdvisoryHighlightId,
             routeFronts = cachedRouteFronts,
+            cloudView = if (corridorAvailable) _cloudView.value else CloudView.ROUTE,
         )
         _vizRouteData.value = data
         recomputeEffectiveLayers()

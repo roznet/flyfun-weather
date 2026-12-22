@@ -255,6 +255,42 @@ nonisolated struct VizCloudLayer {
     /// present the natural/square NWP colour uses it directly instead of the
     /// 4-bucket coverage category — matches the web factory.
     let meanCloudCoverPct: Double?
+    /// Corridor layers only (#1131): share (%) of the corridor that is cloudy
+    /// (FEW or more) and at BKN or more.
+    var corridorSharePct: Double? = nil
+    var corridorBknSharePct: Double? = nil
+    /// Graded view only (#1131): the server's opacity factor (0–1).
+    var corridorShade: Double? = nil
+
+    /// The Graded view's opacity factor of a (possibly matched) layer; 1 when
+    /// it carries none. Same rule as web `corridorShade`.
+    static func shade(_ a: VizCloudLayer, _ b: VizCloudLayer?) -> Double {
+        switch (a.corridorShade, b?.corridorShade) {
+        case (nil, nil): return 1
+        case let (x?, y?): return (x + y) / 2
+        case let (x?, nil): return x
+        case let (nil, y?): return y
+        }
+    }
+}
+
+/// Which NWP cloud the cross-section draws (#1131): at the route (default), the
+/// most cloud in the corridor, or that maximum shaded by how much of the
+/// corridor is cloudy. Raw values match the web `vizSettings.cloudView`.
+nonisolated enum CloudView: String, CaseIterable, Identifiable, Sendable {
+    case route, max, graded
+    var id: String { rawValue }
+
+    /// Help text, same as the web hint.
+    static let help = "NWP cloud at the route, or the most cloud in a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor is cloudy. Display only: advisories use the route."
+
+    var label: String {
+        switch self {
+        case .route: return "Route only"
+        case .max: return "30 km: most cloud"
+        case .graded: return "30 km: graded"
+        }
+    }
 }
 
 nonisolated struct VizIcingZone {

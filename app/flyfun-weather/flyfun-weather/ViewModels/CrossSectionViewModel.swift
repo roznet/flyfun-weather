@@ -36,6 +36,24 @@ final class CrossSectionViewModel {
     /// the drawn layer instead (`cloudStyle`), so it can never disagree with the
     /// chart. Persisted.
     private(set) var cloudStylePreference: CloudStyle
+    /// Which NWP cloud is drawn (#1131): route, corridor max or graded.
+    /// Persisted. Applied only where the briefing has corridor data.
+    private(set) var cloudView: CloudView
+    /// True when the loaded briefing has corridor cloud for the drawn model,
+    /// so the picker is offered.
+    private(set) var cloudViewAvailable = false
+    /// The inputs of the last `update`, so a cloud-view change can re-extract
+    /// without the caller.
+    private var lastUpdate: LastUpdate?
+    private struct LastUpdate {
+        let routeAnalyses: RouteAnalysesResponse
+        let elevation: ElevationResponse?
+        let model: String
+        let observed: ObservedConditions?
+        let routeObservations: RouteObservations?
+        let routeSigmets: RouteSigmets?
+        let routeFronts: RouteFrontsResponse?
+    }
     /// Monotonic identity for `vizData`: bumped only when the data is rebuilt
     /// (model/route/elevation change). `VizRouteData` is a deep value type with no
     /// `Equatable` conformance, so the static cross-section scene keys its
@@ -89,6 +107,8 @@ final class CrossSectionViewModel {
     nonisolated private static let emulationDefaultsKey = "crossSectionEmulation"
     /// `UserDefaults` key for the persisted cloud style preference.
     nonisolated private static let cloudStyleDefaultsKey = "crossSectionCloudStyle"
+    /// `UserDefaults` key for the persisted corridor cloud view (#1131).
+    nonisolated private static let cloudViewDefaultsKey = "crossSectionCloudView"
     /// Stored for FlyFun, so "our own conventions" can be told apart from "never
     /// stored" — the one-time migration path in `restoredEmulation`.
     private static let ownConventionsSentinel = "flyfun"
@@ -97,12 +117,14 @@ final class CrossSectionViewModel {
     nonisolated static let persistedDefaultsKeys = [
         themeDefaultsKey, layersDefaultsKey, advisoryPresetDefaultsKey,
         highlightAdvisoryDefaultsKey, emulationDefaultsKey, cloudStyleDefaultsKey,
-        observedRadiusDefaultsKey, settingsVersionDefaultsKey,
+        observedRadiusDefaultsKey, settingsVersionDefaultsKey, cloudViewDefaultsKey,
     ]
 
     init() {
         cloudStylePreference = UserDefaults.standard.string(forKey: Self.cloudStyleDefaultsKey)
             .flatMap(CloudStyle.init(rawValue:)) ?? .square
+        cloudView = UserDefaults.standard.string(forKey: Self.cloudViewDefaultsKey)
+            .flatMap(CloudView.init(rawValue:)) ?? .route
 
         // Restore the last layer config so a relaunch keeps the user's layers
         // (not just colours) — mirrors the web, which persists the whole viz
@@ -254,14 +276,40 @@ final class CrossSectionViewModel {
         routeSigmets: RouteSigmets? = nil,
         routeFronts: RouteFrontsResponse? = nil
     ) {
+        lastUpdate = LastUpdate(
+            routeAnalyses: routeAnalyses, elevation: elevation, model: model,
+            observed: observed, routeObservations: routeObservations,
+            routeSigmets: routeSigmets, routeFronts: routeFronts)
+        cloudViewAvailable = Self.hasCorridorCloud(routeAnalyses, model: model)
         vizData = Self.extractVizData(
             from: routeAnalyses, model: model, elevation: elevation,
             observed: observed, observedRadiusNm: observedRadiusNm,
             routeObservations: routeObservations, routeSigmets: routeSigmets,
-            routeFronts: routeFronts
+            routeFronts: routeFronts,
+            cloudView: cloudViewAvailable ? cloudView : .route
         )
         dataVersion += 1
         recomputeEffectiveLayers()  // model/route/elevation changed → refresh the cache
+    }
+
+    /// Switch the NWP cloud view (#1131) and redraw. A display choice: it
+    /// leaves the Focus lens and the layer map alone.
+    func setCloudView(_ view: CloudView) {
+        guard view != cloudView else { return }
+        cloudView = view
+        UserDefaults.standard.set(view.rawValue, forKey: Self.cloudViewDefaultsKey)
+        guard let u = lastUpdate else { return }
+        update(
+            routeAnalyses: u.routeAnalyses, elevation: u.elevation, model: u.model,
+            observed: u.observed, routeObservations: u.routeObservations,
+            routeSigmets: u.routeSigmets, routeFronts: u.routeFronts)
+    }
+
+    /// True when the manifest carries corridor cloud for this model (#1131).
+    /// Same rule as web `hasCorridorCloud`.
+    static func hasCorridorCloud(_ manifest: RouteAnalysesResponse, model: String) -> Bool {
+        guard manifest.cloudCorridor != nil else { return false }
+        return manifest.analyses.contains { $0.corridorCloudLayers?[model] != nil }
     }
 
     // MARK: - NWP availability & fallback (port of web getUnavailableLayers +
@@ -592,7 +640,8 @@ final class CrossSectionViewModel {
         observedRadiusNm: Double? = nil,
         routeObservations: RouteObservations? = nil,
         routeSigmets: RouteSigmets? = nil,
-        routeFronts: RouteFrontsResponse? = nil
+        routeFronts: RouteFrontsResponse? = nil,
+        cloudView: CloudView = .route
     ) -> VizRouteData {
         var points: [VizPoint] = []
         var waypointMarkers: [WaypointMarker] = []
@@ -611,7 +660,8 @@ final class CrossSectionViewModel {
                 rpa: rpa, sounding: sounding, wind: wind, model: model,
                 terrainElevationFt: terrainProfile?
                     .elevationFt(atDistanceNm: rpa.distanceFromOriginNm) ?? 0,
-                cruiseAltitudeFt: Double(manifest.cruiseAltitudeFt)))
+                cruiseAltitudeFt: Double(manifest.cruiseAltitudeFt),
+                cloudView: cloudView))
 
             if let icao = rpa.waypointIcao {
                 waypointMarkers.append(WaypointMarker(
@@ -677,13 +727,27 @@ final class CrossSectionViewModel {
         altitudeFt <= 36089 ? 15 - 1.9812 * (altitudeFt / 1000) : -56.5
     }
 
+    /// The server's corridor layers as viz layers (#1131). Graded carries the
+    /// server's shade; Max draws them at full strength. Port of web
+    /// `corridorVizLayers`.
+    static func corridorVizLayers(_ layers: [EnhancedCloudLayer], graded: Bool) -> [VizCloudLayer] {
+        layers.map {
+            VizCloudLayer(
+                baseFt: $0.baseFt, topFt: $0.topFt, coverage: $0.coverage,
+                meanDewpointDepressionC: nil, meanCloudCoverPct: $0.meanCloudCoverPct,
+                corridorSharePct: $0.cloudySharePct, corridorBknSharePct: $0.bknSharePct,
+                corridorShade: graded ? ($0.shade ?? 1) : nil)
+        }
+    }
+
     private static func extractPoint(
         rpa: RoutePointAnalysis,
         sounding: SoundingAnalysis?,
         wind: WindComponent?,
         model: String,
         terrainElevationFt: Double,
-        cruiseAltitudeFt: Double
+        cruiseAltitudeFt: Double,
+        cloudView: CloudView = .route
     ) -> VizPoint {
         let indices = sounding?.indices
 
@@ -703,11 +767,19 @@ final class CrossSectionViewModel {
         // nwp_cloud_layers: nil = no NWP source for this model; [] = clear sky.
         // Mirrors web's data-extract semantics so layer toggles can distinguish
         // "no data" (disable) from "clear sky" (render nothing).
-        let nwpCloudLayers: [VizCloudLayer]? = sounding?.nwpCloudLayers.map { layers in
+        let routeNwpCloudLayers: [VizCloudLayer]? = sounding?.nwpCloudLayers.map { layers in
             layers.map {
                 VizCloudLayer(baseFt: $0.baseFt, topFt: $0.topFt, coverage: $0.coverage, meanDewpointDepressionC: $0.meanDewpointDepressionC, meanCloudCoverPct: $0.meanCloudCoverPct)
             }
         }
+        // Corridor view (#1131): the server's corridor layers stand in for the
+        // route's where this point has them; everything else reads the route.
+        let nwpCloudLayers: [VizCloudLayer]? = {
+            guard cloudView != .route, let corridor = rpa.corridorCloudLayers?[model] else {
+                return routeNwpCloudLayers
+            }
+            return Self.corridorVizLayers(corridor, graded: cloudView == .graded)
+        }()
 
         let icingZones = (sounding?.icingZones ?? []).map {
             VizIcingZone(baseFt: $0.baseFt, topFt: $0.topFt, risk: $0.risk, type: $0.icingType)

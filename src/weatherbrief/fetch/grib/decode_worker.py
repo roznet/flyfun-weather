@@ -173,6 +173,43 @@ def decode_ecmwf_pressure(
         return decode_ecmwf_pressure_per_point(Path(file_path), latitudes, longitudes)
 
 
+def decode_ecmwf_pressure_corridor(
+    file_path: str,
+    latitudes: list[float],
+    longitudes: list[float],
+    corridor_latitudes: list[float],
+    corridor_longitudes: list[float],
+    samples_per_point: int,
+):
+    """``decode_ecmwf_pressure`` plus the corridor cloud stats (#1131).
+
+    Returns ``(pl_data, covered, stats)``; ``stats`` is a ``CorridorStats``
+    reduced here, so only one byte per value crosses back to the parent.
+    """
+    with _log_decode("decode_ecmwf_pressure_corridor", file_path):
+        from weatherbrief.fetch.grib.decode import decode_ecmwf_pressure_per_point_corridor
+
+        pl, cov, corridor = decode_ecmwf_pressure_per_point_corridor(
+            Path(file_path), latitudes, longitudes,
+            corridor_latitudes, corridor_longitudes,
+        )
+        return pl, cov, _reduce_corridor(corridor, samples_per_point)
+
+
+def _reduce_corridor(corridor, samples_per_point: int):
+    """``(levels, cover)`` -> ``CorridorStats``; None on no data or a bad shape."""
+    if corridor is None:
+        return None
+    from weatherbrief.analysis.cloud_corridor import reduce_corridor
+
+    levels, cover = corridor
+    try:
+        return reduce_corridor(cover, samples_per_point, levels)
+    except ValueError:
+        logger.warning("corridor reduce failed", exc_info=True)
+        return None
+
+
 def decode_ecmwf_surface(
     file_path: str,
     latitudes: list[float],
@@ -311,6 +348,36 @@ def decode_icon_chunked(
             var: _icon_var_source(paths) for var, paths in var_paths.items()
         }
         return decode_icon_eu_per_point_chunked(var_bytes, latitudes, longitudes)
+
+
+def decode_icon_chunked_corridor(
+    var_paths: dict[str, list[str]],
+    latitudes: list[float],
+    longitudes: list[float],
+    corridor_latitudes: list[float],
+    corridor_longitudes: list[float],
+    samples_per_point: int,
+):
+    """``decode_icon_chunked`` plus the corridor cloud stats (#1131).
+
+    Returns ``(decoded, clc_layers, stats)``.
+    """
+    fn_label = f"decode_icon_chunked_corridor[{len(var_paths)}]"
+    rep_path = ""
+    if var_paths:
+        first_paths = var_paths[next(iter(var_paths))]
+        rep_path = first_paths[0] if first_paths else ""
+    with _log_decode(fn_label, rep_path):
+        from weatherbrief.fetch.grib.decode import decode_icon_eu_per_point_chunked_corridor
+
+        var_bytes = {
+            var: _icon_var_source(paths) for var, paths in var_paths.items()
+        }
+        decoded, clc_layers, corridor = decode_icon_eu_per_point_chunked_corridor(
+            var_bytes, latitudes, longitudes,
+            corridor_latitudes, corridor_longitudes,
+        )
+        return decoded, clc_layers, _reduce_corridor(corridor, samples_per_point)
 
 
 def _icon_var_source(paths: list[str]) -> bytes | Path:

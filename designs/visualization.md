@@ -598,6 +598,8 @@ All six cloud layers (DD/NWP × Soft/Natural/Square) come from a single `cloudLa
 
 Server-computed layers come from Python (`clouds.py:_synthesize_nwp_layers()`); the frontend receives ready-to-render `EnhancedCloudLayer` objects with base/top boundaries. Adjacent route points are matched by altitude overlap via `renderMatchedZones`; unmatched zones taper to midpoint. Single-point routes fall back to column bands.
 
+NWP layers can be swapped for the server's corridor layers (Max / Graded views, #1131; `corridorShade` scales the band alpha in Graded): see [cloud-corridor.md](./cloud-corridor.md).
+
 The factory exposes `CLOUD_LAYER_BY_AXES`, `ALL_CLOUD_LAYER_IDS`, and `parseCloudLayerId(id)` helpers for the panel's compound source-checkbox + style-dropdown control (`controls/panel.ts:cloudCompoundHtml`).
 
 ## Layer Legends

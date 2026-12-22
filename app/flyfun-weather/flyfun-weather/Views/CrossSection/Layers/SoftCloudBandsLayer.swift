@@ -43,7 +43,7 @@ private func renderMatchedZonesSoft(
     guard pts.count >= 2 else {
         if let p = pts.first {
             for z in getZones(p) {
-                fillSoftCloudColumn(&context, transform: transform, distanceNm: p.distanceNm, baseFt: z.baseFt, topFt: z.topFt, coverage: z.coverage, dd: ddFor(z))
+                fillSoftCloudColumn(&context, transform: transform, distanceNm: p.distanceNm, baseFt: z.baseFt, topFt: z.topFt, coverage: z.coverage, dd: ddFor(z), shade: VizCloudLayer.shade(z, nil))
             }
         }
         return
@@ -73,7 +73,7 @@ private func renderMatchedZonesSoft(
                     BandPoint(distanceNm: next.distanceNm, baseFt: nz.baseFt, topFt: nz.topFt),
                 ]
                 let avgDD = combinedDD(ddFor(cz), ddFor(nz))
-                fillSoftCloudBand(&context, points: bandPoints, transform: transform, coverage: cz.coverage, dd: avgDD)
+                fillSoftCloudBand(&context, points: bandPoints, transform: transform, coverage: cz.coverage, dd: avgDD, shade: VizCloudLayer.shade(cz, nz))
             } else {
                 let midDist = (curr.distanceNm + next.distanceNm) / 2
                 let midAlt = (cz.baseFt + cz.topFt) / 2
@@ -81,7 +81,7 @@ private func renderMatchedZonesSoft(
                     BandPoint(distanceNm: curr.distanceNm, baseFt: cz.baseFt, topFt: cz.topFt),
                     BandPoint(distanceNm: midDist, baseFt: midAlt, topFt: midAlt),
                 ]
-                fillSoftCloudBand(&context, points: bandPoints, transform: transform, coverage: cz.coverage, dd: ddFor(cz))
+                fillSoftCloudBand(&context, points: bandPoints, transform: transform, coverage: cz.coverage, dd: ddFor(cz), shade: VizCloudLayer.shade(cz, nil))
             }
         }
 
@@ -93,7 +93,7 @@ private func renderMatchedZonesSoft(
                 BandPoint(distanceNm: midDist, baseFt: midAlt, topFt: midAlt),
                 BandPoint(distanceNm: next.distanceNm, baseFt: nz.baseFt, topFt: nz.topFt),
             ]
-            fillSoftCloudBand(&context, points: bandPoints, transform: transform, coverage: nz.coverage, dd: ddFor(nz))
+            fillSoftCloudBand(&context, points: bandPoints, transform: transform, coverage: nz.coverage, dd: ddFor(nz), shade: VizCloudLayer.shade(nz, nil))
         }
     }
 }
@@ -108,7 +108,8 @@ private func fillSoftCloudBand(
     points: [BandPoint],
     transform: CoordTransform,
     coverage: String,
-    dd: Double?
+    dd: Double?,
+    shade: Double = 1
 ) {
     guard points.count >= 2 else { return }
     let path = buildSmoothBandPath(points, transform: transform)
@@ -127,6 +128,8 @@ private func fillSoftCloudBand(
         let ddFactor = max(0.3, 1.0 - dd / 4.0)
         alpha *= ddFactor
     }
+    // Graded corridor view (#1131).
+    alpha *= shade
 
     let (r, g, b) = ColorScales.softCloudFillRGB
     let solid = Color(.sRGB, red: r, green: g, blue: b, opacity: alpha)
@@ -161,7 +164,8 @@ private func fillSoftCloudColumn(
     baseFt: Double,
     topFt: Double,
     coverage: String,
-    dd: Double?
+    dd: Double?,
+    shade: Double = 1
 ) {
     let x = transform.distanceToX(distanceNm)
     let yTop = transform.altitudeToY(topFt)
@@ -173,6 +177,7 @@ private func fillSoftCloudColumn(
     if let dd = dd {
         alpha *= max(0.3, 1.0 - dd / 4.0)
     }
+    alpha *= shade
 
     let (r, g, b) = ColorScales.softCloudFillRGB
     let solid = Color(.sRGB, red: r, green: g, blue: b, opacity: alpha)

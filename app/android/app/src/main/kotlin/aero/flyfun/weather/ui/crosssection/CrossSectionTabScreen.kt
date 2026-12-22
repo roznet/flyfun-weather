@@ -107,6 +107,8 @@ fun CrossSectionTabScreen(
     val unavailableLayers by crossSectionViewModel.unavailableLayers.collectAsState()
     val substitutedLayers by crossSectionViewModel.substitutedLayers.collectAsState()
     val cloudStyle by crossSectionViewModel.cloudStyle.collectAsState()
+    val cloudView by crossSectionViewModel.cloudView.collectAsState()
+    val cloudViewAvailable by crossSectionViewModel.cloudViewAvailable.collectAsState()
     val advisoryHighlightVisible by crossSectionViewModel.advisoryHighlightVisible.collectAsState()
     val effectiveTheme by crossSectionViewModel.selectedTheme.collectAsState()
     val activePresetId by crossSectionViewModel.activePresetId.collectAsState()
@@ -418,6 +420,9 @@ fun CrossSectionTabScreen(
             onToggleLayer = { layerId ->
                 crossSectionViewModel.toggleLayer(layerId)
             },
+            cloudView = cloudView,
+            cloudViewAvailable = cloudViewAvailable,
+            onSetCloudView = { view -> crossSectionViewModel.setCloudView(view) },
             hasAdvisoryHighlight = currentVizData.advisoryHighlights != null,
             advisoryHighlightOn = advisoryHighlightVisible,
             onToggleAdvisoryHighlight = { crossSectionViewModel.toggleAdvisoryHighlightVisible() },
