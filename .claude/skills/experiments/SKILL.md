@@ -1,6 +1,6 @@
 ---
 name: experiments
-description: Status of the running experiments and standing data checks (ICON-CH1 logger, derived visibility, verification cycles, ...) from the registry in scripts/ops/experiments.toml, as one short table with decision dates. Use when the user asks "how are the experiments doing", "where are we on CH1 / visibility", or wants to add or retire an experiment check.
+description: Status of the running experiments and standing data checks (ICON-CH1 logger, ICON low cloud, US PIREP icing, derived visibility, verification cycles, ...) from the registry in scripts/ops/experiments.toml, as one short table with decision dates. Use when the user asks "how are the experiments doing", "where are we on CH1 / visibility / low cloud", or wants to add or retire an experiment check.
 ---
 
 # Experiments status
