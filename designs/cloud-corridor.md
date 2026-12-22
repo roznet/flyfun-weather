@@ -39,7 +39,8 @@ how much of the corridor is cloudy). Origin: DWD practice, see
 4. **Storage**: `cloud_corridor.npz` in the pack, one array set per model slot
    (`ecmwf`, `icon` with the variant that filled it), width and offsets in
    `meta`. ICON-D2 falling back to ICON-EU resets the slot (never half-D2).
-   Not written for snapshots or anything without a pack. A collecting fetch
+   Not written for snapshots or anything without a pack. It is deleted with its
+   pack; nothing else keeps it. A collecting fetch
    first deletes any earlier sidecar in the pack (no old-run corridor against
    new soundings); a geometry failure only skips the corridor
    (`tasks/fetch.py:_corridor_context`).
