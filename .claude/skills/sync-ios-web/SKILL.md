@@ -54,7 +54,7 @@ Compare each web source against it:
 | Web source | Symbols to compare | iOS mirror |
 |---|---|---|
 | `web/ts/visualization/cross-section/layer-registry.ts` | `PRESETS`, `*_ENABLED` (GRAMET / Windy / ForeFlight) | `LayerPreset` table |
-| `web/ts/visualization/cross-section/advisory-presets.ts` | `ADVISORY_PRESETS`, `ADVISORY_TO_PRESET`, `getPresetForAdvisory` | `AdvisoryPreset` table (Basic / Icing / Clouds / Convective / Turbulence / VFR / IFR) |
+| `web/ts/visualization/cross-section/advisory-presets.ts` | `ADVISORY_PRESETS`, `ADVISORY_TO_PRESET`, `getPresetForAdvisory` | `AdvisoryPreset` table (Overview (id `basic`) / Icing / Clouds / Convective / Turbulence / VFR / IFR / Observed), each with its `routeGraph`; Android `CrossSectionPresets.kt` mirrors it too |
 | `web/ts/visualization/cross-section/layers/cloud-bands-factory.ts` | `CLOUD_LAYER_BY_AXES`, `parseCloudLayerId` | cloud source×style axes |
 
 Report added / removed / renamed presets, lenses, or cloud source×style

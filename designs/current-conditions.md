@@ -469,9 +469,24 @@ Colour stops start at the floor — a stop below it would be spent on bands
 that are never drawn — and run to about half the sky, which is where the
 surviving bands top out.
 
-The existing `current-conditions` layer (METAR columns + SIGMET zones; on iOS
-since #641, `CurrentConditionsLayer.swift`, also off by default) is
-untouched — these are siblings, not a replacement. Adding a second layer to
+The `current-conditions` layer (METAR columns + SIGMET zones; on iOS
+since #641, `CurrentConditionsLayer.swift`, Android `drawCurrentConditionsLayer`,
+also off by default; shown as "Airport" on Android) is a sibling of these, not a
+replacement.
+
+**METAR column drawing (#1139).** The column keeps its size (±2 NM, 5,000 ft
+above the airport's ground) but is an outline in the flight-category colour
+(2 px) with the label, no fill. Inside, one grey band (fixed 110/118/130 on
+every theme) per reported layer from `metar_cloud_layers` (server computed
+field on `AirportObservation`, parsed from the raw METAR by
+`tasks/metar_clouds.metar_cloud_layers`, TEMPO ignored, so stored packs get it
+too): from the layer's base, fading to nothing over 1,500 ft (a METAR gives no
+tops), at `COVERAGE_ALPHA` density FEW 0.15 < SCT 0.45 < BKN 0.65 < OVC 0.85.
+Nothing is drawn above the column. VV fills solid from the ground to the
+vertical visibility at OVC density. No layer data (CAVOK, NSC, old client
+field missing) draws the outline and label only. Pure helpers:
+web `metarCloudBands`, iOS `CurrentConditionsLayer.cloudBands`, Android
+`MetarColumnRules.bands`. Adding a second layer to
 the `conditions` group did require fixing `panel.ts`, which used to hide the
 whole group when one named layer was unavailable; it now hides a group only
 when *every* layer in it is unavailable, so a working radar layer no longer
