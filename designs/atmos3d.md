@@ -669,8 +669,9 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
 together, split evenly per model), complete runs older than that are kept newest
 first while the model's runs, the window's included, fit its share. The first run
 that does not fit and every older one go, so the history has no gaps. Partial runs
-never outlive the window. Measured on prod (12-17): **93 MB raw a run**, one 00Z
-run a day per model, so ~186 MB a day: 5 GB ≈ 27 days, 10 GB ≈ 54 days. Set it on
+never outlive the window. Measured on prod (12-23): **98 MB raw a run**, two runs
+(00Z, 12Z) a day for each of two models, so ~392 MB a day: 10 GB ≈ 25 days, what
+prod keeps (owner's choice, 12-23); 24 GB would be ≈ 61. Set it on
 the serving box (the droplet ingests and purges). A builder (mini) without it keeps
 48 h. `chooseStep` takes the newest run that covers a valid time; since #1142 the
 route view opens past flights on these older runs (see the route section). The NAS archive (`backup-atmos3d-archive.sh`) keeps every run gzipped

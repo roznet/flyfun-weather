@@ -240,13 +240,11 @@ import Foundation
     private struct RouteFixture: Decodable {
         struct At: Decodable { let lat: Double; let lon: Double; let alt_ft: Double }
         struct Position: Decodable { let t: Double; let at: At? }
-        struct Step: Decodable { let `init`: String; let target: String; let stride: Int; let max: Int; let hour: Int? }
         struct Aircraft: Decodable { let valid: String; let text: String }
         struct DepartureCase: Decodable { let departure: String; let `init`: String?; let hour: Int? }
         struct Departure: Decodable { let manifest: Atmos3DManifest; let cases: [DepartureCase] }
         let route: A3DRoute3D
         let positions: [Position]
-        let steps: [Step]
         let aircraft: [Aircraft]
         let departure: Departure
     }
@@ -273,13 +271,6 @@ import Foundation
     }
 
     @Test func routeOpensOnTheStepNearestDepartureTiesEarlier() throws {
-        let f = try routeFixture()
-        #expect(!f.steps.isEmpty)
-        for s in f.steps {
-            let got = A3DRoute.nearestStepHour(
-                initMs: try #require(A3DTime.ms(s.`init`)), targetMs: try #require(A3DTime.ms(s.target)), stride: s.stride, maxH: s.max)
-            #expect(got == s.hour, "\(s.target)")
-        }
         // On a manifest: the newest run's step nearest the departure, ties earlier.
         let run = Atmos3DRun(model: "ecmwf", initTime: "2026-12-15T00:00:00Z", steps: (0...39).map {
             Atmos3DStepEntry(hour: $0 * 3, valid: A3DTime.iso(A3DTime.ms("2026-12-15T00:00:00Z")! + Int64($0 * 3) * 3_600_000))

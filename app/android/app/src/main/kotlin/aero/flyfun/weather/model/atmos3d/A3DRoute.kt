@@ -15,7 +15,6 @@ import java.time.ZoneOffset
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -184,16 +183,6 @@ object A3DRoute {
     fun nearSceneTime(tS: Double, sceneT: Double?): Boolean {
         if (sceneT == null) return true
         return abs(tS - sceneT) <= FADE_H * 3600
-    }
-
-    /**
-     * The run's step (hours after init, a multiple of [stride]) nearest [targetMs]; a tie goes to
-     * the earlier step. Null when outside `[0, maxH]`.
-     */
-    fun nearestStepHour(initMs: Long, targetMs: Long, stride: Int, maxH: Int): Int? {
-        val k = ceil((targetMs - initMs).toDouble() / 3_600_000 / stride - 0.5)
-        val h = k.toInt() * stride
-        return if (h in 0..maxH) h else null
     }
 
     /** "aircraft at +0:40", "aircraft not yet departed (0:20 to go)", "aircraft landed 0:10 ago". */

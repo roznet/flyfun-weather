@@ -177,14 +177,6 @@ nonisolated enum A3DRoute {
         return abs(tS - sceneT) <= fadeH * 3600
     }
 
-    /// The run's step (hours after init, a multiple of `stride`) nearest `targetMs`; a tie goes
-    /// to the earlier step. Nil when outside `[0, maxH]`.
-    static func nearestStepHour(initMs: Int64, targetMs: Int64, stride: Int, maxH: Int) -> Int? {
-        let k = (Double(targetMs - initMs) / 3_600_000 / Double(stride) - 0.5).rounded(.up)
-        let h = Int(k) * stride
-        return h >= 0 && h <= maxH ? h : nil
-    }
-
     /// "aircraft at +0:40", "aircraft not yet departed (0:20 to go)", "aircraft landed 0:10 ago".
     static func aircraftText(_ r: A3DRoute3D, sceneValidMs: Int64) -> String {
         func hm(_ s: Double) -> String {

@@ -98,8 +98,9 @@ let synRouteApplied = false;
 // departure (a past flight): it then stands in for "Latest", as a run kept
 // for the 3D view only when the Hewson snapshots no longer have it.
 let synRouteRun: { model: string; run: Atmos3DRun } | null = null;
-// `<model>|<init>` of the picker entries made from a 3D run (no Hewson grids).
-const syn3dOnly = new Set<string>();
+// The picker entry made from a 3D run the Hewson snapshots no longer have (no
+// Hewson grids). Kept out of `synManifest`, which holds only real snapshots.
+let syn3dOnly: { model: string; snap: HewsonManifestSnapshot } | null = null;
 let synOpacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
 // Gate-detected front overlay: 'off' or a gate preset name. Dev/calibration —
 // draws TFP=0 axes on top of the grid for the current (model, init, level, hour).
@@ -746,7 +747,12 @@ function wireForecastControls(): void {
 function currentSnapshot(): HewsonManifestSnapshot | null {
   if (!synManifest || !synInit) return null;
   const list = synManifest.models[synModel] ?? [];
-  return list.find((s) => s.init_time === synInit) ?? null;
+  return list.find((s) => s.init_time === synInit) ?? (is3dOnly(synInit) ? syn3dOnly!.snap : null);
+}
+
+/** Whether the picker model's run `init` is kept for the 3D view only (#1142). */
+function is3dOnly(init: string | null): boolean {
+  return syn3dOnly != null && syn3dOnly.model === synModel && syn3dOnly.snap.init_time === init;
 }
 
 function repopulateModelPicker(): void {
@@ -774,18 +780,16 @@ function synopticValidMs(): number | null {
 function repopulateInitPicker(keepValidMs: number | null = null): void {
   const sel = $('syn-init-picker') as HTMLSelectElement | null;
   if (!sel || !synManifest) return;
-  // Entries made from a 3D run are rebuilt each time, so one stays only while
-  // its route does (a cleared route or another model drops it).
-  const own = (synManifest.models[synModel] ?? []).filter((s) => !syn3dOnly.has(`${synModel}|${s.init_time}`));
-  for (const k of [...syn3dOnly]) if (k.startsWith(`${synModel}|`)) syn3dOnly.delete(k);
-  synManifest.models[synModel] = own;
   // Newest first
-  let sorted = [...own].sort((a, b) => b.init_time_unix - a.init_time_unix);
+  const sorted = [...(synManifest.models[synModel] ?? [])].sort((a, b) => b.init_time_unix - a.init_time_unix);
   const routeSnap = routeRunSnapshot(sorted);
+  // Worked out each time, so a 3D-only entry stays only while its route does
+  // (a cleared route or another model drops it).
+  syn3dOnly = null;
   if (routeSnap && !sorted.includes(routeSnap)) {
-    synManifest.models[synModel] = [...(synManifest.models[synModel] ?? []), routeSnap];
-    syn3dOnly.add(`${synModel}|${routeSnap.init_time}`);
-    sorted = [...synManifest.models[synModel]].sort((a, b) => b.init_time_unix - a.init_time_unix);
+    syn3dOnly = { model: synModel, snap: routeSnap };
+    sorted.push(routeSnap);
+    sorted.sort((a, b) => b.init_time_unix - a.init_time_unix);
   }
   sel.innerHTML = '';
   // No date on it: the model's newest run, but each time's newest chart fronts.
@@ -795,7 +799,7 @@ function repopulateInitPicker(keepValidMs: number | null = null): void {
     opt.value = snap.init_time;
     // Compact label: "24 Apr 12Z" — for ERA5 the date can be any year.
     opt.textContent = utcRunLabel(new Date(snap.init_time))
-      + (syn3dOnly.has(`${synModel}|${snap.init_time}`) ? ' · 3D' : '');
+      + (is3dOnly(snap.init_time) ? ' · 3D' : '');
     sel.appendChild(opt);
   }
   // "Latest" follows this model's newest run. So does a chosen run this model
@@ -968,7 +972,7 @@ function clearSynopticRoute(): void {
   synRouteApplied = false;
   atmos3dView?.setRoute(null);
   // A past flight's 3D-only run leaves the picker with the route (#1142).
-  if (synManifest && syn3dOnly.size) {
+  if (synManifest && syn3dOnly) {
     const before = synInit;
     repopulateInitPicker(synopticValidMs());
     if (synInit !== before) void loadSynoptic();
@@ -990,7 +994,7 @@ async function loadSynoptic(): Promise<void> {
     synActiveGrid = null;
     return;
   }
-  if (syn3dOnly.has(`${synModel}|${synInit}`)) {
+  if (is3dOnly(synInit)) {
     // A past flight's kept 3D run (#1142): no Hewson grids for it any more.
     if (info) info.textContent = 'This run is kept for the 3D view only: switch to 3D, or pick another run.';
     synopticMap.clear();

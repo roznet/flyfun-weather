@@ -62,23 +62,24 @@ _cover_lock = threading.Lock()
 
 
 def _run_valids(model: str) -> list[tuple[str, list[tuple[int, float]]]]:
-    now = time.monotonic()
+    # The lock is held over the read (one small manifest per kept run), so
+    # requests arriving on an expired cache wait for one read, not each do it.
     with _cover_lock:
+        now = time.monotonic()
         hit = _cover_cache.get(model)
         if hit and now - hit[0] < _COVER_TTL_S:
             return hit[1]
-    out: list[tuple[str, list[tuple[int, float]]]] = []
-    for run in list_runs(model=model):
-        steps: list[tuple[int, float]] = []
-        for step in run.get("steps") or []:
-            try:
-                steps.append((int(step["hour"]), parse_iso_z(step["valid"]).timestamp()))
-            except (KeyError, ValueError, TypeError):
-                continue
-        out.append((str(run.get("init")), steps))
-    with _cover_lock:
+        out: list[tuple[str, list[tuple[int, float]]]] = []
+        for run in list_runs(model=model):
+            steps: list[tuple[int, float]] = []
+            for step in run.get("steps") or []:
+                try:
+                    steps.append((int(step["hour"]), parse_iso_z(step["valid"]).timestamp()))
+                except (KeyError, ValueError, TypeError):
+                    continue
+            out.append((str(run.get("init")), steps))
         _cover_cache[model] = (now, out)
-    return out
+        return out
 
 
 def departure_step(runs, departure_epoch_s: float) -> tuple[str, int] | None:

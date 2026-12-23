@@ -478,18 +478,6 @@ class Atmos3DTest {
 
     @Test
     fun `route opens on the step nearest departure, ties earlier`() {
-        val steps = routeFixture["steps"]!!.jsonArray
-        assertTrue(steps.isNotEmpty())
-        for (e in steps) {
-            val o = e.jsonObject
-            val got = A3DRoute.nearestStepHour(
-                IsoTime.parseEpochMs(o["init"]!!.jsonPrimitive.content)!!,
-                IsoTime.parseEpochMs(o["target"]!!.jsonPrimitive.content)!!,
-                o["stride"]!!.jsonPrimitive.content.toInt(), o["max"]!!.jsonPrimitive.content.toInt(),
-            )
-            val want = o["hour"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.toInt()
-            assertEquals(o["target"].toString(), want, got)
-        }
         // On a manifest: the newest run's step nearest the departure, ties earlier.
         val m = Atmos3DManifest("ecmwf", listOf(run("2026-12-15T00:00:00Z", (0..39).map { it * 3 })))
         val c = chooseStepNearDeparture(m, IsoTime.parseEpochMs("2026-12-15T10:30:00Z")!!)
