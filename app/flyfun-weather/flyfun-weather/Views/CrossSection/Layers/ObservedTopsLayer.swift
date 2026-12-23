@@ -115,6 +115,9 @@ struct ObservedTopsLayer: CrossSectionLayerProtocol {
         return runs
     }
 
+    /// The lowest band of a deck: runs are sorted upwards, so it is the first.
+    static func deckBase(_ run: [VizObservedTopBin]) -> VizObservedTopBin? { run.first }
+
     /// Points with a cloud top, a band, or an explicit no-coverage state.
     static func drawablePoints(_ observed: VizObserved) -> [VizObservedPoint] {
         observed.points.filter {
@@ -226,7 +229,7 @@ struct ObservedTopsLayer: CrossSectionLayerProtocol {
             // really does continue down into air the satellite cannot see.
             // Hatching under every band would re-imply the continuous slab the
             // fine histogram exists to remove.
-            guard let base = run.last else { continue }
+            guard let base = Self.deckBase(run) else { continue }
             let yBase = transform.altitudeToY(base.loFt)
             if yBase >= plotArea.top {
                 var hatch = Path()

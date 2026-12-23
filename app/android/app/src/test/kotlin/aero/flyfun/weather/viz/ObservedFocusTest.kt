@@ -10,6 +10,7 @@ import aero.flyfun.weather.model.viz.RouteGraphMetrics
 import aero.flyfun.weather.model.viz.VizCurrentConditions
 import aero.flyfun.weather.model.viz.VizCurrentConditionsAirport
 import aero.flyfun.weather.model.viz.VizMetarCloud
+import aero.flyfun.weather.model.viz.VizObservedTopBin
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -205,5 +206,13 @@ class ObservedFocusTest {
         assertEquals(2, ObservedLayerRules.flashTickCount(2))
         assertEquals(3, ObservedLayerRules.flashTickCount(7))
         assertEquals(4, ObservedLayerRules.flashTickCount(500))
+    }
+
+    /** The "depth unknown" hatching hangs under the lowest band of each deck, as on web and iOS. */
+    @Test
+    fun deckBaseIsTheLowestBandOfEachDeck() {
+        fun band(lo: Double) = VizObservedTopBin("", loFt = lo, hiFt = lo + 1_000, fraction = 0.1, count = 5)
+        val runs = ObservedLayerRules.bandRuns(listOf(band(7_000.0), band(0.0), band(6_000.0), band(1_000.0)))
+        assertEquals(listOf(0.0, 6_000.0), runs.map { ObservedLayerRules.deckBase(it)?.loFt })
     }
 }

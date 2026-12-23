@@ -1473,7 +1473,7 @@ async function init(): Promise<void> {
   function showSkewtHelp(): void {
     const data = skewtRenderer?.getData() ?? null;
     const vs = store.getState().vizSettings;
-    // Prefer the active advisory preset's interpretation; fall back to Basic's
+    // Prefer the active advisory preset's interpretation; fall back to Overview's
     // (the neutral "how to read a Skew-T" text) when the view is Custom/null.
     // Observed (#1139) leaves the Skew-T as it was, so its text (about the
     // cross-section) does not explain it either.

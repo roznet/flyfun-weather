@@ -442,6 +442,8 @@ import Foundation
         #expect(runs[0].count == 2)
         #expect(runs[1].count == 1)
         #expect(runs[1][0].loFt == 36_000)
+        // The hatching hangs under the lowest band of each deck.
+        #expect(runs.compactMap { ObservedTopsLayer.deckBase($0)?.loFt } == [6_000, 36_000])
     }
 
     @Test func flashTicksAreLogarithmic() {

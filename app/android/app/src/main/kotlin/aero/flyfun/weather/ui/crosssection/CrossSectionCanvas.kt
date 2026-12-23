@@ -1842,10 +1842,9 @@ private fun DrawScope.drawObservedTopsLayer(
                 } while (y < top + height)
                 drawRect(color.copy(alpha = 0.51f), Offset(x0, top), Size(width, height), style = Stroke(1f))
             }
-            // SYNC: web and iOS take the run's LAST (highest) band here, though the
-            // comment there says "base of the deck"; kept identical so the three
-            // clients draw the same, flagged as a follow-up on #1139.
-            val base = run.lastOrNull() ?: continue
+            // Only under the base of the deck: the one edge where cloud continues
+            // down into air the satellite cannot see.
+            val base = ObservedLayerRules.deckBase(run) ?: continue
             val yBase = transform.altitudeToY(base.loFt)
             if (yBase >= transform.plotTop) {
                 var offset = 0f

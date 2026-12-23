@@ -11,7 +11,7 @@ import { describe, it, expect } from 'vitest';
 import { extractVizData, getUnavailableLayers } from '../../ts/visualization/data-extract';
 import {
   drawablePoints, significantBins, isNoCoverage, ageBadgeText, observedTopsLayer,
-  highestTopFt, topsAboveScale, flLabel, bandRuns,
+  highestTopFt, topsAboveScale, flLabel, bandRuns, deckBase,
 } from '../../ts/visualization/cross-section/layers/observed-tops';
 import {
   echoColor, flashTickCount, observedSurfaceLayer,
@@ -812,6 +812,11 @@ describe('cloud-top deck grouping', () => {
   it('does not care what order the bands arrive in', () => {
     const runs = bandRuns([band(70), band(0), band(60), band(10)]);
     expect(runs.map((r) => r.map((b) => b.loFt))).toEqual([[0, 1000], [6000, 7000]]);
+  });
+
+  it('hangs the depth-unknown hatching under the lowest band of a deck', () => {
+    const runs = bandRuns([band(70), band(0), band(60), band(10)]);
+    expect(runs.map((r) => deckBase(r).loFt)).toEqual([0, 6000]);
   });
 
   it('keeps a single isolated band as its own deck', () => {

@@ -393,7 +393,7 @@ Discs are cumulative, not rings: "within 10 NM" is the question a pilot asks.
 
 | Surface | What it shows |
 |---|---|
-| Cross-section `observed-tops` (group `conditions`, **default ON**) | FL-band histogram ticks + a solid highest-top cap per route point, over the NWP cloud bands. Hatched mark where the retrieval could not answer. Age badge. |
+| Cross-section `observed-tops` (group `conditions`, **default ON**) | FL-band histogram ticks + a solid highest-top cap per route point, over the NWP cloud bands. Short hatching under the lowest band of each deck (depth unknown). Hatched mark where the retrieval could not answer. Age badge. |
 | Cross-section `observed-radar` (group `conditions`, default off, #1093) | Echo cells in height from the single-site radar volumes, echo top and core top lines, hatched where no beam reaches, carets for "or higher", age badge. Live layer only. See `radar-volumes.md`. |
 | Cross-section `observed-surface` (group `conditions`, default off) | Echo colour strip along the terrain + lightning ticks. Hatched strip for no coverage. |
 | Route map | Radar as Europe-wide tiles of the newest frame, satellite IR underneath (default on), cloud tops as a corridor `imageOverlay`; corridor box, lightning as small bolt glyphs age-faded (#665, one canvas `FlashGlyphLayer`, shared with the maps page's "Now" tab; since #998 a LAYERS › Observed toggle, on by default, no longer a radar-picker option), one age badge line per drawn layer, muted basemap while imagery is on. See [Map imagery](#map-imagery-652). |

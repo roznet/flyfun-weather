@@ -136,6 +136,11 @@ export function bandRuns(bins: VizObservedTopBin[]): VizObservedTopBin[][] {
   return runs;
 }
 
+/** The lowest band of a deck: runs are sorted upwards, so it is the first. */
+export function deckBase(run: VizObservedTopBin[]): VizObservedTopBin {
+  return run[0];
+}
+
 /** True when this point's mark should read "we could not see", not "clear". */
 export function isNoCoverage(point: VizObservedPoint): boolean {
   return point.topsNoCoverage;
@@ -278,7 +283,7 @@ function drawPoint(
     // Only under the base of the deck: that is the one edge where cloud really
     // does continue down into air the satellite cannot see. Hatching under
     // every band would re-imply the continuous slab this change removes.
-    const base = run[run.length - 1];
+    const base = deckBase(run);
     const yBase = transform.altitudeToY(base.loFt);
     if (yBase >= plotArea.top) {
       ctx.globalAlpha = 0.45;

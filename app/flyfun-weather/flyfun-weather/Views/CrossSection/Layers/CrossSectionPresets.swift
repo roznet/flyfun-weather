@@ -180,8 +180,8 @@ enum CrossSectionPresets {
 
     /// The groups that are a CHOICE OF METHOD rather than a feature switch: each
     /// holds several ways of computing the same thing, so exactly one is "the
-    /// preferred one". Compact family chips and the Basic lens both resolve
-    /// exactly these, which is what keeps "Basic shows one of each" true.
+    /// preferred one". Compact family chips and the Overview lens both resolve
+    /// exactly these, which is what keeps "Overview shows one of each" true.
     /// Mirrors web `METHOD_GROUPS`.
     static let methodGroups: [LayerGroup] = [.clouds, .icing, .turbulence, .convection]
 

@@ -59,6 +59,9 @@ object ObservedLayerRules {
         return runs
     }
 
+    /** The lowest band of a deck: runs are sorted upwards, so it is the first. */
+    fun deckBase(run: List<VizObservedTopBin>): VizObservedTopBin? = run.firstOrNull()
+
     /** Points with a cloud top, a band, or an explicit no-coverage state. */
     fun drawableTopsPoints(observed: VizObserved): List<VizObservedPoint> =
         observed.points.filter {
