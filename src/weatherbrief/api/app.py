@@ -625,7 +625,7 @@ def create_app() -> FastAPI:
     from fastapi import HTTPException as _HTTPException
 
     @app.get("/auth/me", tags=["auth"])
-    async def get_me(
+    def get_me(
         user_id: str = Depends(current_user_id),
         db=Depends(_get_db, scope="function"),
     ):

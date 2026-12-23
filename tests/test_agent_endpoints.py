@@ -496,7 +496,7 @@ def create_env(client, monkeypatch):
     client.app.state.db_path = "/fake/db"
     refresh_calls: list[str] = []
 
-    async def _fake_refresh(*, flight_id, **kwargs):
+    def _fake_refresh(*, flight_id, **kwargs):
         refresh_calls.append(flight_id)
         return {"status": "processing"}
 
@@ -626,7 +626,7 @@ def test_refresh_already_fresh_tells_the_gpt_what_to_do(client, app_db, monkeypa
 
     flight = _seed_flight(app_db)
 
-    async def _fresh(*, flight_id, **kwargs):
+    def _fresh(*, flight_id, **kwargs):
         return packs_api.RefreshAccepted(
             status="already_fresh", flight_id=flight_id,
             message="only 1 of 2 covering models updated",

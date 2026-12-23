@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from flyfun_common import fx
 from flyfun_common.db import current_user_id, get_db, optional_user_id
@@ -317,16 +318,16 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db, scope="
     event_type = event.get("type")
     data_object = event.get("data", {}).get("object", {})
 
-    if event_type == "checkout.session.completed":
-        return _handle_session_completed(db, data_object)
-    if event_type == "charge.updated":
-        return _handle_charge_updated(db, data_object)
-    if event_type == "charge.refunded":
-        return _handle_charge_refunded(db, data_object)
-    if event_type == "invoice.payment_succeeded":
-        return _handle_invoice_paid(db, data_object)
-
-    return {"received": True, "ignored": event_type}
+    handler = {
+        "checkout.session.completed": _handle_session_completed,
+        "charge.updated": _handle_charge_updated,
+        "charge.refunded": _handle_charge_refunded,
+        "invoice.payment_succeeded": _handle_invoice_paid,
+    }.get(event_type)
+    if handler is None:
+        return {"received": True, "ignored": event_type}
+    # Database and Stripe calls: off the event loop.
+    return await run_in_threadpool(handler, db, data_object)
 
 
 def _handle_session_completed(db: Session, session: dict) -> dict:

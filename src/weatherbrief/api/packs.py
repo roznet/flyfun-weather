@@ -2714,7 +2714,7 @@ def _profile_cloud_source(db, flight, user_id: str) -> str | None:
     otherwise a briefing can show a VFR headline beside a "model says IFR,
     conflicting" comparison for the same airport and hour. Every caller needs
     this, so it lives here once: the lookup was originally inlined at the manual
-    refresh endpoint only, and the two ``asyncio.to_thread`` call sites in the
+    refresh endpoint only, and the two call sites in the
     tiered refresh gate silently kept grading on the default (PR #559 review).
 
     Never raises — a profile lookup failure degrades to the declared default
@@ -2738,7 +2738,7 @@ def _profile_cloud_source(db, flight, user_id: str) -> str | None:
         200: {"model": RefreshAccepted, "description": "Data already fresh"},
     },
 )
-async def refresh_briefing(
+def refresh_briefing(
     flight_id: str,
     request: Request,
     force: bool = False,
@@ -2838,8 +2838,8 @@ async def refresh_briefing(
                 resp_mode = decision.mode
                 if decision.mode == "realtime":
                     try:
-                        result = await asyncio.to_thread(
-                            run_realtime_refresh, Path(latest.artifact_path), db_path,
+                        result = run_realtime_refresh(
+                            Path(latest.artifact_path), db_path,
                             cloud_source=_profile_cloud_source(db, flight, user_id),
                             flight_id=flight_id,
                             pack_timestamp=ensure_utc(latest.fetch_timestamp).isoformat(),
@@ -3033,14 +3033,20 @@ def _user_refresh_limit(
     )
 
 
+async def _event_loop() -> asyncio.AbstractEventLoop:
+    """The server's event loop, for a handler that itself runs in a thread."""
+    return asyncio.get_running_loop()
+
+
 @router.post("/refresh/stream")
-async def refresh_briefing_stream(
+def refresh_briefing_stream(
     flight_id: str,
     request: Request,
     force: bool = False,
     as_of_date: str | None = None,
     source: str = "user",
     user_id: str = Depends(current_user_id),
+    loop: asyncio.AbstractEventLoop = Depends(_event_loop),
 ):
     """Stream briefing refresh progress via Server-Sent Events.
 
@@ -3144,8 +3150,8 @@ async def refresh_briefing_stream(
                     effective_mode = decision.mode
                     if decision.mode == "realtime":
                         try:
-                            result = await asyncio.to_thread(
-                                run_realtime_refresh, Path(latest.artifact_path), db_path,
+                            result = run_realtime_refresh(
+                                Path(latest.artifact_path), db_path,
                                 cloud_source=_profile_cloud_source(db, flight, user_id),
                                 flight_id=flight_id,
                                 pack_timestamp=ensure_utc(latest.fetch_timestamp).isoformat(),
@@ -3279,7 +3285,6 @@ async def refresh_briefing_stream(
         db.close()
 
     queue: asyncio.Queue = asyncio.Queue()
-    loop = asyncio.get_event_loop()
 
     gated_progress = _gated_progress(flight_id)
 

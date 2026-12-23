@@ -24,7 +24,6 @@ same OAuth-bearer / api-token stack as the rest of the app, using the existing
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from pathlib import Path
@@ -251,7 +250,7 @@ def _accepted_dict(accepted: Any) -> dict[str, Any]:
 
 
 @router.post("/flights", operation_id="createFlight")
-async def create_flight(
+def create_flight(
     body: CreateFlightInput,
     request: Request,
     user_id: str = Depends(current_user_id),
@@ -267,10 +266,7 @@ async def create_flight(
     # flow): only resolved waypoints reach create, the original string is kept
     # as raw_route. Every Depends()-defaulted param is passed explicitly — see
     # the out-of-band route-handler note in designs/chatgpt-connector.md.
-    # Both handlers are sync (airport DB lookups, route resolution), so they
-    # run off the event loop.
-    interpretation = await asyncio.to_thread(
-        flights_api.interpret_route,
+    interpretation = flights_api.interpret_route(
         req=flights_api.InterpretRouteRequest(raw_route=body.route),
         request=request,
         user_id=user_id,
@@ -317,8 +313,8 @@ async def create_flight(
                 "route": route_summary,
             },
         ) from e
-    flight = await asyncio.to_thread(
-        flights_api.create_flight, req=req, request=request, user_id=user_id, db=db,
+    flight = flights_api.create_flight(
+        req=req, request=request, user_id=user_id, db=db,
     )
     flight_id = flight.id
 
@@ -342,7 +338,7 @@ async def create_flight(
         }
     else:
         try:
-            accepted = await packs_api.refresh_briefing(
+            accepted = packs_api.refresh_briefing(
                 flight_id=flight_id, request=request, force=False, as_of_date=None,
                 user_id=user_id, db=db,
             )
@@ -492,7 +488,7 @@ def get_briefing(
 # ---------------------------------------------------------------------------
 
 @router.post("/flights/{flight_id}/briefing/refresh", operation_id="refreshBriefing")
-async def refresh_briefing(
+def refresh_briefing(
     flight_id: str,
     request: Request,
     user_id: str = Depends(current_user_id),
@@ -505,7 +501,7 @@ async def refresh_briefing(
     minutes; call get_briefing to check results.
     """
     try:
-        accepted = await packs_api.refresh_briefing(
+        accepted = packs_api.refresh_briefing(
             flight_id=flight_id, request=request, force=False, as_of_date=None,
             user_id=user_id, db=db,
         )
