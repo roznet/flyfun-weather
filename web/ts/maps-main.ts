@@ -774,8 +774,13 @@ function synopticValidMs(): number | null {
 function repopulateInitPicker(keepValidMs: number | null = null): void {
   const sel = $('syn-init-picker') as HTMLSelectElement | null;
   if (!sel || !synManifest) return;
+  // Entries made from a 3D run are rebuilt each time, so one stays only while
+  // its route does (a cleared route or another model drops it).
+  const own = (synManifest.models[synModel] ?? []).filter((s) => !syn3dOnly.has(`${synModel}|${s.init_time}`));
+  for (const k of [...syn3dOnly]) if (k.startsWith(`${synModel}|`)) syn3dOnly.delete(k);
+  synManifest.models[synModel] = own;
   // Newest first
-  let sorted = [...(synManifest.models[synModel] ?? [])].sort((a, b) => b.init_time_unix - a.init_time_unix);
+  let sorted = [...own].sort((a, b) => b.init_time_unix - a.init_time_unix);
   const routeSnap = routeRunSnapshot(sorted);
   if (routeSnap && !sorted.includes(routeSnap)) {
     synManifest.models[synModel] = [...(synManifest.models[synModel] ?? []), routeSnap];
@@ -962,6 +967,12 @@ function clearSynopticRoute(): void {
   synRouteRun = null;
   synRouteApplied = false;
   atmos3dView?.setRoute(null);
+  // A past flight's 3D-only run leaves the picker with the route (#1142).
+  if (synManifest && syn3dOnly.size) {
+    const before = synInit;
+    repopulateInitPicker(synopticValidMs());
+    if (synInit !== before) void loadSynoptic();
+  }
   syncUrl();
 }
 
@@ -1527,18 +1538,15 @@ function wireSynopticControls(): void {
   wireButtonGroup('syn-model-picker', 'model', (v) => {
     const keep = synopticValidMs();
     synModel = v;
-    repopulateInitPicker(keep);
-    syncUrl();
-    loadSynoptic();
-    // A past flight's route (#1142): this model's kept run, once its list is in.
-    if (synRouteData) {
-      void refreshRouteRun().then(() => {
-        if (synRouteRun && synModel === v && !synInitPinned) {
-          repopulateInitPicker(keep);
-          loadSynoptic();
-        }
-      });
-    }
+    const redraw = (): void => {
+      repopulateInitPicker(keep);
+      syncUrl();
+      loadSynoptic();
+    };
+    // A past flight's route (#1142): find this model's kept run first, so
+    // the picker is drawn once, on it.
+    if (synRouteData) void refreshRouteRun().then(() => { if (synModel === v) redraw(); });
+    else redraw();
   });
 
   const initSel = $('syn-init-picker') as HTMLSelectElement | null;

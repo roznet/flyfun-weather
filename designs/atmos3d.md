@@ -558,7 +558,8 @@ stitched across steps.
   open for as long as the disk budget keeps the run. The shared route fixture's
   `departure` cases (written by the server's function) hold all four to it.
   `/route-3d` answers `atmos3d_kept_covered` (this rule) and keeps `atmos3d_covered`
-  on the old rule (newest run only), because app versions before #1142 open on the
+  on the old rule (newest run only, also without +0 h so it never covers what the new
+  field does not), because app versions before #1142 open on the
   newest run: widened, their button would open a past flight on another time. Their
   greyed-out button then says "Update the app…" (`atmos3d_note` fits whichever field
   a client reads: update / no longer kept / not there yet by departure vs now).
