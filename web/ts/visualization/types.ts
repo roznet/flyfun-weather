@@ -429,6 +429,18 @@ export interface VizObserved {
   summaryLines: string[];
   /** Radar heights from the volume scans (#1093); null off the live layer. */
   radarProfile?: VizRadarProfile | null;
+  /** Set while a recorded tick is replayed (#1135). The tick stores no
+   *  per-station samples, so `points` is empty and the station-sampled
+   *  layers (surface radar, lightning, cloud tops) draw nothing rather than
+   *  the latest data; the sources keep the tick's metadata for the map. */
+  replay?: VizObservedReplay | null;
+}
+
+export interface VizObservedReplay {
+  /** The replayed tick (ISO). Ages in the payload were computed then. */
+  tickAt: string;
+  /** Why the tick has no radar heights; null = not recorded (older tick). */
+  radarProfileReason: string | null;
 }
 
 export interface WaypointMarker {

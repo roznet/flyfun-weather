@@ -66,6 +66,9 @@ export const observedSurfaceLayer: CrossSectionLayer = {
     if (data.timeAxisMode) return;
     const observed = data.observed;
     if (!observed) return;
+    // A replayed tick stores no station samples (#1135): draw nothing, and
+    // above all no age badge that would read as "no echo then".
+    if (observed.replay) return;
     if (!observed.reflectivity && !observed.lightning) return;
 
     for (const point of observed.points) {

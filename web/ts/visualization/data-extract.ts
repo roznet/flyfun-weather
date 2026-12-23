@@ -2,7 +2,7 @@
 
 import type { CorridorCloudLayer, ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedRadarProfile, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
 import type { RouteWindOverlay } from '../adapters/api-adapter';
-import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedSource, VizObservedTopBin, VizRadarProfile, CloudView } from './types';
+import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedReplay, VizObservedSource, VizObservedTopBin, VizRadarProfile, CloudView } from './types';
 import type { FrontCrossing, FrontProximity, RouteFrontsManifest } from '../types/fronts';
 import { computeSurfaceObscurationFromCloudLayers } from './surface-obscuration';
 import { randomOverlapPct } from './scales';
@@ -33,6 +33,9 @@ export interface ExtractVizOptions {
    *  ship in the payload, so changing this needs no re-fetch — the caller
    *  re-extracts and the graph/layers follow. Defaults to the widest. */
   observedRadiusNm?: number | null;
+  /** The tick being replayed (#1135), ISO; null/absent on the latest data.
+   *  `observedConditions` is then that tick's stored snapshot. */
+  observedReplayAt?: string | null;
   /** "Now" for the current-conditions overlay (epoch ms): a SIGMET not yet
    *  valid then is left off it (#683). Defaults to the clock; tests pin it. */
   now?: number;
@@ -133,7 +136,7 @@ export function extractVizData(
   // Observed values live in their own artifact keyed by route distance; fold
   // them onto the points so the route-graph metric registry can read them the
   // same way it reads everything else.
-  const observed = buildObserved(opts?.observedConditions, opts?.observedRadiusNm);
+  const observed = buildObserved(opts?.observedConditions, opts?.observedRadiusNm, opts?.observedReplayAt);
   mergeObserved(points, observed);
 
   const effectiveCruise = opts?.effectiveCruiseAltitudeFt ?? manifest.cruise_altitude_ft;
@@ -355,13 +358,22 @@ function observedSource(
 function buildObserved(
   observed: ObservedConditions | null | undefined,
   radiusOverrideNm: number | null | undefined,
+  replayAt?: string | null,
 ): VizObserved | null {
-  if (!observed) return null;
+  // A replayed tick (#1135) always yields a VizObserved, even with no
+  // station samples (stored ticks have none) or no observed block at all,
+  // so the radar heights still draw and their absence reads "not recorded".
+  const replay = replayAt
+    ? { tickAt: replayAt, radarProfileReason: observed?.radar_profile_reason ?? null }
+    : null;
+  if (!observed) return replay ? emptyReplayObserved(replay) : null;
   const radii = observed.radii_nm ?? [];
-  if (radii.length === 0) return null;
-  const radiusNm = radiusOverrideNm != null && radii.includes(radiusOverrideNm)
-    ? radiusOverrideNm
-    : Math.max(...radii);
+  if (radii.length === 0 && !replay) return null;
+  const radiusNm = radii.length === 0
+    ? 0
+    : radiusOverrideNm != null && radii.includes(radiusOverrideNm)
+      ? radiusOverrideNm
+      : Math.max(...radii);
 
   const distanceById = new Map<string, number>();
   for (const station of observed.stations) {
@@ -476,7 +488,7 @@ function buildObserved(
   }
 
   const points = [...byId.values()].sort((a, b) => a.distanceNm - b.distanceNm);
-  if (points.length === 0) return null;
+  if (points.length === 0 && !replay) return null;
 
   return {
     radiiNm: [...radii].sort((a, b) => a - b),
@@ -488,6 +500,15 @@ function buildObserved(
     lightning: observedSource(observed.lightning, 'Lightning'),
     summaryLines: observed.summary_lines ?? [],
     radarProfile: decodeRadarProfile(observed.radar_profile),
+    replay,
+  };
+}
+
+function emptyReplayObserved(replay: VizObservedReplay): VizObserved {
+  return {
+    radiiNm: [], radiusNm: 0, points: [],
+    reflectivity: null, rainRate: null, cloudTops: null, lightning: null,
+    summaryLines: [], radarProfile: null, replay,
   };
 }
 
@@ -837,12 +858,16 @@ export function getUnavailableLayers(data: VizRouteData): Set<string> {
   // Observed layers (#574): each greys out when ITS OWN source is absent, not
   // when the payload is. Radar without EUMETSAT credentials is half the
   // feature working, and the surface layer should stay usable in that case.
-  if (!data.observed?.cloudTops) unavailable.add('observed-tops');
-  if (!data.observed?.reflectivity && !data.observed?.lightning) {
+  // A replayed tick has no station samples (#1135): those layers say they
+  // are unavailable rather than draw the latest data.
+  const replay = !!data.observed?.replay;
+  if (!data.observed?.cloudTops || replay) unavailable.add('observed-tops');
+  if ((!data.observed?.reflectivity && !data.observed?.lightning) || replay) {
     unavailable.add('observed-surface');
   }
-  // Radar heights (#1093): only on the live layer, and only with volumes.
-  if (!data.observed?.radarProfile) unavailable.add('observed-radar');
+  // Radar heights (#1093): only on the live layer, and only with volumes. In
+  // a replay the layer stays on to say "not recorded" for a tick without them.
+  if (!data.observed?.radarProfile && !replay) unavailable.add('observed-radar');
 
   return unavailable;
 }

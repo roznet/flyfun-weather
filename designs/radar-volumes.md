@@ -75,8 +75,12 @@ live tick (5-10 min)          observed collect loop (60 s)          route refres
 
 The profile is built only in the real-time refresh (`run_realtime_refresh`
 → `build_observed_conditions(radar_profile=volumes_enabled())`), so it rides on
-the live layer and never on the D-1 pack. `live_snapshots.jsonl.gz` keeps its
-listed keys only, so it does not grow with the profile.
+the live layer and never on the D-1 pack. The raw volumes go after 30 minutes,
+so the debrief replay can only show heights that the per-tick snapshot kept
+(#1135): `live_snapshots.jsonl.gz` stores each tick's profile on a line of its
+own (~3.6 KB gzipped a tick at 207 NM), up to 1 MB of file; past that ticks are
+recorded without it and `radar_profile_reason` says so. So the snapshots do
+grow with the profile, bounded; details in `debrief-recap.md` § Snapshots.
 
 ## Display
 
@@ -92,8 +96,12 @@ metric `observed_radar`) on web, iOS and Android, from one decoded
   "Radar volumes HH:MMZ · N min old".
 - The scrub readout / inspector rows (`radar_profile_rows`) give the band at
   the cursor and "echo top 8,000 ft · core top ... · scan N min old".
-- When there is no profile the layer reports why
-  (`radar_profile_reason`: no open radar within 150 km, or no recent volumes).
+- When there is no profile the server says why (`radar_profile_reason`: no
+  open radar within 150 km, or no recent volumes). On the web it is shown only
+  in the debrief replay ("Radar heights at 08:35Z: …" / "not recorded");
+  live, the layer just shows as unavailable.
+- Replay (#1135, web only): the replayed tick's profile, badge naming the
+  tick, ages as stored (`debrief-recap.md` § Web).
 
 ## Configuration
 
