@@ -955,6 +955,9 @@ class CorridorCloudLayer(EnhancedCloudLayer):
     cloudy_share_pct: float | None = None
     # Share of the valid corridor samples at BKN or more (cover >= 50 %).
     bkn_share_pct: float | None = None
+    # Share of the valid corridor samples at OVC (cover >= 87.5 %, #1137).
+    # None on briefings sampled before it was recorded (sidecar version 1).
+    ovc_share_pct: float | None = None
     # Opacity factor for the "Graded" view, 0..1, from ``cloudy_share_pct``.
     # Built on the server so every client shades the same way.
     shade: float = 1.0
@@ -968,6 +971,7 @@ class CloudCorridorInfo(BaseModel):
     samples_per_point: int
     # model -> the variant actually sampled (``icon_eu`` / ``icon_d2`` / ``ecmwf``).
     models: dict[str, str] = Field(default_factory=dict)
+    # Sidecar format: 1 (#1131), 2 adds the OVC share (#1137).
     version: int = 1
 
 
