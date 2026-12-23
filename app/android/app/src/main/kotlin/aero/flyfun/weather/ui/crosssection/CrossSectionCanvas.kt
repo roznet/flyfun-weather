@@ -54,6 +54,11 @@ import aero.flyfun.weather.model.viz.VizCurrentConditions
 import aero.flyfun.weather.model.viz.VizNightInterval
 import aero.flyfun.weather.model.viz.VizPoint
 import aero.flyfun.weather.model.viz.VizRouteData
+import aero.flyfun.weather.model.viz.MetarColumnRules
+import aero.flyfun.weather.model.viz.ObservedLayerRules
+import aero.flyfun.weather.model.viz.VizDataExtractor
+import aero.flyfun.weather.model.viz.VizObserved
+import aero.flyfun.weather.model.viz.VizTerrainPoint
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -232,6 +237,12 @@ fun CrossSectionCanvas(
                     theme = theme,
                 )
 
+                // 3b. Observed satellite cloud tops (#574, #1139), right over the
+                // model clouds they are compared with (web order).
+                if (isLayerOn(drawnLayers, "observed-tops")) {
+                    vizData.observed?.let { drawObservedTopsLayer(transform, it, theme) }
+                }
+
                 // 4. Convective backgrounds (NWP column + Thermo CAPE tower)
                 if (isLayerOn(drawnLayers, "nwp-convective-bg", "convective-nwp")) {
                     drawNwpConvectiveBg(
@@ -362,6 +373,10 @@ fun CrossSectionCanvas(
                             conditions = cond,
                         )
                     }
+                }
+                // 8b. Observed radar + lightning strip on the terrain (#574, #1139)
+                if (isLayerOn(drawnLayers, "observed-surface")) {
+                    vizData.observed?.let { drawObservedSurfaceLayer(transform, it, vizData.terrainProfile, theme) }
                 }
                 if (isLayerOn(drawnLayers, "fronts-markers", "fronts")) {
                     drawFrontMarkersLayer(
@@ -1707,25 +1722,45 @@ private fun DrawScope.drawCurrentConditionsLayer(
         )
     }
 
-    // METAR flight-category columns (±2 NM, 5000 ft tall above terrain)
+    // METAR columns (#1139): ±2 NM, 5,000 ft above the airport's ground, outlined
+    // in the flight-category colour with no fill. Inside, one grey band per
+    // reported layer from its base fading upwards, denser FEW < SCT < BKN < OVC;
+    // VV fills from the surface to the vertical visibility. Nothing above the column.
     for (airport in conditions.airports) {
-        val xLeft = transform.distanceToX(airport.distanceNm - 2.0)
-        val xRight = transform.distanceToX(airport.distanceNm + 2.0)
-        val colW = max(6f, xRight - xLeft)
         val xCenter = transform.distanceToX(airport.distanceNm)
-        val yBot = transform.plotBottom
-        val yTop = transform.altitudeToY(5000.0)
+        val xLeft = transform.distanceToX(airport.distanceNm - MetarColumnRules.COLUMN_HALF_WIDTH_NM)
+        val xRight = transform.distanceToX(airport.distanceNm + MetarColumnRules.COLUMN_HALF_WIDTH_NM)
+        val colW = max(6f, xRight - xLeft)
+        val x0 = xCenter - colW * 0.5f
+        val yBase = transform.altitudeToY(airport.baseFt)
+        val yTop = transform.altitudeToY(airport.baseFt + MetarColumnRules.COLUMN_HEIGHT_FT)
         val catColor = ColorScales.flightCategoryColor(airport.flightCategory)
+        val grey = Color(MetarColumnRules.CLOUD_GREY_ARGB)
 
-        val colBrush = Brush.verticalGradient(
-            colors = listOf(catColor.copy(alpha = 0.05f), catColor.copy(alpha = 0.55f)),
-            startY = yTop,
-            endY = yBot,
-        )
+        for (band in MetarColumnRules.bands(airport)) {
+            val yLo = transform.altitudeToY(band.loFt)
+            val yHi = transform.altitudeToY(band.hiFt)
+            if (yLo <= yHi) continue
+            if (band.fade) {
+                val yFadeEnd = transform.altitudeToY(band.loFt + MetarColumnRules.FADE_FT)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(grey.copy(alpha = band.alpha.toFloat()), grey.copy(alpha = 0f)),
+                        startY = yLo,
+                        endY = yFadeEnd,
+                    ),
+                    topLeft = Offset(x0, yHi),
+                    size = Size(colW, yLo - yHi),
+                )
+            } else {
+                drawRect(grey.copy(alpha = band.alpha.toFloat()), Offset(x0, yHi), Size(colW, yLo - yHi))
+            }
+        }
         drawRect(
-            brush = colBrush,
-            topLeft = Offset(xCenter - colW * 0.5f, yTop),
-            size = Size(colW, max(4f, yBot - yTop)),
+            color = catColor,
+            topLeft = Offset(x0, yTop),
+            size = Size(colW, max(4f, yBase - yTop)),
+            style = Stroke(width = 2f),
         )
         drawPillLabel(
             text = "${airport.icao} ${airport.flightCategory}",
@@ -1734,6 +1769,180 @@ private fun DrawScope.drawCurrentConditionsLayer(
             bgColor = catColor.copy(alpha = 0.88f),
         )
     }
+}
+
+// ============================================================================
+// Observed satellite cloud tops & observed radar + lightning strip (#574, #1139)
+// ============================================================================
+
+/** Age badges stack under the radar-heights badge: each source keeps its own age. */
+private fun DrawScope.drawObservedBadge(transform: CoordTransform, text: String, row: Int) {
+    drawPillLabelRightAligned(
+        text = text,
+        rightX = transform.plotRight - 4f,
+        topY = transform.plotTop + 20.dp.toPx() + row * 15.dp.toPx(),
+        bgColor = Color(0xCC374151),
+    )
+}
+
+/** Hatched mark: "the sensor does not look here", never the same as a gap (which reads clear). */
+private fun DrawScope.drawNoCoverageHatch(x0: Float, width: Float, yTop: Float, heightPx: Float, color: Color) {
+    var offset = 0f
+    while (offset < width) {
+        drawLine(color, Offset(x0 + offset, yTop + heightPx), Offset(x0 + offset + 3f, yTop), strokeWidth = 1f)
+        offset += 4f
+    }
+}
+
+/**
+ * SYNC: port of web `layers/observed-tops.ts` / iOS `ObservedTopsLayer.swift`.
+ * Per route point, each significant 10-FL band of satellite cloud tops drawn as
+ * ruled ticks (a tally, not a solid layer), short hatching under each deck's
+ * base (cloud continues below, unseen), a solid cap at the highest top, an
+ * off-scale box with an arrow when that top is above the chart, and a hatched
+ * mark at the top where the retrieval could not answer.
+ */
+private fun DrawScope.drawObservedTopsLayer(
+    transform: CoordTransform,
+    observed: VizObserved,
+    theme: CrossSectionTheme,
+) {
+    val tops = observed.cloudTops ?: return
+    val light = theme.id == "light"
+    val capColor = if (light) Color(0xFF1F2937) else Color(0xFFE8EEF8)
+    val capMultiColor = if (light) Color(0xFFB45309) else Color(0xFFF0A94C)
+    val hatchColor = if (light) Color(0x99465F82) else Color(0x8CBED2EB)
+    val noCoverage = if (light) Color(0xCC6B7280) else Color(0xBF96A0AF)
+    val ceilingFt = transform.yToAltitude(transform.plotTop)
+
+    for (point in ObservedLayerRules.drawableTopsPoints(observed)) {
+        val x0 = transform.distanceToX(point.distanceNm - ObservedLayerRules.MARK_HALF_WIDTH_NM)
+        val x1 = transform.distanceToX(point.distanceNm + ObservedLayerRules.MARK_HALF_WIDTH_NM)
+        val width = max(2f, x1 - x0)
+        if (point.topsNoCoverage) {
+            drawNoCoverageHatch(x0, width, transform.plotTop + 6f, 6f, noCoverage)
+            continue
+        }
+        val bins = ObservedLayerRules.significantBins(point)
+        val peak = max(bins.maxOfOrNull { it.fraction } ?: 0.0, Double.MIN_VALUE)
+        for (run in ObservedLayerRules.bandRuns(bins)) {
+            for (bin in run) {
+                val yLo = transform.altitudeToY(bin.loFt)
+                if (yLo < transform.plotTop) continue
+                val top = max(transform.altitudeToY(bin.hiFt), transform.plotTop)
+                val height = max(1.5f, yLo - top)
+                val share = (bin.fraction / peak).toFloat()
+                val color = Color(ObservedLayerRules.shareColorArgb(bin.fraction, light))
+                // Rule density as well as colour carries the share.
+                val spacing = max(0.5f, 7f - (7f - 2.5f) * share)
+                var y = top + 0.5f
+                do {
+                    drawLine(color.copy(alpha = 0.85f), Offset(x0, y), Offset(x0 + width, y), strokeWidth = 1f)
+                    y += spacing
+                } while (y < top + height)
+                drawRect(color.copy(alpha = 0.51f), Offset(x0, top), Size(width, height), style = Stroke(1f))
+            }
+            // SYNC: web and iOS take the run's LAST (highest) band here, though the
+            // comment there says "base of the deck"; kept identical so the three
+            // clients draw the same, flagged as a follow-up on #1139.
+            val base = run.lastOrNull() ?: continue
+            val yBase = transform.altitudeToY(base.loFt)
+            if (yBase >= transform.plotTop) {
+                var offset = 0f
+                while (offset < width) {
+                    drawLine(
+                        hatchColor.copy(alpha = hatchColor.alpha * 0.45f),
+                        Offset(x0 + offset, yBase),
+                        Offset(x0 + offset - 4.5f, yBase + 9f),
+                        strokeWidth = 1f,
+                    )
+                    offset += 4f
+                }
+            }
+        }
+        val highestFt = point.topsHighestFt ?: continue
+        val cap = if (point.topsMultiLayerFraction > 0.1) capMultiColor else capColor
+        val yTop = transform.altitudeToY(highestFt)
+        if (yTop >= transform.plotTop) {
+            drawLine(cap, Offset(x0, yTop), Offset(x1, yTop), strokeWidth = 2f)
+            continue
+        }
+        // Off-scale: a fixed-height box at the chart ceiling, coloured by the share of
+        // the sky whose tops are above it; the badge carries the number.
+        val aboveShare = point.topsBins.filter { it.loFt >= ceilingFt }.sumOf { it.fraction }
+        val boxColor = if (aboveShare > 0) Color(ObservedLayerRules.shareColorArgb(aboveShare, light)) else cap
+        val yBox = transform.plotTop + 1f
+        val boxH = 14f
+        drawRect(boxColor, Offset(x0, yBox), Size(width, boxH), style = Stroke(1f))
+        clipRect(left = x0, top = yBox, right = x0 + width, bottom = yBox + boxH) {
+            var sx = x0
+            while (sx < x0 + width + boxH) {
+                drawLine(boxColor.copy(alpha = 0.5f), Offset(sx, yBox), Offset(sx - boxH, yBox + boxH), strokeWidth = 1f)
+                sx += 4f
+            }
+        }
+        val cx = (x0 + x1) / 2f
+        drawPath(
+            Path().apply {
+                moveTo(cx, yBox + 2f)
+                lineTo(cx - 4f, yBox + 6f)
+                lineTo(cx + 4f, yBox + 6f)
+                close()
+            },
+            color = cap,
+        )
+    }
+
+    val highest = ObservedLayerRules.highestTopFt(observed)
+    val suffix = if (highest != null && transform.altitudeToY(highest) < transform.plotTop) {
+        " · tops to ${ObservedLayerRules.flLabel(highest)}"
+    } else ""
+    drawObservedBadge(transform, ObservedLayerRules.ageText(tops) + suffix, row = 0)
+}
+
+/**
+ * SYNC: port of web `layers/observed-surface.ts` / iOS `ObservedSurfaceLayer.swift`.
+ * A thin strip on the terrain line, coloured by the peak echo on the VIP ramp
+ * (hatched where the radar does not see), and violet lightning ticks above it.
+ */
+private fun DrawScope.drawObservedSurfaceLayer(
+    transform: CoordTransform,
+    observed: VizObserved,
+    terrain: List<VizTerrainPoint>,
+    theme: CrossSectionTheme,
+) {
+    if (observed.reflectivity == null && observed.lightning == null) return
+    val stripPx = 10f
+    val noCoverage = if (theme.id == "light") Color(0xCC6B7280) else Color(0xBF96A0AF)
+    val flashColor = Color(0xFF7C3AED)
+    for (point in observed.points) {
+        val x0 = transform.distanceToX(point.distanceNm - ObservedLayerRules.MARK_HALF_WIDTH_NM)
+        val x1 = transform.distanceToX(point.distanceNm + ObservedLayerRules.MARK_HALF_WIDTH_NM)
+        val width = max(2f, x1 - x0)
+        val yBase = transform.altitudeToY(VizDataExtractor.interpolateTerrainElevation(terrain, point.distanceNm))
+        if (point.radarNoCoverage) {
+            drawNoCoverageHatch(x0, width, yBase - stripPx, stripPx, noCoverage)
+        } else {
+            point.dbz?.let { dbz ->
+                drawRect(
+                    Color(ObservedLayerRules.echoColorArgb(dbz)).copy(alpha = 0.75f),
+                    Offset(x0, yBase - stripPx),
+                    Size(width, stripPx),
+                )
+            }
+        }
+        val ticks = ObservedLayerRules.flashTickCount(point.flashCount)
+        if (ticks > 0) {
+            val cx = transform.distanceToX(point.distanceNm)
+            val yTop = yBase - stripPx - 3f
+            for (i in 0 until ticks) {
+                val x = cx + (i - (ticks - 1) / 2f) * 3f
+                drawLine(flashColor, Offset(x, yTop), Offset(x, yTop - 9f), strokeWidth = 1.6f)
+            }
+        }
+    }
+    val source = observed.reflectivity ?: observed.lightning ?: return
+    drawObservedBadge(transform, ObservedLayerRules.ageText(source), row = if (observed.cloudTops != null) 1 else 0)
 }
 
 /** Pressure level → representative MSL altitude (ft), matching the backend

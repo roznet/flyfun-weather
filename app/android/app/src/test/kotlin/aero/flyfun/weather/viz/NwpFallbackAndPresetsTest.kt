@@ -129,7 +129,9 @@ class NwpFallbackAndPresetsTest {
     @Test
     fun `resolveAdvisoryPreset maps advisory IDs and configures expected layers`() {
         val icingLayers = CrossSectionPresets.resolveAdvisoryPreset("fiki_icing")
-        assertTrue(icingLayers["clouds-icing-nwp"] == true)
+        // #1139: the Icing focus draws the preferred cloud layer, as on web.
+        assertTrue(icingLayers["clouds-nwp"] == true)
+        assertFalse(icingLayers["clouds-icing-nwp"] == true)
         assertTrue(icingLayers["icing-ogimet-nwp"] == true)
         assertTrue(icingLayers["sld"] == true)
         assertTrue(icingLayers["freezing"] == true)
@@ -137,8 +139,10 @@ class NwpFallbackAndPresetsTest {
         assertTrue(icingLayers["minus-20"] == true)
         assertFalse(icingLayers["convective"] == true)
 
-        val convectiveLayers = CrossSectionPresets.resolveAdvisoryPreset("thunderstorm")
-        assertTrue(convectiveLayers["convective"] == true)
+        val convectiveLayers = CrossSectionPresets.resolveAdvisoryPreset("convective")
+        // #1139: Convective uses the graded method (NWP by default), as on web.
+        assertTrue(convectiveLayers["convective-nwp"] == true)
+        assertFalse(convectiveLayers["convective"] == true)
         assertTrue(convectiveLayers["lcl"] == true)
         assertTrue(convectiveLayers["lfc"] == true)
         assertTrue(convectiveLayers["el"] == true)

@@ -276,7 +276,7 @@ class CrossSectionViewModel : ViewModel() {
             return
         }
         val preferred = CrossSectionPresets.deriveGradedMethods(_enabledLayers.value)
-        _enabledLayers.value = CrossSectionPresets.resolveAdvisoryPreset(preset.id, preferred)
+        _enabledLayers.value = CrossSectionPresets.resolveAdvisoryPreset(preset.id, preferred, _enabledLayers.value)
         _activePresetId.value = preset.id
         preset.routeGraphLeft?.let { _leftMetricId.value = it }
         preset.routeGraphRight?.let { _rightMetricId.value = it }
@@ -292,6 +292,12 @@ class CrossSectionViewModel : ViewModel() {
         val preset = CrossSectionPresets.ADVISORY_PRESETS.firstOrNull { it.id == mappedId }
             ?: CrossSectionPresets.BASIC
         applyAdvisoryPreset(preset)
+        // The advisory's own extra lines (web ADVISORY_OVERRIDES, e.g. FIKI's -10/-20 °C + SLD).
+        val extra = CrossSectionPresets.ADVISORY_EXTRA_LINES[advisoryId.lowercase()].orEmpty()
+        if (extra.isNotEmpty()) {
+            _enabledLayers.value = CrossSectionPresets.syncLayerAliases(
+                _enabledLayers.value + extra.associateWith { true })
+        }
         rebuildVizData()
     }
 
@@ -432,5 +438,14 @@ class CrossSectionViewModel : ViewModel() {
         _unavailableLayers.value = unavailable
         _effectiveLayers.value = effective
         _substitutedLayers.value = substituted
+
+        // An Observed focus on a flight (or model switch) with no observed data
+        // shows Overview instead of an empty chart (#1139). Decided once the
+        // route data is loaded, never on the empty state before it.
+        if (data != null && _activePresetId.value == CrossSectionPresets.OBSERVED.id &&
+            !CrossSectionPresets.hasObservedData(unavailable)
+        ) {
+            applyAdvisoryPreset(CrossSectionPresets.BASIC)
+        }
     }
 }

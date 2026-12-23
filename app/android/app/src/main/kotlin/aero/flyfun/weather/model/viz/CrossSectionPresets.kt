@@ -17,6 +17,11 @@ data class AdvisoryPreset(
     val lines: List<String>,
     val routeGraphLeft: String? = null,
     val routeGraphRight: String? = null,
+    /**
+     * Groups turned on WHOLE, every layer in them (#1139: Observed takes all of
+     * `conditions`, so a new observed layer joins without a hand-kept list).
+     */
+    val allOfGroups: List<String> = emptyList(),
     val skewtOverlays: List<String> = emptyList(),
     val skewtPrimaryVar: String = "hw_xw",
     val description: String = caption,
@@ -34,7 +39,7 @@ data class GradedMethods(
  *
  * SYNC: Kept in lockstep with `web/ts/visualization/cross-section/advisory-presets.ts`
  * (focus presets) and `web/ts/visualization/cross-section/layer-registry.ts`
- * (PREFERRED_METHOD_LAYER / METHOD_GROUPS). `Basic / Learn` shows one layer per
+ * (PREFERRED_METHOD_LAYER / METHOD_GROUPS). `Overview` (id `basic`) shows one layer per
  * method group on its preferred method; for convection that is NWP
  * (`nwp-convective-bg`, Web's default-on layer), and `NwpFallback` swaps in Thermo
  * where the model has no native convective field. iOS `CrossSectionPresets.swift`
@@ -80,8 +85,10 @@ object CrossSectionPresets {
         CrossSectionLayerDef("lfc", "LFC (Free Convection)", "stability", false, "Level of Free Convection."),
         CrossSectionLayerDef("el", "EL (Equilibrium Level)", "stability", false, "Convective Equilibrium Level (anvil top)."),
         // 8. Observed / Overlays
-        CrossSectionLayerDef("current-conditions", "Current Conditions (METAR/TAF/SIGMET)", "conditions", false, "Airport flight category dots and active SIGMET boxes."),
+        CrossSectionLayerDef("current-conditions", "Airport", "conditions", false, "Each METAR as a column outlined in its flight category, with the reported cloud bases inside, and active SIGMET boxes."),
+        CrossSectionLayerDef("observed-surface", "Observed radar & lightning", "conditions", false, "Peak radar echo on a strip along the ground and lightning ticks above it. Hatched: the radar does not see there."),
         CrossSectionLayerDef("observed-radar", "Radar heights", "conditions", false, "Observed rain and storm heights from the radars' volume scans (live window only). Grey: no radar sees there."),
+        CrossSectionLayerDef("observed-tops", "Observed cloud tops", "conditions", true, "Satellite cloud-top heights: ruled bands by share of the sky, a cap at the highest top. Hatched at the top: no satellite coverage."),
         CrossSectionLayerDef("fronts", "Air-mass boundary", "stability", false, "Model air-mass boundary (thermal front) markers."),
     )
 
@@ -208,7 +215,7 @@ object CrossSectionPresets {
     // The air-mass boundary (`fronts`) is a model diagnostic, not an observation,
     // so it sits under Stability, matching the web bar.
     val STABILITY_LAYER_IDS: Set<String> = setOf("lcl", "lfc", "el", "inversions", "fronts")
-    val OBSERVED_LAYER_IDS: Set<String> = setOf("current-conditions", "observed-radar", "day-night")
+    val OBSERVED_LAYER_IDS: Set<String> = setOf("current-conditions", "observed-surface", "observed-radar", "observed-tops", "day-night")
 
     fun familyLayerIds(family: LayerFamily): Set<String> = when (family) {
         LayerFamily.CLOUDS -> MUTUALLY_EXCLUSIVE_GROUPS["clouds"].orEmpty()
@@ -290,7 +297,7 @@ object CrossSectionPresets {
                 if (isFamilyActive) {
                     for (id in familyLayerIds(LayerFamily.OBSERVED)) next[id] = false
                 } else {
-                    next["current-conditions"] = true
+                    for (layer in ALL_LAYERS) if (layer.group == OBSERVED_GROUP) next[layer.id] = true
                     next["day-night"] = true
                 }
             }
@@ -358,39 +365,49 @@ object CrossSectionPresets {
 
     val EMULATION_PRESETS: List<EmulationPreset> = listOf(GRAMET, WINDY, FOREFLIGHT)
 
+    // Focus presets (#1139): SYNC with web `advisory-presets.ts` ADVISORY_PRESETS
+    // (labels, captions, groups, lines, route graph) and iOS CrossSectionPresets.
+    // Ids are the web's; layer ids are Android's canonical ones.
+
+    /** Shown as "Overview" (#1139); the id stays `basic` so links and stored picks keep working. */
     val BASIC = AdvisoryPreset(
         id = "basic",
-        label = "Basic / Learn",
-        caption = "Clouds, icing, turbulence & freezing level",
-        interpretation = "Standard cross-section overview with NWP clouds, Ogimet-NWP icing, CAT, convection, and 0°C freezing level.",
-        groups = listOf("clouds", "icing", "turbulence", "convection"),
-        lines = listOf("cruise", "freezing"),
+        label = "Overview",
+        caption = "The forecast at a glance: cloud, icing, convection and turbulence, one of each on its default method.",
+        interpretation = "The standard view: every hazard family shown once, using the method the briefing graded on, " +
+            "so nothing is hidden and nothing is doubled up. Cloud bands sit where the model puts cloud; the icing, " +
+            "convective and turbulence shading each come from a single index rather than several overlaid. The 0 °C " +
+            "line is there to read the icing against. It shows the forecast only; the measured data is in the " +
+            "Observed focus. Start here to see what is on the route at all, then switch to a hazard focus " +
+            "(Icing / Clouds / Convective / Turbulence) to strip everything else away.",
+        groups = listOf("clouds", "icing", "convection", "turbulence"),
+        lines = listOf("freezing"),
         routeGraphLeft = "headwind",
-        routeGraphRight = "temperature",
+        routeGraphRight = "precipitation",
         skewtOverlays = listOf("clouds-nwp", "icing-ogimet-nwp"),
         skewtPrimaryVar = "hw_xw",
     )
 
     val ICING = AdvisoryPreset(
         id = "icing",
-        label = "Icing Focus",
-        caption = "Icing zones, SLD & freezing isotherms",
-        interpretation = "Highlights airframe icing potential, SLD risk, icing regime clouds, and the 0°C / -10°C / -20°C growth region.",
-        groups = listOf("clouds", "icing"),
-        lines = listOf("cruise", "freezing", "minus-10", "minus-20"),
-        routeGraphLeft = "freezing-level",
-        routeGraphRight = "temperature",
+        label = "Icing",
+        caption = "Icing bands vs the 0 °C line and terrain: is there an ice-free descent?",
+        interpretation = "Highlights airframe icing potential on the graded method, over the model clouds and against the 0 °C line.",
+        groups = listOf("icing", "clouds"),
+        lines = listOf("freezing"),
+        routeGraphLeft = "temperature",
+        routeGraphRight = "ceiling-nwp",
         skewtOverlays = listOf("icing-ogimet-nwp", "sld", "clouds-nwp"),
         skewtPrimaryVar = "temp_dewp",
     )
 
     val CLOUDS = AdvisoryPreset(
         id = "clouds",
-        label = "Cloud & Ceiling Focus",
-        caption = "Cloud layers, LCL & NWP/DD ceilings",
-        interpretation = "Compares cloud bands with LCL, DD ceiling, and NWP ceiling along the route.",
+        label = "Clouds",
+        caption = "Cloud tops & coverage vs your cruise level.",
+        interpretation = "Cloud bands on the graded method with the 0 °C line, to read tops and coverage against cruise.",
         groups = listOf("clouds"),
-        lines = listOf("cruise", "lcl", "ceiling", "ceiling-nwp", "freezing"),
+        lines = listOf("freezing"),
         routeGraphLeft = "cloud-cover",
         routeGraphRight = "ceiling-nwp",
         skewtOverlays = listOf("clouds-nwp", "clouds"),
@@ -399,11 +416,11 @@ object CrossSectionPresets {
 
     val CONVECTIVE = AdvisoryPreset(
         id = "convective",
-        label = "Convective Focus",
-        caption = "Convective towers, LCL / LFC / EL & CAPE",
-        interpretation = "Shows convective risk columns alongside thermodynamic stability levels (LCL, LFC, EL) and CAPE/precipitation.",
-        groups = listOf("clouds", "convection"),
-        lines = listOf("cruise", "lcl", "lfc", "el", "freezing"),
+        label = "Convective",
+        caption = "Towers framed by LCL→LFC→EL and instability along route.",
+        interpretation = "Shows convective columns on the graded method alongside the stability levels (LCL, LFC, EL) and the 0 / -10 / -20 °C lines.",
+        groups = listOf("convection", "clouds"),
+        lines = listOf("lcl", "lfc", "el", "freezing", "minus-10", "minus-20"),
         routeGraphLeft = "cape",
         routeGraphRight = "precipitation",
         skewtOverlays = listOf("convective", "parcel"),
@@ -412,11 +429,11 @@ object CrossSectionPresets {
 
     val TURBULENCE = AdvisoryPreset(
         id = "turbulence",
-        label = "Turbulence & Wind",
-        caption = "CAT, inversions & vertical motion",
-        interpretation = "Highlights Clear Air Turbulence (CAT) shear zones, temperature inversions, and vertical velocity.",
-        groups = listOf("clouds", "turbulence"),
-        lines = listOf("cruise", "freezing"),
+        label = "Turbulence",
+        caption = "CAT/shear layers near cruise; terrain + wind for orographic risk.",
+        interpretation = "Highlights Clear Air Turbulence (CAT) shear zones and temperature inversions near cruise.",
+        groups = listOf("turbulence"),
+        lines = listOf("inversions"),
         routeGraphLeft = "headwind",
         routeGraphRight = "crosswind",
         skewtOverlays = listOf("cat", "inversions"),
@@ -425,79 +442,121 @@ object CrossSectionPresets {
 
     val VFR = AdvisoryPreset(
         id = "vfr",
-        label = "VFR Feasibility",
-        caption = "Terrain clearance, clouds, ceiling & visibility",
-        interpretation = "Focuses on cloud base clearance above terrain, LCL/ceiling lines, and surface conditions.",
-        groups = listOf("clouds", "convection"),
-        lines = listOf("cruise", "lcl", "ceiling", "ceiling-nwp"),
-        routeGraphLeft = "ceiling-nwp",
-        routeGraphRight = "cloud-cover",
+        label = "VFR feasibility",
+        caption = "VMC picture: clouds & obscuration vs cruise and airports.",
+        interpretation = "Cloud bands and surface obscuration against cruise, with the 0 °C line.",
+        groups = listOf("clouds"),
+        lines = listOf("surface-obscuration-bands", "freezing"),
+        routeGraphLeft = "precipitation",
+        routeGraphRight = "ceiling-nwp",
         skewtOverlays = listOf("clouds-nwp"),
         skewtPrimaryVar = "hw_xw",
     )
 
     val IFR = AdvisoryPreset(
         id = "ifr",
-        label = "IFR Feasibility",
-        caption = "Icing, IMC cloud layers, convection & freezing level",
-        interpretation = "Focuses on IMC exposure, icing risk relative to freezing level, and embedded convection.",
-        groups = listOf("clouds", "icing", "convection", "turbulence"),
-        lines = listOf("cruise", "freezing", "minus-10", "minus-20", "ceiling-nwp"),
-        routeGraphLeft = "freezing-level",
-        routeGraphRight = "headwind",
+        label = "IFR feasibility",
+        caption = "IFR hazards: icing + convection + cloud along route.",
+        interpretation = "IMC exposure: clouds, icing and embedded convection on the graded methods, with the 0 °C and -10 °C lines.",
+        groups = listOf("icing", "convection", "clouds"),
+        lines = listOf("freezing", "minus-10"),
+        routeGraphLeft = "cape",
+        routeGraphRight = "ceiling-nwp",
         skewtOverlays = listOf("clouds-nwp", "icing-ogimet-nwp"),
         skewtPrimaryVar = "hw_xw",
     )
 
-    val ADVISORY_PRESETS: List<AdvisoryPreset> = listOf(
-        BASIC, ICING, CLOUDS, CONVECTIVE, TURBULENCE, VFR, IFR,
+    /** The group the Observed focus turns on whole, and whose data decides whether it is listed. */
+    const val OBSERVED_GROUP = "conditions"
+
+    val OBSERVED = AdvisoryPreset(
+        id = "observed",
+        label = "Observed",
+        caption = "What was measured along the route (airports, rain, lightning, radar heights, satellite tops) over the model clouds.",
+        interpretation = "Everything here was measured, not forecast, except the cloud bands and the 0 °C line, which are " +
+            "the model's, so you can see where the two agree. Airport columns show each METAR: the outline is the " +
+            "flight category, the grey bands the reported cloud bases (fading upwards: a METAR gives no tops). Rain " +
+            "and lightning sit on the ground strip, radar heights show how tall the rain is, and satellite tops mark " +
+            "the highest cloud. Each badge says how old its data is; hatching means no coverage there.",
+        groups = listOf("clouds"),
+        lines = listOf("freezing"),
+        allOfGroups = listOf(OBSERVED_GROUP),
+        routeGraphLeft = "observed-rain-rate",
+        routeGraphRight = "observed-flash-rate",
     )
 
+    /** Picker order, as web FOCUS_ORDER. */
+    val ADVISORY_PRESETS: List<AdvisoryPreset> = listOf(
+        BASIC, ICING, CLOUDS, CONVECTIVE, TURBULENCE, VFR, IFR, OBSERVED,
+    )
+
+    /** True when at least one layer of the Observed group has data (#1139). */
+    fun hasObservedData(unavailable: Set<String>): Boolean =
+        ALL_LAYERS.any { it.group == OBSERVED_GROUP && it.id !in unavailable }
+
+    /**
+     * Focuses to list in the picker: Observed only when the flight has observed
+     * data, or while it is the active focus (so the picker never hides what is shown).
+     */
+    fun listedAdvisoryPresets(unavailable: Set<String>, activePresetId: String? = null): List<AdvisoryPreset> =
+        if (hasObservedData(unavailable) || activePresetId == OBSERVED.id) ADVISORY_PRESETS
+        else ADVISORY_PRESETS.filter { it.id != OBSERVED.id }
+
+    /** advisory_id -> focus id (web ADVISORY_TO_PRESET). */
     val ADVISORY_TO_PRESET: Map<String, String> = mapOf(
         "aircraft_icing" to "icing",
         "icing_escape" to "icing",
         "fiki_icing" to "icing",
-        "icing" to "icing",
-        "freezing_level" to "icing",
+        "freezing_precip" to "icing",
         "cloud_top" to "clouds",
-        "cloud_layers" to "clouds",
-        "imc_exposure" to "clouds",
-        "ceiling" to "clouds",
+        "vmc_cruise" to "clouds",
         "convective" to "convective",
-        "thunderstorm" to "convective",
         "turbulence" to "turbulence",
-        "mountain_wave" to "turbulence",
-        "wind" to "turbulence",
+        "mountain_wind" to "turbulence",
         "vfr_feasibility" to "vfr",
-        "terrain_clearance" to "vfr",
         "ifr_feasibility" to "ifr",
+        // A visibility proxy: VFR's own graph is the precipitation trace (#375, #1139).
+        "enroute_precip" to "vfr",
     )
 
+    /** Extra lines per advisory, unioned with the focus (web ADVISORY_OVERRIDES). */
+    val ADVISORY_EXTRA_LINES: Map<String, List<String>> = mapOf(
+        "fiki_icing" to listOf("minus-10", "minus-20", "sld"),
+        "aircraft_icing" to listOf("minus-10", "minus-20", "sld"),
+        "freezing_precip" to listOf("sld"),
+    )
+
+    /**
+     * Layer groups a focus resets OFF before turning on what it lists (#1139:
+     * now including `conditions` and the air-mass boundary). Terrain, the cruise
+     * line and night shading are the background and stay.
+     */
+    private val BACKGROUND_LAYER_IDS = setOf("terrain", "cruise", "day-night")
+
+    /**
+     * Turn a focus (or an advisory id, mapped through [ADVISORY_TO_PRESET]) into
+     * layers. Strict (#1139): everything the focus does not list goes OFF,
+     * conditions and fronts included; terrain and the cruise line are on, and
+     * night shading keeps the state it had in [current].
+     */
     fun resolveAdvisoryPreset(
         presetIdOrAdvisoryId: String,
         preferredMethods: GradedMethods = GradedMethods(),
+        current: Map<String, Boolean> = emptyMap(),
     ): Map<String, Boolean> {
-        val normalizedId = ADVISORY_TO_PRESET[presetIdOrAdvisoryId.lowercase()]
-            ?: presetIdOrAdvisoryId.lowercase()
+        val requested = presetIdOrAdvisoryId.lowercase()
+        val normalizedId = ADVISORY_TO_PRESET[requested] ?: requested
         val preset = ADVISORY_PRESETS.firstOrNull { it.id == normalizedId } ?: BASIC
 
-        val layers = ALL_LAYERS.associate { it.id to false }.toMutableMap()
+        val layers = ALL_LAYERS.filter { it.id !in BACKGROUND_LAYER_IDS }.associate { it.id to false }.toMutableMap()
         layers["terrain"] = true
-        if (normalizedId == "vfr") {
-            layers["current-conditions"] = true
-            layers["day-night"] = true
-        }
+        layers["cruise"] = true
+        layers["day-night"] = current["day-night"] == true || current["night-shading"] == true
 
         for (group in preset.groups) {
             when (group) {
                 "clouds" -> {
-                    val cloudLayer = if (normalizedId == "icing") {
-                        if (preferredMethods.cloudExtent == "dd") "clouds-icing" else "clouds-icing-nwp"
-                    } else {
-                        CLOUD_LAYER_BY_AXES[preferredMethods.cloudExtent]?.get(preferredMethods.cloudScale)
-                            ?: "clouds-nwp"
-                    }
-                    layers[cloudLayer] = true
+                    layers[CLOUD_LAYER_BY_AXES[preferredMethods.cloudExtent]?.get(preferredMethods.cloudScale) ?: "clouds-nwp"] = true
                 }
                 "icing" -> {
                     val icingLayer = when (preferredMethods.icing) {
@@ -507,32 +566,19 @@ object CrossSectionPresets {
                         else -> "icing-ogimet-nwp"
                     }
                     layers[icingLayer] = true
-                    if (normalizedId == "icing") {
-                        layers["sld"] = true
-                    }
                 }
-                "turbulence" -> {
-                    layers["cat"] = true
-                    if (normalizedId == "turbulence") {
-                        layers["inversions"] = true
-                        layers["vertical-motion"] = true
-                    }
-                }
+                "turbulence" -> layers["cat"] = true
                 "convection" -> {
-                    val convLayer = if (normalizedId == "convective" || preferredMethods.convective == "thermo") {
-                        "convective"
-                    } else {
-                        "convective-nwp"
-                    }
-                    layers[convLayer] = true
+                    layers[if (preferredMethods.convective == "thermo") "convective" else "convective-nwp"] = true
                 }
             }
         }
-
-        for (lineId in preset.lines) {
+        for (lineId in preset.lines + ADVISORY_EXTRA_LINES[requested].orEmpty()) {
             layers[lineId] = true
         }
-
+        for (group in preset.allOfGroups) {
+            for (layer in ALL_LAYERS) if (layer.group == group) layers[layer.id] = true
+        }
         return syncLayerAliases(layers)
     }
 }
