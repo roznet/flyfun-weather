@@ -69,6 +69,15 @@ class WeatherWord(BaseModel):
     icon: str
 
 
+class MetarCloudLayer(BaseModel):
+    """One cloud group of the METAR's observed part (#1139)."""
+
+    amount: str  # FEW / SCT / BKN / OVC, or VV (vertical visibility)
+    # Above the aerodrome, as reported; None for "///" heights.
+    base_ft: int | None = None
+    type: str | None = None  # CB / TCU / None
+
+
 class CrosswindReading(BaseModel):
     """The crosswind on the best runway end (#880), as the card shows it."""
 
@@ -286,6 +295,21 @@ class AirportObservation(BaseModel):
         from weatherbrief.analysis.airport_card import sky_text
 
         return sky_text(self.metar_raw)[0]
+
+    @computed_field
+    @property
+    def metar_cloud_layers(self) -> list[MetarCloudLayer] | None:
+        """The METAR's cloud layers (FEW/SCT/BKN/OVC and VV), for the
+        cross-section's airport column (#1139). ``[]`` when it reports no
+        cloud (CAVOK, NSC...), None without a METAR or when it cannot be
+        parsed. Same parser as the verification rows (``tasks.metar_clouds``),
+        so no client reads the raw text."""
+        from weatherbrief.tasks.metar_clouds import metar_cloud_layers
+
+        layers = metar_cloud_layers(self.metar_raw, self.metar_time)
+        if layers is None:
+            return None
+        return [MetarCloudLayer.model_validate(layer) for layer in layers]
 
     @computed_field
     @property

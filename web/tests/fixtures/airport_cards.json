@@ -236,6 +236,13 @@
     "metar_visibility_meter": 1.0,
     "metar_visibility_text": "10 km+",
     "metar_sky_text": "BKN 2,500 ft",
+    "metar_cloud_layers": [
+     {
+      "amount": "BKN",
+      "base_ft": 2500,
+      "type": null
+     }
+    ],
     "metar_cavok": false,
     "metar_wind_short": "290/15G25",
     "metar_weather_words": [
@@ -523,6 +530,13 @@
     "metar_visibility_meter": 1.0,
     "metar_visibility_text": "10 km+",
     "metar_sky_text": "SCT 3,500 ft CB",
+    "metar_cloud_layers": [
+     {
+      "amount": "SCT",
+      "base_ft": 3500,
+      "type": "CB"
+     }
+    ],
     "metar_cavok": false,
     "metar_wind_short": "270/12",
     "metar_weather_words": [
@@ -780,6 +794,13 @@
     "metar_visibility_meter": 1.0,
     "metar_visibility_text": "10 km+",
     "metar_sky_text": "BKN 2,500 ft",
+    "metar_cloud_layers": [
+     {
+      "amount": "BKN",
+      "base_ft": 2500,
+      "type": null
+     }
+    ],
     "metar_cavok": false,
     "metar_wind_short": "290/15G25",
     "metar_weather_words": [
@@ -1067,6 +1088,13 @@
     "metar_visibility_meter": 1.0,
     "metar_visibility_text": "10 km+",
     "metar_sky_text": "SCT 3,500 ft CB",
+    "metar_cloud_layers": [
+     {
+      "amount": "SCT",
+      "base_ft": 3500,
+      "type": "CB"
+     }
+    ],
     "metar_cavok": false,
     "metar_wind_short": "270/12",
     "metar_weather_words": [
