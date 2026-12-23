@@ -203,13 +203,15 @@ layer bar itself (#605) is described in ios-app-ui.md.
 ### Advisory presets / lenses (#219, #308)
 
 A second, hazard-oriented preset family lives in `cross-section/advisory-presets.ts`
-(`ADVISORY_PRESETS`): **Basic/Learn, Icing, Clouds, Convective, Turbulence, VFR, IFR**.
+(`ADVISORY_PRESETS`, picker order `FOCUS_ORDER`): **Overview (id `basic`), Icing, Clouds,
+Convective, Turbulence, VFR, IFR, Observed**. Web, iOS (`CrossSectionPresets.swift`) and
+Android (`CrossSectionPresets.kt`) carry the same table (#1139).
 Each is a *bag of optional view directives* — the resolver/applier dispatches over
 whichever are present, so adding a new effect kind is one field + one store branch:
 
 - `groups` / `lines` — method-resolved cross-section layers (clean-slate: reset groups OFF, enable the preferred layer of each named group).
 - `routeGraph` / `map` — companion route-graph metrics + route-map color metric/altitude.
-- `skewtOverlays` (#308) — overlay bands to pre-enable on the Skew-T; **clean-slate** like `groups` (listed bands ON, all others OFF). An empty array = "all bands off" (the Basic/Learn view).
+- `skewtOverlays` (#308) — overlay bands to pre-enable on the Skew-T; **clean-slate** like `groups` (listed bands ON, all others OFF). An empty array = "all bands off" (the Overview view).
 - `skewtSidePanel` (#308) — primary dual-axis side-panel variable. Convective gets omega (`vertical_velocity` = `w_fpm`, positive = up) — it distinguishes "high CAPE but capped/subsiding" from "CAPE + synoptic lift = going off".
 - `interpretation` (#308) — a short "how to read it" blurb behind the caption's (i) / "Help me read this graph" button; the **same text seeds the MCP explanation**. Getter `advisoryPresetInterpretation()`; falls back to `caption`.
 
@@ -223,6 +225,29 @@ edit calls `markVizCustom()` → the dropdown reflects "Custom" (mirrors the cro
 
 `ADVISORY_TO_PRESET` maps advisory ids → preset ids for card chips; `ADVISORY_OVERRIDES`
 layers per-advisory extras (e.g. FIKI warm-nose lines) onto a shared preset.
+
+**Strict focuses and Observed (#1139).** A focus resets every group in `RESET_GROUPS`
+OFF, now including `conditions` (airport, observed radar and lightning, radar heights,
+satellite tops) and `fronts`, then turns on only what it lists. Terrain, the cruise
+line and night shading are background and keep their state; picking a layer by hand
+makes the focus "Custom" (label only). Each focus names its route graph
+(Overview headwind/precipitation, Icing temperature/ceiling-nwp, Clouds
+cloud-cover/ceiling-nwp, Convective cape/precipitation, Turbulence headwind/crosswind,
+VFR precipitation/ceiling-nwp, IFR cape/ceiling-nwp, Observed
+observed-rain-rate/observed-flash-rate); a pick sets the two metrics but never reopens
+a graph the pilot closed (iOS requests it only on an explicit pick, not on an
+emulation re-apply). The old `enroute_precip` graph override is gone: VFR's own graph
+is the precipitation trace.
+
+Observed (`allOfGroups: ['conditions']`) turns on the whole `conditions` group from
+the registry, never a hand list, so a new observed layer joins by itself; plus the
+preferred model cloud layer and the 0 °C line. It is listed only when
+`hasObservedData(unavailable)` (one `conditions` layer has data), and stays listed
+while active. A stored Observed focus on a flight with no observed data shows
+Overview without saving it, decided once the data is loaded (web: in
+`renderVisualization`, ignoring a stale re-entry; iOS: once the snapshot settled;
+Android does not persist focus and falls back in `recomputeEffectiveLayers`). It does
+not change the Skew-T or the route-map metric, and its Skew-T help shows Overview's.
 
 ### Deep-link (#308 Phase C)
 
