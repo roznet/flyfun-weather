@@ -256,6 +256,23 @@
     "metar_cavok": false,
     "metar_ceiling_ft": 5000,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 1000,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 2000,
+      "type": null
+     },
+     {
+      "amount": "BKN",
+      "base_ft": 5000,
+      "type": null
+     }
+    ],
     "metar_crosswind": null,
     "metar_crosswind_kt": null,
     "metar_dewpoint_c": 16,
@@ -377,6 +394,18 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "SCT",
+      "base_ft": 2500,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 3500,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 1,
@@ -2267,6 +2296,23 @@
     "metar_cavok": false,
     "metar_ceiling_ft": 5000,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 1000,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 2000,
+      "type": null
+     },
+     {
+      "amount": "BKN",
+      "base_ft": 5000,
+      "type": null
+     }
+    ],
     "metar_crosswind": null,
     "metar_crosswind_kt": null,
     "metar_dewpoint_c": 16,
@@ -2341,6 +2387,23 @@
     "metar_cavok": false,
     "metar_ceiling_ft": 4300,
     "metar_ceiling_meter": 0.912,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 800,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 2400,
+      "type": null
+     },
+     {
+      "amount": "BKN",
+      "base_ft": 4300,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 1,
@@ -2546,6 +2609,13 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 2600,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 6,
@@ -2691,6 +2761,18 @@
     "metar_cavok": false,
     "metar_ceiling_ft": 300,
     "metar_ceiling_meter": 0.15,
+    "metar_cloud_layers": [
+     {
+      "amount": "BKN",
+      "base_ft": 300,
+      "type": null
+     },
+     {
+      "amount": "BKN",
+      "base_ft": 3300,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 3,
@@ -2828,6 +2910,18 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "SCT",
+      "base_ft": 1200,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 3500,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 7,
@@ -2965,6 +3059,13 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 2500,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 7,
@@ -3102,6 +3203,18 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 2500,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 4200,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 1,
@@ -3239,6 +3352,18 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "FEW",
+      "base_ft": 3500,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 5000,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 1,
@@ -3410,6 +3535,18 @@
     "metar_cavok": false,
     "metar_ceiling_ft": null,
     "metar_ceiling_meter": 1.0,
+    "metar_cloud_layers": [
+     {
+      "amount": "SCT",
+      "base_ft": 2500,
+      "type": null
+     },
+     {
+      "amount": "SCT",
+      "base_ft": 3500,
+      "type": null
+     }
+    ],
     "metar_crosswind": {
      "gust_kt": null,
      "kt": 1,
