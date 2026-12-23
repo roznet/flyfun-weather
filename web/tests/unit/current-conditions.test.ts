@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { extractVizData, getUnavailableLayers } from '../../ts/visualization/data-extract';
 import {
   columnSpanNm, sigmetSpanNm, sortColumnsForDraw, isSevereSigmet,
-  currentConditionsLayer,
+  currentConditionsLayer, metarCloudBands, METAR_CLOUD_FADE_FT, COLUMN_HEIGHT_FT,
 } from '../../ts/visualization/cross-section/layers/current-conditions';
 import { flightCategoryColor } from '../../ts/visualization/scales';
 import type {
@@ -262,6 +262,7 @@ interface FillRectCall { fillStyle: string; alpha: number; }
 /** Minimal CanvasRenderingContext2D stub recording fillRect/strokeText calls. */
 function fakeCtx() {
   const fillRects: FillRectCall[] = [];
+  const strokeRects: string[] = [];
   const fillTexts: string[] = [];
   const stack: Array<{ fillStyle: string; globalAlpha: number }> = [];
   const ctx: any = {
@@ -271,12 +272,13 @@ function fakeCtx() {
     restore() { const s = stack.pop(); if (s) { this.fillStyle = s.fillStyle; this.globalAlpha = s.globalAlpha; } },
     beginPath() {}, rect() {}, clip() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {},
     fillRect() { fillRects.push({ fillStyle: this.fillStyle, alpha: this.globalAlpha }); },
-    strokeRect() {},
+    strokeRect() { strokeRects.push(this.strokeStyle); },
+    createLinearGradient() { return { addColorStop() {} }; },
     fillText(t: string) { fillTexts.push(t); },
     strokeText() {},
     measureText(t: string) { return { width: t.length * 6 }; },
   };
-  return { ctx: ctx as CanvasRenderingContext2D, fillRects, fillTexts };
+  return { ctx: ctx as CanvasRenderingContext2D, fillRects, strokeRects, fillTexts };
 }
 
 const identityTransform: CoordTransform = {
@@ -311,7 +313,7 @@ describe('currentConditionsLayer.render', () => {
   });
 
   it('draws the closest-to-route column last (on top) and labels each airport', () => {
-    const { ctx, fillRects, fillTexts } = fakeCtx();
+    const { ctx, fillRects, strokeRects, fillTexts } = fakeCtx();
     const cc = {
       airports: [
         makeColumn('NEAR', 1, 'VFR', 80),
@@ -320,11 +322,11 @@ describe('currentConditionsLayer.render', () => {
       sigmets: [],
     };
     currentConditionsLayer.render(ctx, identityTransform, makeVizData(cc));
-    // Two column fills, semi-transparent.
-    expect(fillRects).toHaveLength(2);
-    expect(fillRects.every((f) => f.alpha < 1)).toBe(true);
+    // Outline only (#1139): no category fill, no layer data → no cloud band.
+    expect(fillRects).toHaveLength(0);
+    expect(strokeRects).toHaveLength(2);
     // Closest airport (VFR green) draws last → on top.
-    expect(fillRects[fillRects.length - 1].fillStyle).toBe(flightCategoryColor('VFR'));
+    expect(strokeRects[strokeRects.length - 1]).toBe(flightCategoryColor('VFR'));
     expect(fillTexts).toContain('NEAR VFR');
     expect(fillTexts).toContain('FAR IFR');
   });
@@ -348,6 +350,59 @@ function makeColumn(icao: string, distanceFromRouteNm: number, cat = 'VFR', enro
   return {
     icao, enrouteDistanceNm, distanceFromRouteNm, flightCategory: cat, baseFt: 0,
     metarRaw: null, ceilingFt: null, visibilityM: null,
-    windDir: null, windSpeedKt: null, windGustKt: null,
+    windDir: null, windSpeedKt: null, windGustKt: null, cloudLayers: null,
   };
 }
+
+describe('METAR cloud bands in the column (#1139)', () => {
+  const col = (layers: Array<[string, number | null]> | null, baseFt = 1000) => ({
+    baseFt, cloudLayers: layers ? layers.map(([amount, b]) => ({ amount, baseFt: b })) : null,
+  });
+
+  it('FEW < SCT < BKN < OVC, each from its base above the aerodrome, fading up', () => {
+    const bands = metarCloudBands(col([['FEW', 500], ['SCT', 1000], ['BKN', 1500], ['OVC', 2000]]));
+    expect(bands.map((b) => b.loFt)).toEqual([1500, 2000, 2500, 3000]);
+    expect(bands.every((b) => b.fade && b.hiFt === b.loFt + METAR_CLOUD_FADE_FT)).toBe(true);
+    const alphas = bands.map((b) => b.alpha);
+    expect([...alphas].sort((a, b) => a - b)).toEqual(alphas);
+    expect(new Set(alphas).size).toBe(4);
+  });
+
+  it('draws nothing above the column top: fades clipped, higher layers left out', () => {
+    const bands = metarCloudBands(col([['BKN', 4000], ['OVC', 5000], ['SCT', 9000]]));
+    expect(bands).toHaveLength(1);
+    expect(bands[0]).toMatchObject({ loFt: 5000, hiFt: 1000 + COLUMN_HEIGHT_FT });
+  });
+
+  it('a vertical visibility fills from the surface up to it at OVC density', () => {
+    const [b] = metarCloudBands(col([['VV', 200]]));
+    expect(b).toEqual({ loFt: 1000, hiFt: 1200, alpha: metarCloudBands(col([['OVC', 0]]))[0].alpha, fade: false });
+  });
+
+  it('no layer data, no cloud, or unknown heights draw no band', () => {
+    expect(metarCloudBands(col(null))).toEqual([]);
+    expect(metarCloudBands(col([]))).toEqual([]);
+    expect(metarCloudBands(col([['BKN', null]]))).toEqual([]);
+  });
+
+  it('extracts the layers from the observation, absent on older packs', () => {
+    const withLayers = extractVizData(makeManifest(), 'gfs', 8000, elevation, {
+      routeObservations: makeObservations([makeAirport({
+        metar_cloud_layers: [{ amount: 'bkn', base_ft: 1200, type: null }],
+      })]),
+    });
+    expect(withLayers.currentConditions!.airports[0].cloudLayers).toEqual([{ amount: 'BKN', baseFt: 1200 }]);
+    const old = extractVizData(makeManifest(), 'gfs', 8000, elevation, {
+      routeObservations: makeObservations([makeAirport()]),
+    });
+    expect(old.currentConditions!.airports[0].cloudLayers).toBeNull();
+  });
+
+  it('renders the bands of a reported layer inside the outline', () => {
+    const { ctx, fillRects, strokeRects } = fakeCtx();
+    const c = { ...makeColumn('A', 1, 'MVFR'), cloudLayers: [{ amount: 'BKN', baseFt: 1200 }] };
+    currentConditionsLayer.render(ctx, identityTransform, makeVizData({ airports: [c], sigmets: [] }));
+    expect(fillRects).toHaveLength(1);
+    expect(strokeRects).toEqual([flightCategoryColor('MVFR')]);
+  });
+});

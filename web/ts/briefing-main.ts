@@ -45,6 +45,7 @@ import {
   getPresetForAdvisory,
   resolveAdvisoryPreset,
   advisoryPresetInterpretation,
+  hasObservedData,
 } from './visualization/cross-section/advisory-presets';
 import { applyNwpFallback, getSubstitutedLayers } from './visualization/cross-section/nwp-fallback';
 import {
@@ -1474,7 +1475,9 @@ async function init(): Promise<void> {
     const vs = store.getState().vizSettings;
     // Prefer the active advisory preset's interpretation; fall back to Basic's
     // (the neutral "how to read a Skew-T" text) when the view is Custom/null.
-    const preset = isAdvisoryPreset(vs.activePreset)
+    // Observed (#1139) leaves the Skew-T as it was, so its text (about the
+    // cross-section) does not explain it either.
+    const preset = isAdvisoryPreset(vs.activePreset) && vs.activePreset !== 'observed'
       ? getAdvisoryPreset(vs.activePreset!)
       : getAdvisoryPreset('basic');
     const interpretation = preset ? advisoryPresetInterpretation(preset) : '';
@@ -1830,6 +1833,21 @@ async function init(): Promise<void> {
          ?? activeHighlightId)
       : null;
     const unavailable = getUnavailableLayers(data);
+    // A stored Observed focus (#1139) on a flight with no observed data shows
+    // Overview here, without an empty chart; the stored choice is kept for
+    // the next flight. Snapshot and analyses land together, so this is
+    // decided on loaded data. The store update re-renders.
+    if (state.vizSettings.activePreset === 'observed' && !hasObservedData(unavailable)) {
+      // A caller holding a state from before the swap: the swap's own render
+      // already drew the chart.
+      if (store.getState().vizSettings.activePreset !== 'observed') return;
+      const overview = getAdvisoryPreset('basic')!;
+      store.getState().applyAdvisoryPreset(
+        overview.id, resolveAdvisoryPreset(overview, effectiveMethods(), state.vizSettings.cloudStyle),
+        { persist: false },
+      );
+      return;
+    }
     const allLayers = getAllLayers();
     // Render-time map only — never mutates the stored enabledLayers pref.
     const effectiveEnabled = applyNwpFallback(state.vizSettings.enabledLayers, unavailable);

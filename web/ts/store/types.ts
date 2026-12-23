@@ -749,6 +749,14 @@ export interface WeatherDigest {
   icing?: string;
 }
 
+/** One cloud group of a METAR's observed part (#1139). */
+export interface MetarCloudLayer {
+  amount: 'FEW' | 'SCT' | 'BKN' | 'OVC' | 'VV' | string;
+  /** Above the aerodrome; null for a "///" height. */
+  base_ft: number | null;
+  type: string | null;
+}
+
 export interface AirportObservation {
   icao: string;
   name: string | null;
@@ -833,6 +841,10 @@ export interface AirportObservation {
   metar_visibility_meter?: number | null;
   /** "BKN 1,200 ft", "CAVOK", "VV 100 ft". */
   metar_sky_text?: string | null;
+  /** The METAR's cloud layers in report order (#1139): FEW/SCT/BKN/OVC and VV,
+   *  bases above the aerodrome. [] = no cloud reported; null/absent = no METAR,
+   *  unparseable, or a pack built before the field. */
+  metar_cloud_layers?: MetarCloudLayer[] | null;
   /** True → sun icon, false → cloud icon. */
   metar_cavok?: boolean;
   /** "10 km+", "6 km", "800 m". */

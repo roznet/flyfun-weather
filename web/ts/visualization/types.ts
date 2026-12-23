@@ -303,6 +303,10 @@ export interface VizMetarColumn {
   windDir: number | null;
   windSpeedKt: number | null;
   windGustKt: number | null;
+  /** Reported cloud layers (#1139), bases above the aerodrome. null when the
+   *  observation carries none (older packs): the column draws outline and
+   *  label only. */
+  cloudLayers: Array<{ amount: string; baseFt: number | null }> | null;
 }
 
 /** Route SIGMET projected onto the cross-section (enroute span × vertical band). */

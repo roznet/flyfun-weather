@@ -39,7 +39,7 @@ import { SKEWT_OVERLAYS } from '../skewt/overlay-bands';
 import { t } from '../../i18n/i18n';
 
 export interface AdvisoryPreset {
-  id: string;                 // 'icing','clouds','convective','turbulence','vfr','ifr','basic'
+  id: string;                 // 'basic' (Overview),'icing','clouds','convective','turbulence','vfr','ifr','observed'
   label: string;              // dropdown + chip label
   caption: string;            // one-liner shown above the chart explaining the view
   /** Short "how to read it" interpretation blurb (#308 Phase B). Surfaced
@@ -51,6 +51,10 @@ export interface AdvisoryPreset {
   // ---- view directives (all optional; applier dispatches over those present) ----
   groups?: LayerGroup[];      // method-resolved: enable the preferred layer of each
   lines?: string[];           // explicit layer IDs to force on (lines, obscuration, ...)
+  /** Groups whose EVERY layer is turned on (#1139). Unlike `groups`, which
+   *  picks one preferred layer per method group, this reads the registry, so a
+   *  layer added to the group later joins the lens with no edit here. */
+  allOfGroups?: LayerGroup[];
   routeGraph?: { left?: string; right?: string };  // metric ids ('none' clears right)
   map?: { metric?: string; altitude?: 'cruise' };  // route-map color metric + slider target
 
@@ -59,7 +63,7 @@ export interface AdvisoryPreset {
    *  clouds-nwp/clouds-dd/icing-nwp/icing-dd/icing-sfip/inversions/convective).
    *  Clean-slate like cross-section `groups`: listed bands ON, all others OFF —
    *  so the lens shows only what the hazard needs. An empty array means "all
-   *  overlay bands off" (the Basic/Learn view). */
+   *  overlay bands off" (the Overview focus, id basic). */
   skewtOverlays?: string[];
   /** Which dual-axis side-panel variable to pre-select as the PRIMARY axis
    *  (a `VariableDef.id` from the skewt variable registry, e.g.
@@ -76,16 +80,21 @@ export interface AdvisoryPreset {
 
 /**
  * Groups the resolver wipes to a clean slate before applying a preset's
- * `groups`/`lines`. Every band/line group a preset might touch is reset to OFF
- * so the resulting view shows ONLY what the preset specifies (plus the always-on
- * terrain + cruise-altitude context). Groups intentionally NOT reset:
- * `terrain` (always rendered), `reference` (only holds cruise-altitude, set on
- * explicitly), `conditions` (D-0 METAR/SIGMET overlay — model-independent, user's
- * choice), and `fronts` (experimental overlay — user's choice).
+ * `groups`/`lines`. Every group a preset might touch is reset to OFF so the
+ * resulting view shows ONLY what the preset specifies (#1139: a focus shows
+ * only its own layers, observed and fronts included). Groups NOT reset are the
+ * background: `terrain` (always rendered), `reference` (only holds
+ * cruise-altitude, forced on), `sun` (night shading) and `highlight` (the
+ * advisory scrim, driven by its own state).
  */
-const RESET_GROUPS: ReadonlySet<LayerGroup> = new Set<LayerGroup>([
+export const RESET_GROUPS: ReadonlySet<LayerGroup> = new Set<LayerGroup>([
   'clouds', 'icing', 'convection', 'turbulence', 'stability', 'temperature', 'obscuration',
+  'conditions', 'fronts',
 ]);
+
+/** The group the Observed focus turns on whole, and whose data decides
+ *  whether that focus is listed at all (#1139). */
+export const OBSERVED_GROUP: LayerGroup = 'conditions';
 
 /**
  * Optional per-advisory tweaks layered on top of the shared preset, keyed by
@@ -100,22 +109,24 @@ export const ADVISORY_OVERRIDES: Record<string, Partial<AdvisoryPreset>> = {
   aircraft_icing: { lines: ['minus-10c', 'minus-20c', 'sld-bands'] },
   // Freezing precip: the SLD/warm-nose bands ARE the hazard signature (#375).
   freezing_precip: { lines: ['sld-bands'] },
-  // En-route precip: swap the route graph to the precipitation trace (#375).
-  enroute_precip: { routeGraph: { left: 'precipitation', right: 'ceiling-nwp' } },
+  // (The en-route precip graph swap (#375) is now VFR's own graph, #1139.)
 };
 
 export const ADVISORY_PRESETS: Record<string, AdvisoryPreset> = {
+  // Shown as "Overview" (#1139); the id stays 'basic' so stored settings and
+  // deep links keep working.
   basic: {
     id: 'basic',
-    label: 'Basic / Learn',
-    caption: 'One of everything — cloud, icing, convection and turbulence, each on its default method.',
+    label: 'Overview',
+    caption: 'The forecast at a glance: cloud, icing, convection and turbulence, one of each on its default method.',
     interpretation:
       'The standard view: every hazard family shown once, using the method the '
       + 'briefing graded on, so nothing is hidden and nothing is doubled up. Cloud bands '
       + 'sit where the model puts cloud; the icing, convective and turbulence shading each '
       + 'come from a single index rather than several overlaid. The 0 °C line is there to '
-      + 'read the icing against. Start here to see what is on the route at all, then switch '
-      + 'to a hazard lens (Icing / Clouds / Convective / Turbulence) to strip everything '
+      + 'read the icing against. It shows the forecast only; the measured data is in the '
+      + 'Observed focus. Start here to see what is on the route at all, then switch '
+      + 'to a hazard focus (Icing / Clouds / Convective / Turbulence) to strip everything '
       + 'else away and compare methods within the one that matters.',
     // Exactly what compact mode resolves to: the preferred layer of each
     // method group, one of each, nothing doubled. Sharing METHOD_GROUPS with
@@ -123,6 +134,7 @@ export const ADVISORY_PRESETS: Record<string, AdvisoryPreset> = {
     groups: [...METHOD_GROUPS],
     // Plus the 0 °C line, which is what any icing shading is read against.
     lines: ['freezing-level'],
+    routeGraph: { left: 'headwind', right: 'precipitation' },
     // Skew-T: no hazard bands; the always-drawn T/Td/parcel + LCL/LFC/EL markers carry it.
     skewtOverlays: [],
   },
@@ -138,7 +150,9 @@ export const ADVISORY_PRESETS: Record<string, AdvisoryPreset> = {
       + 'a band is genuinely saturated (real ice) or just cold dry air (no ice).',
     groups: ['icing', 'clouds'],
     lines: ['freezing-level'],
-    routeGraph: { left: 'freezing-level', right: 'ceiling-nwp' },
+    // The 0 °C line is already on the chart, so the graph shows the surface
+    // temperature: is there air above freezing before the ground? (#1139)
+    routeGraph: { left: 'temperature', right: 'ceiling-nwp' },
     map: { metric: 'icing-risk-at-level', altitude: 'cruise' },
     skewtOverlays: ['icing-nwp', 'clouds-nwp'],
     skewtSidePanel: 'relative_humidity',
@@ -208,7 +222,7 @@ export const ADVISORY_PRESETS: Record<string, AdvisoryPreset> = {
       + 'toward 100 % is the sign of forming or lowering cloud.',
     groups: ['clouds'],
     lines: ['surface-obscuration-bands', 'freezing-level'],
-    routeGraph: { left: 'cloud-cover', right: 'ceiling-nwp' },
+    routeGraph: { left: 'precipitation', right: 'ceiling-nwp' },
     map: { metric: 'nwp-ceiling' },
     skewtOverlays: ['clouds-nwp'],
     skewtSidePanel: 'relative_humidity',
@@ -224,12 +238,32 @@ export const ADVISORY_PRESETS: Record<string, AdvisoryPreset> = {
       + 'buoyant energy behind it. Look for an icing-free altitude you could hold or divert to.',
     groups: ['icing', 'convection', 'clouds'],
     lines: ['freezing-level', 'minus-10c'],
-    routeGraph: { left: 'cape', right: 'freezing-level' },
+    routeGraph: { left: 'cape', right: 'ceiling-nwp' },
     map: { metric: 'icing-risk-at-level', altitude: 'cruise' },
     skewtOverlays: ['icing-nwp', 'convective', 'clouds-nwp'],
     skewtSidePanel: 'relative_humidity',
   },
+  observed: {
+    id: 'observed',
+    label: 'Observed',
+    caption: 'What was measured along the route (airports, rain, lightning, radar heights, satellite tops) over the model clouds.',
+    interpretation:
+      'Everything here was measured, not forecast, except the cloud bands and the 0 °C '
+      + 'line, which are the model\'s, so you can see where the two agree. Airport columns '
+      + 'show each METAR: the outline is the flight category, the grey bands the reported '
+      + 'cloud bases (fading upwards: a METAR gives no tops). Rain and lightning sit on the '
+      + 'ground strip, radar heights show how tall the rain is, and satellite tops mark the '
+      + 'highest cloud. Each badge says how old its data is; hatching means no coverage there.',
+    groups: ['clouds'],
+    lines: ['freezing-level'],
+    allOfGroups: [OBSERVED_GROUP],
+    routeGraph: { left: 'observed-rain-rate', right: 'observed-flash-rate' },
+    // No Skew-T or map directive: this focus leaves both as they are.
+  },
 };
+
+/** Focus ids in picker order. */
+const FOCUS_ORDER = ['basic', 'icing', 'clouds', 'convective', 'turbulence', 'vfr', 'ifr', 'observed'];
 
 /**
  * advisory_id -> preset id (used by the card chip). Only advisories listed here
@@ -244,8 +278,8 @@ export const ADVISORY_TO_PRESET: Record<string, string> = {
   turbulence: 'turbulence', mountain_wind: 'turbulence',
   vfr_feasibility: 'vfr', ifr_feasibility: 'ifr',
   // enroute_precip is a visibility proxy → the VFR lens (clouds + obscuration
-  // + ceilings) reads better than bare Clouds; the override above swaps the
-  // route graph to precipitation (#375).
+  // + ceilings) reads better than bare Clouds; VFR's own graph is the
+  // precipitation trace (#375, #1139).
   enroute_precip: 'vfr',
 };
 
@@ -254,7 +288,23 @@ export function getAdvisoryPreset(id: string): AdvisoryPreset | undefined {
 }
 
 export function getAdvisoryPresets(): AdvisoryPreset[] {
-  return Object.values(ADVISORY_PRESETS);
+  return FOCUS_ORDER.map((id) => ADVISORY_PRESETS[id]);
+}
+
+/**
+ * True when the flight has data for at least one layer of the Observed
+ * focus's group (#1139), given the render's unavailable set. The focus is
+ * listed, and a stored Observed focus honoured, only then.
+ */
+export function hasObservedData(unavailable: ReadonlySet<string>): boolean {
+  return getAllLayers().some((l) => l.group === OBSERVED_GROUP && !unavailable.has(l.id));
+}
+
+/** The focuses to list: all of them, without Observed on a flight with no
+ *  observed data. */
+export function getListedAdvisoryPresets(unavailable?: ReadonlySet<string>): AdvisoryPreset[] {
+  const all = getAdvisoryPresets();
+  return !unavailable || hasObservedData(unavailable) ? all : all.filter((p) => p.id !== 'observed');
 }
 
 /** True when `id` names an advisory preset (vs GRAMET / null / a layer preset). */
@@ -313,6 +363,7 @@ export function getPresetForAdvisory(advisoryId: string): AdvisoryPreset | undef
     // arrays union (so FIKI adds to icing's lines/bands rather than replacing them)
     groups: [...(base.groups ?? []), ...(override.groups ?? [])],
     lines: [...(base.lines ?? []), ...(override.lines ?? [])],
+    allOfGroups: base.allOfGroups,
     skewtOverlays: override.skewtOverlays
       ? [...new Set([...(base.skewtOverlays ?? []), ...override.skewtOverlays])]
       : base.skewtOverlays,
@@ -364,7 +415,7 @@ export function resolveAdvisoryPreset(
   const view: ResolvedView = {};
   const allLayers = getAllLayers();
 
-  if (preset.groups || preset.lines) {
+  if (preset.groups || preset.lines || preset.allOfGroups) {
     const enabled: Record<string, boolean> = {};
     // 1. clean slate: OFF every band/line in each resettable group.
     for (const l of allLayers) {
@@ -377,6 +428,10 @@ export function resolveAdvisoryPreset(
     }
     // 3. explicit lines / extras.
     for (const id of preset.lines ?? []) enabled[id] = true;
+    // 3b. whole groups (Observed: every layer of `conditions`).
+    for (const g of preset.allOfGroups ?? []) {
+      for (const l of allLayers) if (l.group === g) enabled[l.id] = true;
+    }
     // 4. always-on context. Terrain is force-rendered at draw time
     //    (briefing-main sets effectiveEnabled['terrain']=true regardless of
     //    enabledLayers), so it needs no entry here. cruise-altitude IS
@@ -388,7 +443,7 @@ export function resolveAdvisoryPreset(
   // Skew-T overlay bands: clean-slate like the cross-section `groups` — every
   // known overlay id reset OFF, then the preset's listed bands turned ON, so the
   // lens shades only what the hazard needs. An empty `skewtOverlays` array
-  // (Basic/Learn) therefore resolves to "all bands off". The always-drawn
+  // (Overview) therefore resolves to "all bands off". The always-drawn
   // T/Td/parcel curves and LCL/LFC/EL markers are not overlays, so they survive.
   if (preset.skewtOverlays) {
     const overlays: Record<string, boolean> = {};

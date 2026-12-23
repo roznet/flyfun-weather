@@ -381,7 +381,10 @@ export interface BriefingState {
   /** Apply a pre-resolved advisory preset view (issue #219). The caller
    *  resolves the preset → concrete layer IDs where preferredMethods is in
    *  scope, and hands this a {@link ResolvedView}. Does not touch the theme. */
-  applyAdvisoryPreset: (presetId: string, view: ResolvedView) => void;
+  /** `persist: false` shows the lens without saving it (#1139: a stored
+   *  Observed focus on a flight with no observed data shows Overview there,
+   *  and stays Observed for the next flight). */
+  applyAdvisoryPreset: (presetId: string, view: ResolvedView, opts?: { persist?: boolean }) => void;
   /** Drop the active-preset label to "Custom" after a user-initiated Skew-T
    *  edit (overlay toggle / side-panel change). No-op when already Custom. */
   markVizCustom: () => void;
@@ -1644,7 +1647,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
     window.dispatchEvent(new Event('theme-changed'));
   },
 
-  applyAdvisoryPreset: (presetId: string, view: ResolvedView) => {
+  applyAdvisoryPreset: (presetId: string, view: ResolvedView, opts?: { persist?: boolean }) => {
     // Apply a PRE-RESOLVED advisory view (method resolution already done by the
     // caller, where preferredMethods is in scope). Dispatches over present
     // directives only; does NOT touch the cross-section theme. New effect types
@@ -1671,7 +1674,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
     if (view.skewtSidePanel !== undefined) next.skewtPrimaryVar = view.skewtSidePanel;
     // future directives: add a branch here, nothing else changes
     set({ vizSettings: next });
-    saveVizSettings(next);
+    if (opts?.persist !== false) saveVizSettings(next);
     window.dispatchEvent(new Event('theme-changed')); // existing re-render trigger
   },
 }));

@@ -145,7 +145,7 @@ const PREFERRED_METHOD_LAYER: Record<string, Record<string, string>> = {
  *  Derived from {@link PREFERRED_METHOD_LAYER} rather than restated, plus
  *  clouds — whose preferred value is a bare source composed with the render
  *  style, so it is keyed separately. Compact mode collapses exactly these, and
- *  the Basic/Learn lens turns on exactly these; both read this list, so the two
+ *  the Overview (basic) lens turns on exactly these; both read this list, so the two
  *  cannot drift apart into "compact shows one of each, Basic shows something
  *  slightly different".
  */

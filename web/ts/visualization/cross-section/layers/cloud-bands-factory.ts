@@ -123,7 +123,7 @@ type OnBand = (
   source: SourceSpec,
 ) => void;
 
-const COVERAGE_ALPHA: Record<string, number> = {
+export const COVERAGE_ALPHA: Record<string, number> = {
   OVC: 0.85,
   BKN: 0.65,
   SCT: 0.45,
