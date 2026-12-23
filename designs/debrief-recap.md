@@ -35,9 +35,11 @@ One line per `commit_live_update` (server tick and ↻ press), in the flight dir
 Blocks: `glance` (highlight without its gate), `ribbon` (with `weather`),
 `storms`, `changes` (no trails), `last_refresh_delta`, `route_sigmets`,
 `observed_conditions` without per-station samples (each source keeps valid
-time, window, attribution; `stations: []`), plus `tick_at`, pack, `radar_time`
-(the ribbon's radar frame) and the `FlightProgress` state (`source`,
-`flown_nm`, departed/arrival).
+time, window, attribution; `stations: []`) and with `radar_profile_reason`,
+plus `tick_at`, pack, `radar_time` (the ribbon's radar frame), the
+`FlightProgress` state (`source`, `flown_nm`, departed/arrival) and
+`has_radar_profile`. The radar heights (#1093) ride on a line of their own,
+see "Radar heights" below.
 
 Choices:
 - **One gzip member per append**, decompressed member by member on read. A
@@ -61,6 +63,22 @@ Choices:
   `SNAPSHOT_MAX_BYTES` = 1.5 MB stops appends (logged `LIVE_SNAPSHOTS_CAPPED`)
   and the recap carries `capped: true` with a message, so the unrecorded tail is
   not read as "not reached"; a test keeps the replay under 6 KB a tick.
+- **Radar heights (#1135)**: `{"type": "radar_profile", "tick_at",
+  "radar_profile"}`, written in the same gzip member right after its tick
+  (so a crash loses both or neither). A line of its own because it is most of
+  the bytes (one column per NM: 22 KB of JSON, ~3.6 KB gzipped on a 207 NM
+  route, ~8.5 KB at 650 NM). `load_snapshots` skips these lines by their
+  prefix without parsing, so `/live/ticks`, the recap and `get_briefing`'s
+  recap stay as fast as before and never return a profile; `tick_view`
+  parses only the served tick's line (`load_radar_profile`). On a synthetic
+  capped 650 NM file (cloud, 2026-12-23): load + index 90 ms, one profile
+  37 ms; parsing every profile instead took ~200 ms.
+- **Profile limit**: past `SNAPSHOT_PROFILE_MAX_BYTES` (1 MB) ticks are
+  written without the profile line and `radar_profile_reason` =
+  `RADAR_PROFILE_NOT_KEPT` (logged once, `LIVE_SNAPSHOTS_PROFILE_DROPPED`), so
+  the profile can never push the file to the hard cap and cost later ticks.
+  The 0.5 MB left is ~80 profile-less ticks. A synthetic 650 NM route filled the 1 MB
+  in ~70 ticks (~6 h at 5-min ticks); a 200 NM one stays far below.
 - **A snapshot the models no longer accept** (a later schema change) degrades:
   `tick_view` serves it without its changes rather than a 500. `v` is written
   but not yet read.
@@ -136,6 +154,20 @@ review pass decides.
   view. "N min ago" ages are measured from the tick. Back re-renders from the
   latest. The route map's imagery stays live (no past frames on the droplet),
   said on the bar.
+- **Cross-section (#1135)**: while a tick is on screen, `renderVisualization`
+  reads `observedSnapshot(state)`, so the METAR columns, SIGMETs (`now` = the
+  tick) and observed block all come from the tick; the model layers stay on
+  the pack being viewed. It re-renders when the tick on screen changes (not
+  on `loading`: the previous view stays). `buildObserved` gets the tick time
+  and then always returns a `VizObserved` (stored ticks have no station
+  samples, which used to return null and drop the profile), with
+  `replay: { tickAt, radarProfileReason }`. The station-sampled layers
+  (surface radar, lightning, cloud tops) draw nothing and show as
+  unavailable rather than the latest data; the sources keep the tick's
+  metadata so the map's live imagery is unchanged. Radar heights badge:
+  "Radar volumes 08:29Z · 6 min old at the 08:35Z tick" (ages as stored,
+  never re-aged). No profile: "Radar heights not recorded at 08:35Z", or the
+  tick's own reason ("… : no open radar within 150 km", the size limit).
 - **Route point → tick**: aircraft time at the point (interpolated between
   the recap's waypoint ETAs and segment midpoints; during the window the
   ticks' own `flown_nm`), then the last tick at or before it, as `/live/at`.

@@ -41,7 +41,7 @@ SNAPSHOT_KEYS = {
     "type", "v", "tick_at", "pack_timestamp", "pack_dir_name", "radar_time", "progress",
     "live_updated_at", "observations_updated_at", "sigmets_updated_at", "observed_updated_at",
     "glance", "ribbon", "storms", "changes", "last_refresh_delta", "route_sigmets",
-    "observed_conditions", "observations",
+    "observed_conditions", "observations", "has_radar_profile",
 }
 
 
@@ -554,3 +554,141 @@ def test_snapshot_keeps_the_terminal_proxy_past_live_json(tmp_path):
     with gzip.open(flight_dir / LIVE_SNAPSHOTS_FILE, "wt") as f:
         f.write(json.dumps(snap) + "\n")
     assert load_proxies(flight_dir) == {"EGTF": ("EGLL", None)}
+
+
+# --- Radar heights in the snapshots (#1135) -----------------------------------
+
+
+def _radar_profile(t: datetime, route_nm: int = 207):
+    """A plausible profile: one column per NM, rain in bands with tops that
+    vary, not seen below the lowest beam and above the highest. Sized like
+    the real 207 NM measurement (~22 KB of JSON)."""
+    import random
+
+    from weatherbrief.models.observed import (
+        RADAR_CLEAR, RADAR_NOT_SEEN, ObservedRadarProfile, ObservedRadarSite,
+    )
+
+    rng = random.Random(1135)
+    cols, echo, capped, core, ages = [], [], [], [], []
+    for i in range(route_nm + 1):
+        below = rng.randint(1, 4)
+        wet = 0 < (i // 15) % 3 < 3 and rng.random() < 0.8
+        rows = [[RADAR_NOT_SEEN, below]]
+        used = below
+        if wet:
+            for _ in range(rng.randint(2, 6)):
+                n = rng.randint(1, 4)
+                rows.append([rng.randint(12, 48), n])
+                used += n
+        top = used
+        above = rng.randint(5, 20)
+        rows.append([RADAR_CLEAR, 80 - used - above])
+        rows.append([RADAR_NOT_SEEN, above])
+        cols.append(rows)
+        echo.append(top * 500 if wet else None)
+        capped.append(False)
+        core.append(None)
+        ages.append(round(rng.uniform(2, 14), 1))
+    return ObservedRadarProfile(
+        valid_time=t - timedelta(minutes=4), oldest_scan_time=t - timedelta(minutes=14), age_minutes=4.0,
+        distances_nm=[float(i) for i in range(route_nm + 1)], columns=cols,
+        echo_top_ft=echo, echo_top_capped=capped, core_top_ft=core, core_top_capped=capped,
+        column_age_minutes=ages, seen_fraction=0.9,
+        radars=[ObservedRadarSite(id="zzrad1", name="ZZ radar", lat=50.0, lon=1.0, sweeps=10)],
+    )
+
+
+def _with_profile(layer, t: datetime, *, profile=True, reason=None):
+    from test_live_history import _observed
+
+    oc = _observed(t)
+    oc.radar_profile = _radar_profile(t) if profile else None
+    oc.radar_profile_reason = reason
+    return layer.model_copy(update={"observed_conditions": oc})
+
+
+def test_radar_profile_round_trips_through_live_at(tmp_path, lell_lemi):
+    from weatherbrief.models.live import LiveTickResponse
+
+    _, ticks = lell_lemi
+    tick = ticks[5]
+    layer = _with_profile(tick.layer, tick.at)
+    assert append_snapshot(tmp_path, layer, tick_at=tick.at)
+    snap = load_snapshots(tmp_path)[0]
+    # Not parsed by the readers that load every tick, only for /live/at.
+    assert snap["has_radar_profile"] and "radar_profile" not in snap["observed_conditions"]
+    replayed = LiveTickResponse(flight_id="fixture-1", **tick_view(tmp_path, snap))
+    assert replayed.observed_conditions.radar_profile == layer.observed_conditions.radar_profile
+    assert replayed.observed_conditions.radar_profile_reason is None
+    # The per-station samples are still left out.
+    assert replayed.observed_conditions.reflectivity.stations == []
+
+
+def test_reason_without_profile_is_kept(tmp_path, lell_lemi):
+    _, ticks = lell_lemi
+    tick = ticks[5]
+    append_snapshot(tmp_path, _with_profile(tick.layer, tick.at, profile=False,
+                                            reason="no open radar within 150 km"), tick_at=tick.at)
+    snap = load_snapshots(tmp_path)[0]
+    assert not snap["has_radar_profile"]
+    assert snap["observed_conditions"]["radar_profile_reason"] == "no open radar within 150 km"
+
+
+def test_snapshot_with_radar_profile_stays_small(tmp_path, lell_lemi):
+    # The lell_lemi bound above has no profile. With a 207 NM one each tick
+    # grows by the profile's ~3-4 KB gzipped, not more.
+    _, ticks = lell_lemi
+    for t in ticks:
+        append_snapshot(tmp_path, _with_profile(t.layer, t.at), tick_at=t.at)
+    size = (tmp_path / LIVE_SNAPSHOTS_FILE).stat().st_size
+    assert all(s["has_radar_profile"] for s in load_snapshots(tmp_path))
+    assert size / len(ticks) < 6_000 + 5_000
+
+
+def test_over_the_profile_limit_ticks_are_kept_without_the_profile(tmp_path, monkeypatch, lell_lemi):
+    from weatherbrief.tasks import live_snapshots
+    from weatherbrief.tasks.live_snapshots import RADAR_PROFILE_NOT_KEPT
+
+    _, ticks = lell_lemi
+    first = append_snapshot(tmp_path, _with_profile(ticks[0].layer, ticks[0].at), tick_at=ticks[0].at)
+    limit = (tmp_path / LIVE_SNAPSHOTS_FILE).stat().st_size
+    monkeypatch.setattr(live_snapshots, "SNAPSHOT_PROFILE_MAX_BYTES", limit)
+    assert first
+    assert append_snapshot(tmp_path, _with_profile(ticks[1].layer, ticks[1].at), tick_at=ticks[1].at)
+    # A tick without a profile keeps its own reason, even over the limit.
+    assert append_snapshot(tmp_path, _with_profile(ticks[2].layer, ticks[2].at, profile=False,
+                                                   reason="no recent volumes"), tick_at=ticks[2].at)
+    snaps = load_snapshots(tmp_path)
+    assert [s["has_radar_profile"] for s in snaps] == [True, False, False]
+    a, b, c = (tick_view(tmp_path, s)["observed_conditions"] for s in snaps)
+    assert a["radar_profile"] and a["radar_profile_reason"] is None
+    assert b.get("radar_profile") is None and b["radar_profile_reason"] == RADAR_PROFILE_NOT_KEPT
+    # Everything else of the tick is still recorded.
+    assert b["summary"] == a["summary"] and b["computed_at"]
+    assert c.get("radar_profile") is None and c["radar_profile_reason"] == "no recent volumes"
+
+
+def test_index_and_recap_do_not_carry_the_profile(tmp_path, lell_lemi):
+    # Nor parse it: load_snapshots skips the profile lines (#1135).
+    _, ticks = lell_lemi
+    for t in ticks[:4]:
+        append_snapshot(tmp_path, _with_profile(t.layer, t.at), tick_at=t.at)
+    snaps = load_snapshots(tmp_path)
+    assert "radar_profile" not in json.dumps(tick_index(snaps, segments=True))
+    progress = FlightProgress.from_route(ROUTE, ticks[0].at, ticks[3].at)
+    assert "radar_profile" not in json.dumps(build_recap(snaps, [], progress), default=str)
+
+
+def test_snapshot_written_before_radar_heights_still_opens(tmp_path, lell_lemi):
+    from weatherbrief.models.live import LiveTickResponse
+
+    _, ticks = lell_lemi
+    tick = ticks[5]
+    append_snapshot(tmp_path, _with_profile(tick.layer, tick.at), tick_at=tick.at)
+    snap = load_snapshots(tmp_path)[0]
+    snap.pop("has_radar_profile")
+    snap["observed_conditions"].pop("radar_profile_reason")
+    replayed = LiveTickResponse(flight_id="fixture-1", **tick_view(tmp_path, snap))
+    assert replayed.observed_conditions.radar_profile is None
+    assert replayed.observed_conditions.radar_profile_reason is None

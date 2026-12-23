@@ -171,7 +171,8 @@ export const observedTopsLayer: CrossSectionLayer = {
   render(ctx: CanvasRenderingContext2D, transform: CoordTransform, data) {
     if (data.timeAxisMode) return;
     const observed = data.observed;
-    if (!observed || !observed.cloudTops) return;
+    // A replayed tick stores no station samples (#1135): nothing to draw.
+    if (!observed || !observed.cloudTops || observed.replay) return;
 
     for (const point of drawablePoints(observed)) {
       drawPoint(ctx, transform, point);

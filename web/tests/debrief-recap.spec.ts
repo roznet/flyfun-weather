@@ -365,3 +365,66 @@ test.describe('Single-tick replay during the live window', () => {
     await expect(page.locator('[data-hl-feedback]')).toHaveCount(1);
   });
 });
+
+test.describe('Replayed tick on the cross-section (#1135)', () => {
+  const sc = scenario(-180);
+
+  /** A stored tick's observed block: metadata, `stations: []` per source,
+   *  and radar heights at `dbz` (none when null: an older tick). */
+  function tickObserved(tickAt: string, dbz: number | null) {
+    return {
+      computed_at: tickAt, corridor_nm: 20, radii_nm: [5, 10, 20], stations: [],
+      reflectivity: null, rain_rate: null, cloud_tops: null, lightning: null,
+      summary: '', summary_entries: [], summary_lines: [], sources: [],
+      radar_profile_reason: null,
+      radar_profile: dbz == null ? null : {
+        valid_time: tickAt, oldest_scan_time: tickAt, age_minutes: 4, alt_step_ft: 500, alt_top_ft: 40000,
+        distances_nm: Array.from({ length: 10 }, (_, i) => i),
+        columns: Array.from({ length: 10 }, () => [[-128, 1], [dbz, 8], [-127, 60], [-128, 11]]),
+        echo_top_dbz: 18, core_dbz: 45,
+        echo_top_ft: Array(10).fill(4500), echo_top_capped: Array(10).fill(false),
+        core_top_ft: Array(10).fill(dbz >= 45 ? 4500 : null), core_top_capped: Array(10).fill(false),
+        column_age_minutes: Array(10).fill(4), seen_fraction: 1, radars: [],
+        attribution: { producer: null, license: null, url: null, text: 'Radar volumes' },
+      },
+    };
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await mockApi(page, sc);
+    const dbzAt: Record<string, number | null> = { [sc.at(-20)]: null, [sc.at(10)]: 25, [sc.at(30)]: 50 };
+    await page.route(`**/api/flights/${sc.flightId}/live/at**`, r => {
+      const tick = new URL(r.request().url()).searchParams.get('tick') as string;
+      return r.fulfill({ json: { ...tickView(sc, tick), observed_conditions: tickObserved(tick, dbzAt[tick] ?? null) } });
+    });
+    await page.addInitScript(() => {
+      if (localStorage.getItem('wb_vizSettings') === null) {
+        localStorage.setItem('wb_vizSettings', JSON.stringify({ layout: 'cross-section', enabledLayers: { 'observed-radar': true } }));
+      }
+    });
+  });
+
+  test('stepping between ticks redraws the radar heights; back restores the latest', async ({ page }) => {
+    await page.goto(`/briefing.html?flight=${sc.flightId}`);
+    await expect(page.locator('[data-testid="recap"]')).toBeVisible();
+    const canvas = page.locator('#viz-canvas-container canvas').first();
+    await expect(canvas).toBeVisible();
+    const pixels = () => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+    const latest = await pixels();
+
+    await page.locator('[data-testid="tick-select"]').selectOption(sc.at(10));
+    await expect.poll(pixels).not.toBe(latest);
+    const light = await pixels();
+    await page.locator('[data-testid="tick-next"]').click();
+    await expect(page.locator('[data-testid="mode-bar-text"]')).toHaveText(`Viewing ${hhmm(sc.at(30))}`);
+    await expect.poll(pixels).not.toBe(light);
+    const heavy = await pixels();
+    // An older tick without heights draws "not recorded", not the last profile.
+    await page.locator('[data-testid="tick-first"]').click();
+    await expect.poll(pixels).not.toBe(heavy);
+    await canvas.screenshot({ path: 'test-results/replay-radar-not-recorded.png' });
+
+    await page.locator('[data-testid="mode-bar-back"]').click();
+    await expect.poll(pixels).toBe(latest);
+  });
+});

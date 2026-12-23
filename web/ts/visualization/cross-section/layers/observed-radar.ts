@@ -20,11 +20,12 @@
  * tilts run on a 15-min cycle) are drawn fainter.
  */
 
-import type { CrossSectionLayer, CoordTransform, VizRadarProfile } from '../../types';
+import type { CrossSectionLayer, CoordTransform, VizObservedReplay, VizRadarProfile } from '../../types';
 import { RADAR_NOT_SEEN } from '../../data-extract';
 import { echoColor } from './observed-surface';
 import { ageBadgeText, drawBadge } from './observed-tops';
 import { getActiveTheme } from '../theme';
+import { formatHhmmZ } from '../../../helpers/live-layer';
 
 /** Weakest echo drawn. Below this a detection is mostly clutter or drizzle. */
 export const RADAR_DRAW_MIN_DBZ = 10;
@@ -46,18 +47,43 @@ export const observedRadarLayer: CrossSectionLayer = {
   render(ctx: CanvasRenderingContext2D, transform: CoordTransform, data) {
     if (data.timeAxisMode) return;
     const observed = data.observed;
-    const profile = observed?.radarProfile;
-    if (!observed || !profile) return;
+    if (!observed) return;
+    const profile = observed.radarProfile;
+    const replay = observed.replay ?? null;
+    if (!profile) {
+      // A replayed tick without heights (recorded before #1135, over the
+      // size limit, no radar near the route) says so: never clear air.
+      if (replay) drawBadge(ctx, transform, radarReplayNote(replay), 0);
+      return;
+    }
 
     drawCells(ctx, transform, profile);
     drawTopLine(ctx, transform, profile, profile.echoTopFt, profile.echoTopCapped, '#374151', [5, 3]);
     drawTopLine(ctx, transform, profile, profile.coreTopFt, profile.coreTopCapped, '#9d174d', []);
 
-    // Below the cloud-top and surface badges when those layers have frames.
-    const row = (observed.cloudTops ? 1 : 0) + (observed.reflectivity || observed.lightning ? 1 : 0);
-    drawBadge(ctx, transform, ageBadgeText(profile.validTime, profile.ageMinutes, 'Radar volumes'), row);
+    // Below the cloud-top and surface badges when those layers have frames
+    // (they draw nothing in a replay).
+    const row = replay ? 0 : (observed.cloudTops ? 1 : 0) + (observed.reflectivity || observed.lightning ? 1 : 0);
+    drawBadge(ctx, transform, radarBadgeText(profile, replay), row);
   },
 };
+
+/** The age badge. In a replay the age is the one stored with the tick (it was
+ *  measured then, never re-aged against the clock) and the tick is named, so
+ *  a past radar picture never reads as current (#1135). */
+export function radarBadgeText(profile: VizRadarProfile, replay: VizObservedReplay | null): string {
+  const text = ageBadgeText(profile.validTime, profile.ageMinutes, 'Radar volumes');
+  return replay ? `${text} at the ${formatHhmmZ(replay.tickAt)} tick` : text;
+}
+
+/** What a replayed tick without radar heights shows instead of a profile. */
+export function radarReplayNote(replay: VizObservedReplay): string {
+  const at = formatHhmmZ(replay.tickAt);
+  return replay.radarProfileReason
+    ? `Radar heights at ${at}: ${replay.radarProfileReason}`
+    : `Radar heights not recorded at ${at}`;
+}
+
 
 function columnEdges(profile: VizRadarProfile, i: number): [number, number] {
   const d = profile.distancesNm;

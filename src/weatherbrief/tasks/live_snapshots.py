@@ -16,6 +16,14 @@ as one stream), one JSON object per line.
 - ``{"type": "highlight", "tick_at", "highlight"}``: the Haiku line generated
   after that tick's commit (``patch_highlight`` runs off the tick's critical
   path), merged into the tick's glance on read.
+- ``{"type": "radar_profile", "tick_at", "radar_profile"}`` (#1135): the
+  tick's observed radar heights, in the same gzip member right after its tick
+  line (the tick says ``has_radar_profile``). A line of its own because it is
+  most of the file's bytes (one column per NM of route): the readers that load
+  every tick (``/live/ticks``, the recap) skip it unparsed, and only
+  ``/live/at`` reads the one of the tick it serves (:func:`tick_view`). Past
+  ``SNAPSHOT_PROFILE_MAX_BYTES`` it is not written and the tick's
+  ``radar_profile_reason`` says so: the profile never costs a tick.
 
 Not stored: ``route_observations`` (the METAR/TAF rows are rebuilt from the
 history ``report`` records, :func:`observations_as_of`); only each corridor
@@ -47,6 +55,14 @@ SNAPSHOT_VERSION = 1
 #: day (~200 KB); ↻ presses add lines. Past the cap appends stop (logged
 #: once per process per flight): a runaway writer must not fill the disk.
 SNAPSHOT_MAX_BYTES = 1_500_000
+#: Past this size ticks are written without their radar heights (#1135). A
+#: profile is ~3.6 KB gzipped a tick on a 207 NM route (22 KB of JSON) and
+#: grows with the route, so a long flight could otherwise push the file to
+#: ``SNAPSHOT_MAX_BYTES`` and stop recording everything. The 0.5 MB left
+#: under the hard cap is ~80 profile-less ticks, more than a live window.
+SNAPSHOT_PROFILE_MAX_BYTES = 1_000_000
+#: ``radar_profile_reason`` of a tick whose profile the limit left out.
+RADAR_PROFILE_NOT_KEPT = "not kept in the replay: the flight's recording passed its size limit"
 
 #: ``observed_conditions`` fields kept whole. The four per-source fields keep
 #: their metadata (valid time, window, attribution) without the per-station
@@ -54,6 +70,8 @@ SNAPSHOT_MAX_BYTES = 1_500_000
 _OBSERVED_KEEP = (
     "computed_at", "corridor_nm", "radii_nm", "stations",
     "summary", "summary_entries", "summary_lines", "sources",
+    # Why there is no profile (the profile itself is its own line, #1135).
+    "radar_profile_reason",
 )
 _OBSERVED_FIELDS = ("reflectivity", "rain_rate", "cloud_tops", "lightning")
 #: Per-airport geometry kept so the METAR/TAF rows can be rebuilt, plus the
@@ -67,6 +85,7 @@ _AIRPORT_GEOMETRY = (
 )
 
 _capped: set[str] = set()
+_profile_dropped: set[str] = set()
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -97,8 +116,31 @@ def _glance(layer: LiveLayer) -> dict | None:
     })
 
 
+def snapshot_records(
+    layer: LiveLayer, *, tick_at: datetime, progress=None, keep_radar_profile: bool = True,
+) -> list[dict]:
+    """The lines appended for ``layer`` committed at ``tick_at``: the tick,
+    then its radar profile line when it has one and ``keep_radar_profile``
+    (False past the size limit: the tick's reason then says it was not kept)."""
+    tick = snapshot_record(layer, tick_at=tick_at, progress=progress)
+    profile = layer.observed_conditions.radar_profile if layer.observed_conditions is not None else None
+    if profile is None:
+        return [tick]
+    if not keep_radar_profile:
+        # Said, never silent: the replay reads "not recorded", not clear air.
+        tick["observed_conditions"]["radar_profile_reason"] = RADAR_PROFILE_NOT_KEPT
+        return [tick]
+    tick["has_radar_profile"] = True
+    return [tick, {
+        "type": "radar_profile",
+        "tick_at": tick["tick_at"],
+        "radar_profile": profile.model_dump(mode="json"),
+    }]
+
+
 def snapshot_record(layer: LiveLayer, *, tick_at: datetime, progress=None) -> dict:
-    """The display snapshot of ``layer`` as committed at ``tick_at``."""
+    """The display snapshot of ``layer`` as committed at ``tick_at``, without
+    its radar profile (:func:`snapshot_records`)."""
     obs = layer.route_observations
     return {
         "type": "tick",
@@ -130,6 +172,7 @@ def snapshot_record(layer: LiveLayer, *, tick_at: datetime, progress=None) -> di
         ),
         "route_sigmets": layer.route_sigmets.model_dump(mode="json") if layer.route_sigmets is not None else None,
         "observed_conditions": _observed_display(layer),
+        "has_radar_profile": False,
         "observations": None if obs is None else {
             "corridor_nm": obs.corridor_nm,
             "fetch_time": _iso(obs.fetch_time),
@@ -165,7 +208,16 @@ def append_snapshot(flight_dir: Path | str, layer: LiveLayer, *, tick_at: dateti
     """Append this tick's snapshot. Never raises: a snapshot problem must not
     fail the tick or the ↻ press. True if written."""
     try:
-        return _append(Path(flight_dir), [snapshot_record(layer, tick_at=tick_at, progress=progress)])
+        path = Path(flight_dir) / LIVE_SNAPSHOTS_FILE
+        size = path.stat().st_size if path.exists() else 0
+        keep = size < SNAPSHOT_PROFILE_MAX_BYTES
+        oc = layer.observed_conditions
+        if not keep and oc is not None and oc.radar_profile is not None and str(path) not in _profile_dropped:
+            _profile_dropped.add(str(path))
+            logger.warning("LIVE_SNAPSHOTS_PROFILE_DROPPED %s at %d bytes — ticks recorded without radar heights",
+                           path, size)
+        records = snapshot_records(layer, tick_at=tick_at, progress=progress, keep_radar_profile=keep)
+        return _append(Path(flight_dir), records)
     except Exception:
         logger.warning("Live snapshot write failed for %s — tick kept", flight_dir, exc_info=True)
         return False
@@ -235,7 +287,7 @@ def load_snapshots(flight_dir: Path | str) -> list[dict]:
     ticks: list[dict] = []
     by_tick: dict[str, dict] = {}
     for line in lines:
-        if not line.strip():
+        if not line.strip() or line.startswith(_PROFILE_LINE):
             continue
         try:
             rec = json.loads(line)
@@ -251,6 +303,30 @@ def load_snapshots(flight_dir: Path | str) -> list[dict]:
             if tick is not None and tick.get("glance") is not None:
                 tick["glance"]["highlight"] = rec.get("highlight")
     return ticks
+
+
+#: How every radar profile line starts (``json.dumps`` keeps key order), so
+#: :func:`load_snapshots` skips them without parsing.
+_PROFILE_LINE = '{"type":"radar_profile",'
+
+
+def load_radar_profile(flight_dir: Path | str, tick_at: str) -> dict | None:
+    """The radar profile recorded with the tick at ``tick_at`` (its stored
+    string), or None. Parses that one line only. Never raises."""
+    path = Path(flight_dir) / LIVE_SNAPSHOTS_FILE
+    if not path.exists():
+        return None
+    prefix = _PROFILE_LINE + json.dumps({"tick_at": tick_at}, separators=(",", ":"))[1:-1] + ","
+    try:
+        for line in _read_lines(path):
+            if line.startswith(prefix):
+                try:
+                    return json.loads(line).get("radar_profile")
+                except ValueError:
+                    return None
+    except OSError:
+        logger.warning("Unreadable live snapshots %s — no radar profile", path, exc_info=True)
+    return None
 
 
 def has_snapshots(flight_dir: Path | str) -> bool:
@@ -449,6 +525,13 @@ def tick_view(flight_dir: Path | str, snapshot: dict, history: list[dict] | None
     except Exception:
         logger.warning("METAR/TAF rebuild failed for %s at %s", flight_dir, tick_at, exc_info=True)
         observations = None
+    observed = snapshot.get("observed_conditions")
+    if observed is not None and snapshot.get("has_radar_profile") and observed.get("radar_profile") is None:
+        profile = load_radar_profile(flight_dir, snapshot.get("tick_at"))
+        # A recorded profile that cannot be read back is "not recorded" too.
+        observed = {**observed, "radar_profile": profile,
+                    "radar_profile_reason": observed.get("radar_profile_reason") if profile is not None
+                    else "recorded but unreadable"}
     try:
         changes = LiveChanges.model_validate(snapshot["changes"]) if snapshot.get("changes") else None
     except Exception:
@@ -461,7 +544,7 @@ def tick_view(flight_dir: Path | str, snapshot: dict, history: list[dict] | None
         "observations_updated_at": snapshot.get("observations_updated_at"),
         "route_sigmets": snapshot.get("route_sigmets"),
         "sigmets_updated_at": snapshot.get("sigmets_updated_at"),
-        "observed_conditions": snapshot.get("observed_conditions"),
+        "observed_conditions": observed,
         "observed_updated_at": snapshot.get("observed_updated_at"),
         "storms": snapshot.get("storms"),
         "glance": _with_card_airports(snapshot.get("glance"), observations),

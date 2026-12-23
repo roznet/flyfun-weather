@@ -1788,17 +1788,25 @@ async function init(): Promise<void> {
     applyLayoutClass(layout);
 
     const cloudViewAvailable = hasCorridorCloud(state.routeAnalyses, state.selectedModel);
+    // While a recorded tick is replayed (#1135) every observed input (METAR
+    // columns, SIGMETs, radar heights) comes from that tick, so the
+    // cross-section never mixes two times; the model layers stay on the pack.
+    const replayAt = isReplaying(state.replay) ? state.replay.view.tick_at : null;
+    const observedSnap = observedSnapshot(state);
     const extractOpts = {
       windOverlay: state.windOverlay,
       effectiveCruiseAltitudeFt: getEffectiveCruiseOverride(state),
-      routeObservations: state.snapshot?.route_observations,
-      routeSigmets: state.snapshot?.route_sigmets,
+      routeObservations: observedSnap?.route_observations,
+      routeSigmets: observedSnap?.route_sigmets,
       routeFronts: state.routeFronts,
       // Observed radar / lightning / cloud tops (#574). All sampled corridor
       // widths ride in the payload, so switching width re-extracts from the
       // snapshot already in memory rather than asking the server again.
-      observedConditions: state.snapshot?.observed_conditions,
+      observedConditions: observedSnap?.observed_conditions,
       observedRadiusNm: state.vizSettings.observedRadiusNm ?? null,
+      observedReplayAt: replayAt,
+      // A SIGMET not yet valid at the tick stays off the replayed overlay.
+      now: replayAt ? isoToMs(replayAt) : undefined,
       // Corridor cloud (#1131): only where this briefing has it for the model.
       cloudView: cloudViewAvailable ? (state.vizSettings.cloudView ?? 'route') : 'route',
     };
@@ -2767,8 +2775,12 @@ async function init(): Promise<void> {
     }
     // #769: a tick picked or left re-renders the snapshot-driven sections;
     // a live update while replaying leaves them alone (observedSnapshot).
+    // The cross-section follows too (#1135): its observed inputs are the tick's.
     if (state.replay !== prev.replay) {
       renderObservedSources(state);
+      // Only when the tick on screen changes (not on 'loading': the previous
+      // view stays until the next one lands).
+      if (observedLive(state.replay, null) !== observedLive(prev.replay, null)) renderVisualization(state);
     }
     if (
       state.replay !== prev.replay
