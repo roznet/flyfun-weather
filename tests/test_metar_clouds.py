@@ -215,3 +215,43 @@ def test_archived_month_side_file(tmp_path, monkeypatch):
         archive, "archive_file_path", lambda table, period: tmp_path / "missing.parquet",
     )
     assert derive_archived_month("2026-05", out_root=out_root) is None
+
+
+class TestAirportObservationCloudLayers:
+    """The cross-section's METAR column reads the layers off the observation (#1139)."""
+
+    def _obs(self, raw):
+        from weatherbrief.models.observations import AirportObservation
+
+        return AirportObservation(
+            icao="ZZAA", distance_from_route_nm=1.0, nearest_waypoint_icao="ZZAA",
+            metar_raw=raw, metar_time=datetime(2026, 12, 17, 12, 20, tzinfo=timezone.utc),
+        )
+
+    def test_layers_serialized_from_raw(self):
+        obs = self._obs("METAR ZZAA 171220Z 24010KT 9999 FEW008 SCT025CB BKN040 12/10 Q1012 TEMPO OVC005")
+        dumped = obs.model_dump(mode="json")["metar_cloud_layers"]
+        assert dumped == [
+            {"amount": "FEW", "base_ft": 800, "type": None},
+            {"amount": "SCT", "base_ft": 2500, "type": "CB"},
+            {"amount": "BKN", "base_ft": 4000, "type": None},
+        ]
+
+    def test_vertical_visibility_is_its_own_amount(self):
+        layers = self._obs("METAR ZZAA 171220Z 00000KT 0100 FG VV001 05/05 Q1020").metar_cloud_layers
+        assert [(c.amount, c.base_ft) for c in layers] == [("VV", 100)]
+
+    def test_no_cloud_is_empty_and_no_metar_is_none(self):
+        assert self._obs("METAR ZZAA 171220Z 24010KT CAVOK 12/08 Q1012").metar_cloud_layers == []
+        assert self._obs(None).metar_cloud_layers is None
+
+    def test_old_pack_without_the_field_still_loads(self):
+        from weatherbrief.models.observations import AirportObservation
+
+        obs = AirportObservation.model_validate({
+            "icao": "ZZAA", "distance_from_route_nm": 1.0, "nearest_waypoint_icao": "ZZAA",
+            "metar_raw": "METAR ZZAA 171220Z 24010KT 9999 BKN012 12/08 Q1012",
+            # A dump read back in: the computed value is ignored, then recomputed.
+            "metar_cloud_layers": [{"amount": "OVC", "base_ft": 100}],
+        })
+        assert [(c.amount, c.base_ft) for c in obs.metar_cloud_layers] == [("BKN", 1200)]

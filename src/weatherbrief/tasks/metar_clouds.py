@@ -55,21 +55,28 @@ _CLOUD_AMOUNTS = ("FEW", "SCT", "BKN", "OVC")
 _VV_RE = re.compile(r"(?<!\S)VV(\d{3}|///)(?!\S)")
 
 
-def metar_cloud_fields(
+def metar_cloud_layers(
     raw: str | None, reference: datetime | None = None,
-) -> dict[str, object] | None:
-    """The three cloud columns for one raw METAR, or None if it cannot be parsed.
+) -> list[dict[str, object]] | None:
+    """The observed cloud layers of one raw METAR, in report order.
 
-    ``reference`` is the observation time. Only the parser uses it, to resolve
-    the report's day-of-month without warning on old reports; the date itself is
-    not part of the result.
+    Each is ``{"amount", "base_ft", "type"}``: FEW/SCT/BKN/OVC, plus ``"VV"``
+    for a vertical visibility. ``[]`` when the report gave no cloud, None when
+    it cannot be parsed. Bases are above the aerodrome, as reported. The
+    cross-section's METAR column (#1139) reads these through
+    ``AirportObservation.metar_cloud_layers``.
     """
+    parsed = _parse_observed(raw, reference)
+    return None if parsed is None else parsed[1]
+
+
+def _parse_observed(
+    raw: str | None, reference: datetime | None,
+) -> tuple[str, list[dict[str, object]]] | None:
+    """(observed part, layers) for one raw METAR, or None if it cannot be parsed."""
     from euro_aip.briefing.weather.parser import WeatherParser
 
-    from weatherbrief.tasks.live_significance import (
-        metar_observed_part,
-        observed_cloud_types,
-    )
+    from weatherbrief.tasks.live_significance import metar_observed_part
 
     if not raw or not raw.strip():
         return None
@@ -98,7 +105,24 @@ def metar_cloud_fields(
             "base_ft": int(height) * 100 if height.isdigit() else None,
             "type": None,
         })
+    return observed, layers
 
+
+def metar_cloud_fields(
+    raw: str | None, reference: datetime | None = None,
+) -> dict[str, object] | None:
+    """The three cloud columns for one raw METAR, or None if it cannot be parsed.
+
+    ``reference`` is the observation time. Only the parser uses it, to resolve
+    the report's day-of-month without warning on old reports; the date itself is
+    not part of the result.
+    """
+    from weatherbrief.tasks.live_significance import observed_cloud_types
+
+    parsed = _parse_observed(raw, reference)
+    if parsed is None:
+        return None
+    observed, layers = parsed
     bases = [
         int(layer["base_ft"]) for layer in layers
         if layer["amount"] in _CLOUD_AMOUNTS and layer["base_ft"] is not None
