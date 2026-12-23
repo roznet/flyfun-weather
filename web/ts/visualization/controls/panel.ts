@@ -7,7 +7,7 @@ import {
   getLayerFamilies, familySummary, enabledInFamily, METHOD_GROUPS,
   type LayerFamily, type LayerFamilyInfo,
 } from '../cross-section/layer-registry';
-import { getAdvisoryPresets, getAdvisoryPreset, isAdvisoryPreset, advisoryPresetLabel, advisoryPresetCaption, advisoryPresetInterpretation } from '../cross-section/advisory-presets';
+import { getListedAdvisoryPresets, getAdvisoryPreset, isAdvisoryPreset, advisoryPresetLabel, advisoryPresetCaption, advisoryPresetInterpretation } from '../cross-section/advisory-presets';
 import {
   CLOUD_LAYER_BY_AXES,
   ALL_CLOUD_LAYER_IDS,
@@ -25,7 +25,7 @@ import { showThemePreview } from '../cross-section/theme-preview';
 import { t } from '../../i18n/i18n';
 
 /** Groups that collapse to a single preferred-method toggle in compact mode.
- *  Shared with the Basic/Learn lens via {@link METHOD_GROUPS} so "Basic shows
+ *  Shared with the Overview (basic) lens via {@link METHOD_GROUPS} so "Basic shows
  *  the same as compact" stays true without anyone maintaining two lists. */
 const COMPACT_GROUPS = new Set<string>(METHOD_GROUPS);
 
@@ -932,7 +932,8 @@ export function renderVizControls(
     // Splitting them is also what finally gives "Custom" something to be
     // custom *relative to*.
     const emulations = getPresets();
-    const focusLenses = getAdvisoryPresets();
+    // Observed (#1139) is listed only when the flight has observed data.
+    const focusLenses = getListedAdvisoryPresets(unavailableLayers);
     const activeFocus = settings.activePreset ?? null;
     const activeEmulation = settings.activeEmulation ?? null;
     if (focusLenses.length > 0 || emulations.length > 0) {

@@ -280,6 +280,9 @@ function buildCurrentConditions(
       windDir: a.metar_wind_dir,
       windSpeedKt: a.metar_wind_speed_kt,
       windGustKt: a.metar_wind_gust_kt,
+      cloudLayers: a.metar_cloud_layers
+        ? a.metar_cloud_layers.map((c) => ({ amount: c.amount.toUpperCase(), baseFt: c.base_ft }))
+        : null,
     });
   }
 

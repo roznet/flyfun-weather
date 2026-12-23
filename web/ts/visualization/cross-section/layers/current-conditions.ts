@@ -5,9 +5,16 @@
  * CoordTransform — no per-point transform, no re-fetch.
  *
  *  - METAR airports: a column ±2 nm around the airport's along-route position,
- *    5000 ft tall from the terrain surface, filled with the flight-category
- *    color (VFR/MVFR/IFR/LIFR). Where columns overlap, the airport closest to
- *    the route draws on top.
+ *    5000 ft tall from the terrain surface, OUTLINED in the flight-category
+ *    color (VFR/MVFR/IFR/LIFR) and labelled, with no fill: a fill tints the
+ *    radar colours under it (#1139). Inside it, one grey band per reported
+ *    cloud layer from its base (above the aerodrome, so + the column base),
+ *    fading upwards because a METAR gives no top; density by amount with the
+ *    cloud bands' own coverage alpha. A vertical visibility (VV) is not a
+ *    base: it fills from the surface up to the VV at OVC density. Nothing is
+ *    drawn above the column top (layers based higher are left out; the
+ *    ceiling stays in the readout). Where columns overlap, the airport closest
+ *    to the route draws on top.
  *  - SIGMETs: a red diagonally-hatched zone spanning the enroute extent on X
  *    and the vertical band on Y, labeled with the hazard, deeper red for
  *    SEV/EMBD.
@@ -19,10 +26,44 @@
 
 import type { CrossSectionLayer, CoordTransform, VizMetarColumn, VizSigmetZone } from '../../types';
 import { flightCategoryColor } from '../../scales';
+import { COVERAGE_ALPHA } from './cloud-bands-factory';
 
 const COLUMN_HALF_WIDTH_NM = 2;
 export const COLUMN_HEIGHT_FT = 5000;
 const SIGMET_MIN_SPAN_NM = 5;
+/** How far a reported layer's band fades upwards from its base (ft). A METAR
+ *  has no top: the fade says "cloud starts here", not "it ends there". */
+export const METAR_CLOUD_FADE_FT = 1500;
+/** The grey of the METAR cloud bands (same on every theme: it sits inside a
+ *  coloured outline, not on the model cloud palette). */
+const METAR_CLOUD_RGB = '110, 118, 130';
+
+/** One band to paint inside a METAR column, in ft MSL, clipped to the column.
+ *  `fade`: alpha runs from `alpha` at `loFt` to 0 at `loFt + METAR_CLOUD_FADE_FT`
+ *  (an obscuration (VV) is solid instead). */
+export interface MetarCloudBand { loFt: number; hiFt: number; alpha: number; fade: boolean }
+
+/** The bands a column draws, bottom-up in report order (#1139). */
+export function metarCloudBands(column: Pick<VizMetarColumn, 'baseFt' | 'cloudLayers'>): MetarCloudBand[] {
+  const top = column.baseFt + COLUMN_HEIGHT_FT;
+  const bands: MetarCloudBand[] = [];
+  for (const c of column.cloudLayers ?? []) {
+    if (c.baseFt == null || c.baseFt < 0) continue;
+    if (c.amount === 'VV') {
+      bands.push({
+        loFt: column.baseFt, hiFt: Math.min(top, column.baseFt + c.baseFt),
+        alpha: COVERAGE_ALPHA.OVC, fade: false,
+      });
+      continue;
+    }
+    const alpha = COVERAGE_ALPHA[c.amount];
+    if (alpha == null) continue;
+    const lo = column.baseFt + c.baseFt;
+    if (lo >= top) continue;  // based above the column: not drawn
+    bands.push({ loFt: lo, hiFt: Math.min(top, lo + METAR_CLOUD_FADE_FT), alpha, fade: true });
+  }
+  return bands.filter((b) => b.hiFt > b.loFt);
+}
 
 /** ±2 nm column span (nm) around an airport's along-route position. */
 export function columnSpanNm(enrouteNm: number): [number, number] {
@@ -81,7 +122,7 @@ function drawMetarColumns(
   if (airports.length === 0) return;
   const { plotArea } = transform;
 
-  // Fills + outlines: farthest-from-route first → closest on top.
+  // Cloud bands + outlines: farthest-from-route first → closest on top.
   for (const a of sortColumnsForDraw(airports)) {
     const [d0, d1] = columnSpanNm(a.enrouteDistanceNm);
     const x0 = transform.distanceToX(d0);
@@ -91,12 +132,25 @@ function drawMetarColumns(
     const color = flightCategoryColor(a.flightCategory);
 
     ctx.save();
-    ctx.globalAlpha = 0.32;
-    ctx.fillStyle = color;
-    ctx.fillRect(x0, yTop, x1 - x0, yBase - yTop);
-    ctx.globalAlpha = 1;
+    for (const b of metarCloudBands(a)) {
+      const yLo = transform.altitudeToY(b.loFt);
+      const yHi = transform.altitudeToY(b.hiFt);
+      if (b.fade) {
+        // The gradient spans the full fade even when the column top clips
+        // it, so a clipped band keeps the same density at each height.
+        const g = ctx.createLinearGradient(0, yLo, 0, transform.altitudeToY(b.loFt + METAR_CLOUD_FADE_FT));
+        g.addColorStop(0, `rgba(${METAR_CLOUD_RGB}, ${b.alpha})`);
+        g.addColorStop(1, `rgba(${METAR_CLOUD_RGB}, 0)`);
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = `rgba(${METAR_CLOUD_RGB}, ${b.alpha})`;
+      }
+      ctx.fillRect(x0, yHi, x1 - x0, yLo - yHi);
+    }
+    // A little heavier than the old filled column's edge: the outline alone
+    // now carries the category.
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     ctx.strokeRect(x0, yTop, x1 - x0, yBase - yTop);
     ctx.restore();
   }

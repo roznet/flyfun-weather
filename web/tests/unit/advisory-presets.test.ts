@@ -7,6 +7,7 @@ import {
   ADVISORY_PRESETS, ADVISORY_TO_PRESET, ADVISORY_OVERRIDES,
   getAdvisoryPreset, getAdvisoryPresets, isAdvisoryPreset,
   getPresetForAdvisory, resolveAdvisoryPreset, advisoryPresetInterpretation,
+  RESET_GROUPS, hasObservedData, getListedAdvisoryPresets,
 } from '../../ts/visualization/cross-section/advisory-presets';
 import {
   getAllLayers, getCompactLayerOverrides, METHOD_GROUPS,
@@ -23,9 +24,15 @@ const ROUTE_GRAPH_IDS = new Set<string>([METRIC_NONE, ...ROUTE_GRAPH_METRICS.map
 const MAP_METRIC_IDS = new Set<string>(MAP_METRICS.map((m) => m.id));
 
 describe('config integrity', () => {
-  it('has the Phase-1 presets plus the Basic/Learn view (#308)', () => {
-    expect(Object.keys(ADVISORY_PRESETS).sort())
-      .toEqual(['basic', 'clouds', 'convective', 'icing', 'ifr', 'turbulence', 'vfr']);
+  it('has the Phase-1 presets, Overview (#308) and Observed (#1139), in picker order', () => {
+    expect(getAdvisoryPresets().map((p) => p.id))
+      .toEqual(['basic', 'icing', 'clouds', 'convective', 'turbulence', 'vfr', 'ifr', 'observed']);
+    expect(Object.keys(ADVISORY_PRESETS).length).toBe(8);
+  });
+
+  it("Basic is shown as Overview, keeping the 'basic' id (#1139)", () => {
+    expect(ADVISORY_PRESETS.basic.label).toBe('Overview');
+    expect(isAdvisoryPreset('basic')).toBe(true);
   });
 
   it('each preset id matches its key, and has label + caption', () => {
@@ -142,7 +149,7 @@ describe('resolveAdvisoryPreset — method resolution', () => {
 
   it('sets companion route-graph and map directives', () => {
     const view = resolveAdvisoryPreset(getAdvisoryPreset('icing')!, {});
-    expect(view.routeGraph).toEqual({ left: 'freezing-level', right: 'ceiling-nwp' });
+    expect(view.routeGraph).toEqual({ left: 'temperature', right: 'ceiling-nwp' });
     expect(view.map).toEqual({ metric: 'icing-risk-at-level', altitudeFt: null });
   });
 
@@ -274,5 +281,75 @@ describe('Skew-T directives (#308)', () => {
     // a preset with no interpretation literal falls back to its caption
     const stub = { id: 'x', label: 'X', caption: 'fallback caption' };
     expect(advisoryPresetInterpretation(stub)).toBe('fallback caption');
+  });
+});
+
+
+describe('Observed focus and strict focuses (#1139)', () => {
+  const OBSERVED_IDS = getAllLayers().filter((l) => l.group === 'conditions').map((l) => l.id);
+  // The background a focus leaves alone: terrain, cruise line, night shading
+  // (and the advisory scrim, driven by its own state).
+  const BACKGROUND_GROUPS = new Set(['terrain', 'reference', 'sun', 'highlight']);
+
+  it('Observed turns on every layer of the conditions group, model clouds and 0 °C', () => {
+    expect(OBSERVED_IDS.sort()).toEqual(
+      ['current-conditions', 'observed-radar', 'observed-surface', 'observed-tops']);
+    const view = resolveAdvisoryPreset(getAdvisoryPreset('observed')!, { clouds: 'nwp' }, 'soft');
+    const on = Object.entries(view.enabledLayers!).filter(([, v]) => v).map(([k]) => k).sort();
+    expect(on).toEqual([...OBSERVED_IDS, 'cruise-altitude', 'freezing-level', 'soft-nwp-cloud-bands'].sort());
+  });
+
+  it('Observed leaves the Skew-T and the route map alone', () => {
+    const view = resolveAdvisoryPreset(getAdvisoryPreset('observed')!, {});
+    expect(view.skewtOverlays).toBeUndefined();
+    expect(view.skewtSidePanel).toBeUndefined();
+    expect(view.map).toBeUndefined();
+  });
+
+  it('every focus turns off every layer it does not list (background aside)', () => {
+    for (const p of getAdvisoryPresets()) {
+      const view = resolveAdvisoryPreset(p, {});
+      for (const l of getAllLayers()) {
+        if (BACKGROUND_GROUPS.has(l.group)) continue;
+        expect(l.id in view.enabledLayers!, `focus ${p.id} leaves ${l.id} (${l.group}) as it was`).toBe(true);
+      }
+    }
+    for (const g of RESET_GROUPS) expect(BACKGROUND_GROUPS.has(g)).toBe(false);
+  });
+
+  it('Observed then Icing leaves no observed layer on', () => {
+    const observed = resolveAdvisoryPreset(getAdvisoryPreset('observed')!, {}).enabledLayers!;
+    const icing = resolveAdvisoryPreset(getAdvisoryPreset('icing')!, {}).enabledLayers!;
+    const merged = { ...observed, ...icing };  // the store merges over the current map
+    for (const id of OBSERVED_IDS) expect(merged[id], id).toBe(false);
+  });
+
+  it('the route graph per focus matches the agreed table', () => {
+    const table = Object.fromEntries(getAdvisoryPresets().map((p) => [p.id, p.routeGraph]));
+    expect(table).toEqual({
+      basic: { left: 'headwind', right: 'precipitation' },
+      icing: { left: 'temperature', right: 'ceiling-nwp' },
+      clouds: { left: 'cloud-cover', right: 'ceiling-nwp' },
+      convective: { left: 'cape', right: 'precipitation' },
+      turbulence: { left: 'headwind', right: 'crosswind' },
+      vfr: { left: 'precipitation', right: 'ceiling-nwp' },
+      ifr: { left: 'cape', right: 'ceiling-nwp' },
+      observed: { left: 'observed-rain-rate', right: 'observed-flash-rate' },
+    });
+  });
+
+  it('en-route precip has no graph override any more: it gets VFR as is', () => {
+    expect(ADVISORY_OVERRIDES.enroute_precip).toBeUndefined();
+    expect(getPresetForAdvisory('enroute_precip')!.routeGraph).toEqual(ADVISORY_PRESETS.vfr.routeGraph);
+  });
+
+  it('Observed is listed only when one of its layers has data', () => {
+    const none = new Set(OBSERVED_IDS);
+    expect(hasObservedData(none)).toBe(false);
+    expect(getListedAdvisoryPresets(none).map((p) => p.id)).not.toContain('observed');
+    const onlyRadar = new Set(OBSERVED_IDS.filter((id) => id !== 'observed-radar'));
+    expect(hasObservedData(onlyRadar)).toBe(true);
+    expect(getListedAdvisoryPresets(onlyRadar).map((p) => p.id)).toContain('observed');
+    expect(getListedAdvisoryPresets().map((p) => p.id)).toContain('observed');
   });
 });
