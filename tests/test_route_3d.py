@@ -130,6 +130,23 @@ def test_coverage_from_served_runs(tmp_path, monkeypatch):
     assert "days" not in NOT_KEPT_NOTE  # retention follows the disk budget (#1113)
 
 
+def test_old_field_never_covers_what_the_new_one_does_not(tmp_path, monkeypatch):
+    """Only the newest run's +0 h near departure, no older run: neither field
+    covers it (old apps would open on +3 h, not at departure)."""
+    from weatherbrief.api.atmos3d import NOT_KEPT_NOTE
+    from weatherbrief.api.packs import route_3d_coverage
+
+    import weatherbrief.api.atmos3d as a3
+    import weatherbrief.atmos3d.build as b
+    monkeypatch.setattr(b, "resolve_output_dir", lambda output_dir=None: tmp_path)
+    monkeypatch.setattr(a3, "_cover_cache", {})
+    _write_run(tmp_path, "ecmwf", "2026-12-15T00:00:00Z",
+               ["2026-12-15T00:00:00Z", "2026-12-15T03:00:00Z", "2026-12-15T06:00:00Z"])
+    now = b.parse_iso_z("2026-12-15T09:00:00Z").timestamp()
+    assert route_3d_coverage("2026-12-14T23:30:00Z", now_s=now) == {
+        "atmos3d_covered": False, "atmos3d_kept_covered": False, "atmos3d_note": NOT_KEPT_NOTE}
+
+
 def test_departure_step_prefers_the_newest_run_and_the_earlier_step():
     from weatherbrief.api.atmos3d import departure_step
 

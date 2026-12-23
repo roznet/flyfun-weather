@@ -111,13 +111,14 @@ def departure_step(runs, departure_epoch_s: float) -> tuple[str, int] | None:
 
 
 def runs_cover(valid_epoch_s: float, models=None) -> bool:
-    """Whether the NEWEST served run of some model has a step within
-    ``COVER_WINDOW_S`` of ``valid_epoch_s``: the rule of app versions from
-    before #1142, which open the route view on the newest run only. Kept
-    as is for them (``atmos3d_covered``)."""
+    """Whether the NEWEST served run of some model has a step after +0 h
+    within ``COVER_WINDOW_S`` of ``valid_epoch_s``: the rule for app versions
+    from before #1142, which open the route view on the newest run only
+    (``atmos3d_covered``). +0 h is left out as in ``departure_step``, so this
+    is never true where ``kept_runs_cover`` is false (#1143 review)."""
     for model in models or MODELS:
         runs = _run_valids(model)
-        if runs and any(abs(v - valid_epoch_s) <= COVER_WINDOW_S for _, v in runs[0][1]):
+        if runs and any(h > 0 and abs(v - valid_epoch_s) <= COVER_WINDOW_S for h, v in runs[0][1]):
             return True
     return False
 

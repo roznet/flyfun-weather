@@ -184,6 +184,11 @@ test.describe('Synoptic 3D view', () => {
     // 2D has no Hewson grids for that run: it says so.
     await page.locator('#syn-mode-picker button[data-mode="2d"]').click();
     await expect(page.locator('#map-info-synoptic')).toContainText('kept for the 3D view only');
+    // Dropping the route drops its 3D-only run from the picker.
+    await page.locator('#syn-mode-picker button[data-mode="3d"]').click();
+    await page.locator('.a3d-route button').click();
+    await expect(page.locator('#syn-init-picker option', { hasText: '3D' })).toHaveCount(0);
+    await expect(page.locator('#syn-init-picker')).toHaveValue('');
   });
 
   test('an upcoming flight still opens on the newest run, under "Latest"', async ({ page }) => {
