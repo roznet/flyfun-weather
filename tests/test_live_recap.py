@@ -610,11 +610,15 @@ def _with_profile(layer, t: datetime, *, profile=True, reason=None):
 
 def test_radar_profile_round_trips_through_live_at(tmp_path, lell_lemi):
     from weatherbrief.models.live import LiveTickResponse
+    from weatherbrief.tasks.live_snapshots import _PROFILE_LINE, _read_lines
 
     _, ticks = lell_lemi
     tick = ticks[5]
     layer = _with_profile(tick.layer, tick.at)
     assert append_snapshot(tmp_path, layer, tick_at=tick.at)
+    # The readers match the profile line by this text, not by parsing it.
+    line = _read_lines(tmp_path / LIVE_SNAPSHOTS_FILE)[1]
+    assert line.startswith(_PROFILE_LINE + f'"tick_at":"{tick.at.isoformat()}",')
     snap = load_snapshots(tmp_path)[0]
     # Not parsed by the readers that load every tick, only for /live/at.
     assert snap["has_radar_profile"] and "radar_profile" not in snap["observed_conditions"]

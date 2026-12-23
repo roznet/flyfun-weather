@@ -190,6 +190,8 @@ def _append(flight_dir: Path, records: list[dict]) -> bool:
             _capped.add(key)
             logger.warning("LIVE_SNAPSHOTS_CAPPED %s at %d bytes — no more ticks recorded", path, size)
         return False
+    # Compact separators and key order matter: the readers find the radar
+    # profile lines by their text (_PROFILE_LINE, load_radar_profile).
     data = "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records).encode()
     # One gzip member per append. A failed write is rolled back to the old
     # size; a write cut short by a crash leaves a partial member, which the

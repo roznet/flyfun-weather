@@ -84,7 +84,6 @@ export function radarReplayNote(replay: VizObservedReplay): string {
     : `Radar heights not recorded at ${at}`;
 }
 
-
 function columnEdges(profile: VizRadarProfile, i: number): [number, number] {
   const d = profile.distancesNm;
   const left = i > 0 ? (d[i - 1] + d[i]) / 2 : d[i] - (d.length > 1 ? (d[1] - d[0]) / 2 : 0.5);
