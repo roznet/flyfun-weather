@@ -78,6 +78,15 @@ object NwpFallback {
         // Radar heights (#1093): only on the live layer, and only with volumes.
         if (data.radarProfile == null) unavailable.add("observed-radar")
 
+        // Observed layers (#574, #1139): each greys out when ITS OWN source is
+        // absent, as on web; the Observed focus is listed only when one of
+        // these, or the airport layer, has data.
+        if (data.observed?.cloudTops == null) unavailable.add("observed-tops")
+        if (data.observed?.reflectivity == null && data.observed?.lightning == null) {
+            unavailable.add("observed-surface")
+        }
+        if (data.currentConditions == null) unavailable.add("current-conditions")
+
         // Air-mass boundary: only when the server linked a chain for this model.
         if (data.frontChains.isEmpty()) {
             unavailable.add("fronts")

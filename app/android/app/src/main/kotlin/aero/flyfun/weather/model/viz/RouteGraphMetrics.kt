@@ -210,27 +210,30 @@ object RouteGraphMetrics {
         formatValue = { v -> String.format(Locale.US, "%.0f ft", v) },
     )
 
-    val OBS_RADAR = RouteGraphMetric(
-        id = "obs-radar",
-        label = "Radar Echo",
-        unit = "dBZ",
+    /**
+     * Peak observed rain rate in the corridor disc (#1139), replacing the old
+     * obs-radar / obs-cloud-top graphs, which read fields the server never sent.
+     * Same id, unit and colour as web and iOS.
+     */
+    val OBSERVED_RAIN_RATE = RouteGraphMetric(
+        id = "observed-rain-rate",
+        label = "Observed Rain Rate (radar)",
+        unit = "mm/h",
         renderType = RouteGraphRenderType.BAR,
-        colorHex = 0xFF22C55EL,
-        suggestedRange = 0.0 to 55.0,
-        getValue = { it.observedRadarDbz },
-        formatValue = { v -> String.format(Locale.US, "%.0f dBZ", v) },
+        colorHex = 0xFF0891B2L,
+        getValue = { it.observed?.rateMmH },
+        formatValue = { v -> String.format(Locale.US, "%.1f mm/h", v) },
     )
 
-    val OBS_CLOUD_TOP = RouteGraphMetric(
-        id = "obs-cloud-top",
-        label = "Satellite Cloud Top",
-        unit = "ft",
-        renderType = RouteGraphRenderType.LINE,
-        colorHex = 0xFF64748BL,
-        suggestedRange = 0.0 to 25000.0,
-        aboveScale = true,
-        getValue = { it.observedCloudTopFt },
-        formatValue = { v -> String.format(Locale.US, "%.0f ft", v) },
+    /** Observed flashes per 1000 km2 per minute in the corridor disc (#1139). */
+    val OBSERVED_FLASH_RATE = RouteGraphMetric(
+        id = "observed-flash-rate",
+        label = "Observed Lightning (flash rate)",
+        unit = "/1000km²/min",
+        renderType = RouteGraphRenderType.BAR,
+        colorHex = 0xFF7C3AEDL,
+        getValue = { it.observed?.flashRate },
+        formatValue = { v -> if (v == 0.0) "none" else String.format(Locale.US, "%.2f", v) },
     )
 
     val ALL: List<RouteGraphMetric> = listOf(
@@ -247,8 +250,8 @@ object RouteGraphMetrics {
         FREEZING_LEVEL,
         CEILING_DD,
         CEILING_NWP,
-        OBS_RADAR,
-        OBS_CLOUD_TOP,
+        OBSERVED_RAIN_RATE,
+        OBSERVED_FLASH_RATE,
     )
 
     fun byId(id: String?): RouteGraphMetric? {

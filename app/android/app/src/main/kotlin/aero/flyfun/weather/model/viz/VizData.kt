@@ -7,15 +7,12 @@ import aero.flyfun.weather.model.EnhancedCloudLayer
 import aero.flyfun.weather.model.FlightResponse
 import aero.flyfun.weather.model.FrontChain
 import aero.flyfun.weather.model.ModelDivergence
-import aero.flyfun.weather.model.ObservedConditions
-import aero.flyfun.weather.model.ObservedStationRef
 import aero.flyfun.weather.model.RouteAnalysesResponse
 import aero.flyfun.weather.model.RouteFrontsResponse
 import aero.flyfun.weather.model.RoutePointAnalysis
 import aero.flyfun.weather.model.SnapshotResponse
 import aero.flyfun.weather.model.SoundingAnalysis
 import aero.flyfun.weather.model.WindComponent
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -156,8 +153,8 @@ data class VizPoint(
     val worstModelAgreement: String = "good",
     val soundingCeilingFt: Double? = null,
     val nwpCeilingFt: Double? = null,
-    val observedRadarDbz: Double? = null,
-    val observedCloudTopFt: Double? = null,
+    /** Observed radar / lightning / satellite sample at this point (#574, #1139). */
+    val observed: VizObservedPoint? = null,
 )
 
 data class VizTerrainPoint(
@@ -194,6 +191,16 @@ data class VizCurrentConditionsAirport(
     val flightCategory: String,
     val ceilingFt: Int? = null,
     val visibilityMeters: Int? = null,
+    /** Ground under the column, ft: terrain at the airport's route distance (#1139). */
+    val baseFt: Double = 0.0,
+    /** METAR cloud layers to draw in the column; null when the METAR has none to give. */
+    val cloudLayers: List<VizMetarCloud>? = null,
+)
+
+/** One METAR layer drawn in the column: amount (FEW..OVC, VV) and base above the field, ft. */
+data class VizMetarCloud(
+    val amount: String,
+    val baseFt: Int?,
 )
 
 data class VizCurrentConditionsSigmet(
@@ -233,6 +240,8 @@ data class VizRouteData(
     val flightPath: List<VizFlightPathPoint>? = null,
     /** Radar heights from the volume scans (#1093); null off the live layer. */
     val radarProfile: aero.flyfun.weather.model.rules.VizRadarProfile? = null,
+    /** Observed discs resolved at the widest sampled corridor (#574, #1139). */
+    val observed: VizObserved? = null,
 )
 
 object VizDataExtractor {
@@ -356,12 +365,15 @@ object VizDataExtractor {
         val waypoints = mutableListOf<VizWaypointMarker>()
         val waypointDistanceByIcao = mutableMapOf<String, Double>()
         val observedConditions = snapshot?.observedConditions
+        // Observed discs (#574, #1139) resolve to the same route the analyses
+        // walk, so an observed value and the model column above it describe one place.
+        val observed = ObservedResolver.resolve(observedConditions)
 
         val points = routeAnalyses.analyses.mapIndexed { idx, rpa ->
             val sounding = rpa.sounding[model]
             val wind = rpa.windComponents[model]
             val terrainFt = interpolateTerrainElevation(terrainProfile, rpa.distanceFromOriginNm)
-            val obsStation = matchObservedStation(observedConditions, rpa, idx, routeAnalyses.analyses.size)
+            val obsPoint = ObservedResolver.match(observed, rpa.distanceFromOriginNm)
 
             if (!rpa.waypointIcao.isNullOrBlank()) {
                 val icao = rpa.waypointIcao
@@ -384,7 +396,7 @@ object VizDataExtractor {
                 model = model,
                 terrainElevationFt = terrainFt,
                 cruiseAltitudeFt = cruiseAltitudeFt,
-                observedStation = obsStation,
+                observedPoint = obsPoint,
                 cloudView = cloudView,
             )
         }
@@ -400,6 +412,7 @@ object VizDataExtractor {
             snapshot = snapshot,
             waypointDistanceByIcao = waypointDistanceByIcao,
             maxAltitudeFt = maxAltitudeFt,
+            terrainProfile = terrainProfile,
         )
 
         val advisoryHighlights = activeAdvisoryHighlightId?.let { highlightId ->
@@ -432,6 +445,7 @@ object VizDataExtractor {
             advisoryHighlights = advisoryHighlights,
             flightPath = FlightPathDisplay.pathToDraw(routeAnalyses, cruiseAltitudeFt),
             radarProfile = aero.flyfun.weather.model.rules.RadarProfileRules.decode(observedConditions?.radarProfile),
+            observed = observed,
         )
     }
 
@@ -442,7 +456,7 @@ object VizDataExtractor {
         model: String,
         terrainElevationFt: Double,
         cruiseAltitudeFt: Double,
-        observedStation: ObservedStationRef?,
+        observedPoint: VizObservedPoint?,
         cloudView: CloudView = CloudView.ROUTE,
     ): VizPoint {
         val indices = sounding?.indices
@@ -626,13 +640,6 @@ object VizDataExtractor {
         val soundingCeilingFt = indices?.soundingCeilingFt
         val nwpCeilingFt = sounding?.nwpCloudDiagnostics?.ceilingFt ?: indices?.nwpCeilingFt
 
-        val observedRadarDbz = observedStation?.radar?.let { radar ->
-            radar.alongRouteMax ?: radar.annuli?.mapNotNull { it.max }?.maxOrNull()
-        }
-        val observedCloudTopFt = observedStation?.cloudTops?.let { tops ->
-            tops.alongRouteMaxTopFt ?: tops.annuli?.mapNotNull { it.maxTopFt }?.maxOrNull()
-        }
-
         return VizPoint(
             pointIndex = rpa.pointIndex,
             distanceNm = rpa.distanceFromOriginNm,
@@ -675,42 +682,15 @@ object VizDataExtractor {
             worstModelAgreement = worstModelAgreement,
             soundingCeilingFt = soundingCeilingFt,
             nwpCeilingFt = nwpCeilingFt,
-            observedRadarDbz = observedRadarDbz,
-            observedCloudTopFt = observedCloudTopFt,
+            observed = observedPoint,
         )
-    }
-
-    private fun matchObservedStation(
-        observed: ObservedConditions?,
-        rpa: RoutePointAnalysis,
-        index: Int,
-        totalPoints: Int,
-    ): ObservedStationRef? {
-        val stations = observed?.stations.orEmpty()
-        if (stations.isEmpty()) return null
-
-        if (!rpa.waypointIcao.isNullOrBlank()) {
-            stations.firstOrNull { it.icao.equals(rpa.waypointIcao, ignoreCase = true) }?.let { return it }
-        }
-
-        val byCoords = stations
-            .filter { it.lat != null && it.lon != null }
-            .minByOrNull { hypot((it.lat ?: 0.0) - rpa.lat, (it.lon ?: 0.0) - rpa.lon) }
-        if (byCoords != null && hypot((byCoords.lat ?: 0.0) - rpa.lat, (byCoords.lon ?: 0.0) - rpa.lon) <= 0.15) {
-            return byCoords
-        }
-
-        if (stations.size == totalPoints && index in stations.indices) {
-            return stations[index]
-        }
-
-        return null
     }
 
     private fun buildCurrentConditions(
         snapshot: SnapshotResponse?,
         waypointDistanceByIcao: Map<String, Double>,
         maxAltitudeFt: Double,
+        terrainProfile: List<VizTerrainPoint>,
     ): VizCurrentConditions? {
         if (snapshot == null) return null
 
@@ -723,6 +703,10 @@ object VizDataExtractor {
                 flightCategory = category,
                 ceilingFt = obs.metarCeilingFt,
                 visibilityMeters = obs.metarVisibilityM,
+                baseFt = interpolateTerrainElevation(terrainProfile, distNm),
+                cloudLayers = obs.metarCloudLayers?.map {
+                    VizMetarCloud(amount = it.amount.uppercase(), baseFt = it.baseFt)
+                },
             )
         }
 

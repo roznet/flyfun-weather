@@ -52,7 +52,9 @@ class RouteGraphMetricsTest {
         assertNotNull(RouteGraphMetrics.byId("dewpoint"))
         assertNotNull(RouteGraphMetrics.byId("headwind"))
         assertNotNull(RouteGraphMetrics.byId("ceiling-nwp"))
-        assertNotNull(RouteGraphMetrics.byId("obs-radar"))
+        assertNotNull(RouteGraphMetrics.byId("observed-rain-rate"))
+        assertNotNull(RouteGraphMetrics.byId("observed-flash-rate"))
+        assertNull(RouteGraphMetrics.byId("obs-radar"))
         assertNull(RouteGraphMetrics.byId("none"))
         assertNull(RouteGraphMetrics.byId(""))
     }

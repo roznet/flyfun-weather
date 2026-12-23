@@ -147,6 +147,7 @@ fun LayerBarView(
                 activePresetId = activePresetId,
                 activeEmulationId = activeEmulationId,
                 userThemeId = userThemeId,
+                unavailableLayers = unavailableLayers,
                 onApplyAdvisoryPreset = onApplyAdvisoryPreset,
                 onApplyEmulation = onApplyEmulation,
                 onSetUserTheme = onSetUserTheme,
@@ -241,6 +242,8 @@ private fun TopChromeRow(
     onApplyEmulation: (String?) -> Unit,
     onSetUserTheme: (String) -> Unit,
     onOpenConfigSheet: () -> Unit,
+    /** Decides whether the Observed focus is listed (#1139). */
+    unavailableLayers: Set<String> = emptySet(),
     compareOn: Boolean = false,
     compareCount: Int = 0,
     onEnterCompare: (() -> Unit)? = null,
@@ -360,7 +363,7 @@ private fun TopChromeRow(
                         expanded = focusExpanded,
                         onDismissRequest = { focusExpanded = false },
                     ) {
-                        CrossSectionPresets.ADVISORY_PRESETS.forEach { preset ->
+                        CrossSectionPresets.listedAdvisoryPresets(unavailableLayers, activePresetId).forEach { preset ->
                             val isSelected = preset.id == activePresetId
                             DropdownMenuItem(
                                 text = {
@@ -999,8 +1002,10 @@ private fun FamilyDetailRow(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         val observedLayers = listOf(
-                            Triple("current-conditions", "current-conditions", "METAR / SIGMET (D-0)"),
+                            Triple("current-conditions", "current-conditions", "Airport"),
+                            Triple("observed-surface", "observed-surface", "Radar & lightning"),
                             Triple("observed-radar", "observed-radar", "Radar heights"),
+                            Triple("observed-tops", "observed-tops", "Cloud tops"),
                             Triple("day-night", "night-shading", "Day / Night Shading"),
                         )
                         observedLayers.forEach { (shortId, altId, label) ->
@@ -1111,7 +1116,7 @@ private fun CrossSectionConfigSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    CrossSectionPresets.ADVISORY_PRESETS.forEach { preset ->
+                    CrossSectionPresets.listedAdvisoryPresets(unavailableLayers, activePresetId).forEach { preset ->
                         MethodRadioChip(
                             label = preset.label,
                             selected = preset.id == activePresetId,
@@ -1485,8 +1490,10 @@ private fun familyMethodBadge(
 
     LayerFamily.OBSERVED -> {
         val obsPairs = listOf(
-            "Airports" to listOf("current-conditions"),
+            "Airport" to listOf("current-conditions"),
+            "Rain" to listOf("observed-surface"),
             "Radar" to listOf("observed-radar"),
+            "Tops" to listOf("observed-tops"),
             "Night" to listOf("day-night", "night-shading"),
         )
         val active = obsPairs.mapNotNull { (label, keys) ->

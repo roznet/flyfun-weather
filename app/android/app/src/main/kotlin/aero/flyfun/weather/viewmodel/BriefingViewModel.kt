@@ -1191,7 +1191,8 @@ class BriefingViewModel(
             val hasSigmets = (snapshot.routeSigmets?.sigmets?.isNotEmpty() == true) ||
                 ((snapshot.routeSigmets?.count ?: 0) > 0)
             val hasObservedCond = snapshot.observedConditions != null && (
-                snapshot.observedConditions.radar != null ||
+                snapshot.observedConditions.reflectivity != null ||
+                    snapshot.observedConditions.rainRate != null ||
                     snapshot.observedConditions.cloudTops != null ||
                     snapshot.observedConditions.lightning != null ||
                     !snapshot.observedConditions.summaryEntries.isNullOrEmpty()

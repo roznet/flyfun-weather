@@ -1,0 +1,1161 @@
+{
+ "observed_conditions": {
+  "cloud_tops": {
+   "age_minutes": 10.0,
+   "attribution": {
+    "license": "EUMETSAT Data Policy - free and open access",
+    "producer": "EUMETSAT",
+    "text": "EUMETSAT \u00b7 EUMETSAT Data Policy - free and open access",
+    "url": "https://navigator.eumetsat.int/product/EO:EUM:DAT:0681"
+   },
+   "quantity": "cloud_top_height",
+   "source": "eumetsat_ctth",
+   "stations": [
+    {
+     "annuli": [
+      {
+       "coldest_top_k": 223.15,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.6666666666666666,
+       "detected_px": 38,
+       "fl_bins": {
+        "FL000-050": 15,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 23,
+        "FL400+": 0
+       },
+       "fl_fine": {
+        "30": 15,
+        "340": 23
+       },
+       "highest_aviation_fl": 340.0,
+       "highest_cloudiness": 0.35,
+       "highest_fl": 349.99999999999994,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": 10668.0,
+       "mean_value": 6938.13134765625,
+       "median_cloudiness": 0.35,
+       "nodata_px": 0,
+       "p90_value": 10668.0,
+       "quality_method": {
+        "0": 19,
+        "1": 15,
+        "6": 23
+       },
+       "radius_nm": 5.0,
+       "total_px": 57,
+       "undetect_px": 19,
+       "valid_px": 57
+      },
+      {
+       "coldest_top_k": 223.15,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.36416184971098264,
+       "detected_px": 63,
+       "fl_bins": {
+        "FL000-050": 15,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 48,
+        "FL400+": 0
+       },
+       "fl_fine": {
+        "30": 15,
+        "340": 48
+       },
+       "highest_aviation_fl": 340.0,
+       "highest_cloudiness": 0.35,
+       "highest_fl": 349.99999999999994,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": 10668.0,
+       "mean_value": 8418.23828125,
+       "median_cloudiness": 0.35,
+       "nodata_px": 0,
+       "p90_value": 10668.0,
+       "quality_method": {
+        "0": 110,
+        "1": 15,
+        "6": 48
+       },
+       "radius_nm": 10.0,
+       "total_px": 173,
+       "undetect_px": 110,
+       "valid_px": 173
+      },
+      {
+       "coldest_top_k": 223.15,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.11433756805807622,
+       "detected_px": 63,
+       "fl_bins": {
+        "FL000-050": 15,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 48,
+        "FL400+": 0
+       },
+       "fl_fine": {
+        "30": 15,
+        "340": 48
+       },
+       "highest_aviation_fl": 340.0,
+       "highest_cloudiness": 0.35,
+       "highest_fl": 349.99999999999994,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": 10668.0,
+       "mean_value": 8418.23828125,
+       "median_cloudiness": 0.35,
+       "nodata_px": 0,
+       "p90_value": 10668.0,
+       "quality_method": {
+        "0": 488,
+        "1": 15,
+        "6": 48
+       },
+       "radius_nm": 20.0,
+       "total_px": 551,
+       "undetect_px": 488,
+       "valid_px": 551
+      }
+     ],
+     "station_id": "P000"
+    },
+    {
+     "annuli": [
+      {
+       "coldest_top_k": null,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "fl_bins": {
+        "FL000-050": 0,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 0,
+        "FL400+": 0
+       },
+       "fl_fine": {},
+       "highest_aviation_fl": null,
+       "highest_cloudiness": null,
+       "highest_fl": null,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "median_cloudiness": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "quality_method": {
+        "0": 32
+       },
+       "radius_nm": 5.0,
+       "total_px": 32,
+       "undetect_px": 32,
+       "valid_px": 32
+      },
+      {
+       "coldest_top_k": 223.15,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.1702127659574468,
+       "detected_px": 24,
+       "fl_bins": {
+        "FL000-050": 4,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 20,
+        "FL400+": 0
+       },
+       "fl_fine": {
+        "30": 4,
+        "340": 20
+       },
+       "highest_aviation_fl": 340.0,
+       "highest_cloudiness": 0.35,
+       "highest_fl": 349.99999999999994,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": 10668.0,
+       "mean_value": 9093.1669921875,
+       "median_cloudiness": 0.35,
+       "nodata_px": 0,
+       "p90_value": 10668.0,
+       "quality_method": {
+        "0": 117,
+        "1": 4,
+        "6": 20
+       },
+       "radius_nm": 10.0,
+       "total_px": 141,
+       "undetect_px": 117,
+       "valid_px": 141
+      },
+      {
+       "coldest_top_k": 223.15,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.11688311688311688,
+       "detected_px": 63,
+       "fl_bins": {
+        "FL000-050": 15,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 48,
+        "FL400+": 0
+       },
+       "fl_fine": {
+        "30": 15,
+        "340": 48
+       },
+       "highest_aviation_fl": 340.0,
+       "highest_cloudiness": 0.35,
+       "highest_fl": 349.99999999999994,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": 10668.0,
+       "mean_value": 8418.23828125,
+       "median_cloudiness": 0.35,
+       "nodata_px": 0,
+       "p90_value": 10668.0,
+       "quality_method": {
+        "0": 476,
+        "1": 15,
+        "6": 48
+       },
+       "radius_nm": 20.0,
+       "total_px": 539,
+       "undetect_px": 476,
+       "valid_px": 539
+      }
+     ],
+     "station_id": "P001"
+    },
+    {
+     "annuli": [
+      {
+       "coldest_top_k": null,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "fl_bins": {
+        "FL000-050": 0,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 0,
+        "FL400+": 0
+       },
+       "fl_fine": {},
+       "highest_aviation_fl": null,
+       "highest_cloudiness": null,
+       "highest_fl": null,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "median_cloudiness": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "quality_method": {
+        "0": 31
+       },
+       "radius_nm": 5.0,
+       "total_px": 31,
+       "undetect_px": 31,
+       "valid_px": 31
+      },
+      {
+       "coldest_top_k": null,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "fl_bins": {
+        "FL000-050": 0,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 0,
+        "FL400+": 0
+       },
+       "fl_fine": {},
+       "highest_aviation_fl": null,
+       "highest_cloudiness": null,
+       "highest_fl": null,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "median_cloudiness": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "quality_method": {
+        "0": 124
+       },
+       "radius_nm": 10.0,
+       "total_px": 124,
+       "undetect_px": 124,
+       "valid_px": 124
+      },
+      {
+       "coldest_top_k": 223.15,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.06092436974789916,
+       "detected_px": 29,
+       "fl_bins": {
+        "FL000-050": 4,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 25,
+        "FL400+": 0
+       },
+       "fl_fine": {
+        "30": 4,
+        "340": 25
+       },
+       "highest_aviation_fl": 340.0,
+       "highest_cloudiness": 0.35,
+       "highest_fl": 349.99999999999994,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": 10668.0,
+       "mean_value": 9364.689453125,
+       "median_cloudiness": 0.35,
+       "nodata_px": 0,
+       "p90_value": 10668.0,
+       "quality_method": {
+        "0": 447,
+        "1": 4,
+        "6": 25
+       },
+       "radius_nm": 20.0,
+       "total_px": 476,
+       "undetect_px": 447,
+       "valid_px": 476
+      }
+     ],
+     "station_id": "P002"
+    },
+    {
+     "annuli": [
+      {
+       "coldest_top_k": null,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "fl_bins": {
+        "FL000-050": 0,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 0,
+        "FL400+": 0
+       },
+       "fl_fine": {},
+       "highest_aviation_fl": null,
+       "highest_cloudiness": null,
+       "highest_fl": null,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "median_cloudiness": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "quality_method": {
+        "0": 32
+       },
+       "radius_nm": 5.0,
+       "total_px": 32,
+       "undetect_px": 32,
+       "valid_px": 32
+      },
+      {
+       "coldest_top_k": null,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "fl_bins": {
+        "FL000-050": 0,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 0,
+        "FL400+": 0
+       },
+       "fl_fine": {},
+       "highest_aviation_fl": null,
+       "highest_cloudiness": null,
+       "highest_fl": null,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "median_cloudiness": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "quality_method": {
+        "0": 110
+       },
+       "radius_nm": 10.0,
+       "total_px": 110,
+       "undetect_px": 110,
+       "valid_px": 110
+      },
+      {
+       "coldest_top_k": null,
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "fl_bins": {
+        "FL000-050": 0,
+        "FL050-150": 0,
+        "FL150-250": 0,
+        "FL250-400": 0,
+        "FL400+": 0
+       },
+       "fl_fine": {},
+       "highest_aviation_fl": null,
+       "highest_cloudiness": null,
+       "highest_fl": null,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "median_cloudiness": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "quality_method": {
+        "0": 448
+       },
+       "radius_nm": 20.0,
+       "total_px": 448,
+       "undetect_px": 448,
+       "valid_px": 448
+      }
+     ],
+     "station_id": "P003"
+    }
+   ],
+   "units": "m",
+   "valid_time": "2026-08-25T14:00:00Z",
+   "window_minutes": 0.0
+  },
+  "computed_at": "2026-08-25T14:10:00Z",
+  "corridor_nm": 20.0,
+  "has_any_field": true,
+  "lightning": {
+   "age_minutes": 10.0,
+   "attribution": {
+    "license": "EUMETSAT Data Policy - free and open access",
+    "producer": "EUMETSAT",
+    "text": "EUMETSAT \u00b7 EUMETSAT Data Policy - free and open access",
+    "url": null
+   },
+   "quantity": "flash",
+   "source": "eumetsat_li",
+   "stations": [
+    {
+     "annuli": [
+      {
+       "area_km2": 269.38403022295614,
+       "flash_count": 0,
+       "flashes_per_1000km2_per_min": 0.0,
+       "latest_flash_time": null,
+       "nearest_flash_nm": null,
+       "radius_nm": 5.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 1077.5361208918246,
+       "flash_count": 4,
+       "flashes_per_1000km2_per_min": 0.3712172541083257,
+       "latest_flash_time": "2026-08-25T13:51:30Z",
+       "nearest_flash_nm": 7.635345103276833,
+       "radius_nm": 10.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 4310.144483567298,
+       "flash_count": 12,
+       "flashes_per_1000km2_per_min": 0.2784129405812443,
+       "latest_flash_time": "2026-08-25T13:55:30Z",
+       "nearest_flash_nm": 7.635345103276833,
+       "radius_nm": 20.0,
+       "window_minutes": 10.0
+      }
+     ],
+     "station_id": "P000"
+    },
+    {
+     "annuli": [
+      {
+       "area_km2": 269.38403022295614,
+       "flash_count": 0,
+       "flashes_per_1000km2_per_min": 0.0,
+       "latest_flash_time": null,
+       "nearest_flash_nm": null,
+       "radius_nm": 5.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 1077.5361208918246,
+       "flash_count": 12,
+       "flashes_per_1000km2_per_min": 1.113651762324977,
+       "latest_flash_time": "2026-08-25T13:55:30Z",
+       "nearest_flash_nm": 5.986206476224599,
+       "radius_nm": 10.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 4310.144483567298,
+       "flash_count": 12,
+       "flashes_per_1000km2_per_min": 0.2784129405812443,
+       "latest_flash_time": "2026-08-25T13:55:30Z",
+       "nearest_flash_nm": 5.986206476224599,
+       "radius_nm": 20.0,
+       "window_minutes": 10.0
+      }
+     ],
+     "station_id": "P001"
+    },
+    {
+     "annuli": [
+      {
+       "area_km2": 269.38403022295614,
+       "flash_count": 0,
+       "flashes_per_1000km2_per_min": 0.0,
+       "latest_flash_time": null,
+       "nearest_flash_nm": null,
+       "radius_nm": 5.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 1077.5361208918246,
+       "flash_count": 5,
+       "flashes_per_1000km2_per_min": 0.4640215676354071,
+       "latest_flash_time": "2026-08-25T13:55:30Z",
+       "nearest_flash_nm": 5.9525328291874455,
+       "radius_nm": 10.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 4310.144483567298,
+       "flash_count": 12,
+       "flashes_per_1000km2_per_min": 0.2784129405812443,
+       "latest_flash_time": "2026-08-25T13:55:30Z",
+       "nearest_flash_nm": 5.9525328291874455,
+       "radius_nm": 20.0,
+       "window_minutes": 10.0
+      }
+     ],
+     "station_id": "P002"
+    },
+    {
+     "annuli": [
+      {
+       "area_km2": 269.38403022295614,
+       "flash_count": 0,
+       "flashes_per_1000km2_per_min": 0.0,
+       "latest_flash_time": null,
+       "nearest_flash_nm": null,
+       "radius_nm": 5.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 1077.5361208918246,
+       "flash_count": 0,
+       "flashes_per_1000km2_per_min": 0.0,
+       "latest_flash_time": null,
+       "nearest_flash_nm": null,
+       "radius_nm": 10.0,
+       "window_minutes": 10.0
+      },
+      {
+       "area_km2": 4310.144483567298,
+       "flash_count": 6,
+       "flashes_per_1000km2_per_min": 0.13920647029062214,
+       "latest_flash_time": "2026-08-25T13:55:30Z",
+       "nearest_flash_nm": 13.526371429106998,
+       "radius_nm": 20.0,
+       "window_minutes": 10.0
+      }
+     ],
+     "station_id": "P003"
+    }
+   ],
+   "units": "count",
+   "valid_time": "2026-08-25T14:00:00Z",
+   "window_minutes": 10.0
+  },
+  "radar_profile": null,
+  "radar_profile_reason": null,
+  "radii_nm": [
+   5.0,
+   10.0,
+   20.0
+  ],
+  "rain_rate": {
+   "age_minutes": 5.0,
+   "attribution": {
+    "license": "EUMETNET OPERA data policy - non-commercial use",
+    "producer": "ORG:247,CMT:MeteoFrance",
+    "text": "EUMETNET OPERA \u00b7 ORG:247,CMT:MeteoFrance \u2014 EUMETNET OPERA data policy - non-commercial use",
+    "url": "https://www.eumetnet.eu/activities/observations-programme/current-activities/opera/"
+   },
+   "quantity": "RATE",
+   "source": "opera_rate",
+   "stations": [
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 0.5,
+       "detected_fraction": 1.0,
+       "detected_px": 34,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.9,
+       "max_bearing_deg": 90.0,
+       "max_value": 12.0,
+       "mean_value": 9.288235664367676,
+       "nodata_px": 34,
+       "p90_value": 10.90000057220459,
+       "radius_nm": 5.0,
+       "total_px": 68,
+       "undetect_px": 0,
+       "valid_px": 34
+      },
+      {
+       "coverage_fraction": 0.5,
+       "detected_fraction": 1.0,
+       "detected_px": 134,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.9,
+       "max_bearing_deg": 90.0,
+       "max_value": 12.0,
+       "mean_value": 8.144776344299316,
+       "nodata_px": 134,
+       "p90_value": 10.199999809265137,
+       "radius_nm": 10.0,
+       "total_px": 268,
+       "undetect_px": 0,
+       "valid_px": 134
+      },
+      {
+       "coverage_fraction": 0.5004616805170822,
+       "detected_fraction": 0.7915129151291513,
+       "detected_px": 429,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.9,
+       "max_bearing_deg": 90.0,
+       "max_value": 12.0,
+       "mean_value": 4.976223468780518,
+       "nodata_px": 541,
+       "p90_value": 9.100000381469727,
+       "radius_nm": 20.0,
+       "total_px": 1083,
+       "undetect_px": 113,
+       "valid_px": 542
+      }
+     ],
+     "station_id": "P000"
+    },
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 1.0,
+       "detected_px": 68,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.8,
+       "max_bearing_deg": 178.0,
+       "max_value": 8.800000190734863,
+       "mean_value": 5.047059059143066,
+       "nodata_px": 0,
+       "p90_value": 7.700000286102295,
+       "radius_nm": 5.0,
+       "total_px": 68,
+       "undetect_px": 0,
+       "valid_px": 68
+      },
+      {
+       "coverage_fraction": 0.8164794007490637,
+       "detected_fraction": 0.7981651376146789,
+       "detected_px": 174,
+       "insufficient_coverage": false,
+       "max_at_nm": 9.1,
+       "max_bearing_deg": 176.0,
+       "max_value": 12.0,
+       "mean_value": 5.562068939208984,
+       "nodata_px": 49,
+       "p90_value": 9.570000648498535,
+       "radius_nm": 10.0,
+       "total_px": 267,
+       "undetect_px": 44,
+       "valid_px": 218
+      },
+      {
+       "coverage_fraction": 0.6614246068455134,
+       "detected_fraction": 0.5244755244755245,
+       "detected_px": 375,
+       "insufficient_coverage": false,
+       "max_at_nm": 9.1,
+       "max_bearing_deg": 176.0,
+       "max_value": 12.0,
+       "mean_value": 5.3882670402526855,
+       "nodata_px": 366,
+       "p90_value": 9.100000381469727,
+       "radius_nm": 20.0,
+       "total_px": 1081,
+       "undetect_px": 340,
+       "valid_px": 715
+      }
+     ],
+     "station_id": "P001"
+    },
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.10606060606060606,
+       "detected_px": 7,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.8,
+       "max_bearing_deg": 189.0,
+       "max_value": 1.899999976158142,
+       "mean_value": 1.3714286088943481,
+       "nodata_px": 0,
+       "p90_value": 1.7200000286102295,
+       "radius_nm": 5.0,
+       "total_px": 66,
+       "undetect_px": 59,
+       "valid_px": 66
+      },
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.22962962962962963,
+       "detected_px": 62,
+       "insufficient_coverage": false,
+       "max_at_nm": 9.6,
+       "max_bearing_deg": 195.0,
+       "max_value": 5.400000095367432,
+       "mean_value": 2.706451416015625,
+       "nodata_px": 0,
+       "p90_value": 4.489999771118164,
+       "radius_nm": 10.0,
+       "total_px": 270,
+       "undetect_px": 208,
+       "valid_px": 270
+      },
+      {
+       "coverage_fraction": 0.8151571164510166,
+       "detected_fraction": 0.2743764172335601,
+       "detected_px": 242,
+       "insufficient_coverage": false,
+       "max_at_nm": 18.5,
+       "max_bearing_deg": 191.0,
+       "max_value": 12.0,
+       "mean_value": 5.250412940979004,
+       "nodata_px": 200,
+       "p90_value": 9.5,
+       "radius_nm": 20.0,
+       "total_px": 1082,
+       "undetect_px": 640,
+       "valid_px": 882
+      }
+     ],
+     "station_id": "P002"
+    },
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "radius_nm": 5.0,
+       "total_px": 67,
+       "undetect_px": 67,
+       "valid_px": 67
+      },
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "radius_nm": 10.0,
+       "total_px": 273,
+       "undetect_px": 273,
+       "valid_px": 273
+      },
+      {
+       "coverage_fraction": 0.9363468634686347,
+       "detected_fraction": 0.08768472906403942,
+       "detected_px": 89,
+       "insufficient_coverage": false,
+       "max_at_nm": 20.0,
+       "max_bearing_deg": 199.0,
+       "max_value": 6.200000286102295,
+       "mean_value": 2.947190761566162,
+       "nodata_px": 69,
+       "p90_value": 4.860000133514404,
+       "radius_nm": 20.0,
+       "total_px": 1084,
+       "undetect_px": 926,
+       "valid_px": 1015
+      }
+     ],
+     "station_id": "P003"
+    }
+   ],
+   "units": "mm/h",
+   "valid_time": "2026-08-25T14:05:00Z",
+   "window_minutes": 10.0
+  },
+  "reflectivity": {
+   "age_minutes": 5.0,
+   "attribution": {
+    "license": "EUMETNET OPERA data policy - non-commercial use",
+    "producer": "ORG:247,CMT:MeteoFrance",
+    "text": "EUMETNET OPERA \u00b7 ORG:247,CMT:MeteoFrance \u2014 EUMETNET OPERA data policy - non-commercial use",
+    "url": "https://www.eumetnet.eu/activities/observations-programme/current-activities/opera/"
+   },
+   "quantity": "DBZH",
+   "source": "opera_dbzh",
+   "stations": [
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 0.5,
+       "detected_fraction": 1.0,
+       "detected_px": 34,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.9,
+       "max_bearing_deg": 90.0,
+       "max_value": 45.0,
+       "mean_value": 38.22058868408203,
+       "nodata_px": 34,
+       "p90_value": 42.0,
+       "radius_nm": 5.0,
+       "total_px": 68,
+       "undetect_px": 0,
+       "valid_px": 34
+      },
+      {
+       "coverage_fraction": 0.5,
+       "detected_fraction": 1.0,
+       "detected_px": 134,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.9,
+       "max_bearing_deg": 90.0,
+       "max_value": 45.0,
+       "mean_value": 35.399253845214844,
+       "nodata_px": 134,
+       "p90_value": 40.5,
+       "radius_nm": 10.0,
+       "total_px": 268,
+       "undetect_px": 0,
+       "valid_px": 134
+      },
+      {
+       "coverage_fraction": 0.5004616805170822,
+       "detected_fraction": 0.7915129151291513,
+       "detected_px": 429,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.9,
+       "max_bearing_deg": 90.0,
+       "max_value": 45.0,
+       "mean_value": 27.445220947265625,
+       "nodata_px": 541,
+       "p90_value": 38.0,
+       "radius_nm": 20.0,
+       "total_px": 1083,
+       "undetect_px": 113,
+       "valid_px": 542
+      }
+     ],
+     "station_id": "P000"
+    },
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 1.0,
+       "detected_px": 68,
+       "insufficient_coverage": false,
+       "max_at_nm": 5.0,
+       "max_bearing_deg": 190.0,
+       "max_value": 37.0,
+       "mean_value": 27.647058486938477,
+       "nodata_px": 0,
+       "p90_value": 34.0,
+       "radius_nm": 5.0,
+       "total_px": 68,
+       "undetect_px": 0,
+       "valid_px": 68
+      },
+      {
+       "coverage_fraction": 0.8164794007490637,
+       "detected_fraction": 0.7981651376146789,
+       "detected_px": 174,
+       "insufficient_coverage": false,
+       "max_at_nm": 9.1,
+       "max_bearing_deg": 176.0,
+       "max_value": 45.0,
+       "mean_value": 28.913793563842773,
+       "nodata_px": 49,
+       "p90_value": 38.849998474121094,
+       "radius_nm": 10.0,
+       "total_px": 267,
+       "undetect_px": 44,
+       "valid_px": 218
+      },
+      {
+       "coverage_fraction": 0.6614246068455134,
+       "detected_fraction": 0.5244755244755245,
+       "detected_px": 375,
+       "insufficient_coverage": false,
+       "max_at_nm": 9.1,
+       "max_bearing_deg": 176.0,
+       "max_value": 45.0,
+       "mean_value": 28.481332778930664,
+       "nodata_px": 366,
+       "p90_value": 38.0,
+       "radius_nm": 20.0,
+       "total_px": 1081,
+       "undetect_px": 340,
+       "valid_px": 715
+      }
+     ],
+     "station_id": "P001"
+    },
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.10606060606060606,
+       "detected_px": 7,
+       "insufficient_coverage": false,
+       "max_at_nm": 4.8,
+       "max_bearing_deg": 189.0,
+       "max_value": 19.5,
+       "mean_value": 18.35714340209961,
+       "nodata_px": 0,
+       "p90_value": 19.200000762939453,
+       "radius_nm": 5.0,
+       "total_px": 66,
+       "undetect_px": 59,
+       "valid_px": 66
+      },
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.22962962962962963,
+       "detected_px": 62,
+       "insufficient_coverage": false,
+       "max_at_nm": 9.6,
+       "max_bearing_deg": 195.0,
+       "max_value": 28.5,
+       "mean_value": 21.74193572998047,
+       "nodata_px": 0,
+       "p90_value": 26.0,
+       "radius_nm": 10.0,
+       "total_px": 270,
+       "undetect_px": 208,
+       "valid_px": 270
+      },
+      {
+       "coverage_fraction": 0.8151571164510166,
+       "detected_fraction": 0.2743764172335601,
+       "detected_px": 242,
+       "insufficient_coverage": false,
+       "max_at_nm": 18.5,
+       "max_bearing_deg": 191.0,
+       "max_value": 45.0,
+       "mean_value": 28.132230758666992,
+       "nodata_px": 200,
+       "p90_value": 38.5,
+       "radius_nm": 20.0,
+       "total_px": 1082,
+       "undetect_px": 640,
+       "valid_px": 882
+      }
+     ],
+     "station_id": "P002"
+    },
+    {
+     "annuli": [
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "radius_nm": 5.0,
+       "total_px": 67,
+       "undetect_px": 67,
+       "valid_px": 67
+      },
+      {
+       "coverage_fraction": 1.0,
+       "detected_fraction": 0.0,
+       "detected_px": 0,
+       "insufficient_coverage": false,
+       "max_at_nm": null,
+       "max_bearing_deg": null,
+       "max_value": null,
+       "mean_value": null,
+       "nodata_px": 0,
+       "p90_value": null,
+       "radius_nm": 10.0,
+       "total_px": 273,
+       "undetect_px": 273,
+       "valid_px": 273
+      },
+      {
+       "coverage_fraction": 0.9363468634686347,
+       "detected_fraction": 0.08768472906403942,
+       "detected_px": 89,
+       "insufficient_coverage": false,
+       "max_at_nm": 20.0,
+       "max_bearing_deg": 199.0,
+       "max_value": 30.5,
+       "mean_value": 22.342697143554688,
+       "nodata_px": 69,
+       "p90_value": 27.200000762939453,
+       "radius_nm": 20.0,
+       "total_px": 1084,
+       "undetect_px": 926,
+       "valid_px": 1015
+      }
+     ],
+     "station_id": "P003"
+    }
+   ],
+   "units": "dBZ",
+   "valid_time": "2026-08-25T14:05:00Z",
+   "window_minutes": 10.0
+  },
+  "sources": [
+   {
+    "available": true,
+    "covered_fraction": 1.0,
+    "latest_valid_time": "2026-08-25T14:05:00Z",
+    "reason": null,
+    "source": "opera_dbzh"
+   },
+   {
+    "available": true,
+    "covered_fraction": 1.0,
+    "latest_valid_time": "2026-08-25T14:05:00Z",
+    "reason": null,
+    "source": "opera_rate"
+   },
+   {
+    "available": true,
+    "covered_fraction": 1.0,
+    "latest_valid_time": "2026-08-25T14:00:00Z",
+    "reason": null,
+    "source": "eumetsat_li"
+   },
+   {
+    "available": true,
+    "covered_fraction": 1.0,
+    "latest_valid_time": "2026-08-25T14:00:00Z",
+    "reason": null,
+    "source": "eumetsat_ctth"
+   }
+  ],
+  "stations": [
+   {
+    "distance_from_route_nm": 0.0,
+    "enroute_distance_nm": 0.0,
+    "id": "P000",
+    "lat": 50.517,
+    "lon": 1.627,
+    "name": "LFAT"
+   },
+   {
+    "distance_from_route_nm": 0.0,
+    "enroute_distance_nm": 10.0,
+    "id": "P001",
+    "lat": 50.66804,
+    "lon": 1.73756,
+    "name": null
+   },
+   {
+    "distance_from_route_nm": 0.0,
+    "enroute_distance_nm": 20.0,
+    "id": "P002",
+    "lat": 50.81898,
+    "lon": 1.84883,
+    "name": null
+   },
+   {
+    "distance_from_route_nm": 0.0,
+    "enroute_distance_nm": 29.5,
+    "id": "P003",
+    "lat": 50.962,
+    "lon": 1.955,
+    "name": "LFAC"
+   }
+  ],
+  "summary": "Lightning: 42 flash detections within 20 NM of the route in the last 10 min, nearest 6 NM from the route, 9 NM before LFAC (observed 14:00Z). Radar: heavy echo, peak 45 dBZ near LFAT, 4 NM right of track (observed 14:05Z). Precip rate to 12.0 mm/h (heavy) near LFAT, 4 NM right of track (observed 14:05Z). Cloud tops to FL350, near LFAT, clear over part of the route (observed 14:00Z).",
+  "summary_entries": [
+   {
+    "category": "",
+    "kind": "lightning",
+    "metric_id": "observed_surface",
+    "text": "Lightning: 42 flash detections within 20 NM of the route in the last 10 min, nearest 6 NM from the route, 9 NM before LFAC (observed 14:00Z)."
+   },
+   {
+    "category": "heavy",
+    "kind": "reflectivity",
+    "metric_id": "observed_surface",
+    "text": "Radar: heavy echo, peak 45 dBZ near LFAT, 4 NM right of track (observed 14:05Z)."
+   },
+   {
+    "category": "heavy",
+    "kind": "rain_rate",
+    "metric_id": "observed_surface",
+    "text": "Precip rate to 12.0 mm/h (heavy) near LFAT, 4 NM right of track (observed 14:05Z)."
+   },
+   {
+    "category": "",
+    "kind": "cloud_tops",
+    "metric_id": "observed_tops",
+    "text": "Cloud tops to FL350, near LFAT, clear over part of the route (observed 14:00Z)."
+   }
+  ],
+  "summary_lines": [
+   "Lightning: 42 flash detections within 20 NM of the route in the last 10 min, nearest 6 NM from the route, 9 NM before LFAC (observed 14:00Z).",
+   "Radar: heavy echo, peak 45 dBZ near LFAT, 4 NM right of track (observed 14:05Z).",
+   "Precip rate to 12.0 mm/h (heavy) near LFAT, 4 NM right of track (observed 14:05Z).",
+   "Cloud tops to FL350, near LFAT, clear over part of the route (observed 14:00Z)."
+  ]
+ }
+}

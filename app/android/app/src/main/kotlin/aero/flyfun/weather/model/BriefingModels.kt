@@ -608,6 +608,16 @@ data class ObsProxy(
     val distanceNm: Double = 0.0,
 )
 
+/** One reported METAR cloud layer (`models/observations.py::MetarCloudLayer`). */
+@Serializable
+data class MetarCloudLayer(
+    /** FEW / SCT / BKN / OVC / VV. */
+    val amount: String = "",
+    @SerialName("base_ft") val baseFt: Int? = null,
+    /** CB / TCU, or null. */
+    val type: String? = null,
+)
+
 @Serializable
 data class AirportObservation(
     val icao: String = "",
@@ -709,6 +719,13 @@ data class AirportObservation(
     val metarVisibilityText: String? = null,
     @SerialName("metar_sky_text")
     val metarSkyText: String? = null,
+    /**
+     * The METAR's own cloud layers (#1139), bottom up; VV is a layer with
+     * amount "VV" and the vertical visibility as its base. Null when there is
+     * no METAR, empty for CAVOK / NSC / SKC.
+     */
+    @SerialName("metar_cloud_layers")
+    val metarCloudLayers: List<MetarCloudLayer>? = null,
     @SerialName("metar_cavok")
     val metarCavok: Boolean = false,
     @SerialName("metar_wind_short")
@@ -848,143 +865,146 @@ data class SigmetAlongRoute(
 // Observed Conditions (D-0 radar + satellite + lightning)
 // ============================================================================
 
+/**
+ * One sampled disc around a route point, as `models/observed.py::ObservedAnnulus`
+ * sends it (#1139: the old shape here, `inner_nm`/`outer_nm`/`max`, matched
+ * nothing the server sends, so every observed value decoded as null).
+ *
+ * Three states survive the trip: [insufficientCoverage] means the sensor did not
+ * look at enough of the disc to say anything, [maxValue] null with coverage means
+ * it looked and found nothing. Never collapse the two.
+ */
 @Serializable
 data class ObservedAnnulus(
-    @SerialName("inner_nm")
-    val innerNm: Double = 0.0,
-    @SerialName("outer_nm")
-    val outerNm: Double = 0.0,
-    val coverage: Double? = null,
-    val max: Double? = null,
-    val mean: Double? = null,
-    val p90: Double? = null,
-    @SerialName("sample_count")
-    val sampleCount: Int? = null,
-    @SerialName("valid_count")
-    val validCount: Int? = null,
-    @SerialName("worst_quadrant")
-    val worstQuadrant: String? = null,
-    val status: String? = null,
+    @SerialName("radius_nm") val radiusNm: Double = 0.0,
+    @SerialName("total_px") val totalPx: Int = 0,
+    @SerialName("valid_px") val validPx: Int = 0,
+    @SerialName("nodata_px") val nodataPx: Int = 0,
+    @SerialName("undetect_px") val undetectPx: Int = 0,
+    @SerialName("detected_px") val detectedPx: Int = 0,
+    @SerialName("max_value") val maxValue: Double? = null,
+    @SerialName("mean_value") val meanValue: Double? = null,
+    @SerialName("p90_value") val p90Value: Double? = null,
+    @SerialName("max_at_nm") val maxAtNm: Double? = null,
+    @SerialName("max_bearing_deg") val maxBearingDeg: Double? = null,
+    @SerialName("coverage_fraction") val coverageFraction: Double? = null,
+    @SerialName("detected_fraction") val detectedFraction: Double? = null,
+    @SerialName("insufficient_coverage") val insufficientCoverage: Boolean = false,
 )
 
-@Serializable
-data class ObservedField(
-    val source: String? = null,
-    @SerialName("valid_time")
-    val validTime: String? = null,
-    val status: String? = null,
-    val annuli: List<ObservedAnnulus>? = null,
-    @SerialName("along_route_coverage")
-    val alongRouteCoverage: Double? = null,
-    @SerialName("along_route_max")
-    val alongRouteMax: Double? = null,
-    @SerialName("along_route_p90")
-    val alongRouteP90: Double? = null,
-)
-
+/** Cloud-top disc: the annulus counts plus the two FL histograms (`ObservedTopsAnnulus`). */
 @Serializable
 data class ObservedTopsAnnulus(
-    @SerialName("inner_nm")
-    val innerNm: Double = 0.0,
-    @SerialName("outer_nm")
-    val outerNm: Double = 0.0,
-    val coverage: Double? = null,
-    @SerialName("min_temp_k")
-    val minTempK: Double? = null,
-    @SerialName("p10_temp_k")
-    val p10TempK: Double? = null,
-    @SerialName("mean_temp_k")
-    val meanTempK: Double? = null,
-    @SerialName("max_top_ft")
-    val maxTopFt: Double? = null,
-    @SerialName("p90_top_ft")
-    val p90TopFt: Double? = null,
-    @SerialName("worst_quadrant")
-    val worstQuadrant: String? = null,
-    val status: String? = null,
+    @SerialName("radius_nm") val radiusNm: Double = 0.0,
+    @SerialName("total_px") val totalPx: Int = 0,
+    @SerialName("valid_px") val validPx: Int = 0,
+    @SerialName("nodata_px") val nodataPx: Int = 0,
+    @SerialName("undetect_px") val undetectPx: Int = 0,
+    @SerialName("detected_px") val detectedPx: Int = 0,
+    @SerialName("max_value") val maxValue: Double? = null,
+    @SerialName("mean_value") val meanValue: Double? = null,
+    @SerialName("p90_value") val p90Value: Double? = null,
+    @SerialName("coverage_fraction") val coverageFraction: Double? = null,
+    @SerialName("detected_fraction") val detectedFraction: Double? = null,
+    @SerialName("insufficient_coverage") val insufficientCoverage: Boolean = false,
+    /** Coarse bands keyed by label ("FL050-150"): prose only, fallback for old packs. */
+    @SerialName("fl_bins") val flBins: Map<String, Int> = emptyMap(),
+    /** Sparse 10-FL histogram keyed by the band's lower FL ("60" = FL060-070). */
+    @SerialName("fl_fine") val flFine: Map<String, Int> = emptyMap(),
+    @SerialName("quality_method") val qualityMethod: Map<String, Int> = emptyMap(),
+    @SerialName("highest_fl") val highestFl: Double? = null,
+    @SerialName("coldest_top_k") val coldestTopK: Double? = null,
+    @SerialName("highest_cloudiness") val highestCloudiness: Double? = null,
+    @SerialName("median_cloudiness") val medianCloudiness: Double? = null,
+    @SerialName("highest_aviation_fl") val highestAviationFl: Double? = null,
+)
+
+/** Lightning disc. No coverage split: the imager sees the whole disc (`ObservedFlashAnnulus`). */
+@Serializable
+data class ObservedFlashAnnulus(
+    @SerialName("radius_nm") val radiusNm: Double = 0.0,
+    @SerialName("flash_count") val flashCount: Int = 0,
+    @SerialName("area_km2") val areaKm2: Double = 0.0,
+    @SerialName("window_minutes") val windowMinutes: Double = 0.0,
+    @SerialName("nearest_flash_nm") val nearestFlashNm: Double? = null,
+    @SerialName("latest_flash_time") val latestFlashTime: String? = null,
+    /** Comparable between corridor widths; null when the area or window is empty. */
+    @SerialName("flashes_per_1000km2_per_min") val flashesPer1000Km2PerMin: Double? = null,
+)
+
+@Serializable
+data class ObservedStationSamples(
+    @SerialName("station_id") val stationId: String = "",
+    val annuli: List<ObservedAnnulus> = emptyList(),
+)
+
+@Serializable
+data class ObservedTopsStationSamples(
+    @SerialName("station_id") val stationId: String = "",
+    val annuli: List<ObservedTopsAnnulus> = emptyList(),
+)
+
+@Serializable
+data class ObservedFlashStationSamples(
+    @SerialName("station_id") val stationId: String = "",
+    val annuli: List<ObservedFlashAnnulus> = emptyList(),
+)
+
+/** Radar reflectivity or rain rate (`ObservedField`): per-source time and age, per-station discs. */
+@Serializable
+data class ObservedField(
+    val source: String = "",
+    val quantity: String = "",
+    val units: String = "",
+    @SerialName("valid_time") val validTime: String = "",
+    @SerialName("age_minutes") val ageMinutes: Double = 0.0,
+    @SerialName("window_minutes") val windowMinutes: Double = 0.0,
+    val attribution: ObservedAttribution? = null,
+    val stations: List<ObservedStationSamples> = emptyList(),
 )
 
 @Serializable
 data class ObservedTopsField(
-    val source: String? = null,
-    @SerialName("valid_time")
-    val validTime: String? = null,
-    val status: String? = null,
-    val annuli: List<ObservedTopsAnnulus>? = null,
-    @SerialName("along_route_coverage")
-    val alongRouteCoverage: Double? = null,
-    @SerialName("along_route_min_temp_k")
-    val alongRouteMinTempK: Double? = null,
-    @SerialName("along_route_max_top_ft")
-    val alongRouteMaxTopFt: Double? = null,
-    @SerialName("along_route_p90_top_ft")
-    val alongRouteP90TopFt: Double? = null,
-)
-
-@Serializable
-data class ObservedFlashAnnulus(
-    @SerialName("inner_nm")
-    val innerNm: Double = 0.0,
-    @SerialName("outer_nm")
-    val outerNm: Double = 0.0,
-    @SerialName("flash_count")
-    val flashCount: Int? = null,
-    @SerialName("flash_rate_per_min")
-    val flashRatePerMin: Double? = null,
-    @SerialName("flash_density_per_min_km2")
-    val flashDensityPerMinKm2: Double? = null,
-    @SerialName("nearest_nm")
-    val nearestNm: Double? = null,
-    @SerialName("nearest_quadrant")
-    val nearestQuadrant: String? = null,
-    val trend: String? = null,
-    val status: String? = null,
+    val source: String = "",
+    val quantity: String = "",
+    val units: String = "",
+    @SerialName("valid_time") val validTime: String = "",
+    @SerialName("age_minutes") val ageMinutes: Double = 0.0,
+    @SerialName("window_minutes") val windowMinutes: Double = 0.0,
+    val attribution: ObservedAttribution? = null,
+    val stations: List<ObservedTopsStationSamples> = emptyList(),
 )
 
 @Serializable
 data class ObservedFlashField(
-    val source: String? = null,
-    @SerialName("valid_time")
-    val validTime: String? = null,
-    @SerialName("window_minutes")
-    val windowMinutes: Double? = null,
-    val status: String? = null,
-    val annuli: List<ObservedFlashAnnulus>? = null,
-    @SerialName("along_route_flash_count")
-    val alongRouteFlashCount: Int? = null,
-    @SerialName("along_route_nearest_nm")
-    val alongRouteNearestNm: Double? = null,
-    @SerialName("along_route_nearest_segment_index")
-    val alongRouteNearestSegmentIndex: Int? = null,
-    @SerialName("along_route_trend")
-    val alongRouteTrend: String? = null,
+    val source: String = "",
+    val quantity: String = "",
+    val units: String = "",
+    @SerialName("valid_time") val validTime: String = "",
+    @SerialName("age_minutes") val ageMinutes: Double = 0.0,
+    @SerialName("window_minutes") val windowMinutes: Double = 0.0,
+    val attribution: ObservedAttribution? = null,
+    val stations: List<ObservedFlashStationSamples> = emptyList(),
 )
 
+/** A sampled route point (`ObservedStationRef`); `id` keys the per-field samples. */
 @Serializable
 data class ObservedStationRef(
-    val icao: String = "",
+    val id: String = "",
     val name: String? = null,
-    val role: String? = null,
     val lat: Double? = null,
     val lon: Double? = null,
-    val radar: ObservedField? = null,
-    @SerialName("cloud_tops")
-    val cloudTops: ObservedTopsField? = null,
-    val lightning: ObservedFlashField? = null,
-    val summary: String? = null,
-    val level: String? = null,
-    @SerialName("metar_consistency")
-    val metarConsistency: String? = null,
-    @SerialName("metar_consistency_note")
-    val metarConsistencyNote: String? = null,
+    @SerialName("enroute_distance_nm") val enrouteDistanceNm: Double? = null,
+    @SerialName("distance_from_route_nm") val distanceFromRouteNm: Double? = null,
 )
 
 @Serializable
 data class ObservedSummaryEntry(
     val text: String = "",
-    val level: String? = null,
+    /** lightning | reflectivity | rain_rate | cloud_tops | coverage */
+    val kind: String = "",
+    @SerialName("metric_id") val metricId: String = "",
     val category: String? = null,
-    val target: String? = null,
 )
 
 @Serializable
@@ -1028,7 +1048,6 @@ data class ObservedConditions(
     val reflectivity: ObservedField? = null,
     @SerialName("rain_rate")
     val rainRate: ObservedField? = null,
-    val radar: ObservedField? = null,
     @SerialName("cloud_tops")
     val cloudTops: ObservedTopsField? = null,
     val lightning: ObservedFlashField? = null,
