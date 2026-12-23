@@ -33,12 +33,16 @@ how much of the corridor is cloudy). Origin: DWD practice, see
    unpacking still dominates (real ECMWF a2 file, 45 points: 133 to
    151 ms).
 3. **Reduction in the worker** (`reduce_corridor`). Per point, level and hour:
-   max cover, share of samples >= FEW (12.5 %), share >= BKN (50 %), as uint8,
-   255 = unknown. A level is unknown when fewer than half its samples decoded
+   max cover, share of samples >= FEW (12.5 %), share >= BKN (50 %), share
+   >= OVC (87.5 %, #1137), as uint8, 255 = unknown. A level is unknown when fewer than half its samples decoded
    (off the grid, below model ground): missing is unknown, never clear.
 4. **Storage**: `cloud_corridor.npz` in the pack, one array set per model slot
    (`ecmwf`, `icon` with the variant that filled it), width and offsets in
-   `meta`. ICON-D2 falling back to ICON-EU resets the slot (never half-D2).
+   `meta`. Format version 2 (#1137) adds `<slot>__ovc`; `load_corridor` still
+   reads version 1 files (briefings sampled before it) with the OVC share
+   unknown (`CorridorSlot.ovc_share_pct is None`), and rejects any other
+   version. The version read is served as `cloud_corridor.version`.
+   ICON-D2 falling back to ICON-EU resets the slot (never half-D2).
    Not written for snapshots or anything without a pack. It is deleted with its
    pack; nothing else keeps it. A collecting fetch
    first deletes any earlier sidecar in the pack (no old-run corridor against
@@ -49,7 +53,8 @@ how much of the corridor is cloudy). Origin: DWD practice, see
    level's cover becomes `max(corridor max, route cover)` (the route's own cover where the corridor level is unknown); the usual
    `build_nwp_cloud_layers_from_fraction` builds layers, extended where they
    would leave part of a route layer out (`_cover_route_layers`); each layer carries
-   the mean FEW and BKN shares of the stored levels inside it and a `shade`
+   the mean FEW, BKN and OVC shares of the stored levels inside it
+   (`ovc_share_pct` None on a version 1 file) and a `shade`
    (0.25 + 0.75 x share). Stored hour nearest the analysis time, used only
    within 90 min. Output: `RoutePointAnalysis.corridor_cloud_layers[model]`
    and `RouteAnalysesManifest.cloud_corridor` (width, spacing, models).
@@ -90,6 +95,11 @@ All three only swap layers; nothing is computed on the phone.
   filled the slot), so a 10 KB sidecar and 86 KB of route-analyses JSON
   (18 KB gzipped) on a real 430 NM briefing with ECMWF and ICON-D2, under the
   issue's 125 KB estimate.
+
+- **OVC share recorded from #1137** (no client reads it yet): one overcast
+  sample is enough to make a corridor layer OVC in Max, and without the share
+  nothing said how much of the corridor was overcast. Added first and alone
+  because existing briefings cannot be backfilled.
 
 ## Gotchas
 

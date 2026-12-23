@@ -7,7 +7,8 @@ per pressure level and forecast hour:
 
 - the maximum cover among the samples,
 - the share of samples at FEW or more (cover >= 12.5 %),
-- the share of samples at BKN or more (cover >= 50 %).
+- the share of samples at BKN or more (cover >= 50 %),
+- the share of samples at OVC (cover >= 87.5 %, #1137).
 
 Those values are stored per briefing (``cloud_corridor.npz`` in the pack, one
 byte per value) so the views and shading rules can change later without the
@@ -56,6 +57,7 @@ CORRIDOR_MAX_SPACING_KM = 2.2
 # Cover thresholds, the same breakpoints the layer builder uses (FEW / BKN).
 FEW_PCT = 12.5
 BKN_PCT = 50.0
+OVC_PCT = 87.5
 
 # A level's value is unknown unless at least this share of its samples was
 # decoded. Missing samples are unknown, never clear.
@@ -72,7 +74,10 @@ GRADED_SHADE_FLOOR = 0.25
 MAX_HOUR_GAP_S = 90 * 60
 
 SIDECAR_FILENAME = "cloud_corridor.npz"
-FORMAT_VERSION = 1
+# 2 (#1137): adds the OVC share. Version 1 files are still read, with the OVC
+# share unknown (they cannot be backfilled: the model files are gone).
+FORMAT_VERSION = 2
+READABLE_VERSIONS = (1, 2)
 
 _EARTH_RADIUS_KM = 6371.0088
 
@@ -174,6 +179,8 @@ class CorridorStats:
     max_pct: np.ndarray
     few_share_pct: np.ndarray
     bkn_share_pct: np.ndarray
+    # None only for stats built without it (all MISSING when saved).
+    ovc_share_pct: np.ndarray | None = None
 
 
 def reduce_corridor(
@@ -202,6 +209,7 @@ def reduce_corridor(
         mx = safe.max(axis=1)
         few = (safe >= FEW_PCT).sum(axis=1) / np.maximum(n_valid, 1) * 100.0
         bkn = (safe >= BKN_PCT).sum(axis=1) / np.maximum(n_valid, 1) * 100.0
+        ovc = (safe >= OVC_PCT).sum(axis=1) / np.maximum(n_valid, 1) * 100.0
 
     def _pack(a: np.ndarray) -> np.ndarray:
         out = np.full(a.shape, MISSING, dtype=np.uint8)
@@ -213,6 +221,7 @@ def reduce_corridor(
         max_pct=_pack(mx),
         few_share_pct=_pack(few),
         bkn_share_pct=_pack(bkn),
+        ovc_share_pct=_pack(ovc),
     )
 
 
@@ -306,15 +315,19 @@ class CorridorCollector:
             mx = np.full(shape, MISSING, dtype=np.uint8)
             few = np.full(shape, MISSING, dtype=np.uint8)
             bkn = np.full(shape, MISSING, dtype=np.uint8)
+            ovc = np.full(shape, MISSING, dtype=np.uint8)
             for t_i, t in enumerate(times):
                 st = data.hours[t]
                 idx = [col[p] for p in st.levels_hpa]
                 mx[t_i][:, idx] = st.max_pct
                 few[t_i][:, idx] = st.few_share_pct
                 bkn[t_i][:, idx] = st.bkn_share_pct
+                if st.ovc_share_pct is not None:
+                    ovc[t_i][:, idx] = st.ovc_share_pct
             arrays[f"{slot}__max"] = mx
             arrays[f"{slot}__few"] = few
             arrays[f"{slot}__bkn"] = bkn
+            arrays[f"{slot}__ovc"] = ovc
             arrays[f"{slot}__levels"] = np.asarray(levels, dtype=np.int16)
             arrays[f"{slot}__valid_unix"] = np.asarray(
                 [int(t.timestamp()) for t in times], dtype=np.int64,
@@ -369,6 +382,8 @@ class CorridorSlot:
     max_pct: np.ndarray  # (n_hours, n_points, n_levels) uint8
     few_share_pct: np.ndarray
     bkn_share_pct: np.ndarray
+    # None for a version 1 file: the OVC share was not recorded.
+    ovc_share_pct: np.ndarray | None = None
 
     def hour_index(self, t: datetime, max_gap_s: float = MAX_HOUR_GAP_S) -> int | None:
         """Index of the stored hour nearest ``t`` (ties: the earlier one).
@@ -391,6 +406,8 @@ class CorridorStore:
     offsets_km: list[float]
     n_points: int
     slots: dict[str, CorridorSlot]
+    # Sidecar format version read (1 = no OVC share).
+    version: int = FORMAT_VERSION
 
     @property
     def sample_spacing_km(self) -> float:
@@ -406,6 +423,7 @@ class CorridorStore:
             sample_spacing_km=self.sample_spacing_km,
             samples_per_point=len(self.offsets_km),
             models={slot: s.variant for slot, s in self.slots.items()},
+            version=self.version,
         )
 
 
@@ -419,7 +437,8 @@ def load_corridor(pack_dir: Path | None) -> CorridorStore | None:
     try:
         with np.load(path, allow_pickle=False) as z:
             meta = json.loads(bytes(z["meta"]).decode())
-            if int(meta.get("version", 0)) != FORMAT_VERSION:
+            version = int(meta.get("version", 0))
+            if version not in READABLE_VERSIONS:
                 logger.warning("cloud corridor %s: unknown version %s", path, meta.get("version"))
                 return None
             slots: dict[str, CorridorSlot] = {}
@@ -434,12 +453,14 @@ def load_corridor(pack_dir: Path | None) -> CorridorStore | None:
                     max_pct=z[f"{slot}__max"],
                     few_share_pct=z[f"{slot}__few"],
                     bkn_share_pct=z[f"{slot}__bkn"],
+                    ovc_share_pct=z[f"{slot}__ovc"] if version >= 2 else None,
                 )
             return CorridorStore(
                 width_km=float(meta["width_km"]),
                 offsets_km=[float(o) for o in meta.get("offsets_km", [])],
                 n_points=int(meta["n_points"]),
                 slots=slots,
+                version=version,
             )
     except Exception:
         logger.warning("cloud corridor %s unreadable", path, exc_info=True)
@@ -514,6 +535,7 @@ def build_corridor_layers(
     max_pct: np.ndarray,
     few_share_pct: np.ndarray,
     bkn_share_pct: np.ndarray,
+    ovc_share_pct: np.ndarray | None = None,
 ) -> list[CorridorCloudLayer] | None:
     """Layers from one point's corridor maximum on the route's own sounding.
 
@@ -570,13 +592,17 @@ def build_corridor_layers(
             inside = [by_p[min(by_p, key=lambda p: abs(p - mid))]]
         few_vals = [v for j in inside if (v := _val(few_share_pct, j)) is not None]
         bkn_vals = [v for j in inside if (v := _val(bkn_share_pct, j)) is not None]
+        ovc_vals = ([v for j in inside if (v := _val(ovc_share_pct, j)) is not None]
+                    if ovc_share_pct is not None else [])
         few = round(sum(few_vals) / len(few_vals), 1) if few_vals else None
         bkn = round(sum(bkn_vals) / len(bkn_vals), 1) if bkn_vals else None
+        ovc = round(sum(ovc_vals) / len(ovc_vals), 1) if ovc_vals else None
         out.append(CorridorCloudLayer(
             **layer.model_dump(exclude={"source"}),
             source="nwp_3d_corridor",
             cloudy_share_pct=few,
             bkn_share_pct=bkn,
+            ovc_share_pct=ovc,
             shade=graded_shade(few),
         ))
     return out
@@ -608,6 +634,7 @@ def point_corridor_layers(
                 slot.max_pct[t_i, point_index],
                 slot.few_share_pct[t_i, point_index],
                 slot.bkn_share_pct[t_i, point_index],
+                slot.ovc_share_pct[t_i, point_index] if slot.ovc_share_pct is not None else None,
             )
         except Exception:
             logger.warning("corridor layers failed at point %d (%s)", point_index, model, exc_info=True)

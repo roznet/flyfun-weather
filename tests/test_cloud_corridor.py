@@ -93,6 +93,16 @@ def test_reduce_max_shares_and_unknown():
     assert st.few_share_pct[0, 1] == 50 and st.bkn_share_pct[0, 1] == 50
     assert st.few_share_pct[1, 0] == MISSING
     assert st.few_share_pct[1, 1] == 0
+    # OVC (>= 87.5 %): only the 90 % sample at point 0 level B, of 2 valid.
+    assert st.ovc_share_pct.tolist() == [[0, 50], [MISSING, 0]]
+
+
+def test_reduce_ovc_share_threshold():
+    # 87.5 % is OVC (7/8, the layer builder's breakpoint); 87.4 is not.
+    cover = np.array([[87.5], [87.4], [100.0], [50.0]])
+    st = reduce_corridor(cover, 4, [850])
+    assert st.ovc_share_pct[0, 0] == 50
+    assert st.bkn_share_pct[0, 0] == 100
 
 
 def test_reduce_rejects_bad_shapes():
@@ -133,8 +143,67 @@ def test_collector_round_trip(tmp_path):
     assert ec.max_pct[0, 0].tolist() == [MISSING, 40, 40]
     assert ec.max_pct[1, 0].tolist() == [80, 80, MISSING]
     assert store.slots["icon"].variant == "icon-d2"
+    # Stats without an OVC share are saved as unknown, not clear.
+    assert ec.ovc_share_pct is not None and (ec.ovc_share_pct == MISSING).all()
     info = store.info()
     assert info.samples_per_point == 15 and info.models == {"ecmwf": "ecmwf", "icon": "icon-d2"}
+    assert store.version == cc.FORMAT_VERSION == 2 and info.version == 2
+
+
+def test_ovc_share_round_trip(tmp_path):
+    col = CorridorCollector(corridor_geometry(_route(2)))
+    cover = np.full((2 * 15, 1), 10.0)
+    cover[3, 0] = 95.0  # one sample of 15 overcast at point 0
+    col.add("ecmwf", "ecmwf", T0, reduce_corridor(cover, 15, [850]))
+    col.save(tmp_path)
+    slot = load_corridor(tmp_path).slots["ecmwf"]
+    assert slot.ovc_share_pct[0].tolist() == [[7], [0]]  # 1/15 rounds to 7 %
+
+
+def _write_v1_sidecar(path, n_points=2):
+    # The exact layout #1131 wrote: no __ovc array, version 1.
+    import json
+
+    meta = {"version": 1, "width_km": 30.0, "offsets_km": corridor_offsets_km(),
+            "n_points": n_points, "slots": {"ecmwf": {"variant": "ecmwf"}}}
+    shape = (1, n_points, 1)
+    np.savez_compressed(
+        path / cc.SIDECAR_FILENAME,
+        ecmwf__max=np.full(shape, 90, np.uint8),
+        ecmwf__few=np.full(shape, 60, np.uint8),
+        ecmwf__bkn=np.full(shape, 40, np.uint8),
+        ecmwf__levels=np.asarray([700], np.int16),
+        ecmwf__valid_unix=np.asarray([int(T0.timestamp())], np.int64),
+        meta=np.frombuffer(json.dumps(meta).encode(), dtype=np.uint8),
+    )
+
+
+def test_version_1_sidecar_still_read(tmp_path):
+    from weatherbrief.models import HourlyForecast
+
+    _write_v1_sidecar(tmp_path)
+    store = load_corridor(tmp_path)
+    assert store is not None and store.version == 1 and store.info().version == 1
+    slot = store.slots["ecmwf"]
+    assert slot.ovc_share_pct is None
+    assert slot.max_pct[0, 0].tolist() == [90]
+    hourly = HourlyForecast(time=T0, pressure_levels=_column({}))
+    (layer,) = point_corridor_layers(store, 0, {"ecmwf": hourly})["ecmwf"]
+    assert layer.cloudy_share_pct == 60.0 and layer.bkn_share_pct == 40.0
+    assert layer.ovc_share_pct is None  # unknown, not 0
+
+
+def test_unknown_future_version_rejected(tmp_path):
+    import json
+
+    _write_v1_sidecar(tmp_path)
+    with np.load(tmp_path / cc.SIDECAR_FILENAME) as z:
+        arrays = dict(z)
+    meta = json.loads(bytes(arrays["meta"]).decode())
+    meta["version"] = 99
+    arrays["meta"] = np.frombuffer(json.dumps(meta).encode(), dtype=np.uint8)
+    np.savez_compressed(tmp_path / cc.SIDECAR_FILENAME, **arrays)
+    assert load_corridor(tmp_path) is None
 
 
 def test_collector_variant_change_and_reset(tmp_path):
@@ -232,6 +301,7 @@ def test_point_layers_per_model_and_hour(tmp_path):
         max_pct=np.stack([_arr({850: 0}), _arr({700: 90})]),
         few_share_pct=np.stack([_arr({850: 0}), _arr({700: 60})]),
         bkn_share_pct=np.stack([_arr({850: 0}), _arr({700: 40})]),
+        ovc_share_pct=np.stack([_arr({850: 0}), _arr({700: 20})]),
     )
     col.add("ecmwf", "ecmwf", T0, st)
     col.save(tmp_path)
@@ -244,6 +314,7 @@ def test_point_layers_per_model_and_hour(tmp_path):
     (layer,) = got["ecmwf"]
     assert layer.coverage.value == "ovc"
     assert layer.cloudy_share_pct == 60.0 and layer.bkn_share_pct == 40.0
+    assert layer.ovc_share_pct == 20.0
     assert point_corridor_layers(store, 1, {"ecmwf": far}) == {}
     assert point_corridor_layers(store, 5, {"ecmwf": hourly}) == {}
 
