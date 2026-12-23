@@ -63,9 +63,11 @@ import Foundation
         #expect(!LayerFamily.observed.layerIds.contains("fronts-markers"))
     }
 
-    @Test func itIsOffByDefaultAndOutsideTheLensReset() {
+    /// Off by default; emulations leave it alone, and a focus now resets it
+    /// like every other group it does not list (#1139: strict focuses).
+    @Test func itIsOffByDefaultAndAFocusResetsIt() {
         #expect(CrossSectionPresets.bootDefaults["fronts-markers"] == false)
-        #expect(!CrossSectionPresets.resetGroups.contains(.fronts))
+        #expect(CrossSectionPresets.resetGroups.contains(.fronts))
         for preset in CrossSectionPresets.all {
             #expect(preset.enabledLayers["fronts-markers"] == nil, "\(preset.id) must not touch it")
         }
