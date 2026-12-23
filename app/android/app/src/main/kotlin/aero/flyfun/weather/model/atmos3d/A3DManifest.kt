@@ -3,6 +3,7 @@ package aero.flyfun.weather.model.atmos3d
 import aero.flyfun.weather.model.IsoTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
 
 /*
  * Manifest, step choice and step cache of the 3D Synoptic view (#1088, port of the web's
@@ -76,7 +77,7 @@ fun chooseStepAtValid(manifest: Atmos3DManifest?, validMs: Long): Atmos3DStepCho
         return Atmos3DStepChoice.Step(run, next)
     }
     return Atmos3DStepChoice.None(
-        "No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h).",
+        "No 3D snapshot covers this valid time (ECMWF and ICON-EU, kept runs, every 3 h to +117 h).",
     )
 }
 
@@ -102,18 +103,35 @@ fun chooseStepForLink(manifest: Atmos3DManifest?, linkModel: String, linkInit: S
     return chooseStepAtValid(manifest, initMs + linkHour * 3_600_000L)
 }
 
+/** A step this close to a flight's departure covers it (server `COVER_WINDOW_S`). */
+const val COVER_WINDOW_MS: Long = 5_400_000L
+
 /**
- * The step nearest a flight's departure (#1089), ties going to the earlier step, on the newest
- * run's step grid (web `nearestStepHour`); null when the departure is outside it.
+ * The run and step a flight's route view opens on (#1142): the newest run with a step after +0 h
+ * within [COVER_WINDOW_MS] of departure, on its step nearest departure (a tie goes to the earlier
+ * step). For a past flight that is the last kept run before it left; null when no kept run
+ * covers it. One rule with the server (`atmos3d.departure_step`) and the web (`departureStep`);
+ * the shared route fixture's `departure` cases hold them to it.
  */
 fun chooseStepNearDeparture(manifest: Atmos3DManifest?, departureMs: Long): Atmos3DStepChoice.Step? {
-    val run = manifest?.runsNewestFirst()?.firstOrNull() ?: return null
-    val initMs = IsoTime.parseEpochMs(run.init) ?: return null
-    val hours = run.pickerSteps().map { it.hour }
-    val maxH = hours.lastOrNull() ?: return null
-    val stride = hours.zipWithNext { a, b -> b - a }.minOrNull() ?: 3
-    val h = A3DRoute.nearestStepHour(initMs, departureMs, maxOf(1, stride), maxH) ?: return null
-    return chooseStepAtValid(manifest, initMs + h * 3_600_000L) as? Atmos3DStepChoice.Step
+    for (run in manifest?.runsNewestFirst().orEmpty()) {
+        var best: Atmos3DStepEntry? = null
+        var bestGap = Long.MAX_VALUE
+        var bestValid = Long.MAX_VALUE
+        for (step in run.steps) {
+            if (step.hour <= 0) continue
+            val v = IsoTime.parseEpochMs(step.valid) ?: continue
+            val gap = abs(v - departureMs)
+            if (gap > COVER_WINDOW_MS) continue
+            if (gap < bestGap || (gap == bestGap && v < bestValid)) {
+                best = step
+                bestGap = gap
+                bestValid = v
+            }
+        }
+        if (best != null) return Atmos3DStepChoice.Step(run, best)
+    }
+    return null
 }
 
 /** The steps the 3D step picker offers for a run: every step after +0 h. */

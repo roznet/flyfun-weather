@@ -4090,23 +4090,45 @@ def get_route_3d(
     return {**payload, **route_3d_coverage(payload.get("departure_time"))}
 
 
-def route_3d_coverage(departure_time: str | None) -> dict:
-    """``atmos3d_covered`` (a served 3D run has the departure step) and the
-    note the clients show beside a greyed-out 3D button when it has not."""
+def route_3d_coverage(departure_time: str | None, now_s: float | None = None) -> dict:
+    """Whether the 3D route view can open on this flight's departure.
+
+    ``atmos3d_kept_covered`` (#1142): a kept run, the newest or an older one,
+    has the step the view opens on (``atmos3d.departure_step``); clients from
+    #1142 on read it. ``atmos3d_covered`` keeps the older rule (newest run
+    only) for app versions already installed, which open on the newest run:
+    were it widened, their button would open a past flight on another time.
+    ``atmos3d_note`` is what a greyed-out button shows, the right one for
+    whichever field the client reads.
+    """
+    import time
     from datetime import datetime, timezone
 
-    from weatherbrief.api.atmos3d import NOT_COVERED_NOTE, runs_cover
+    from weatherbrief.api.atmos3d import (
+        NOT_KEPT_NOTE, NOT_YET_NOTE, UPDATE_APP_NOTE, kept_runs_cover, runs_cover,
+    )
 
-    covered = False
+    covered = kept = False
+    dep_s: float | None = None
     if departure_time:
         try:
             dep = datetime.fromisoformat(departure_time.replace("Z", "+00:00"))
             if dep.tzinfo is None:
                 dep = dep.replace(tzinfo=timezone.utc)
-            covered = runs_cover(dep.timestamp())
+            dep_s = dep.timestamp()
+            covered = runs_cover(dep_s)
+            kept = kept_runs_cover(dep_s)
         except (ValueError, TypeError, AttributeError):
-            covered = False
-    return {"atmos3d_covered": covered, "atmos3d_note": None if covered else NOT_COVERED_NOTE}
+            covered = kept = False
+    if covered and kept:
+        note = None
+    elif kept:
+        note = UPDATE_APP_NOTE
+    elif dep_s is not None and dep_s > (time.time() if now_s is None else now_s):
+        note = NOT_YET_NOTE
+    else:
+        note = NOT_KEPT_NOTE
+    return {"atmos3d_covered": covered, "atmos3d_kept_covered": kept, "atmos3d_note": note}
 
 
 @router.get("/{timestamp}/inspector-rows")

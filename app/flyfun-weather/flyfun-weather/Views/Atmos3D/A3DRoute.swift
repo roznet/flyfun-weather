@@ -45,10 +45,13 @@ nonisolated struct A3DRoute3D: Decodable, Equatable, Sendable {
     let durationS: Double?
     let samples: [A3DRouteSample]
     let note: String?
-    /// Whether a served 3D run still has the departure step (runs are kept ~2 days). Nil (an
-    /// older server) counts as covered; when false the entry button is greyed out with
-    /// `atmos3dNote` and the chip shows it.
+    /// Whether the NEWEST 3D run has the departure step: the rule of app versions from before
+    /// #1142, kept for them. Read only when `atmos3dKeptCovered` is missing (an older server).
     let atmos3dCovered: Bool?
+    /// Whether a kept 3D run, the newest or an older one, has the step the view opens on
+    /// (`Atmos3DChooser.nearDeparture`, #1142). Nil with `atmos3dCovered` nil counts as covered;
+    /// when false the entry button is greyed out with `atmos3dNote` and the chip shows it.
+    let atmos3dKeptCovered: Bool?
     let atmos3dNote: String?
 
     enum CodingKeys: String, CodingKey {
@@ -62,12 +65,14 @@ nonisolated struct A3DRoute3D: Decodable, Equatable, Sendable {
         case peakFt = "peak_ft"
         case durationS = "duration_s"
         case atmos3dCovered = "atmos3d_covered"
+        case atmos3dKeptCovered = "atmos3d_kept_covered"
         case atmos3dNote = "atmos3d_note"
     }
 
     init(
         origin: String?, destination: String?, departureTime: String, samples: [A3DRouteSample], note: String? = nil,
-        cruiseAltitudeFt: Double? = nil, atmos3dCovered: Bool? = nil, atmos3dNote: String? = nil
+        cruiseAltitudeFt: Double? = nil, atmos3dCovered: Bool? = nil, atmos3dKeptCovered: Bool? = nil,
+        atmos3dNote: String? = nil
     ) {
         self.origin = origin
         self.destination = destination
@@ -83,16 +88,19 @@ nonisolated struct A3DRoute3D: Decodable, Equatable, Sendable {
         self.samples = samples
         self.note = note
         self.atmos3dCovered = atmos3dCovered
+        self.atmos3dKeptCovered = atmos3dKeptCovered
         self.atmos3dNote = atmos3dNote
     }
 
     /// Whether there is a path to draw.
     var drawable: Bool { samples.count > 1 }
 
-    /// Why the 3D view cannot show this flight's weather (no served run has its departure step),
-    /// or nil when it can. A missing `atmos3d_covered` counts as covered.
+    /// Why the 3D view cannot show this flight's weather (no kept run has its departure step),
+    /// or nil when it can. `atmos3d_kept_covered` wins; without it (an older server),
+    /// `atmos3d_covered`; neither counts as covered.
     var uncoveredNote: String? {
-        atmos3dCovered == false ? (atmos3dNote ?? "3D weather for this flight is no longer available") : nil
+        (atmos3dKeptCovered ?? atmos3dCovered) == false
+            ? (atmos3dNote ?? "3D weather for this flight is no longer available") : nil
     }
 }
 

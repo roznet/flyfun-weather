@@ -83,7 +83,7 @@ nonisolated enum Atmos3DStepChoice: Sendable {
 
 nonisolated enum Atmos3DChooser {
     static let noRuns = "No 3D snapshot on the server yet."
-    static let noCover = "No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h)."
+    static let noCover = "No 3D snapshot covers this valid time (ECMWF and ICON-EU, kept runs, every 3 h to +117 h)."
 
     /// The newest run with a step after +0 h at `validMs` (+0 h has no rain rate and is not in the
     /// picker), so a valid time on the newest run's init is drawn from an older run at that exact
@@ -121,16 +121,25 @@ nonisolated enum Atmos3DChooser {
         return atValid(manifest, validMs: initMs + Int64(hour) * 3_600_000)
     }
 
-    /// The step nearest a flight's departure (#1089), ties going to the earlier step, on the
-    /// newest run's step grid (web `nearestStepHour`); nil when the departure is outside it.
+    /// A step this close to a flight's departure covers it (server `COVER_WINDOW_S`).
+    static let coverWindowMs: Int64 = 5_400_000
+
+    /// The run and step a flight's route view opens on (#1142): the newest run with a step after
+    /// +0 h within `coverWindowMs` of departure, on its step nearest departure (a tie goes to the
+    /// earlier step). For a past flight that is the last kept run before it left; nil when no
+    /// kept run covers it. One rule with the server (`atmos3d.departure_step`) and the web
+    /// (`departureStep`); the shared route fixture's `departure` cases hold them to it.
     static func nearDeparture(_ manifest: Atmos3DManifest?, departureMs: Int64) -> Atmos3DStepChoice? {
-        guard let run = manifest?.runsNewestFirst.first, let initMs = A3DTime.ms(run.initTime) else { return nil }
-        let hours = run.pickerSteps.map(\.hour)
-        guard let maxH = hours.last else { return nil }
-        let stride = zip(hours, hours.dropFirst()).map { $1 - $0 }.min() ?? 3
-        guard let h = A3DRoute.nearestStepHour(initMs: initMs, targetMs: departureMs, stride: max(1, stride), maxH: maxH)
-        else { return nil }
-        if case .step(let r, let e) = atValid(manifest, validMs: initMs + Int64(h) * 3_600_000) { return .step(r, e) }
+        for run in manifest?.runsNewestFirst ?? [] {
+            var best: (gap: Int64, valid: Int64, step: Atmos3DStepEntry)?
+            for step in run.steps where step.hour > 0 {
+                guard let v = A3DTime.ms(step.valid) else { continue }
+                let gap = abs(v - departureMs)
+                guard gap <= coverWindowMs else { continue }
+                if best == nil || gap < best!.gap || (gap == best!.gap && v < best!.valid) { best = (gap, v, step) }
+            }
+            if let best { return .step(run, best.step) }
+        }
         return nil
     }
 }

@@ -150,6 +150,55 @@ test.describe('Synoptic 3D view', () => {
     await expect(page.locator('.a3d-msg')).toContainText('No 3D snapshot covers this valid time');
   });
 
+  test('a past flight opens on the last kept 3D run before it left (#1142)', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-12T13:20:00Z'));
+    await mockApis(page);
+    const OLD = '2026-12-05T00:00:00Z';
+    const ROUTE = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'atmos3d', 'route.json'), 'utf8')).route;
+    await page.route('**/api/flights/*/packs/*/route-3d', (r) => r.fulfill({ json: {
+      ...ROUTE, departure_time: '2026-12-05T10:00:00Z',
+      atmos3d_covered: false, atmos3d_kept_covered: true, atmos3d_note: 'Update the app to open 3D weather for past flights.',
+    } }));
+    await page.route('**/api/atmos3d/manifest*', (r) => r.fulfill({ json: { model: 'ecmwf', runs: [
+      { format: 1, model: 'ecmwf', init: INIT, levels: [925, 850, 700],
+        steps: [{ hour: 12, valid: '2026-12-12T12:00:00Z', file: 'f012.a3d' }] },
+      { format: 1, model: 'ecmwf', init: OLD, levels: [925, 850, 700], steps: [
+        { hour: 0, valid: OLD, file: 'f000.a3d' },
+        { hour: 9, valid: '2026-12-05T09:00:00Z', file: 'f009.a3d' },
+        { hour: 12, valid: '2026-12-05T12:00:00Z', file: 'f012.a3d' }] },
+    ] } }));
+    const steps: string[] = [];
+    page.on('request', (r) => {
+      if (!r.url().includes('/api/atmos3d/step')) return;
+      const q = new URL(r.url()).searchParams;
+      steps.push(`${q.get('init')} +${q.get('hour')}`);
+    });
+    await page.goto('/maps.html?tab=synoptic&syn.mode=3d&syn.route=ZZFLIGHT/20261205T080000Z');
+    // 10:00Z departure: +9 h (1 h away) of the old run, which the Hewson list no longer has.
+    // (The stubbed step file is always the same one, so its own stamp says nothing.)
+    await expect.poll(() => steps[0]).toBe(`${OLD} +9`);
+    await expect(page.locator('#syn-init-picker option:checked')).toContainText('3D');
+    await expect(page.locator('#syn-time')).toHaveValue('09:00');
+    // The route chip reads the kept-runs field, not the old one's note.
+    await expect(page.locator('.a3d-route')).not.toContainText('Update the app');
+    // 2D has no Hewson grids for that run: it says so.
+    await page.locator('#syn-mode-picker button[data-mode="2d"]').click();
+    await expect(page.locator('#map-info-synoptic')).toContainText('kept for the 3D view only');
+  });
+
+  test('an upcoming flight still opens on the newest run, under "Latest"', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-12T09:00:00Z'));
+    await mockApis(page);
+    const ROUTE = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'atmos3d', 'route.json'), 'utf8')).route;
+    await page.route('**/api/flights/*/packs/*/route-3d', (r) => r.fulfill({ json: {
+      ...ROUTE, departure_time: '2026-12-12T11:00:00Z', atmos3d_covered: true, atmos3d_kept_covered: true, atmos3d_note: null,
+    } }));
+    await page.goto('/maps.html?tab=synoptic&syn.mode=3d&syn.route=ZZFLIGHT/20261212T080000Z');
+    await expect(page.locator('#syn-time')).toHaveValue('12:00');
+    await expect(page.locator('#syn-init-picker')).toHaveValue('');
+    await expect(page.locator('#syn-init-picker option', { hasText: '3D' })).toHaveCount(0);
+  });
+
   test('model relief basemap: linked, warms 3D when idle, and hands its view to 3D and back (#1080)', async ({ page }) => {
     const seen = await mockApis(page);
     // Relief is the default: a plain link opens on it, and the URL leaves it out.

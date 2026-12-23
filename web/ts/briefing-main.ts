@@ -74,7 +74,7 @@ import { fetchForecastMap, fetchAvailableDays, type ForecastMapResponse, type Da
 import { FORECAST_METRICS, type ForecastMetric } from './visualization/weather-map-format';
 import { resolveOverlaySlot, formatForecastTime, forecastMapUrl } from './visualization/route-map/forecast-overlay';
 import { route3dMapUrl } from './visualization/synoptic-url';
-import { fetchRoute3D } from './visualization/atmos3d/route';
+import { fetchRoute3D, routeCovered } from './visualization/atmos3d/route';
 import { attachMapInteraction, type MapInteractionHandle } from './visualization/route-map/interaction';
 import { renderMapChrome, type MapChromeObserved } from './visualization/route-map/map-chrome';
 import { forecastLegend } from './visualization/weather-map';
@@ -2676,7 +2676,7 @@ async function init(): Promise<void> {
     let covered = true; let why = '';
     try {
       const R = await fetchRoute3D(API_BASE, flight.id, pack.fetch_timestamp);
-      covered = R.atmos3d_covered !== false;
+      covered = routeCovered(R);
       why = R.atmos3d_note ?? '';
     } catch {
       // Unknown: keep the link usable; the 3D view explains what it can.

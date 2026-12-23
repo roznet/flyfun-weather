@@ -4,8 +4,10 @@
 the server's own ``build_route_3d`` on a fictional route (ZZAA → ZZBB, 60 nm,
 turbo piston at 6,000 ft, planned 30 min) and the values every client must
 agree on: the aircraft position at given times (interpolation between
-samples), the step chosen for a departure (nearest, ties earlier) and the
-aircraft line of the route chip. ``tests/test_route_3d.py`` fails when the
+samples), the step chosen for a departure (nearest, ties earlier), the run
+and step the route view opens on among kept runs (``departure``, #1142, the
+server's own ``atmos3d.departure_step``) and the aircraft line of the route
+chip. ``tests/test_route_3d.py`` fails when the
 file drifts from the server: rerun this script then.
 
 Usage:
@@ -50,6 +52,43 @@ def position_at(samples, t):
     return None
 
 
+def departure_cases() -> dict:
+    """Three kept runs (newest first, a day's gap then four days) and the
+    (init, hour) the route view opens on for each departure, by the server."""
+    from datetime import datetime, timedelta, timezone
+
+    from weatherbrief.api.atmos3d import departure_step
+
+    def iso(dt):
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def run(init):
+        t0 = datetime.fromisoformat(init.replace("Z", "+00:00"))
+        steps = [{"hour": h, "valid": iso(t0 + timedelta(hours=h)), "file": f"f{h:03d}.a3d"}
+                 for h in range(0, 118, 3)]
+        return {"format": 1, "model": "ecmwf", "init": init, "levels": [], "steps": steps}
+
+    runs = [run("2026-12-15T00:00:00Z"), run("2026-12-14T00:00:00Z"), run("2026-12-10T00:00:00Z")]
+    as_server = [(r["init"], [(s["hour"], datetime.fromisoformat(s["valid"].replace("Z", "+00:00")).timestamp())
+                              for s in r["steps"]]) for r in runs]
+    departures = [
+        "2026-12-15T10:30:00Z",  # newest run, tie between +9 and +12 -> +9
+        "2026-12-15T01:00:00Z",  # newest run's +0 h only (never opened on): the day before's +24
+        "2026-12-14T09:00:00Z",  # a past flight: the last run before it left
+        "2026-12-14T23:00:00Z",  # before the newest run's first step: +24 of the day before
+        "2026-12-11T13:00:00Z",  # only the oldest kept run: +36 (1 h) over +39 (2 h)
+        "2026-12-19T22:00:00Z",  # the newest run's last step, +117
+        "2026-12-20T00:00:00Z",  # beyond every run
+        "2026-12-09T12:00:00Z",  # older than the kept runs
+    ]
+    cases = []
+    for dep in departures:
+        hit = departure_step(as_server, datetime.fromisoformat(dep.replace("Z", "+00:00")).replace(
+            tzinfo=timezone.utc).timestamp())
+        cases.append({"departure": dep, "init": hit[0] if hit else None, "hour": hit[1] if hit else None})
+    return {"manifest": {"model": "ecmwf", "runs": runs}, "cases": cases}
+
+
 def build() -> dict:
     R = route_payload()
     s = R["samples"]
@@ -66,6 +105,7 @@ def build() -> dict:
             {"init": init, "target": "2026-12-14T22:00:00Z", "stride": 3, "max": 117, "hour": None},
             {"init": init, "target": "2026-12-20T00:00:00Z", "stride": 3, "max": 117, "hour": None},
         ],
+        "departure": departure_cases(),
         "aircraft": [
             {"valid": "2026-12-15T09:00:00Z", "text": "aircraft not yet departed (1:00 to go)"},
             {"valid": "2026-12-15T10:15:00Z", "text": "aircraft at +0:15"},

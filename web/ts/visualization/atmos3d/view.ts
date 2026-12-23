@@ -21,7 +21,7 @@ import {
 } from './state';
 import { StepData } from './step-data';
 import { SEASONAL_STORAGE_KEY } from './seasonal-path';
-import { aircraftText, type Route3D } from './route';
+import { aircraftText, routeCovered, type Route3D } from './route';
 import type { ChartFront } from '../../adapters/chart-fronts-adapter';
 
 export interface PickerState {
@@ -535,7 +535,7 @@ export class Atmos3DView {
     const info = document.createElement('span');
     const valid = this.current?.S.header.valid;
     info.textContent = R.samples.length < 2 ? (R.note ?? 'no flight path in this briefing')
-      : R.atmos3d_covered === false ? (R.atmos3d_note ?? '3D weather for this flight is no longer available')
+      : !routeCovered(R) ? (R.atmos3d_note ?? '3D weather for this flight is no longer available')
       : valid ? `scene ${new Date(valid).toISOString().slice(11, 16)}Z · ${aircraftText(R, new Date(valid).getTime())}` : '';
     chip.append(name, info);
     if (this.opts.onRouteClear) {
