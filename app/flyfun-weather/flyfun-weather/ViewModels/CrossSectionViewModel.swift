@@ -85,6 +85,15 @@ final class CrossSectionViewModel {
     /// `enabledLayers`: toggling it is a visibility control, not a lens edit —
     /// it must neither drop the Focus lens nor clear the highlight.
     private(set) var highlightVisible = true
+    /// The route-graph pair the last applied focus asked for (#1139), with a
+    /// serial so applying the same focus twice still lands. The view writes it
+    /// into its stored metric choice; nil until a focus is applied.
+    private(set) var lensRouteGraph: LensRouteGraph?
+    struct LensRouteGraph: Equatable {
+        let left: String
+        let right: String
+        let serial: Int
+    }
 
     /// `UserDefaults` key for the persisted theme choice — the user's own, never
     /// an emulation's (#647).
@@ -267,6 +276,10 @@ final class CrossSectionViewModel {
         dataVersion += 1
     }
 
+    /// `observedSettled`: the snapshot (which carries every observed input)
+    /// has loaded or failed, so "this flight has no observed data" is a fact
+    /// and not a wait. Only then does a stored Observed focus give way to
+    /// Overview (#1139).
     func update(
         routeAnalyses: RouteAnalysesResponse,
         elevation: ElevationResponse?,
@@ -274,7 +287,8 @@ final class CrossSectionViewModel {
         observed: ObservedConditions? = nil,
         routeObservations: RouteObservations? = nil,
         routeSigmets: RouteSigmets? = nil,
-        routeFronts: RouteFrontsResponse? = nil
+        routeFronts: RouteFrontsResponse? = nil,
+        observedSettled: Bool = true
     ) {
         lastUpdate = LastUpdate(
             routeAnalyses: routeAnalyses, elevation: elevation, model: model,
@@ -290,6 +304,22 @@ final class CrossSectionViewModel {
         )
         dataVersion += 1
         recomputeEffectiveLayers()  // model/route/elevation changed → refresh the cache
+        if observedSettled { showOverviewForEmptyObserved() }
+    }
+
+    /// A stored Observed focus on a flight with no observed data shows Overview
+    /// there, without an empty chart (#1139). Not persisted: the next flight
+    /// opens on Observed again.
+    private func showOverviewForEmptyObserved() {
+        guard activeAdvisoryPreset == CrossSectionPresets.observedLensId,
+              !CrossSectionPresets.hasObservedData(unavailable: unavailableLayers),
+              let overview = CrossSectionPresets.advisory[CrossSectionPresets.overviewLensId]
+        else { return }
+        applyLens(overview, methods: effectiveMethods)
+        requestRouteGraph(for: overview)
+        activeAdvisoryPreset = overview.id
+        activeHighlightAdvisoryId = nil
+        recomputeEffectiveLayers()
     }
 
     /// Switch the NWP cloud view (#1131) and redraw. A display choice: it
@@ -542,6 +572,7 @@ final class CrossSectionViewModel {
     /// left alone — the two compose.
     func applyAdvisoryPreset(_ preset: AdvisoryPreset, methods: [LayerGroup: String]? = nil) {
         applyLens(preset, methods: methods ?? effectiveMethods)
+        requestRouteGraph(for: preset)
         activeAdvisoryPreset = preset.id
         // Applying a lens clears any prior highlight (web parity, #374): a bare
         // lens from the picker therefore ends with no highlight, while the
@@ -577,7 +608,29 @@ final class CrossSectionViewModel {
         for id in preset.lines where m[id] != nil {  // drop ids iOS doesn't have
             m[id] = true
         }
+        // Whole groups (Observed: every layer of `conditions`), from the registry.
+        for group in preset.allOfGroups {
+            for id in CrossSectionLayer.layerIds(in: group) { m[id] = true }
+        }
         enabledLayers = m
+    }
+
+    /// The focuses the pickers list (#1139): Observed only on a flight with
+    /// observed data, or while it is the active one (the snapshot may still be
+    /// loading), so the picker never shows a selection it does not list.
+    var listedAdvisories: [AdvisoryPreset] {
+        activeAdvisoryPreset == CrossSectionPresets.observedLensId
+            ? CrossSectionPresets.advisoryList
+            : CrossSectionPresets.listedAdvisories(unavailable: unavailableLayers)
+    }
+
+    /// Ask the view to show the focus's route-graph pair (#1139). Only when a
+    /// focus is picked (picker, chip, deep link, the Overview stand-in), not on
+    /// the emulation or graded-method re-applies, so those never undo a graph
+    /// the pilot chose since.
+    private func requestRouteGraph(for preset: AdvisoryPreset) {
+        guard let g = preset.routeGraph else { return }
+        lensRouteGraph = LensRouteGraph(left: g.left, right: g.right, serial: (lensRouteGraph?.serial ?? 0) + 1)
     }
 
     // MARK: - Advisory highlight (scrim + verdict ribbon, #374)

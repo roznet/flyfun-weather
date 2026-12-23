@@ -354,15 +354,117 @@ extension CrossSectionSharedStateTests {
 
         // MARK: Air-mass boundary
 
-        @Test func lensesAndEmulationsLeaveTheBoundaryAlone() {
-            // An experimental overlay stays the pilot's choice (web RESET_GROUPS).
+        @Test func emulationsLeaveTheBoundaryAloneAndAFocusTurnsItOff() {
+            // No emulation names the experimental overlay; a focus shows only
+            // its own layers, the boundary included (#1139, web RESET_GROUPS).
             let vm = CrossSectionViewModel()
             vm.toggleLayer("fronts-markers")
-            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)
             vm.applyEmulation("gramet")
             vm.applyEmulation(nil)
             #expect(vm.isLayerOn("fronts-markers"))
-            #expect(vm.isFamilyOn(.stability))
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)
+            #expect(!vm.isLayerOn("fronts-markers"))
+        }
+
+        // MARK: Observed focus and strict focuses (#1139)
+
+        /// Groups a focus leaves alone: terrain, the cruise reference, the highlight.
+        private let backgroundGroups: Set<LayerGroup> = [.terrain, .reference, .highlight]
+
+        @Test func observedTurnsOnEveryConditionsLayerModelCloudsAndZeroDegrees() {
+            let vm = CrossSectionViewModel()
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["observed"]!)
+            let observed = CrossSectionLayer.layerIds(in: .conditions)
+            #expect(Set(observed) == ["current-conditions", "observed-surface", "observed-radar", "observed-tops"])
+            let on = Set(CrossSectionLayer.allLayers.map(\.id).filter { vm.isLayerOn($0) })
+            #expect(on == Set(observed).union(["square-nwp-cloud-bands", "freezing-level", "terrain", "reference-lines"]))
+        }
+
+        @Test func everyFocusTurnsOffEveryLayerItDoesNotList() {
+            for preset in CrossSectionPresets.advisoryList {
+                let vm = CrossSectionViewModel()
+                // Everything on first, so a layer the focus forgets stays visible.
+                for layer in CrossSectionLayer.allLayers where !vm.isLayerOn(layer.id) { vm.toggleLayer(layer.id) }
+                vm.applyAdvisoryPreset(preset)
+                var expected: Set<String> = []
+                for group in preset.groups {
+                    if let id = CrossSectionPresets.preferredLayer(for: group, method: vm.effectiveMethods[group], cloudStyle: .square) {
+                        expected.insert(id)
+                    }
+                }
+                expected.formUnion(preset.lines)
+                for group in preset.allOfGroups { expected.formUnion(CrossSectionLayer.layerIds(in: group)) }
+                for layer in CrossSectionLayer.allLayers where !backgroundGroups.contains(layer.group) {
+                    #expect(vm.isLayerOn(layer.id) == expected.contains(layer.id), "\(preset.id): \(layer.id)")
+                }
+            }
+        }
+
+        @Test func observedThenIcingLeavesNoObservedLayerOn() {
+            let vm = CrossSectionViewModel()
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["observed"]!)
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)
+            #expect(on(vm, in: .conditions).isEmpty)
+        }
+
+        @Test func routeGraphPerFocusMatchesTheAgreedTable() {
+            let table = Dictionary(uniqueKeysWithValues: CrossSectionPresets.advisoryList.map {
+                ($0.id, "\($0.routeGraph?.left ?? "-")|\($0.routeGraph?.right ?? "-")")
+            })
+            #expect(table == [
+                "basic": "headwind|precipitation",
+                "icing": "temperature|ceiling-nwp",
+                "clouds": "cloud-cover|ceiling-nwp",
+                "convective": "cape|precipitation",
+                "turbulence": "headwind|crosswind",
+                "vfr": "precipitation|ceiling-nwp",
+                "ifr": "cape|ceiling-nwp",
+                "observed": "observed-rain-rate|observed-flash-rate",
+            ])
+            // Every id is a real iOS route-graph metric.
+            for p in CrossSectionPresets.advisoryList {
+                #expect(RouteGraphMetrics.metric(byId: p.routeGraph!.left) != nil, "\(p.id)")
+                #expect(RouteGraphMetrics.metric(byId: p.routeGraph!.right) != nil, "\(p.id)")
+            }
+        }
+
+        @Test func applyingAFocusRequestsItsGraphEachTime() {
+            let vm = CrossSectionViewModel()
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)
+            let first = vm.lensRouteGraph
+            #expect(first?.left == "temperature" && first?.right == "ceiling-nwp")
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)
+            #expect(vm.lensRouteGraph != first)  // a re-pick lands again
+            vm.applyEmulation("gramet")           // an emulation re-apply does not
+            #expect(vm.lensRouteGraph?.serial == (first?.serial ?? 0) + 1)
+        }
+
+        @Test func basicIsShownAsOverview() {
+            #expect(CrossSectionPresets.advisory["basic"]?.label == "Overview")
+            #expect(CrossSectionPresets.advisoryOrder.last == "observed")
+        }
+
+        @Test func observedIsListedOnlyWithObservedData() {
+            let none = Set(CrossSectionLayer.layerIds(in: .conditions))
+            #expect(!CrossSectionPresets.hasObservedData(unavailable: none))
+            #expect(!CrossSectionPresets.listedAdvisories(unavailable: none).contains { $0.id == "observed" })
+            var onlyTops = none
+            onlyTops.remove("observed-tops")
+            #expect(CrossSectionPresets.listedAdvisories(unavailable: onlyTops).contains { $0.id == "observed" })
+        }
+
+        @Test func aStoredObservedFocusShowsOverviewOnAFlightWithoutObservedData() {
+            let vm = CrossSectionViewModel()
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["observed"]!)
+            // The fixture briefing has no snapshot observations.
+            vm.update(routeAnalyses: FixtureBriefingData.routeAnalyses, elevation: nil, model: "ecmwf",
+                      observedSettled: false)
+            #expect(vm.activeAdvisoryPreset == "observed")  // still loading: no decision
+            vm.update(routeAnalyses: FixtureBriefingData.routeAnalyses, elevation: nil, model: "ecmwf")
+            #expect(vm.activeAdvisoryPreset == "basic")
+            #expect(on(vm, in: .conditions).isEmpty)
+            // Not saved: the next flight opens on Observed again.
+            #expect(CrossSectionViewModel().activeAdvisoryPreset == "observed")
         }
 
         // MARK: Graded methods

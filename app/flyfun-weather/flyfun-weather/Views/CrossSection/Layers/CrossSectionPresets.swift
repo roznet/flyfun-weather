@@ -6,7 +6,8 @@ import Foundation
 //       web/ts/visualization/cross-section/layer-registry.ts  (PRESETS, *_ENABLED,
 //       PREFERRED_METHOD_LAYER, METHOD_GROUPS, methodsFromPreset,
 //       getCompactLayerOverrides)
-//   • Focus lenses (Basic / Icing / Clouds / Convective / Turbulence / VFR / IFR):
+//   • Focus lenses (Overview / Icing / Clouds / Convective / Turbulence / VFR /
+//     IFR / Observed):
 //       web/ts/visualization/cross-section/advisory-presets.ts (ADVISORY_PRESETS,
 //       ADVISORY_TO_PRESET, ADVISORY_OVERRIDES, getPresetForAdvisory)
 //   • Graded methods:
@@ -48,16 +49,28 @@ struct PresetMethods: Equatable {
 }
 
 /// Focus lens: what the pilot is looking for. Port of web `AdvisoryPreset`
-/// (cross-section directives only — the web's route-graph / map / Skew-T
+/// (cross-section and route-graph directives; the web's map / Skew-T
 /// directives are not wired on iOS). `groups` enables the preferred layer of each
 /// method group on a clean slate — resolved through the active emulation's
-/// methods — and `lines` force-enables explicit layer IDs.
+/// methods — `lines` force-enables explicit layer IDs, and `allOfGroups` turns
+/// on every layer of a group (Observed, #1139), read from the registry so a
+/// layer added to the group joins with no edit here.
 struct AdvisoryPreset: Identifiable, Equatable {
     let id: String
     let label: String
     let caption: String
     var groups: [LayerGroup] = []
     var lines: [String] = []
+    var allOfGroups: [LayerGroup] = []
+    /// Route-graph metric pair (web `routeGraph`, #1139). Sets what the graph
+    /// shows; never opens a graph the pilot closed.
+    var routeGraph: (left: String, right: String)?
+
+    static func == (a: AdvisoryPreset, b: AdvisoryPreset) -> Bool {
+        a.id == b.id && a.label == b.label && a.caption == b.caption && a.groups == b.groups
+            && a.lines == b.lines && a.allOfGroups == b.allOfGroups
+            && a.routeGraph?.left == b.routeGraph?.left && a.routeGraph?.right == b.routeGraph?.right
+    }
 }
 
 /// Cloud rendering axes (orthogonal): which data feed, and how it's drawn.
@@ -309,53 +322,91 @@ enum CrossSectionPresets {
     // MARK: - Focus lenses (ported from web ADVISORY_PRESETS)
 
     /// Groups reset to OFF before applying a lens, so the view shows only what the
-    /// lens specifies (plus always-on terrain + cruise reference). Observed
-    /// conditions are deliberately absent, as on the web.
+    /// lens specifies (#1139: observed and fronts included, as on the web). Not
+    /// reset: the background (terrain, the cruise reference) and the highlight,
+    /// which follows its own state.
     static let resetGroups: Set<LayerGroup> = [
         .clouds, .icing, .convection, .turbulence, .stability, .temperature,
+        .conditions, .fronts,
     ]
 
+    /// The Observed focus (#1139), and the group it turns on whole. The focus is
+    /// listed only when one of that group's layers has data.
+    static let observedLensId = "observed"
+    static let observedGroup: LayerGroup = .conditions
+
+    /// The focus shown in place of a stored Observed on a flight with no
+    /// observed data ("Overview"; the id stays `basic` for stored settings).
+    static let overviewLensId = "basic"
+
     /// Display order for the lens picker.
-    static let advisoryOrder = ["basic", "icing", "clouds", "convective", "turbulence", "vfr", "ifr"]
+    static let advisoryOrder = ["basic", "icing", "clouds", "convective", "turbulence", "vfr", "ifr", "observed"]
 
     static let advisory: [String: AdvisoryPreset] = [
+        // Shown as "Overview" (#1139); the id stays `basic`.
         "basic": AdvisoryPreset(
-            id: "basic", label: "Basic / Learn",
-            caption: "One of everything — cloud, icing, convection and turbulence, each on its default method.",
+            id: "basic", label: "Overview",
+            caption: "The forecast at a glance: cloud, icing, convection and turbulence, one of each on its default method.",
             // Exactly what the compact chips resolve to: the preferred layer of
             // each method group, one of each. Sharing `methodGroups` keeps that
             // true. Plus the 0 °C line any icing shading is read against.
-            groups: methodGroups, lines: ["freezing-level"]),
+            groups: methodGroups, lines: ["freezing-level"],
+            routeGraph: ("headwind", "precipitation")),
         "icing": AdvisoryPreset(
             id: "icing", label: "Icing",
             caption: "Icing bands vs the 0 °C line and terrain — is there an ice-free descent?",
-            groups: [.icing, .clouds], lines: ["freezing-level"]),
+            groups: [.icing, .clouds], lines: ["freezing-level"],
+            // The 0 °C line is drawn already: graph the 2 m temperature instead.
+            routeGraph: ("temperature", "ceiling-nwp")),
         "clouds": AdvisoryPreset(
             id: "clouds", label: "Clouds",
             caption: "Cloud tops & coverage vs your cruise level.",
-            groups: [.clouds], lines: ["freezing-level"]),
+            groups: [.clouds], lines: ["freezing-level"],
+            routeGraph: ("cloud-cover", "ceiling-nwp")),
         "convective": AdvisoryPreset(
             id: "convective", label: "Convective",
             caption: "Towers framed by LCL→LFC→EL and instability along route.",
             groups: [.convection, .clouds],
-            lines: ["lcl", "lfc", "el", "freezing-level", "minus-10c", "minus-20c"]),
+            lines: ["lcl", "lfc", "el", "freezing-level", "minus-10c", "minus-20c"],
+            routeGraph: ("cape", "precipitation")),
         "turbulence": AdvisoryPreset(
             id: "turbulence", label: "Turbulence",
             caption: "CAT/shear layers near cruise; terrain + wind for orographic risk.",
-            groups: [.turbulence], lines: ["inversion-bands"]),
+            groups: [.turbulence], lines: ["inversion-bands"],
+            routeGraph: ("headwind", "crosswind")),
         "vfr": AdvisoryPreset(
             id: "vfr", label: "VFR feasibility",
             caption: "VMC picture: clouds & obscuration vs cruise and airports.",
             // `surface-obscuration-bands` has no iOS layer: kept for parity with
             // the web lens, dropped at apply time like `sld-bands`.
-            groups: [.clouds], lines: ["surface-obscuration-bands", "freezing-level"]),
+            groups: [.clouds], lines: ["surface-obscuration-bands", "freezing-level"],
+            routeGraph: ("precipitation", "ceiling-nwp")),
         "ifr": AdvisoryPreset(
             id: "ifr", label: "IFR feasibility",
             caption: "IFR hazards: icing + convection + cloud along route.",
-            groups: [.icing, .convection, .clouds], lines: ["freezing-level", "minus-10c"]),
+            groups: [.icing, .convection, .clouds], lines: ["freezing-level", "minus-10c"],
+            routeGraph: ("cape", "ceiling-nwp")),
+        "observed": AdvisoryPreset(
+            id: "observed", label: "Observed",
+            caption: "What was measured along the route (airports, rain, lightning, radar heights, satellite tops) over the model clouds.",
+            groups: [.clouds], lines: ["freezing-level"], allOfGroups: [observedGroup],
+            routeGraph: ("observed-rain-rate", "observed-flash-rate")),
     ]
 
     static var advisoryList: [AdvisoryPreset] { advisoryOrder.compactMap { advisory[$0] } }
+
+    /// True when at least one layer of the Observed group has data, given the
+    /// render's unavailable set (#1139).
+    static func hasObservedData(unavailable: Set<String>) -> Bool {
+        CrossSectionLayer.layerIds(in: observedGroup).contains { !unavailable.contains($0) }
+    }
+
+    /// The focuses the picker lists: all, without Observed on a flight with no
+    /// observed data.
+    static func listedAdvisories(unavailable: Set<String>) -> [AdvisoryPreset] {
+        hasObservedData(unavailable: unavailable)
+            ? advisoryList : advisoryList.filter { $0.id != observedLensId }
+    }
 
     /// advisory_id → lens id (card chips). Mirrors web ADVISORY_TO_PRESET.
     static let advisoryToPreset: [String: String] = [
@@ -365,8 +416,8 @@ enum CrossSectionPresets {
         "convective": "convective",
         "turbulence": "turbulence", "mountain_wind": "turbulence",
         "vfr_feasibility": "vfr", "ifr_feasibility": "ifr",
-        // enroute_precip is a visibility proxy → the VFR lens; the web
-        // override's routeGraph swap has no iOS equivalent (#375).
+        // enroute_precip is a visibility proxy → the VFR lens, whose graph is
+        // the precipitation trace (#375, #1139).
         "enroute_precip": "vfr",
     ]
 

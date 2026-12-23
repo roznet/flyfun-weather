@@ -105,6 +105,13 @@ struct CrossSectionView: View {
         // a tick that only moves the SIGMETs leaves `observedConditions` alone.
         .onChange(of: liveRebuildToken) { updateVizData() }
         .onChange(of: viewModel.focusIntent) { applyFocusIntent() }
+        // A focus sets what the route graph shows (#1139); it never opens a
+        // graph the pilot closed.
+        .onChange(of: csVM.lensRouteGraph) { _, graph in
+            guard let graph else { return }
+            graphLeftMetricId = graph.left
+            graphRightMetricId = graph.right
+        }
         // Compare: one request per pack × model set, re-run when either changes
         // (or compare turns on); switching layer needs none (#1044).
         .task(id: "\(compareRequestKey)#\(compareRetry)") { await loadCompareAgreement() }
@@ -821,6 +828,15 @@ struct CrossSectionView: View {
         return nil
     }
 
+    /// The snapshot has loaded or failed: its observed payload (or its absence)
+    /// is final for this pack (#1139).
+    private var observedSettled: Bool {
+        switch viewModel.snapshotState {
+        case .loaded, .error: return true
+        default: return false
+        }
+    }
+
     /// Change token for everything a live update can replace on the snapshot,
     /// so the chart rebuilds on any tick. See `SnapshotResponse.crossSectionLiveToken`.
     private var liveRebuildToken: String {
@@ -840,7 +856,8 @@ struct CrossSectionView: View {
                 observed: snapshot?.observedConditions,
                 routeObservations: snapshot?.routeObservations,
                 routeSigmets: snapshot?.routeSigmets,
-                routeFronts: viewModel.routeFronts
+                routeFronts: viewModel.routeFronts,
+                observedSettled: observedSettled
             )
         }
     }
