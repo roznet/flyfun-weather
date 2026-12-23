@@ -19,7 +19,7 @@ struct FocusMenu: View {
                 }
             )) {
                 Text("Custom").tag("")
-                ForEach(CrossSectionPresets.advisoryList) { Text($0.label).tag($0.id) }
+                ForEach(csVM.listedAdvisories) { Text($0.label).tag($0.id) }
             }
         } label: {
             LensMenuLabel(

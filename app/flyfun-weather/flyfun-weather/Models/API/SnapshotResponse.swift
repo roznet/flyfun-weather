@@ -279,6 +279,10 @@ nonisolated struct AirportObservation: Codable, Identifiable, Sendable, Equatabl
     var metarVisibilityMeter: Double? = nil
     /// "BKN 1,200 ft", "CAVOK", "VV 100 ft".
     var metarSkyText: String? = nil
+    /// The METAR's cloud layers in report order (#1139): FEW/SCT/BKN/OVC and
+    /// VV, bases above the aerodrome. [] = no cloud reported; nil = no METAR,
+    /// unparseable, or an older pack (the column then draws outline and label).
+    var metarCloudLayers: [MetarCloudLayer]? = nil
     /// true → sun icon, false → cloud icon.
     var metarCavok: Bool? = nil
     /// "10 km+", "6 km", "800 m".
@@ -325,6 +329,15 @@ nonisolated struct AirportObservation: Codable, Identifiable, Sendable, Equatabl
             legacyTrend: nil
         ))
     }
+}
+
+/// One cloud group of a METAR (#1139), `models/observations.py::MetarCloudLayer`.
+nonisolated struct MetarCloudLayer: Codable, Sendable, Equatable {
+    /// FEW / SCT / BKN / OVC, or VV (vertical visibility).
+    let amount: String
+    /// Above the aerodrome; nil for a "///" height.
+    var baseFt: Int? = nil
+    var type: String? = nil
 }
 
 /// One TAF hour (#880), `models/observations.py::TafHour`.

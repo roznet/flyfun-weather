@@ -11,10 +11,15 @@ import SwiftUI
 /// tooltip's "Current conditions" section (cross-section/interaction.ts).
 ///
 ///  - METAR airports: a column ±2 nm around the airport's along-route position,
-///    5000 ft tall from the terrain surface, filled with the flight-category
-///    colour. Where columns overlap, the airport closest to the route draws on
-///    top; labels ("ICAO CAT") are placed closest-to-route first and skipped
-///    when they would overprint one already placed.
+///    5000 ft tall from the terrain surface, OUTLINED in the flight-category
+///    colour with no fill (a fill tints the radar colours under it, #1139).
+///    Inside it, one grey band per reported cloud layer from its base (above
+///    the aerodrome, so + the column base) fading upwards, since a METAR has
+///    no top; denser for FEW < SCT < BKN < OVC. A VV fills from the surface to
+///    the vertical visibility at OVC density. Nothing above the column top.
+///    Where columns overlap, the airport closest to the route draws on top;
+///    labels ("ICAO CAT") are placed closest-to-route first and skipped when
+///    they would overprint one already placed.
 ///  - SIGMETs: a red diagonally-hatched zone spanning the enroute extent on X
 ///    (widened to a 5 nm minimum) and the vertical band on Y (a nil bound spans
 ///    the full plot height), labelled with the hazard, deeper red for SEV/EMBD.
@@ -29,6 +34,42 @@ struct CurrentConditionsLayer: CrossSectionLayerProtocol {
     static let columnHalfWidthNm: Double = 2
     static let columnHeightFt: Double = 5000
     static let sigmetMinSpanNm: Double = 5
+    /// How far a reported layer fades upwards from its base (ft). Web
+    /// `METAR_CLOUD_FADE_FT`.
+    static let cloudFadeFt: Double = 1500
+    /// Band density per amount: the web cloud bands' `COVERAGE_ALPHA`, fixed
+    /// (not themed), as on the web.
+    static let coverageAlpha: [String: Double] = ["FEW": 0.15, "SCT": 0.45, "BKN": 0.65, "OVC": 0.85]
+    /// The METAR cloud grey (web `METAR_CLOUD_RGB` 110, 118, 130).
+    static let cloudGrey = Color(.sRGB, red: 110 / 255, green: 118 / 255, blue: 130 / 255)
+
+    /// One band inside a METAR column, ft MSL, clipped to the column. `fade`:
+    /// alpha runs from `alpha` at `loFt` to 0 at `loFt + cloudFadeFt`; a VV is solid.
+    struct CloudBand: Equatable {
+        let loFt: Double
+        let hiFt: Double
+        let alpha: Double
+        let fade: Bool
+    }
+
+    /// The bands a column draws, in report order. Port of web `metarCloudBands`.
+    static func cloudBands(_ column: VizMetarColumn) -> [CloudBand] {
+        let top = column.baseFt + columnHeightFt
+        var bands: [CloudBand] = []
+        for c in column.cloudLayers ?? [] {
+            guard let base = c.baseFt, base >= 0 else { continue }
+            if c.amount == "VV" {
+                bands.append(CloudBand(loFt: column.baseFt, hiFt: min(top, column.baseFt + base),
+                                       alpha: coverageAlpha["OVC"]!, fade: false))
+                continue
+            }
+            guard let alpha = coverageAlpha[c.amount] else { continue }
+            let lo = column.baseFt + base
+            guard lo < top else { continue }  // based above the column: not drawn
+            bands.append(CloudBand(loFt: lo, hiFt: min(top, lo + cloudFadeFt), alpha: alpha, fade: true))
+        }
+        return bands.filter { $0.hiFt > $0.loFt }
+    }
 
     // MARK: - Pure helpers (shared with the readout and tests)
 
@@ -151,17 +192,31 @@ struct CurrentConditionsLayer: CrossSectionLayerProtocol {
         guard !airports.isEmpty else { return }
         let plotArea = transform.plotArea
 
-        // Fills + outlines: farthest-from-route first → closest on top.
+        // Cloud bands + outlines: farthest-from-route first → closest on top.
         for a in Self.sortColumnsForDraw(airports) {
             let span = Self.columnSpanNm(a.enrouteDistanceNm)
             let x0 = transform.distanceToX(span.from)
             let x1 = transform.distanceToX(span.to)
             let yBase = transform.altitudeToY(a.baseFt)
             let yTop = transform.altitudeToY(a.baseFt + Self.columnHeightFt)
+            for b in Self.cloudBands(a) {
+                let yLo = transform.altitudeToY(b.loFt)
+                let yHi = transform.altitudeToY(b.hiFt)
+                let band = Path(CGRect(x: x0, y: yHi, width: x1 - x0, height: yLo - yHi))
+                if b.fade {
+                    // The gradient spans the whole fade even when the column top
+                    // clips the band, so density at a height never depends on the clip.
+                    let yFadeEnd = transform.altitudeToY(b.loFt + Self.cloudFadeFt)
+                    context.fill(band, with: .linearGradient(
+                        Gradient(colors: [Self.cloudGrey.opacity(b.alpha), Self.cloudGrey.opacity(0)]),
+                        startPoint: CGPoint(x: x0, y: yLo), endPoint: CGPoint(x: x0, y: yFadeEnd)))
+                } else {
+                    context.fill(band, with: .color(Self.cloudGrey.opacity(b.alpha)))
+                }
+            }
             let rect = CGRect(x: x0, y: yTop, width: x1 - x0, height: yBase - yTop)
-            let color = Self.categoryColor(a.flightCategory)
-            context.fill(Path(rect), with: .color(color.opacity(0.32)))
-            context.stroke(Path(rect), with: .color(color), lineWidth: 1.5)
+            // The outline alone carries the category now, so a little heavier.
+            context.stroke(Path(rect), with: .color(Self.categoryColor(a.flightCategory)), lineWidth: 2)
         }
 
         // Labels: closest-to-route first (label priority), with X-collision

@@ -24,14 +24,13 @@ enum LayerGroup: String, CaseIterable {
     /// Observed (remotely-sensed) conditions — radar, lightning, satellite cloud
     /// tops (#574). A toggle group, not a method group: the two layers show
     /// different things (a vertical histogram vs a surface strip) and are meant
-    /// to be on together, not chosen between. Deliberately absent from
-    /// `CrossSectionPresets.resetGroups`, mirroring the web's `RESET_GROUPS` —
-    /// applying an advisory lens must not silently drop the measured picture.
+    /// to be on together, not chosen between. In `CrossSectionPresets.resetGroups`
+    /// since #1139 (a focus shows only its own layers); the Observed focus turns
+    /// the whole group on.
     case conditions
     /// Air-mass boundaries (experimental Hewson fronts, #196). A toggle group
-    /// like `conditions`, and like it absent from `resetGroups` and from every
-    /// emulation: an experimental overlay stays the pilot's choice (web
-    /// `RESET_GROUPS`). Lives in the Stability family (web #945).
+    /// like `conditions`: no emulation names it, and every focus resets it
+    /// (#1139, web `RESET_GROUPS`). Lives in the Stability family (web #945).
     case fronts
     /// Advisory highlight (scrim + verdict ribbon, #374). Not a toggleable data
     /// layer: its visibility is driven by the active advisory highlight, so it

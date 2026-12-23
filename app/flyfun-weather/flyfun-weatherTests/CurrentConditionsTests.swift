@@ -332,4 +332,56 @@ private let terrain = [TerrainPoint(distanceNm: 0, elevationFt: 0),
             terrainProfile: nil))
         #expect(CurrentConditionsLayer.accessibilitySummary(cc) == "2 SIGMET zones, 1 METAR column")
     }
+
+    // MARK: - METAR cloud bands (#1139)
+
+    private func column(_ layers: [(String, Double?)]?, base: Double = 1000) -> VizMetarColumn {
+        VizMetarColumn(
+            icao: "ZZAA", enrouteDistanceNm: 10, distanceFromRouteNm: 0, flightCategory: "MVFR",
+            baseFt: base, metarRaw: nil, ceilingFt: nil, visibilityM: nil,
+            windDir: nil, windSpeedKt: nil, windGustKt: nil,
+            cloudLayers: layers?.map { VizMetarCloud(amount: $0.0, baseFt: $0.1) })
+    }
+
+    @Test func cloudLayersDecodeAndReachTheColumn() throws {
+        let obs = try routeObservations(["""
+        { "icao": "ZZAA", "has_metar": true, "metar_flight_category": "MVFR",
+          "enroute_distance_nm": 10, "distance_from_route_nm": 0,
+          "metar_cloud_layers": [ { "amount": "FEW", "base_ft": 800, "type": null },
+                                  { "amount": "bkn", "base_ft": 1200, "type": "CB" } ] }
+        """, """
+        { "icao": "ZZBB", "has_metar": true, "metar_flight_category": "VFR",
+          "enroute_distance_nm": 20, "distance_from_route_nm": 0 }
+        """])
+        let cc = try #require(VizCurrentConditions.build(observations: obs, sigmets: nil, terrainProfile: nil))
+        #expect(cc.airports[0].cloudLayers == [VizMetarCloud(amount: "FEW", baseFt: 800),
+                                               VizMetarCloud(amount: "BKN", baseFt: 1200)])
+        #expect(cc.airports[1].cloudLayers == nil)  // older pack: outline and label only
+    }
+
+    @Test func amountsDifferAndBandsStartAboveTheAerodrome() {
+        let bands = CurrentConditionsLayer.cloudBands(column([("FEW", 500), ("SCT", 1000), ("BKN", 1500), ("OVC", 2000)]))
+        #expect(bands.map(\.loFt) == [1500, 2000, 2500, 3000])
+        #expect(bands.allSatisfy { $0.fade && $0.hiFt == $0.loFt + CurrentConditionsLayer.cloudFadeFt })
+        let alphas = bands.map(\.alpha)
+        #expect(alphas == alphas.sorted() && Set(alphas).count == 4)
+    }
+
+    @Test func nothingIsDrawnAboveTheColumnTop() {
+        let bands = CurrentConditionsLayer.cloudBands(column([("BKN", 4000), ("OVC", 5000), ("SCT", 9000)]))
+        #expect(bands.count == 1)
+        #expect(bands.first?.loFt == 5000)
+        #expect(bands.first?.hiFt == 1000 + CurrentConditionsLayer.columnHeightFt)
+    }
+
+    @Test func verticalVisibilityFillsFromTheSurface() {
+        let bands = CurrentConditionsLayer.cloudBands(column([("VV", 200)]))
+        #expect(bands == [.init(loFt: 1000, hiFt: 1200, alpha: 0.85, fade: false)])
+    }
+
+    @Test func noLayerDataDrawsNoBand() {
+        #expect(CurrentConditionsLayer.cloudBands(column(nil)).isEmpty)
+        #expect(CurrentConditionsLayer.cloudBands(column([])).isEmpty)
+        #expect(CurrentConditionsLayer.cloudBands(column([("BKN", nil)])).isEmpty)
+    }
 }

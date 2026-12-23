@@ -517,6 +517,15 @@ nonisolated struct VizMetarColumn: Equatable {
     let windDir: Double?
     let windSpeedKt: Double?
     let windGustKt: Double?
+    /// Reported cloud layers (#1139), bases above the aerodrome; nil on older
+    /// packs (outline and label only).
+    var cloudLayers: [VizMetarCloud]? = nil
+}
+
+/// One reported METAR cloud layer, amount upper-cased (#1139).
+nonisolated struct VizMetarCloud: Equatable {
+    let amount: String
+    let baseFt: Double?
 }
 
 /// Route SIGMET projected onto the cross-section (enroute span × vertical band).
@@ -565,7 +574,10 @@ nonisolated struct VizCurrentConditions: Equatable {
                 visibilityM: a.metarVisibilityM.map { Double($0) },
                 windDir: a.metarWindDir.map { Double($0) },
                 windSpeedKt: a.metarWindSpeedKt.map { Double($0) },
-                windGustKt: a.metarWindGustKt.map { Double($0) }
+                windGustKt: a.metarWindGustKt.map { Double($0) },
+                cloudLayers: a.metarCloudLayers?.map {
+                    VizMetarCloud(amount: $0.amount.uppercased(), baseFt: $0.baseFt.map(Double.init))
+                }
             ))
         }
 
