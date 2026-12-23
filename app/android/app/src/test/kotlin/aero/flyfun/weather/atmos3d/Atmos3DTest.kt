@@ -513,6 +513,39 @@ class Atmos3DTest {
         assertEquals("no flight path", A3DRoute.chipText(empty, "2026-12-15T10:15:00Z"))
     }
 
+    /** #1142: the run and step the server counts as covered, on every kept run (past flights). */
+    @Test
+    fun `route opens on the kept run the server counts as covered`() {
+        val dep = routeFixture["departure"]!!.jsonObject
+        val m = routeJson.decodeFromJsonElement(Atmos3DManifest.serializer(), dep["manifest"]!!)
+        val cases = dep["cases"]!!.jsonArray
+        assertTrue(cases.size > 5)
+        for (e in cases) {
+            val o = e.jsonObject
+            val at = o["departure"]!!.jsonPrimitive.content
+            val c = chooseStepNearDeparture(m, IsoTime.parseEpochMs(at)!!)
+            val wantInit = o["init"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            val wantHour = o["hour"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content?.toInt()
+            assertEquals(at, wantInit, c?.run?.init)
+            assertEquals(at, wantHour, c?.step?.hour)
+        }
+    }
+
+    @Test
+    fun `route reads kept coverage before the old field`() {
+        val base = """"origin":"ZZAA","destination":"ZZBB","departure_time":"2026-12-15T10:00:00Z",""" +
+            """"samples":[[50,1,0,0,0],[50.5,1.5,3000,1800,40]],"note":null"""
+        val past = routeJson.decodeFromString(
+            A3DRoute3D.serializer(), """{$base,"atmos3d_covered":false,"atmos3d_kept_covered":true,"atmos3d_note":"Update the app"}""",
+        )
+        assertEquals(true, past.atmos3dKeptCovered)
+        assertNull(past.uncoveredNote)
+        val gone = routeJson.decodeFromString(
+            A3DRoute3D.serializer(), """{$base,"atmos3d_covered":false,"atmos3d_kept_covered":false,"atmos3d_note":"no longer kept"}""",
+        )
+        assertEquals("no longer kept", gone.uncoveredNote)
+    }
+
     @Test
     fun `route decodes the 3D coverage and treats its absence as covered`() {
         val base = """"origin":"ZZAA","destination":"ZZBB","departure_time":"2026-12-15T10:00:00Z",""" +

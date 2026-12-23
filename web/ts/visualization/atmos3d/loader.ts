@@ -2,8 +2,9 @@
  *
  * The scene follows the Synoptic tab's own picker (model, init, hour): its
  * valid time is init + hour. The 3D snapshot exists for ECMWF and ICON-EU
- * (`atmos3dModel`; any other picker model draws ECMWF) and is kept 48 h, so
- * the choice is, in order:
+ * (`atmos3dModel`; any other picker model draws ECMWF); runs are kept 48 h,
+ * and older ones as the server's disk budget allows (#1113), so the choice
+ * is, in order:
  *   1. the same run as the picker, at the picker's hour;
  *   2. otherwise the newest 3D run that has a step at the picker's valid time
  *      (the stamp then names the run actually drawn);
@@ -118,8 +119,40 @@ export function chooseStep(
   }
   return {
     kind: 'none',
-    reason: 'No 3D snapshot covers this valid time (ECMWF and ICON-EU, runs of the last 48 h, every 3 h to +117 h).',
+    reason: 'No 3D snapshot covers this valid time (ECMWF and ICON-EU, kept runs, every 3 h to +117 h).',
   };
+}
+
+/** A step this close to a flight's departure covers it (server `COVER_WINDOW_S`). */
+export const COVER_WINDOW_MS = 1.5 * 3_600_000;
+
+/** The run and step a flight's route view opens on (#1142): the newest run
+ *  with a step after +0 h within `COVER_WINDOW_MS` of departure, on its step
+ *  nearest departure (a tie goes to the earlier step). For a past flight that
+ *  is the last kept run before it left. Null when no kept run covers it. One
+ *  rule with the server (`atmos3d.departure_step`, which greys the button out)
+ *  and the phones; the shared fixture's `departure` cases hold them to it. */
+export function departureStep(
+  manifest: Atmos3DManifest | null,
+  departureMs: number,
+): { run: Atmos3DRun; step: Atmos3DStepEntry } | null {
+  const runs = [...(manifest?.runs ?? [])].sort((a, b) => ms(b.init) - ms(a.init));
+  for (const run of runs) {
+    let best: Atmos3DStepEntry | null = null;
+    let bestGap = Infinity;
+    let bestValid = Infinity;
+    for (const step of run.steps) {
+      if (step.hour <= 0) continue;
+      const v = ms(step.valid);
+      const gap = Math.abs(v - departureMs);
+      if (gap > COVER_WINDOW_MS) continue;
+      if (gap < bestGap || (gap === bestGap && v < bestValid)) {
+        best = step; bestGap = gap; bestValid = v;
+      }
+    }
+    if (best) return { run, step: best };
+  }
+  return null;
 }
 
 /** Small LRU of decoded steps (each ~1.3 MB of floats once decoded). */

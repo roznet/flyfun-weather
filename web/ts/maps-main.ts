@@ -26,7 +26,7 @@ import {
   type ChartFront, type ChartFrontIndex, type ChartFrontPick, type ChartFrontSource, type ChartFrontTime,
 } from './adapters/chart-fronts-adapter';
 import { parseBasemap, type Basemap } from './visualization/atmos3d/ground';
-import { atmos3dModel } from './visualization/atmos3d/loader';
+import { atmos3dModel, departureStep, fetchAtmos3DManifest, type Atmos3DRun } from './visualization/atmos3d/loader';
 import { departureMs, fetchRoute3D, nearestStepHour, type Route3D } from './visualization/atmos3d/route';
 import {
   fetchSynopticChartsManifest, synopticChartUrl, projectionKeyFor,
@@ -93,6 +93,13 @@ let synRouteData: Route3D | null = null;
 /** The route view turns the pressure dip off, unless the link says otherwise. */
 let synRouteDipOff = false;
 let synRouteApplied = false;
+// The kept 3D run the route opens on for the picker's model (#1142), from
+// `departureStep`. Used only when the newest Hewson run does not reach the
+// departure (a past flight): it then stands in for "Latest", as a run kept
+// for the 3D view only when the Hewson snapshots no longer have it.
+let synRouteRun: { model: string; run: Atmos3DRun } | null = null;
+// `<model>|<init>` of the picker entries made from a 3D run (no Hewson grids).
+const syn3dOnly = new Set<string>();
 let synOpacity = SYNOPTIC_URL_SCHEMA['syn.opacity'].default / 100;
 // Gate-detected front overlay: 'off' or a gate preset name. Dev/calibration —
 // draws TFP=0 axes on top of the grid for the current (model, init, level, hour).
@@ -767,9 +774,14 @@ function synopticValidMs(): number | null {
 function repopulateInitPicker(keepValidMs: number | null = null): void {
   const sel = $('syn-init-picker') as HTMLSelectElement | null;
   if (!sel || !synManifest) return;
-  const list = synManifest.models[synModel] ?? [];
   // Newest first
-  const sorted = [...list].sort((a, b) => b.init_time_unix - a.init_time_unix);
+  let sorted = [...(synManifest.models[synModel] ?? [])].sort((a, b) => b.init_time_unix - a.init_time_unix);
+  const routeSnap = routeRunSnapshot(sorted);
+  if (routeSnap && !sorted.includes(routeSnap)) {
+    synManifest.models[synModel] = [...(synManifest.models[synModel] ?? []), routeSnap];
+    syn3dOnly.add(`${synModel}|${routeSnap.init_time}`);
+    sorted = [...synManifest.models[synModel]].sort((a, b) => b.init_time_unix - a.init_time_unix);
+  }
   sel.innerHTML = '';
   // No date on it: the model's newest run, but each time's newest chart fronts.
   sel.add(new Option('Latest', ''));
@@ -777,16 +789,19 @@ function repopulateInitPicker(keepValidMs: number | null = null): void {
     const opt = document.createElement('option');
     opt.value = snap.init_time;
     // Compact label: "24 Apr 12Z" — for ERA5 the date can be any year.
-    opt.textContent = utcRunLabel(new Date(snap.init_time));
+    opt.textContent = utcRunLabel(new Date(snap.init_time))
+      + (syn3dOnly.has(`${synModel}|${snap.init_time}`) ? ' · 3D' : '');
     sel.appendChild(opt);
   }
   // "Latest" follows this model's newest run. So does a chosen run this model
   // doesn't have (since pruned, or another model's): no longer pinned.
+  // With a past flight's route, "Latest" is the run its view opens on.
   if (!synInitPinned || !sorted.find((s) => s.init_time === synInit)) {
-    synInit = sorted[0]?.init_time ?? null;
+    synInit = routeSnap?.init_time ?? sorted[0]?.init_time ?? null;
     synInitPinned = false;
   }
-  sel.value = synInitPinned && synInit ? synInit : '';
+  // A past flight's run is named rather than shown as "Latest".
+  sel.value = (synInitPinned || routeSnap) && synInit ? synInit : '';
   reconfigureLevelPicker();
   reconfigureHourStepper(keepValidMs);
 }
@@ -871,6 +886,58 @@ function nearestStepToNow(snap: HewsonManifestSnapshot, max: number): number | n
   return step >= 0 && step <= max ? step : null;
 }
 
+/** The picker's run for a route whose departure the newest Hewson run
+ *  (`sorted[0]`) does not reach (#1142): the Hewson snapshot of the kept 3D
+ *  run it opens on, or one made from that 3D run (3D only). Null otherwise,
+ *  so upcoming flights open as before. */
+function routeRunSnapshot(sorted: HewsonManifestSnapshot[]): HewsonManifestSnapshot | null {
+  const rr = synRouteRun;
+  if (!rr || rr.model !== synModel || !synRouteData) return null;
+  const newest = sorted[0];
+  const dep = departureMs(synRouteData);
+  if (newest) {
+    const initMs = new Date(newest.init_time).getTime();
+    if (nearestStepHour(initMs, dep, newest.stride_hours, (newest.n_hours - 1) * newest.stride_hours) != null) return null;
+  }
+  return sorted.find((s) => s.init_time === rr.run.init) ?? snapshotFrom3DRun(rr.run, newest);
+}
+
+/** A picker entry for a 3D run the Hewson snapshots no longer have: its init
+ *  and step axis; levels and bounds from another snapshot (2D is not drawn
+ *  for it). */
+function snapshotFrom3DRun(run: Atmos3DRun, like: HewsonManifestSnapshot | undefined): HewsonManifestSnapshot {
+  const hours = run.steps.map((s) => s.hour).sort((a, b) => a - b);
+  const gaps = hours.slice(1).map((h, i) => h - hours[i]).filter((g) => g > 0);
+  const stride = gaps.length ? Math.min(...gaps) : 3;
+  const n = Math.floor((hours[hours.length - 1] ?? 0) / stride) + 1;
+  const initMs = new Date(run.init).getTime();
+  return {
+    lat_min: like?.lat_min ?? 35, lat_max: like?.lat_max ?? 72,
+    lon_min: like?.lon_min ?? -20, lon_max: like?.lon_max ?? 40,
+    n_lat: like?.n_lat ?? 0, n_lon: like?.n_lon ?? 0,
+    levels: like?.levels ?? [925, 850, 700],
+    init_time: run.init,
+    init_time_unix: initMs / 1000,
+    stride_hours: stride,
+    n_hours: n,
+    valid_times: Array.from({ length: n }, (_, i) => new Date(initMs + i * stride * 3_600_000).toISOString().replace('.000Z', 'Z')),
+  };
+}
+
+/** Find the kept 3D run the route opens on for the picker's model (#1142). */
+async function refreshRouteRun(): Promise<void> {
+  synRouteRun = null;
+  const R = synRouteData;
+  if (!R) return;
+  const model = synModel;
+  try {
+    const hit = departureStep(await fetchAtmos3DManifest(API_BASE, atmos3dModel(model)), departureMs(R));
+    if (hit && model === synModel && R === synRouteData) synRouteRun = { model, run: hit.run };
+  } catch (err) {
+    console.warn('3D manifest for the route did not load', err);
+  }
+}
+
 /** Load the linked flight's route (#1089), then redraw on its departure step. */
 async function loadSynopticRoute(): Promise<void> {
   const cut = synRoute.indexOf('/');
@@ -882,13 +949,17 @@ async function loadSynopticRoute(): Promise<void> {
     return;
   }
   synRouteApplied = false;
-  if (synHourAuto) reconfigureHourStepper();
+  await refreshRouteRun();
+  // A past flight (#1142): "Latest" becomes the kept run it opens on.
+  if (synManifest && !synInitPinned) repopulateInitPicker();
+  else if (synHourAuto) reconfigureHourStepper();
   if (currentTab === 'synoptic' && synMode === '3d') void show3D();
 }
 
 function clearSynopticRoute(): void {
   synRoute = '';
   synRouteData = null;
+  synRouteRun = null;
   synRouteApplied = false;
   atmos3dView?.setRoute(null);
   syncUrl();
@@ -904,6 +975,13 @@ async function loadSynoptic(): Promise<void> {
   const info = $('map-info-synoptic');
   if (!synInit) {
     if (info) info.textContent = 'No precomputed snapshot available for this model.';
+    synopticMap.clear();
+    synActiveGrid = null;
+    return;
+  }
+  if (syn3dOnly.has(`${synModel}|${synInit}`)) {
+    // A past flight's kept 3D run (#1142): no Hewson grids for it any more.
+    if (info) info.textContent = 'This run is kept for the 3D view only: switch to 3D, or pick another run.';
     synopticMap.clear();
     synActiveGrid = null;
     return;
@@ -1452,6 +1530,15 @@ function wireSynopticControls(): void {
     repopulateInitPicker(keep);
     syncUrl();
     loadSynoptic();
+    // A past flight's route (#1142): this model's kept run, once its list is in.
+    if (synRouteData) {
+      void refreshRouteRun().then(() => {
+        if (synRouteRun && synModel === v && !synInitPinned) {
+          repopulateInitPicker(keep);
+          loadSynoptic();
+        }
+      });
+    }
   });
 
   const initSel = $('syn-init-picker') as HTMLSelectElement | null;

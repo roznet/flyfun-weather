@@ -23,11 +23,19 @@ export interface Route3D {
   duration_s?: number;
   samples: RouteSample[];
   note: string | null;
-  /** A served 3D run has the departure step (runs are kept 2 days); when not,
-   *  the entry button is greyed out with `atmos3d_note`. */
+  /** The NEWEST 3D run has the departure step: the rule of app versions from
+   *  before #1142, kept for them. Read `routeCovered` instead. */
   atmos3d_covered?: boolean;
+  /** A kept 3D run, the newest or an older one, has the step the view opens
+   *  on (`departureStep`, #1142); when not, the entry button is greyed out
+   *  with `atmos3d_note`. */
+  atmos3d_kept_covered?: boolean;
   atmos3d_note?: string | null;
 }
+
+/** Whether the route view can open on this flight's departure. A server
+ *  from before #1142 sends only `atmos3d_covered`; neither counts as covered. */
+export const routeCovered = (R: Route3D): boolean => (R.atmos3d_kept_covered ?? R.atmos3d_covered) !== false;
 
 /** Route parts further than this from the scene's valid time are faded. */
 export const ROUTE_FADE_H = 1.5;

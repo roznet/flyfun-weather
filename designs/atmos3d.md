@@ -287,7 +287,7 @@ Choices:
 - **The scene follows the 2D picker** (model, init, time control; no own
   hour control; each step redraws). Step choice: the same ECMWF run at the picker hour; else the
   newest 3D run with a step at the picker's valid time, named in the stamp (other
-  models, or an init past the 48 h retention); else a message, and the scene is
+  models, or an init the Hewson snapshots no longer have); else a message, and the scene is
   cleared (`clearStep`), as on a failed manifest or step load. Never a neighbouring
   hour. A "none" or a step 404 refetches the manifest once first (a run may have
   landed or been pruned since it was read).
@@ -550,10 +550,26 @@ stitched across steps.
   dip moves the floor ±14 units (a 1033 hPa high is half of FL310 at ×60).
 - **Pressure dip off** by default with a route (the link's `syn.l3d` wins); kept on
   for the plain Synoptic view; the chip's × turns it back on (web). ×60 stays the default.
-- **Coverage = the newest run:** `/route-3d`'s `atmos3d_covered` is true when the
-  newest run of a model has a step within 1.5 h of departure — the run every client
-  opens on — so a greyed-out button and the opened step follow one rule. Older runs
-  are not counted (60 s cache of the newest runs' valid times).
+- **Coverage = the run it opens on, any kept run (#1142):** one rule on server
+  (`atmos3d.departure_step`) and clients (web `departureStep`, iOS
+  `Atmos3DChooser.nearDeparture`, Android `chooseStepNearDeparture`): the newest kept
+  run with a step after +0 h within 1.5 h of departure, on its step nearest departure
+  (ties earlier). For a past flight that is the last run before it left, so debriefs
+  open for as long as the disk budget keeps the run. The shared route fixture's
+  `departure` cases (written by the server's function) hold all four to it.
+  `/route-3d` answers `atmos3d_kept_covered` (this rule) and keeps `atmos3d_covered`
+  on the old rule (newest run only), because app versions before #1142 open on the
+  newest run: widened, their button would open a past flight on another time. Their
+  greyed-out button then says "Update the app…" (`atmos3d_note` fits whichever field
+  a client reads: update / no longer kept / not there yet by departure vs now).
+  Clients read `atmos3d_kept_covered ?? atmos3d_covered`. 60 s cache of every run's
+  step times per model.
+- **Web, past flight:** the time control follows the Hewson picker, whose snapshots
+  are kept 48 h. When the newest Hewson run does not reach the departure, "Latest"
+  becomes the kept run the route opens on (`routeRunSnapshot`): its Hewson snapshot
+  if still there, else an entry made from the 3D run (`snapshotFrom3DRun`, labelled
+  "· 3D" in the run picker; 2D says it is kept for 3D only). `syn.init` stays out of
+  the URL, so a reload works the run out again. Upcoming flights are unchanged.
 - **Entry:** "Weather around the route in 3D" on the briefing's cross-section →
   `maps.html?tab=synoptic&syn.mode=3d&syn.route=<flight>/<pack ts>`
   (`route3dMapUrl`). A chip shows "scene 09:00Z · aircraft at +0:40" with × to drop
@@ -655,9 +671,8 @@ that does not fit and every older one go, so the history has no gaps. Partial ru
 never outlive the window. Measured on prod (12-17): **93 MB raw a run**, one 00Z
 run a day per model, so ~186 MB a day: 5 GB ≈ 27 days, 10 GB ≈ 54 days. Set it on
 the serving box (the droplet ingests and purges). A builder (mini) without it keeps
-48 h. Older runs are only on disk: `chooseStep` takes the newest run that covers
-a valid time and `runs_cover` reads the newest run only, so the app does not
-change. The NAS archive (`backup-atmos3d-archive.sh`) keeps every run gzipped
+48 h. `chooseStep` takes the newest run that covers a valid time; since #1142 the
+route view opens past flights on these older runs (see the route section). The NAS archive (`backup-atmos3d-archive.sh`) keeps every run gzipped
 regardless.
 
 **Talk fixtures.** `python -m weatherbrief.atmos3d export-fixture --model icon

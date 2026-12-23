@@ -242,10 +242,13 @@ import Foundation
         struct Position: Decodable { let t: Double; let at: At? }
         struct Step: Decodable { let `init`: String; let target: String; let stride: Int; let max: Int; let hour: Int? }
         struct Aircraft: Decodable { let valid: String; let text: String }
+        struct DepartureCase: Decodable { let departure: String; let `init`: String?; let hour: Int? }
+        struct Departure: Decodable { let manifest: Atmos3DManifest; let cases: [DepartureCase] }
         let route: A3DRoute3D
         let positions: [Position]
         let steps: [Step]
         let aircraft: [Aircraft]
+        let departure: Departure
     }
 
     private func routeFixture() throws -> RouteFixture {
@@ -300,6 +303,31 @@ import Foundation
         let empty = A3DRoute3D(origin: "ZZAA", destination: "ZZBB", departureTime: "2026-12-15T10:00:00Z", samples: [],
                                note: "no flight path")
         #expect(A3DRoute.chipText(empty, sceneValid: "2026-12-15T10:15:00Z") == "no flight path")
+    }
+
+    /// #1142: the run and step the server counts as covered, on every kept run (past flights).
+    @Test func routeOpensOnTheKeptRunTheServerCountsAsCovered() throws {
+        let f = try routeFixture()
+        #expect(f.departure.cases.count > 5)
+        for c in f.departure.cases {
+            let got = Atmos3DChooser.nearDeparture(f.departure.manifest, departureMs: try #require(A3DTime.ms(c.departure)))
+            switch got {
+            case .step(let run, let e)?:
+                #expect(run.initTime == c.`init` && e.hour == c.hour, "\(c.departure)")
+            default:
+                #expect(c.`init` == nil && c.hour == nil, "\(c.departure)")
+            }
+        }
+    }
+
+    @Test func routeReadsKeptCoverageBeforeTheOldField() throws {
+        let base = #""origin":"ZZAA","destination":"ZZBB","departure_time":"2026-12-15T10:00:00Z","samples":[[50,1,0,0,0],[50.5,1.5,3000,1800,40]],"note":null"#
+        let past = try JSONDecoder().decode(A3DRoute3D.self, from: Data(
+            "{\(base),\"atmos3d_covered\":false,\"atmos3d_kept_covered\":true,\"atmos3d_note\":\"Update the app\"}".utf8))
+        #expect(past.atmos3dKeptCovered == true && past.uncoveredNote == nil)
+        let gone = try JSONDecoder().decode(A3DRoute3D.self, from: Data(
+            "{\(base),\"atmos3d_covered\":false,\"atmos3d_kept_covered\":false,\"atmos3d_note\":\"no longer kept\"}".utf8))
+        #expect(gone.uncoveredNote == "no longer kept")
     }
 
     @Test func routeDecodesThe3DCoverageAndTreatsItsAbsenceAsCovered() throws {

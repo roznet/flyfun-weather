@@ -75,22 +75,32 @@ data class A3DRoute3D(
     val samples: List<A3DRouteSample> = emptyList(),
     val note: String? = null,
     /**
-     * Whether a served 3D run still has the departure step (runs are kept ~2 days). Null (an
-     * older server) counts as covered; when false the entry button is greyed out with
-     * [atmos3dNote] and the chip shows it.
+     * Whether the NEWEST 3D run has the departure step: the rule of app versions from before
+     * #1142, kept for them. Read only when [atmos3dKeptCovered] is missing (an older server).
      */
     @SerialName("atmos3d_covered") val atmos3dCovered: Boolean? = null,
+    /**
+     * Whether a kept 3D run, the newest or an older one, has the step the view opens on
+     * ([chooseStepNearDeparture], #1142). Null with [atmos3dCovered] null counts as covered; when
+     * false the entry button is greyed out with [atmos3dNote] and the chip shows it.
+     */
+    @SerialName("atmos3d_kept_covered") val atmos3dKeptCovered: Boolean? = null,
     @SerialName("atmos3d_note") val atmos3dNote: String? = null,
 ) {
     /** Whether there is a path to draw. */
     val drawable: Boolean get() = samples.size > 1
 
     /**
-     * Why the 3D view cannot show this flight's weather (no served run has its departure step),
-     * or null when it can. A missing `atmos3d_covered` counts as covered.
+     * Why the 3D view cannot show this flight's weather (no kept run has its departure step),
+     * or null when it can. `atmos3d_kept_covered` wins; without it (an older server),
+     * `atmos3d_covered`; neither counts as covered.
      */
     val uncoveredNote: String?
-        get() = if (atmos3dCovered == false) atmos3dNote ?: "3D weather for this flight is no longer available" else null
+        get() = if ((atmos3dKeptCovered ?: atmos3dCovered) == false) {
+            atmos3dNote ?: "3D weather for this flight is no longer available"
+        } else {
+            null
+        }
 }
 
 /**

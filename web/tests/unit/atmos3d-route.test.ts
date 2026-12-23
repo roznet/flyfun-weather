@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ROUTE_FRAME_FRACTION, ROUTE_MIN_FRAME_NM, ROUTE_SIDE_ELEVATION_DEG, aircraftText, nearSceneTime,
-  nearestStepHour, routeOrbits, routePositionAt, type Route3D,
+  nearestStepHour, routeCovered, routeOrbits, routePositionAt, type Route3D,
 } from '../../ts/visualization/atmos3d/route';
+import { departureStep, type Atmos3DManifest } from '../../ts/visualization/atmos3d/loader';
 import { FOV_DEG, KM_PER_UNIT, orbitPosition, px, pz } from '../../ts/visualization/atmos3d/step-data';
 import { route3dMapUrl } from '../../ts/visualization/synoptic-url';
 
@@ -14,6 +15,7 @@ interface Fixture {
   positions: { t: number; at: { lat: number; lon: number; alt_ft: number } | null }[];
   steps: { init: string; target: string; stride: number; max: number; hour: number | null }[];
   aircraft: { valid: string; text: string }[];
+  departure: { manifest: Atmos3DManifest; cases: { departure: string; init: string | null; hour: number | null }[] };
 }
 const F = JSON.parse(readFileSync(new URL('../fixtures/atmos3d/route.json', import.meta.url), 'utf8')) as Fixture;
 
@@ -33,6 +35,25 @@ describe('3D route (#1089)', () => {
     for (const s of F.steps) {
       expect(nearestStepHour(Date.parse(s.init), Date.parse(s.target), s.stride, s.max)).toBe(s.hour);
     }
+  });
+
+  it('opens on the run and step the server counts as covered, past flights included (#1142)', () => {
+    expect(F.departure.cases.length).toBeGreaterThan(5);
+    for (const c of F.departure.cases) {
+      const got = departureStep(F.departure.manifest, Date.parse(c.departure));
+      expect(got ? [got.run.init, got.step.hour] : [null, null], c.departure).toEqual([c.init, c.hour]);
+    }
+    // Run order in the list does not matter: newest first by init.
+    const shuffled = { ...F.departure.manifest, runs: [...F.departure.manifest.runs].reverse() };
+    expect(departureStep(shuffled, Date.parse('2026-12-14T09:00:00Z'))?.run.init).toBe('2026-12-14T00:00:00Z');
+  });
+
+  it('reads the kept-runs coverage, falling back to the old field', () => {
+    const base = { ...F.route };
+    expect(routeCovered({ ...base, atmos3d_covered: false, atmos3d_kept_covered: true })).toBe(true);
+    expect(routeCovered({ ...base, atmos3d_covered: true, atmos3d_kept_covered: false })).toBe(false);
+    expect(routeCovered({ ...base, atmos3d_covered: false })).toBe(false);
+    expect(routeCovered({ ...base, atmos3d_covered: undefined, atmos3d_kept_covered: undefined })).toBe(true);
   });
 
   it('says where the aircraft is at the scene time', () => {

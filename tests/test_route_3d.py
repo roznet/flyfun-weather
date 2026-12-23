@@ -94,23 +94,55 @@ def _write_run(root, model, init, valids):
 
 
 def test_coverage_from_served_runs(tmp_path, monkeypatch):
+    from weatherbrief.api.atmos3d import NOT_KEPT_NOTE, NOT_YET_NOTE, UPDATE_APP_NOTE
     from weatherbrief.api.packs import route_3d_coverage
 
     import weatherbrief.api.atmos3d as a3
     import weatherbrief.atmos3d.build as b
     monkeypatch.setattr(b, "resolve_output_dir", lambda output_dir=None: tmp_path)
     monkeypatch.setattr(a3, "_cover_cache", {})
-    # An older run covers 12-14 21Z; only the newest run counts (the view opens on it).
-    _write_run(tmp_path, "ecmwf", "2026-12-14T12:00:00Z", ["2026-12-14T18:00:00Z", "2026-12-14T21:00:00Z"])
+    _write_run(tmp_path, "ecmwf", "2026-12-14T12:00:00Z",
+               ["2026-12-14T12:00:00Z", "2026-12-14T15:00:00Z", "2026-12-14T18:00:00Z", "2026-12-14T21:00:00Z",
+                "2026-12-15T00:00:00Z"])
     _write_run(tmp_path, "ecmwf", "2026-12-15T00:00:00Z",
                ["2026-12-15T00:00:00Z", "2026-12-15T03:00:00Z", "2026-12-15T06:00:00Z"])
-    assert route_3d_coverage("2026-12-14T21:00:00Z")["atmos3d_covered"] is False
-    assert route_3d_coverage("2026-12-15T07:30:00Z")["atmos3d_covered"] is True   # 1.5 h from 06Z
-    assert route_3d_coverage("2026-12-15T04:00:00+00:00")["atmos3d_covered"] is True
-    gone = route_3d_coverage("2026-12-15T07:31:00Z")
-    assert gone["atmos3d_covered"] is False and "2 days" in gone["atmos3d_note"]
-    assert route_3d_coverage("2026-12-11T09:00:00Z")["atmos3d_covered"] is False
-    assert route_3d_coverage(None)["atmos3d_covered"] is False
+    now = b.parse_iso_z("2026-12-15T05:00:00Z").timestamp()
+
+    def cov(dep):
+        return route_3d_coverage(dep, now_s=now)
+
+    # The newest run: covered for every client.
+    for dep in ("2026-12-15T07:30:00Z", "2026-12-15T04:00:00+00:00"):  # 1.5 h from 06Z; naive offset
+        assert cov(dep) == {"atmos3d_covered": True, "atmos3d_kept_covered": True, "atmos3d_note": None}
+    # Only an older kept run (#1142): new clients open it, old ones are told to update.
+    past = cov("2026-12-14T21:00:00Z")
+    assert past == {"atmos3d_covered": False, "atmos3d_kept_covered": True, "atmos3d_note": UPDATE_APP_NOTE}
+    # 12-15 00Z is the newest run's +0 h: never opened on, so the older run's +12 h (same time).
+    assert cov("2026-12-15T00:30:00Z")["atmos3d_kept_covered"] is True
+    # Out of every run: past -> no longer kept, ahead -> not there yet.
+    gone = cov("2026-12-11T09:00:00Z")
+    assert gone == {"atmos3d_covered": False, "atmos3d_kept_covered": False, "atmos3d_note": NOT_KEPT_NOTE}
+    ahead = cov("2026-12-15T07:31:00Z")
+    assert ahead == {"atmos3d_covered": False, "atmos3d_kept_covered": False, "atmos3d_note": NOT_YET_NOTE}
+    # The older run's +0 h alone does not cover (the view never opens on +0 h).
+    assert cov("2026-12-14T10:31:00Z")["atmos3d_kept_covered"] is False
+    assert cov(None)["atmos3d_kept_covered"] is False
+    assert "days" not in NOT_KEPT_NOTE  # retention follows the disk budget (#1113)
+
+
+def test_departure_step_prefers_the_newest_run_and_the_earlier_step():
+    from weatherbrief.api.atmos3d import departure_step
+
+    h = 3600.0
+    newest = ("N", [(0, 100 * h), (3, 103 * h), (6, 106 * h)])
+    older = ("O", [(0, 76 * h), (24, 100 * h), (27, 103 * h), (30, 106 * h)])
+    runs = [newest, older]
+    assert departure_step(runs, 104.5 * h) == ("N", 3)  # tie between +3 and +6
+    assert departure_step(runs, 103.2 * h) == ("N", 3)  # the older run has it too: newest wins
+    assert departure_step(runs, 100.5 * h) == ("O", 24)  # newest only has +0 h within 1.5 h
+    assert departure_step(runs, 107.5 * h) == ("N", 6)
+    assert departure_step(runs, 107.6 * h) is None
+    assert departure_step([], 100 * h) is None
 
 
 def test_corrupt_flight_path_gives_a_note_not_an_error():

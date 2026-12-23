@@ -44,45 +44,88 @@ MODELS = frame.MODELS
 #: A flight is covered when a served run has a step this close to departure
 #: (the step the 3D view would open on, #1089).
 COVER_WINDOW_S = 1.5 * 3600
-#: What the clients show when no served run covers a flight (runs are kept
-#: 48 h by init on the droplet).
-NOT_COVERED_NOTE = "3D weather is kept for 2 days: this flight's is no longer available."
+#: What the clients show beside a greyed-out 3D button. Retention depends on
+#: the disk budget (``WB_ATMOS3D_KEEP_GB``, #1113), so no fixed number of days.
+NOT_KEPT_NOTE = "3D weather around this flight's departure is no longer kept."
+NOT_YET_NOTE = "3D weather does not reach this flight's departure yet."
+#: Only app versions from before #1142 see this one: an older kept run covers
+#: the flight, but they open the route view on the newest run only.
+UPDATE_APP_NOTE = "Update the app to open 3D weather for past flights."
 
 
-#: The newest run's step valid times per model, re-read at most this often
-#: (the check runs on every briefing open; a run lands twice a day).
+#: Every served run's (init, [(hour, valid epoch s)]) per model, newest first,
+#: re-read at most this often (the check runs on every briefing open; a run
+#: lands twice a day).
 _COVER_TTL_S = 60.0
-_cover_cache: dict[str, tuple[float, list[float]]] = {}
+_cover_cache: dict[str, tuple[float, list[tuple[str, list[tuple[int, float]]]]]] = {}
 _cover_lock = threading.Lock()
 
 
-def _newest_run_valids(model: str) -> list[float]:
+def _run_valids(model: str) -> list[tuple[str, list[tuple[int, float]]]]:
     now = time.monotonic()
     with _cover_lock:
         hit = _cover_cache.get(model)
         if hit and now - hit[0] < _COVER_TTL_S:
             return hit[1]
-    runs = list_runs(model=model)
-    valids: list[float] = []
-    for step in (runs[0].get("steps") or []) if runs else []:
-        try:
-            valids.append(parse_iso_z(step["valid"]).timestamp())
-        except (KeyError, ValueError, TypeError):
-            continue
+    out: list[tuple[str, list[tuple[int, float]]]] = []
+    for run in list_runs(model=model):
+        steps: list[tuple[int, float]] = []
+        for step in run.get("steps") or []:
+            try:
+                steps.append((int(step["hour"]), parse_iso_z(step["valid"]).timestamp()))
+            except (KeyError, ValueError, TypeError):
+                continue
+        out.append((str(run.get("init")), steps))
     with _cover_lock:
-        _cover_cache[model] = (now, valids)
-    return valids
+        _cover_cache[model] = (now, out)
+    return out
+
+
+def departure_step(runs, departure_epoch_s: float) -> tuple[str, int] | None:
+    """The run and step the route view opens on (#1142), as ``(init, hour)``.
+
+    The newest run with a step after +0 h within ``COVER_WINDOW_S`` of
+    departure, on its step nearest departure (a tie goes to the earlier
+    step). For a past flight that is the last run before it left; for an
+    upcoming one, the newest run. +0 h is left out: the 3D view never opens
+    on it (no rain rate yet). ``runs``: ``(init, [(hour, valid epoch s)])``
+    newest first. Mirrored by web ``departureStep`` (``atmos3d/loader.ts``),
+    iOS ``Atmos3DChooser.nearDeparture`` and Android
+    ``chooseStepNearDeparture``; the shared fixture's ``departure`` cases
+    hold them to this one.
+    """
+    for init, steps in runs:
+        best: tuple[float, float, int] | None = None
+        for hour, valid in steps:
+            if hour <= 0:
+                continue
+            gap = abs(valid - departure_epoch_s)
+            if gap > COVER_WINDOW_S:
+                continue
+            key = (gap, valid, hour)
+            if best is None or key < best:
+                best = key
+        if best is not None:
+            return init, best[2]
+    return None
 
 
 def runs_cover(valid_epoch_s: float, models=None) -> bool:
     """Whether the NEWEST served run of some model has a step within
-    ``COVER_WINDOW_S`` of ``valid_epoch_s``: the run every client opens the
-    route view on (step nearest departure in the newest run), so "covered"
-    and the opened step follow one rule (#1098 review)."""
+    ``COVER_WINDOW_S`` of ``valid_epoch_s``: the rule of app versions from
+    before #1142, which open the route view on the newest run only. Kept
+    as is for them (``atmos3d_covered``)."""
     for model in models or MODELS:
-        if any(abs(v - valid_epoch_s) <= COVER_WINDOW_S for v in _newest_run_valids(model)):
+        runs = _run_valids(model)
+        if runs and any(abs(v - valid_epoch_s) <= COVER_WINDOW_S for _, v in runs[0][1]):
             return True
     return False
+
+
+def kept_runs_cover(departure_epoch_s: float, models=None) -> bool:
+    """Whether some model's kept runs have a step the route view opens on
+    (``departure_step``, any kept run, #1142)."""
+    return any(departure_step(_run_valids(m), departure_epoch_s) is not None for m in models or MODELS)
 
 
 def _check_model(model: str) -> None:
