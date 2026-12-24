@@ -541,7 +541,10 @@ stitched across steps.
   the clouds (`ctx.Y`), curtain to `ctx.ground`, and an **x-ray copy without depth
   test** — without it the route vanishes in cloud puffs and ×60 terrain. Tube
   radius scales with the route camera's distance, so short and long routes read
-  the same at their own framing.
+  the same at their own framing. Opacity, same on web, iOS and Android
+  (#1147): near the scene's time tube 100 %, curtain 16 %; beyond ±1.5 h tube
+  65 %, curtain 10 % (was 25 % / 5 %, which lost most of a 5 h route). X-ray
+  copy = tube opacity × 0.5 (was × 0.35), so 50 % near, about 33 % far.
 - **Camera** (owner choices, 12-14, from a prototype on prod data): default
   "Route: side", square onto the route with departure on the left, **20° above the
   horizon**, the route at **1/3 of the view**, a route under **250 nm framed as a

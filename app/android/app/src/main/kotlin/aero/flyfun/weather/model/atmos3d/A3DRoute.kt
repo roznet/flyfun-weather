@@ -135,7 +135,10 @@ data class A3DRouteOrbits(val side: A3DOrbit, val above: A3DOrbit)
 data class A3DRoutePosition(val lat: Double, val lon: Double, val altFt: Double)
 
 object A3DRoute {
-    /** Route parts further than this from the scene's valid time are faded. */
+    /**
+     * Route parts further than this from the scene's valid time are toned down, but stay
+     * readable end to end: on a 5 h flight they are most of the route.
+     */
     const val FADE_H = 1.5
 
     /**
@@ -158,7 +161,13 @@ object A3DRoute {
      * a short or a long route at its own framing.
      */
     const val TUBE_R_PER_R = 0.0045
-    const val XRAY_OPACITY = 0.35f
+    const val XRAY_OPACITY = 0.5f
+
+    /** Tube and curtain opacity near the scene's time, and away from it (same as web). */
+    const val NEAR_TUBE = 1f
+    const val NEAR_CURTAIN = 0.16f
+    const val FAR_TUBE = 0.65f
+    const val FAR_CURTAIN = 0.1f
     const val FT_TO_M = 0.3048
 
     fun departureMs(r: A3DRoute3D): Long? = IsoTime.parseEpochMs(r.departureTime)
@@ -261,7 +270,7 @@ object A3DRoute {
 
         fun flush(run: List<P>, near: Boolean) {
             if (run.size < 2) return
-            val opacity = if (near) 1f else 0.25f
+            val opacity = if (near) NEAR_TUBE else FAR_TUBE
             val (tPos, tIdx) = tube(run.map { doubleArrayOf(it.x, it.y, it.z) }, radius, 6)
             val n = tPos.size / 3
             out += A3DBatch(
@@ -282,7 +291,7 @@ object A3DRoute {
             }
             val curtain = pos.toArray()
             out += A3DBatch(
-                "route", A3DPrimitive.TRIANGLES, curtain, solidColours(curtain.size / 3, c, if (near) 0.16f else 0.05f),
+                "route", A3DPrimitive.TRIANGLES, curtain, solidColours(curtain.size / 3, c, if (near) NEAR_CURTAIN else FAR_CURTAIN),
                 transparent = true, depthWrite = false, order = 9,
             )
         }
