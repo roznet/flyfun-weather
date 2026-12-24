@@ -459,6 +459,20 @@ def test_ribbon_segment_carries_the_on_track_band():
     assert (seg40.radar_max_dbz, seg40.radar_track_status, seg40.radar_track_dbz) == (47.0, "measured", None)
     assert (seg60.radar_max_dbz, seg60.radar_track_status, seg60.radar_track_dbz) == (44.0, "measured", 43.0)
 
+    # Two points in one stretch, one band unseen: "partial", the seen value kept.
+    layer = _layer(observed=_observed(radar={40: 47.0}))
+    obs = layer.observed_conditions
+    obs.stations.append(obs.stations[2].model_copy(update={"id": "p41", "enroute_distance_nm": 41.0}))
+    obs.reflectivity.stations.append(obs.reflectivity.stations[2].model_copy(update={"station_id": "p41"}))
+    obs.reflectivity.track_band_nm = 3.0
+    for st in obs.reflectivity.stations:
+        st.track_band = (ObservedAnnulus(radius_nm=3.0, total_px=20, valid_px=2, nodata_px=18)
+                         if st.station_id == "p41" else
+                         ObservedAnnulus(radius_nm=3.0, total_px=20, valid_px=20, nodata_px=0, undetect_px=20))
+    seg40 = next(s for s in _glance(layer)[1].segments if s.from_nm <= 40 < s.to_nm)
+    assert seg40.to_nm > 41
+    assert (seg40.radar_track_status, seg40.radar_track_dbz) == ("partial", None)
+
     _, old = _glance(_layer(observed=_observed(radar={40: 47.0})))
     assert old.radar_track_nm is None
     assert all(s.radar_track_status is None and s.radar_track_dbz is None for s in old.segments)

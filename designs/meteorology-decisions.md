@@ -9247,7 +9247,10 @@ have" for a 40 dBZ echo 8 NM off the track while the aircraft saw light rain.
   miss and no push of its own), reason `heavy_precip_nearby` (the flight stays
   interesting).
 - **No band known** (recorded before it, band without coverage) counts as
-  near: the data can't support "en route". Lightning stays a 10 NM signal.
+  near: the data can't support "en route". A stretch whose band radar saw
+  only in part (`partial`) is heavy or rain on track if a seen piece says so,
+  and unknown, not clear, if the seen pieces are dry. Lightning stays a
+  10 NM signal.
 - **Planned times say so**: "… at the planned times". A shower moves several
   miles in half an hour; on `time_base: planned` the place on the track is a guess.
 

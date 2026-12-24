@@ -297,6 +297,13 @@ def test_headline_airports_only_when_they_matter():
     ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
       "radar_track_status": "no_coverage"}, None),
     ({"status": "not_reached", "radar_track_status": "measured", "radar_track_dbz": 44}, None),
+    # Part of the band unseen: an echo where seen counts, dry where seen does not.
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "partial", "radar_track_dbz": 44}, "heavy"),
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "partial", "radar_track_dbz": 25}, "rain"),
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "partial", "radar_track_dbz": None}, None),
 ])
 def test_on_track_class_reads_the_band_only(seg, expected):
     assert on_track_class(seg) == expected

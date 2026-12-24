@@ -293,21 +293,21 @@ def on_track_class(seg: dict) -> str | None:
     """What radar saw *on* the track (#1145): the recap segment's band
     within ``radar_track_nm`` of the route line, where :func:`observed_class`
     reads the 10 NM disc. "heavy" / "rain" / "clear", or None when the band
-    says nothing: not recorded, no radar, no coverage of the band, or a
-    recording made before it. None never supports an "en route" claim.
+    says nothing: not recorded, no radar, no coverage of the band, a
+    recording made before it, or dry where seen with part of it unseen. None never supports an "en route" claim.
     Lightning is left out: flashes are counted over the 10 NM disc only."""
     if observed_class(seg) in ("not_recorded", "no_data"):
         return None
-    if seg.get("radar_track_status") != "measured":
+    status = seg.get("radar_track_status")
+    if status not in ("measured", "partial"):
         return None
     dbz = seg.get("radar_track_dbz")
-    if dbz is None:
-        return "clear"
-    if dbz >= HEAVY_DBZ:
+    if dbz is not None and dbz >= HEAVY_DBZ:
         return "heavy"
-    if dbz >= RAIN_DBZ:
+    if dbz is not None and dbz >= RAIN_DBZ:
         return "rain"
-    return "clear"
+    # Dry on the pieces radar saw: only "clear" when it saw all of them.
+    return "clear" if status == "measured" else None
 
 
 def heavy_where(strip: list[dict]) -> str | None:

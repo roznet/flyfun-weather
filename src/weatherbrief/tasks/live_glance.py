@@ -984,7 +984,9 @@ def _ribbon_segments(
             if bands:
                 seen = [b for b in bands if not b.insufficient_coverage]
                 if seen:
-                    track_status = "measured"
+                    # "partial": an echo on a seen piece is on the track, but
+                    # nothing seen does not mean the unseen piece was dry.
+                    track_status = "measured" if len(seen) == len(bands) else "partial"
                     values = [b.max_value for b in seen if b.max_value is not None and b.detected_px > 0]
                     track_peak = round(max(values), 1) if values else None
                 else:

@@ -98,6 +98,26 @@ def _gather(array: np.ndarray, local_rows: np.ndarray, local_cols: np.ndarray, i
     return picked, inside
 
 
+def _checked_window(frame: GridFrame, window: GridWindow | None) -> GridWindow:
+    """``window`` (default the frame's own), refused unless it is the frame's.
+
+    Compare the full extent, not just the origin: a window with the right
+    corner but the wrong size would offset nothing yet describe a different
+    block, which is exactly the "silently sampling the wrong pixels" case
+    this check exists to prevent."""
+    window = window or frame.window
+    if (window.row0, window.row1, window.col0, window.col1) != (
+        frame.window.row0,
+        frame.window.row1,
+        frame.window.col0,
+        frame.window.col1,
+    ):
+        raise ValueError(
+            f"window {window} does not match the frame's own window {frame.window}"
+        )
+    return window
+
+
 def sample(
     frame: GridFrame,
     window: GridWindow | None,
@@ -119,20 +139,7 @@ def sample(
     entries are :class:`ObservedTopsAnnulus`, with the FL and method
     histograms filled in.
     """
-    window = window or frame.window
-    # Compare the full extent, not just the origin: a window with the right
-    # corner but the wrong size would offset nothing yet describe a different
-    # block, which is exactly the "silently sampling the wrong pixels" case
-    # this check exists to prevent.
-    if (window.row0, window.row1, window.col0, window.col1) != (
-        frame.window.row0,
-        frame.window.row1,
-        frame.window.col0,
-        frame.window.col1,
-    ):
-        raise ValueError(
-            f"window {window} does not match the frame's own window {frame.window}"
-        )
+    window = _checked_window(frame, window)
 
     is_tops = "quality_method" in frame.aux
     has_parallax = "delta_latitude" in frame.aux and "delta_longitude" in frame.aux
@@ -314,8 +321,10 @@ def sample_track_band(
     The discs of :func:`sample` answer "what was near this point" (10 NM is
     the storm alert band); this answers "what was on the track", which a
     debrief needs before it says the aircraft flew through a shower.  The
-    pieces tile the route end to end, so a stretch between two stations is
-    never left out, which a small disc around each station would do.
+    pieces run along the chords to the halfway points, so a stretch between
+    two stations is never left out, which a small disc around each station
+    would do.  On a bend the chord cuts the corner by a sliver (the band
+    still overlaps the neighbour's piece there); exact on straight legs.
 
     ``stations`` must be in route order.  Radar only: a frame with parallax
     fields (CTTH) is refused, its pixels are not where the image puts them.
@@ -323,16 +332,7 @@ def sample_track_band(
     band's half-width; counts, coverage and the peak position (from the
     station) mean what they mean on a disc.
     """
-    window = window or frame.window
-    if (window.row0, window.row1, window.col0, window.col1) != (
-        frame.window.row0,
-        frame.window.row1,
-        frame.window.col0,
-        frame.window.col1,
-    ):
-        raise ValueError(
-            f"window {window} does not match the frame's own window {frame.window}"
-        )
+    window = _checked_window(frame, window)
     if "delta_latitude" in frame.aux or "quality_method" in frame.aux:
         raise ValueError("sample_track_band is for ground-projected radar frames only")
 
