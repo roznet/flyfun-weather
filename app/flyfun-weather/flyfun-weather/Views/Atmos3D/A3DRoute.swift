@@ -136,7 +136,8 @@ nonisolated struct A3DRouteFrame: Equatable, Sendable {
 }
 
 nonisolated enum A3DRoute {
-    /// Route parts further than this from the scene's valid time are faded.
+    /// Route parts further than this from the scene's valid time are toned down, but stay
+    /// readable end to end: on a 5 h flight they are most of the route.
     static let fadeH = 1.5
     /// The route cameras frame the route (or this span, centred on a shorter one) at
     /// `frameFraction` of the view, so the weather around shows.
@@ -151,7 +152,10 @@ nonisolated enum A3DRoute {
     /// Tube radius as a fraction of the route camera's distance: the same thickness on screen
     /// for a short or a long route at its own framing.
     static let tubeRPerR = 0.0045
-    static let xrayOpacity: Float = 0.35
+    static let xrayOpacity: Float = 0.5
+    /// Tube and curtain opacity near the scene's time, and away from it (same as web).
+    static let nearTube: Float = 1, nearCurtain: Float = 0.16
+    static let farTube: Float = 0.65, farCurtain: Float = 0.1
     static let ftToM = 0.3048
 
     static func departureMs(_ r: A3DRoute3D) -> Int64? { A3DTime.ms(r.departureTime) }
@@ -251,7 +255,7 @@ nonisolated enum A3DRoute {
 
         func flush(_ run: [P], near: Bool) {
             guard run.count >= 2 else { return }
-            let opacity: Float = near ? 1 : 0.25
+            let opacity = near ? nearTube : farTube
             let tb = a3dTube(run.map { SIMD3($0.x, $0.y, $0.z) }, r: radius, sides: 6)
             let n = tb.positions.count / 3
             out.append(A3DBatch(
@@ -270,7 +274,7 @@ nonisolated enum A3DRoute {
                 pos.add3(a.x, a.g, a.z); pos.add3(b.x, b.y, b.z); pos.add3(a.x, a.y, a.z)
             }
             out.append(A3DBatch(
-                "route", .triangles, positions: pos, colors: a3dSolidColours(pos.count / 3, c, near ? 0.16 : 0.05),
+                "route", .triangles, positions: pos, colors: a3dSolidColours(pos.count / 3, c, near ? nearCurtain : farCurtain),
                 transparent: true, depthWrite: false, order: 9
             ))
         }
