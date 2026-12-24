@@ -666,7 +666,8 @@
        "valid_px": 542
       }
      ],
-     "station_id": "P000"
+     "station_id": "P000",
+     "track_band": null
     },
     {
      "annuli": [
@@ -719,7 +720,8 @@
        "valid_px": 715
       }
      ],
-     "station_id": "P001"
+     "station_id": "P001",
+     "track_band": null
     },
     {
      "annuli": [
@@ -772,7 +774,8 @@
        "valid_px": 882
       }
      ],
-     "station_id": "P002"
+     "station_id": "P002",
+     "track_band": null
     },
     {
      "annuli": [
@@ -825,9 +828,11 @@
        "valid_px": 1015
       }
      ],
-     "station_id": "P003"
+     "station_id": "P003",
+     "track_band": null
     }
    ],
+   "track_band_nm": null,
    "units": "mm/h",
    "valid_time": "2026-08-25T14:05:00Z",
    "window_minutes": 10.0
@@ -894,7 +899,23 @@
        "valid_px": 542
       }
      ],
-     "station_id": "P000"
+     "station_id": "P000",
+     "track_band": {
+      "coverage_fraction": 0.7115384615384616,
+      "detected_fraction": 1.0,
+      "detected_px": 37,
+      "insufficient_coverage": false,
+      "max_at_nm": 3.8,
+      "max_bearing_deg": 75.0,
+      "max_value": 42.0,
+      "mean_value": 35.878379821777344,
+      "nodata_px": 15,
+      "p90_value": 39.900001525878906,
+      "radius_nm": 3.0,
+      "total_px": 52,
+      "undetect_px": 0,
+      "valid_px": 37
+     }
     },
     {
      "annuli": [
@@ -947,7 +968,23 @@
        "valid_px": 715
       }
      ],
-     "station_id": "P001"
+     "station_id": "P001",
+     "track_band": {
+      "coverage_fraction": 1.0,
+      "detected_fraction": 0.9210526315789473,
+      "detected_px": 70,
+      "insufficient_coverage": false,
+      "max_at_nm": 7.0,
+      "max_bearing_deg": 185.0,
+      "max_value": 40.5,
+      "mean_value": 28.464284896850586,
+      "nodata_px": 0,
+      "p90_value": 37.0,
+      "radius_nm": 3.0,
+      "total_px": 76,
+      "undetect_px": 6,
+      "valid_px": 76
+     }
     },
     {
      "annuli": [
@@ -1000,7 +1037,23 @@
        "valid_px": 882
       }
      ],
-     "station_id": "P002"
+     "station_id": "P002",
+     "track_band": {
+      "coverage_fraction": 1.0,
+      "detected_fraction": 0.25,
+      "detected_px": 19,
+      "insufficient_coverage": false,
+      "max_at_nm": 7.6,
+      "max_bearing_deg": 200.0,
+      "max_value": 24.5,
+      "mean_value": 20.763158798217773,
+      "nodata_px": 0,
+      "p90_value": 23.600000381469727,
+      "radius_nm": 3.0,
+      "total_px": 76,
+      "undetect_px": 57,
+      "valid_px": 76
+     }
     },
     {
      "annuli": [
@@ -1053,9 +1106,26 @@
        "valid_px": 1015
       }
      ],
-     "station_id": "P003"
+     "station_id": "P003",
+     "track_band": {
+      "coverage_fraction": 1.0,
+      "detected_fraction": 0.0,
+      "detected_px": 0,
+      "insufficient_coverage": false,
+      "max_at_nm": null,
+      "max_bearing_deg": null,
+      "max_value": null,
+      "mean_value": null,
+      "nodata_px": 0,
+      "p90_value": null,
+      "radius_nm": 3.0,
+      "total_px": 49,
+      "undetect_px": 49,
+      "valid_px": 49
+     }
     }
    ],
+   "track_band_nm": 3.0,
    "units": "dBZ",
    "valid_time": "2026-08-25T14:05:00Z",
    "window_minutes": 10.0

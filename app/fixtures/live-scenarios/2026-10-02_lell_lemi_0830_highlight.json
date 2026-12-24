@@ -834,6 +834,7 @@
   "flown_nm": 68.9,
   "radar_radius_nm": 10.0,
   "radar_time": null,
+  "radar_track_nm": null,
   "route_nm": 275.6,
   "segment_nm": 9.8,
   "segments": [
@@ -864,6 +865,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [],
     "storm_ids": [],
     "to_nm": 9.8
@@ -895,6 +898,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -928,6 +933,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -961,6 +968,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -994,6 +1003,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1027,6 +1038,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1060,6 +1073,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1093,6 +1108,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1126,6 +1143,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1159,6 +1178,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1192,6 +1213,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1225,6 +1248,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1258,6 +1283,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1291,6 +1318,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1324,6 +1353,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1357,6 +1388,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1390,6 +1423,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1423,6 +1458,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1456,6 +1493,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1489,6 +1528,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1522,6 +1563,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1555,6 +1598,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1588,6 +1633,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2"
     ],
@@ -1621,6 +1668,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2",
      "sigmet:LECB|3"
@@ -1655,6 +1704,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2",
      "sigmet:LECB|3",
@@ -1690,6 +1741,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2",
      "sigmet:LECB|3",
@@ -1725,6 +1778,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2",
      "sigmet:LECB|3",
@@ -1760,6 +1815,8 @@
     "radar_intensity": null,
     "radar_max_dbz": null,
     "radar_status": "no_sample",
+    "radar_track_dbz": null,
+    "radar_track_status": null,
     "sigmet_ids": [
      "sigmet:LECB|2",
      "sigmet:LECB|3",
