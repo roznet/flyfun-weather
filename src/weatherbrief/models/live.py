@@ -614,12 +614,13 @@ class RibbonSegment(BaseModel):
     lightning: bool | None = None
     # Strongest echo *on the track* (#1145): within ``LiveRibbon.radar_track_nm``
     # of the route line over this stretch, where ``radar_max_dbz`` is the
-    # 10 NM disc. ``radar_track_status`` "measured" (dBZ None = nothing on
-    # the track) or "no_coverage"; None when the layer had no band (written
-    # before it, or no point in this stretch): then nothing is known about
-    # the track itself.
+    # 10 NM disc. ``radar_track_status`` "measured" (every point's band seen;
+    # dBZ None = nothing on the track), "partial" (some seen: the dBZ is
+    # theirs, and nothing found there says nothing of the rest) or
+    # "no_coverage"; None when the layer had no band (written before it, or
+    # no point in this stretch): then nothing is known about the track itself.
     radar_track_dbz: float | None = None
-    radar_track_status: Literal["measured", "no_coverage"] | None = None
+    radar_track_status: Literal["measured", "partial", "no_coverage"] | None = None
     # Route SIGMETs (key form "sigmet:LECM|6") whose along-route span
     # overlaps this stretch, and the storms abeam it (ids on ``storms``).
     sigmet_ids: list[str] = Field(default_factory=list)

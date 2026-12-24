@@ -204,7 +204,15 @@ def _grid_field(
         try:
             bands = sample_track_band(frame, window, stations, TRACK_BAND_NM)
         except Exception:
-            logger.warning("Track-band sampling failed for %s", source, exc_info=True)
+            # Loud on purpose: without the band every debrief of this tick
+            # reads "near your route", never "en route" (#1145).
+            first, last = stations[0], stations[-1]
+            logger.warning(
+                "Track-band sampling failed for %s (frame %s, %d points, %.2f,%.2f to %.2f,%.2f): "
+                "debriefs of this tick cannot say 'en route'",
+                source, frame.valid_time.isoformat(), len(stations),
+                first.lat, first.lon, last.lat, last.lon, exc_info=True,
+            )
     common = dict(
         source=source,
         quantity=frame.quantity,
