@@ -183,6 +183,7 @@ def _overlaps(lo: float, hi: float, a: float | None, b: float | None) -> bool:
 
 _SEGMENT_FIELDS = (
     "radar_max_dbz", "radar_intensity", "radar_status", "lightning", "sigmet_ids", "storm_ids",
+    "radar_track_dbz", "radar_track_status",
 )
 
 
@@ -313,7 +314,7 @@ def build_recap(
     if status != "ok":
         out.update(
             segments=[], weather=[], storms=[], waypoints=[], route_nm=None, segment_nm=None,
-            radar_radius_nm=None, weather_corridor_nm=None, weather_bin_nm=None,
+            radar_radius_nm=None, radar_track_nm=None, weather_corridor_nm=None, weather_bin_nm=None,
         )
         return out
 
@@ -323,7 +324,8 @@ def build_recap(
         segment_nm=base.get("segment_nm") if base else None,
         # The scales the newest ribbon was drawn to, so the client draws the
         # recap at the same corridor and bin width.
-        **{k: (base or {}).get(k) for k in ("radar_radius_nm", "weather_corridor_nm", "weather_bin_nm")},
+        **{k: (base or {}).get(k) for k in ("radar_radius_nm", "radar_track_nm", "weather_corridor_nm",
+                                            "weather_bin_nm")},
         waypoints=[
             {**wp, "eta": (lambda t: t.isoformat() if t else None)(progress.eta(wp.get("along_nm")))}
             for wp in ((base or {}).get("waypoints") or [])

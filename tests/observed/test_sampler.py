@@ -344,3 +344,76 @@ def test_two_hundred_stations_sample_in_well_under_the_budget(dbzh_path):
 
     assert len(result) == 200
     assert elapsed < 1.0, f"200-station sample took {elapsed * 1000:.0f} ms"
+
+
+# --- On-track band (#1145) --------------------------------------------------
+
+
+def _band_frame(cells: list[tuple[float, float]], dbz: float = 45.0):
+    """1 km pixels around 50N 2E, all undetect but a 3x3 px echo of ``dbz``
+    at each (lat, lon) in ``cells``."""
+    n = 121
+    values = np.full((n, n), np.nan, dtype=np.float32)
+    undetect = np.ones((n, n), dtype=bool)
+    grid = GridSpec(
+        proj4="+proj=laea +lat_0=50 +lon_0=2 +units=m +ellps=WGS84 +no_defs",
+        nx=n, ny=n, x0=-(n // 2) * 1000.0, y0=(n // 2) * 1000.0, dx=1000.0, dy=-1000.0,
+    )
+    for lat, lon in cells:
+        col, row = grid.lonlat_to_colrow(lon, lat)
+        r, c = int(round(float(row))), int(round(float(col)))
+        values[r - 1:r + 2, c - 1:c + 2] = dbz
+        undetect[r - 1:r + 2, c - 1:c + 2] = False
+    window = GridWindow(0, n, 0, n)
+    frame = GridFrame(
+        source="test", quantity="DBZH", units="dBZ",
+        valid_time=datetime(2026, 8, 25, 14, 0, tzinfo=timezone.utc), window_minutes=10.0,
+        grid=grid, window=window, values=values, nodata=np.zeros((n, n), dtype=bool), undetect=undetect,
+    )
+    return frame, window
+
+
+# Three route points 10 NM apart along 50N (10 NM = 0.2588 deg of longitude there).
+_STEP_DEG = 18.52 / (111.195 * np.cos(np.radians(50.0)))
+_LINE = [(50.0, 2.0 - _STEP_DEG), (50.0, 2.0), (50.0, 2.0 + _STEP_DEG)]
+
+
+def _line_stations():
+    from weatherbrief.observed.sampler import SampleStation
+
+    return [SampleStation(f"P{i:03d}", lat, lon) for i, (lat, lon) in enumerate(_LINE)]
+
+
+def test_track_band_misses_a_cell_8_nm_off_track_that_the_disc_sees():
+    from weatherbrief.observed.sampler import sample_track_band
+
+    frame, window = _band_frame([(50.0 + 14.8 / 111.195, 2.0)])
+    stations = _line_stations()
+    disc = sample(frame, window, stations, radii_nm=(10.0,))["P001"][0]
+    band = sample_track_band(frame, window, stations, band_nm=3.0)
+    assert disc.max_value == pytest.approx(45.0)
+    assert all(b.max_value is None and b.detected_px == 0 for b in band.values())
+    assert not any(b.insufficient_coverage for b in band.values())
+    assert band["P001"].radius_nm == 3.0
+
+
+def test_track_band_sees_a_cell_on_track_between_two_points():
+    from weatherbrief.observed.sampler import sample_track_band
+
+    # Halfway between P001 and P002, 1 NM off the line: 5 NM from either
+    # point, so a small disc around each would miss it.
+    frame, window = _band_frame([(50.0 + 1.852 / 111.195, 2.0 + _STEP_DEG / 2)])
+    stations = _line_stations()
+    band = sample_track_band(frame, window, stations, band_nm=3.0)
+    assert band["P001"].max_value == pytest.approx(45.0) or band["P002"].max_value == pytest.approx(45.0)
+    assert band["P000"].max_value is None
+    small = sample(frame, window, stations, radii_nm=(3.0,))
+    assert all(a[0].max_value is None for a in small.values())
+
+
+def test_track_band_refuses_parallax_frames(ctth_path):
+    from weatherbrief.observed.sampler import sample_track_band
+
+    frame, window = _tops_frame(ctth_path)
+    with pytest.raises(ValueError):
+        sample_track_band(frame, window, [STATION], band_nm=3.0)

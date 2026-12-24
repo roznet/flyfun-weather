@@ -22,7 +22,9 @@ from weatherbrief.debriefs.report import (
     forecast_at,
     forecast_at_level,
     hazard_stretches,
+    heavy_where,
     observed_class,
+    on_track_class,
     outcomes_from_answers,
     push_text,
     validate_answer,
@@ -237,8 +239,12 @@ def test_summary_writes_both_sides_and_never_says_as_forecast():
     assert "nothing most models agreed on" in s["text"]
 
 
-def _seg(obs):
-    return {"from_nm": 0, "to_nm": 10, "observed": obs, "forecast_hazards": []}
+
+def _seg(obs, on_track=None, track_dbz=None):
+    """A strip entry: ``obs`` the 10 NM disc, ``on_track`` the band (#1145);
+    None = a recording without the band."""
+    return {"from_nm": 0, "to_nm": 10, "observed": obs, "forecast_hazards": [],
+            "on_track": on_track, "radar_track_dbz": track_dbz}
 
 
 SHOWERS = [{"kind": "showers", "stretch": {}}]
@@ -254,7 +260,7 @@ SHOWERS = [{"kind": "showers", "stretch": {}}]
     ("no_data", [], "No radar along the route.", False),
 ])
 def test_headline_judges_only_what_radar_sees(obs, hazards, text, differs):
-    h = build_headline([_seg(obs)], [], hazards)
+    h = build_headline([_seg(obs, on_track=obs if obs != "no_data" else None)], [], hazards)
     assert h == {"text": text, "differs_from_forecast": differs}
 
 
@@ -269,10 +275,73 @@ def test_headline_airports_only_when_they_matter():
     cell = {**vfr, "role": "arrival", "worst_around": {"when": "after", "category": "VFR", "raw": "METAR EGLL 181320Z 9999 BKN043CB"}}
     assert build_headline([_seg("rain")], [cell], [])["text"].endswith("A storm cell reached EGTF after you landed.")
     ifr = [{"role": r, "icao": i, "metar_category": "IFR", "match": "within"} for r, i in (("departure", "EGTF"), ("arrival", "LFAT"))]
-    assert build_headline([_seg("heavy")], ifr, SHOWERS, cancelled=True)["text"] == \
+    assert build_headline([_seg("heavy", "heavy")], ifr, SHOWERS, cancelled=True)["text"] == \
         "Cancelled. Heavy showers en route, as forecast. IFR at both ends, as the TAFs had it."
     worse = {**mvfr, "metar_category": "IFR", "match": "worse"}
     assert build_headline([_seg("clear")], [worse], [])["differs_from_forecast"] is True
+
+# --- On track vs near (#1145) ----------------------------------------------------
+
+
+@pytest.mark.parametrize("seg, expected", [
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "measured", "radar_track_dbz": 6.5}, "clear"),
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "measured", "radar_track_dbz": 44}, "heavy"),
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "measured", "radar_track_dbz": None}, "clear"),
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 30,
+      "radar_track_status": "measured", "radar_track_dbz": 25}, "rain"),
+    # Recorded before the band, or the band unseen: nothing known on track.
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45}, None),
+    ({"status": "observed", "radar_status": "measured", "radar_max_dbz": 45,
+      "radar_track_status": "no_coverage"}, None),
+    ({"status": "not_reached", "radar_track_status": "measured", "radar_track_dbz": 44}, None),
+])
+def test_on_track_class_reads_the_band_only(seg, expected):
+    assert on_track_class(seg) == expected
+
+
+@pytest.mark.parametrize("on_track, hazards, text, differs", [
+    # Heavy at 8 NM, nothing on the track: near, and no miss.
+    ("clear", [], "Heavy showers near your route.", False),
+    ("clear", SHOWERS, "Heavy showers near your route, as forecast.", False),
+    ("rain", [], "Heavy showers near your route.", False),
+    # A recording without the band can't support "en route".
+    (None, [], "Heavy showers near your route.", False),
+    # Heavy on the track: unchanged.
+    ("heavy", [], "Heavy showers en route that the forecast did not have.", True),
+])
+def test_headline_tells_on_track_from_near(on_track, hazards, text, differs):
+    assert build_headline([_seg("heavy", on_track)], [], hazards) == {"text": text, "differs_from_forecast": differs}
+
+
+def test_headline_on_planned_times_says_so():
+    h = build_headline([_seg("heavy", "heavy")], [], [], time_base="planned")
+    assert h == {"text": "Heavy showers en route at the planned times that the forecast did not have.",
+                 "differs_from_forecast": True}
+    assert build_headline([_seg("heavy", "clear")], [], SHOWERS, time_base="planned")["text"] == \
+        "Heavy showers near your route at the planned times, as forecast."
+    assert build_headline([_seg("heavy", "heavy")], [], [], time_base="observed")["text"] == \
+        "Heavy showers en route that the forecast did not have."
+
+
+def test_interest_keeps_a_nearby_shower_as_a_weaker_reason():
+    assert heavy_where([_seg("clear", "clear")]) is None
+    near = build_interest([], [_seg("heavy", "clear")], [], [], [])
+    assert near == {"interesting": True, "reasons": [{"kind": "heavy_precip_nearby"}]}
+    on = build_interest([], [_seg("rain", "rain"), _seg("heavy", "heavy")], [], [], [])
+    assert on["reasons"] == [{"kind": "heavy_precip_observed"}]
+
+
+def test_radar_line_names_the_disc_and_the_track():
+    strip = [{**_seg("heavy", "clear", 6.5), "radar_max_dbz": 44.0}]
+    s = build_summary(strip, [], [], None, radius_nm=10.0)
+    radar = next(line["text"] for line in s["lines"] if line["kind"] == "radar")
+    assert radar == "Radar within 10 NM of the route: heavy rain from 0 to 10 NM (max 44 dBZ, 6 dBZ on track)."
+    old = build_summary([{**_seg("heavy"), "radar_max_dbz": 44.0}], [], [], None)
+    radar = next(line["text"] for line in old["lines"] if line["kind"] == "radar")
+    assert radar.startswith("Radar within 10 NM of the route: heavy rain") and "on track" not in radar
 
 
 def test_alerts_count_only_between_departure_and_landing():
@@ -375,6 +444,43 @@ def test_report_on_the_lell_lemi_replay(tmp_path):
     assert [q["kind"] for q in r["questions"]] == ["showers"]
     assert "as forecast" not in r["summary"]["text"].lower()
     assert r["interest"]["interesting"] is True
+
+
+def test_report_heavy_8_nm_off_track_is_near_not_en_route(tmp_path):
+    """#1145 end to end: the recorded flight with radar added, 44 dBZ in the
+    10 NM disc and 6.5 dBZ on the track, on planned times, no forecast
+    showers: "near your route", no miss, no push."""
+    from live_scenario_replay import load_scenario, replay
+    from test_live_scenarios import LELL_LEMI
+
+    from weatherbrief.analysis.route_locator import for_route
+    from weatherbrief.tasks.live_layer import flight_progress, load_live_history, load_progress_events
+    from weatherbrief.tasks.live_recap import build_recap
+    from weatherbrief.tasks.live_snapshots import load_snapshots
+    from weatherbrief.tasks.live_trail import route_context
+
+    flight_dir = tmp_path / "u" / "flight"
+    ticks = replay(load_scenario(LELL_LEMI), flight_dir)
+    history = load_live_history(flight_dir)
+    route, dep = route_context(ticks[-1].briefing)
+    progress = flight_progress(route, dep, ticks[-1].at, load_progress_events(flight_dir))
+    recap = build_recap(load_snapshots(flight_dir), history, progress)
+    observed = [s for s in recap["segments"] if s.get("status") == "observed"]
+    assert observed
+    for s in observed:
+        s.update(radar_status="measured", radar_max_dbz=None, lightning=False,
+                 radar_track_status="measured", radar_track_dbz=None)
+    observed[0].update(radar_max_dbz=44.0, radar_track_dbz=6.5)
+    recap["time_base"] = "planned"
+    r = build_report(recap, lane=None, manifest=_manifest({}), history=history, progress=progress,
+                     route=route, locator=for_route(route))
+    assert r["summary"]["headline"].startswith("Heavy showers near your route at the planned times.")
+    assert r["summary"]["differs_from_forecast"] is False
+    assert {"kind": "heavy_precip_nearby"} in r["interest"]["reasons"]
+    assert {"kind": "heavy_precip_observed"} not in r["interest"]["reasons"]
+    radar = next(line["text"] for line in r["summary"]["lines"] if line["kind"] == "radar")
+    assert "6 dBZ on track" in radar
+    assert push_text(r) is None
 
 
 # --- API ---------------------------------------------------------------------------

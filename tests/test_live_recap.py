@@ -696,3 +696,18 @@ def test_snapshot_written_before_radar_heights_still_opens(tmp_path, lell_lemi):
     replayed = LiveTickResponse(flight_id="fixture-1", **tick_view(tmp_path, snap))
     assert replayed.observed_conditions.radar_profile is None
     assert replayed.observed_conditions.radar_profile_reason is None
+
+
+def test_recap_carries_the_on_track_band_and_older_ticks_lack_it():
+    """#1145: the band's fields ride along with the 10 NM ones; a tick
+    recorded before the band leaves them None (no "en route" claim)."""
+    snaps = _ticks({0: [45, 45, 5, 5], 15: [45, 45, 5, 5], 30: [45, 45, 5, 5], 45: [45, 45, 5, 5]}, lag=0)
+    for s in snaps[:2]:
+        s["ribbon"]["radar_track_nm"] = 3.0
+        for seg in s["ribbon"]["segments"]:
+            seg["radar_track_status"], seg["radar_track_dbz"] = "measured", 6.5
+    recap = build_recap(snaps, [], _plan())
+    segs = recap["segments"]
+    assert [s["radar_track_status"] for s in segs[:2]] == ["measured", "measured"]
+    assert segs[0]["radar_track_dbz"] == 6.5
+    assert all(s.get("radar_track_status") is None for s in segs[2:])

@@ -107,6 +107,10 @@ on the next read.
   the aircraft time at the midpoint is `progress.eta(mid)`; the snapshot with
   the nearest **radar frame time** wins (tick time only for a snapshot without
   radar). The radar lags the tick by 6-15 min, more than a segment.
+  Each segment carries the 10 NM disc (`radar_max_dbz`) and, from ticks
+  recorded since #1145, the on-track band (`radar_track_dbz` /
+  `radar_track_status`, half-width `radar_track_nm`); older ticks leave the
+  band None, which the report reads as "not known on track".
 - **Outside the recording** (aircraft time > newest frame + 20 min, or < oldest
   − 20 min, `MATCH_SLACK`): `not_reached` / `before_recording`, never the
   nearest tick's echo. Mid-flight this is the not-yet-flown part.
