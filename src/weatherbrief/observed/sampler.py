@@ -46,13 +46,19 @@ from weatherbrief.models.observed import (
 
 from .ctth import metres_to_fl
 from .frames import FlashFrame, GridFrame
-from .grid import GridWindow, haversine_km, km_to_nm, nm_to_km
+from .grid import EARTH_RADIUS_KM, GridWindow, haversine_km, km_to_nm, nm_to_km
 
 logger = logging.getLogger(__name__)
 
 # Radii sampled for every station.  All three ship in the payload together so
 # the client's corridor selector is a pick, not a re-fetch.
 DEFAULT_RADII_NM: tuple[float, ...] = (5.0, 10.0, 20.0)
+
+# Half-width of the "on track" band (#1145): what the aircraft flew through,
+# as against the discs, which say what was near.  3 NM: the issue asked for
+# 2-3 NM; the wider end so a shower the aircraft clipped is not called
+# "near" because the route line and the flown line were a mile apart.
+TRACK_BAND_NM = 3.0
 
 
 @dataclass(frozen=True)
@@ -274,6 +280,128 @@ def sample(
                 ))
         results[station.id] = annuli
 
+    return results
+
+
+def _local_km(lat0: float, lon0: float, lats, lons):
+    """Equirectangular (x east, y north) km around (lat0, lon0): exact
+    enough within the ~10 NM a track-band piece spans."""
+    k = np.pi / 180.0 * EARTH_RADIUS_KM
+    x = (np.asarray(lons, dtype=float) - lon0) * k * np.cos(np.radians(lat0))
+    y = (np.asarray(lats, dtype=float) - lat0) * k
+    return x, y
+
+
+def _segment_distance_km(px, py, ax: float, ay: float, bx: float, by: float):
+    """Distance from points (px, py) to the segment a-b, all in local km."""
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    if length2 <= 0.0:
+        return np.hypot(px - ax, py - ay)
+    t = np.clip(((px - ax) * dx + (py - ay) * dy) / length2, 0.0, 1.0)
+    return np.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def sample_track_band(
+    frame: GridFrame,
+    window: GridWindow | None,
+    stations: list[SampleStation],
+    band_nm: float = TRACK_BAND_NM,
+) -> dict[str, ObservedAnnulus]:
+    """The pixels within ``band_nm`` of the route line, one piece per station
+    (#1145): from halfway to the previous station to halfway to the next.
+
+    The discs of :func:`sample` answer "what was near this point" (10 NM is
+    the storm alert band); this answers "what was on the track", which a
+    debrief needs before it says the aircraft flew through a shower.  The
+    pieces tile the route end to end, so a stretch between two stations is
+    never left out, which a small disc around each station would do.
+
+    ``stations`` must be in route order.  Radar only: a frame with parallax
+    fields (CTTH) is refused, its pixels are not where the image puts them.
+    The entry is an :class:`ObservedAnnulus` whose ``radius_nm`` is the
+    band's half-width; counts, coverage and the peak position (from the
+    station) mean what they mean on a disc.
+    """
+    window = window or frame.window
+    if (window.row0, window.row1, window.col0, window.col1) != (
+        frame.window.row0,
+        frame.window.row1,
+        frame.window.col0,
+        frame.window.col1,
+    ):
+        raise ValueError(
+            f"window {window} does not match the frame's own window {frame.window}"
+        )
+    if "delta_latitude" in frame.aux or "quality_method" in frame.aux:
+        raise ValueError("sample_track_band is for ground-projected radar frames only")
+
+    grid = frame.grid
+    band_km = nm_to_km(band_nm)
+    results: dict[str, ObservedAnnulus] = {}
+    for i, station in enumerate(stations):
+        # The piece of route this station stands for, in local km.
+        ends = []
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(stations):
+                other = stations[j]
+                ox, oy = _local_km(station.lat, station.lon, other.lat, other.lon)
+                ends.append((float(ox) / 2.0, float(oy) / 2.0))
+        reach_km = band_km + max((float(np.hypot(x, y)) for x, y in ends), default=0.0)
+        mesh = _subbox_indices(frame, station, reach_km)
+        if mesh is None:
+            results[station.id] = ObservedAnnulus(radius_nm=band_nm)
+            continue
+        cc, rr = mesh
+        lon, lat = grid.colrow_to_lonlat(cc, rr)
+        lon = np.asarray(lon, dtype=float)
+        lat = np.asarray(lat, dtype=float)
+        finite = np.isfinite(lon) & np.isfinite(lat)
+
+        on_grid = (rr >= 0) & (rr < grid.ny) & (cc >= 0) & (cc < grid.nx)
+        in_window = (
+            (rr >= frame.window.row0)
+            & (rr < frame.window.row1)
+            & (cc >= frame.window.col0)
+            & (cc < frame.window.col1)
+        )
+        readable = on_grid & in_window & finite
+        local_rows = rr - frame.window.row0
+        local_cols = cc - frame.window.col0
+        detected_px, _ = _gather(frame.detected, local_rows, local_cols, readable)
+        detected_px = detected_px & readable
+        undetect_px, _ = _gather(frame.undetect, local_rows, local_cols, readable)
+        undetect_px = undetect_px & readable
+        values, _ = _gather(np.asarray(frame.values), local_rows, local_cols, readable)
+
+        px, py = _local_km(station.lat, station.lon, np.where(finite, lat, station.lat),
+                           np.where(finite, lon, station.lon))
+        if ends:
+            distance = np.minimum.reduce(
+                [_segment_distance_km(px, py, 0.0, 0.0, ex, ey) for ex, ey in ends]
+            )
+        else:
+            distance = np.hypot(px, py)
+        distance = np.where(finite, distance, np.inf)
+
+        in_band = distance <= band_km
+        unavailable = int((in_band & ~readable).sum())
+        counted = in_band & readable
+        n_detected = int((counted & detected_px).sum())
+        n_undetect = int((counted & undetect_px).sum())
+        n_nodata = int((counted & ~detected_px & ~undetect_px).sum()) + unavailable
+        sample_values = values[counted & detected_px]
+        sample_values = sample_values[np.isfinite(sample_values)]
+        results[station.id] = ObservedAnnulus(
+            radius_nm=band_nm,
+            total_px=n_detected + n_undetect + n_nodata,
+            valid_px=n_detected + n_undetect,
+            nodata_px=n_nodata,
+            undetect_px=n_undetect,
+            detected_px=n_detected,
+            **_stats(sample_values),
+            **_peak_position(station, values, counted & detected_px, lat, lon),
+        )
     return results
 
 

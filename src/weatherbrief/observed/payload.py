@@ -48,7 +48,14 @@ from .frames import (
 from .coverage import covers, domain_name
 from .grid import compute_window, nm_to_km
 from .netcdf_io import open_netcdf
-from .sampler import DEFAULT_RADII_NM, SampleStation, sample, sample_flashes
+from .sampler import (
+    DEFAULT_RADII_NM,
+    TRACK_BAND_NM,
+    SampleStation,
+    sample,
+    sample_flashes,
+    sample_track_band,
+)
 from .summary import build_summary_entries
 
 logger = logging.getLogger(__name__)
@@ -189,6 +196,15 @@ def _grid_field(
         nm_to_km(max(radii_nm)),
     )
     samples = sample(frame, window, stations, radii_nm)
+    # On-track band for reflectivity (#1145): the debrief tells "on the track"
+    # from "near it". Never fails the field: the discs are what every reader
+    # uses, the band only sharpens one claim.
+    bands: dict = {}
+    if source == SOURCE_OPERA_DBZH:
+        try:
+            bands = sample_track_band(frame, window, stations, TRACK_BAND_NM)
+        except Exception:
+            logger.warning("Track-band sampling failed for %s", source, exc_info=True)
     common = dict(
         source=source,
         quantity=frame.quantity,
@@ -209,9 +225,10 @@ def _grid_field(
     return ObservedField(
         **common,
         stations=[
-            ObservedStationSamples(station_id=sid, annuli=annuli)
+            ObservedStationSamples(station_id=sid, annuli=annuli, track_band=bands.get(sid))
             for sid, annuli in samples.items()
         ],
+        track_band_nm=TRACK_BAND_NM if bands else None,
     )
 
 

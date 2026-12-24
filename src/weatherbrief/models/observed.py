@@ -222,6 +222,12 @@ class ObservedStationSamples(BaseModel):
 
     station_id: str
     annuli: list[ObservedAnnulus] = Field(default_factory=list)
+    # The pixels within ``ObservedField.track_band_nm`` of the route line,
+    # over this station's piece of route (halfway to each neighbour), #1145:
+    # what was *on* the track, where the annuli say what was near it. Radar
+    # reflectivity only; None on the other fields and in payloads written
+    # before it. ``radius_nm`` holds the band's half-width.
+    track_band: ObservedAnnulus | None = None
 
 
 class ObservedTopsStationSamples(BaseModel):
@@ -257,6 +263,9 @@ class ObservedField(ObservedFieldMeta):
     """A gridded observed field sampled at every station."""
 
     stations: list[ObservedStationSamples] = Field(default_factory=list)
+    # Half-width (NM) of each station's ``track_band``; None when the field
+    # has none (#1145).
+    track_band_nm: float | None = None
 
 
 class ObservedTopsField(ObservedFieldMeta):

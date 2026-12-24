@@ -73,6 +73,9 @@ STRETCH_GAP_NM = 5.0
 #: Radar thresholds for the observed lane (VIP 3 "heavy", as the live layer).
 HEAVY_DBZ = 41.0
 RAIN_DBZ = 20.0
+#: The disc the observed lane reads (the ribbon's ``radar_radius_nm``), for
+#: recaps that do not say it.
+DISC_NM = 10.0
 #: METAR at the departure / arrival: the report nearest the time, within this.
 METAR_WINDOW = timedelta(minutes=60)
 #: How far around the departure / arrival to look for a worse METAR (the
@@ -284,6 +287,36 @@ def observed_class(seg: dict) -> str:
     if dbz >= RAIN_DBZ:
         return "rain"
     return "clear"
+
+
+def on_track_class(seg: dict) -> str | None:
+    """What radar saw *on* the track (#1145): the recap segment's band
+    within ``radar_track_nm`` of the route line, where :func:`observed_class`
+    reads the 10 NM disc. "heavy" / "rain" / "clear", or None when the band
+    says nothing: not recorded, no radar, no coverage of the band, or a
+    recording made before it. None never supports an "en route" claim.
+    Lightning is left out: flashes are counted over the 10 NM disc only."""
+    if observed_class(seg) in ("not_recorded", "no_data"):
+        return None
+    if seg.get("radar_track_status") != "measured":
+        return None
+    dbz = seg.get("radar_track_dbz")
+    if dbz is None:
+        return "clear"
+    if dbz >= HEAVY_DBZ:
+        return "heavy"
+    if dbz >= RAIN_DBZ:
+        return "rain"
+    return "clear"
+
+
+def heavy_where(strip: list[dict]) -> str | None:
+    """"on" when radar had heavy echoes on the track, "near" when only
+    within the disc around it (or the band is not known), None when none."""
+    heavy = [s for s in strip if s.get("observed") == "heavy"]
+    if not heavy:
+        return None
+    return "on" if any(s.get("on_track") == "heavy" for s in strip) else "near"
 
 
 def flown_altitude(history: list[dict], route_nm: float | None, planned_ft: float | None) -> dict:
@@ -696,13 +729,17 @@ def _cells_text(storms: list[dict], locator) -> str | None:
     return f"strongest cell {c['peak_dbz']:.0f} dBZ{off}{where}{flashes}{more}"
 
 
-def _radar_text(strip: list[dict], locator, storms: list[dict] | None = None) -> str | None:
-    """What radar saw along the route, in words."""
+def _radar_text(strip: list[dict], locator, storms: list[dict] | None = None,
+                radius_nm: float | None = None) -> str | None:
+    """What radar saw along the route, in words. The patches and their max
+    are the disc around the track (``radius_nm``, said in the line); the
+    on-track value follows when the recording has it (#1145)."""
     if not strip:
         return None
     seen = [s for s in strip if s["observed"] in ("clear", "rain", "heavy")]
     if not seen:
         return "Radar: no coverage along the route."
+    radius = radius_nm or DISC_NM
     bits = []
     for cls, word in (("heavy", "heavy rain"), ("rain", "rain")):
         runs = _runs(strip, cls)
@@ -716,11 +753,17 @@ def _radar_text(strip: list[dict], locator, storms: list[dict] | None = None) ->
         segs = [s for r in runs for s in r]
         dbz = max((s["radar_max_dbz"] for s in segs if s.get("radar_max_dbz") is not None), default=None)
         extra = [f"max {dbz:.0f} dBZ"] if dbz is not None else []
+        banded = [s for s in segs if s.get("on_track") is not None]
+        if banded:
+            track = max((s["radar_track_dbz"] for s in banded if s.get("radar_track_dbz") is not None),
+                        default=None)
+            extra.append(f"{track:.0f} dBZ on track" if track is not None else "no echo on track")
         if any(s.get("lightning") for s in segs):
             extra.append("lightning")
         bits.append(f"{word} {where}" + (f" ({', '.join(extra)})" if extra else ""))
     gaps = _runs([{**s, "observed": "gap" if s["observed"] == "no_data" else s["observed"]} for s in strip], "gap")
-    text = "Radar: " + ("; ".join(bits) if bits else ("dry all the way" if not gaps else "dry where it could see"))
+    text = (f"Radar within {radius:.0f} NM of the route: "
+            + ("; ".join(bits) if bits else ("dry all the way" if not gaps else "dry where it could see")))
     if gaps:
         text += "; no coverage " + " and ".join(
             _span(locator, {"from_nm": g[0]["from_nm"], "to_nm": g[-1]["to_nm"]}) for g in gaps)
@@ -746,21 +789,31 @@ def flight_alerts(alerts: list[dict], departed_at, arrival_at) -> list[dict]:
     return out
 
 
-def _route_phrase(strip: list[dict], hazards: list[dict]) -> tuple[str | None, bool]:
+def _route_phrase(strip: list[dict], hazards: list[dict],
+                  time_base: str | None = None) -> tuple[str | None, bool]:
     """What radar saw en route against the forecast, and whether that broke
     "as forecast". Only radar-visible weather is judged: heavy showers the
     forecast did not have break it, forecast showers that did not show say
     so, light rain does not. Icing, cloud and turbulence are never judged
-    here: they are the questions."""
+    here: they are the questions.
+
+    Heavy echoes count as "en route" only on the track band (#1145); heavy
+    only within the 10 NM disc is "near your route" and does not break "as
+    forecast" (the aircraft need not have been in it). On planned times the
+    claim says so: a shower moves several miles in half an hour."""
     seen = [s for s in strip if s["observed"] in ("clear", "rain", "heavy")]
     if not seen:
         return None, False
     forecast_showers = any(h["kind"] == "showers" for h in hazards)
-    heavy = any(s["observed"] == "heavy" for s in seen)
+    heavy = heavy_where(seen)
     rain = any(s["observed"] == "rain" for s in seen)
-    if heavy:
-        return ("Heavy showers en route, as forecast" if forecast_showers
-                else "Heavy showers en route that the forecast did not have"), not forecast_showers
+    when = " at the planned times" if time_base == "planned" else ""
+    if heavy == "on":
+        return (f"Heavy showers en route{when}, as forecast" if forecast_showers
+                else f"Heavy showers en route{when} that the forecast did not have"), not forecast_showers
+    if heavy == "near":
+        return (f"Heavy showers near your route{when}, as forecast" if forecast_showers
+                else f"Heavy showers near your route{when}"), False
     if rain:
         return ("Some showers en route, as forecast" if forecast_showers
                 else "Mostly clear with a few light showers"), False
@@ -795,10 +848,11 @@ def _airport_phrase(a: dict) -> str | None:
 
 
 def build_headline(strip: list[dict], airports: list[dict], hazards: list[dict], *,
-                   cancelled: bool = False) -> dict:
+                   cancelled: bool = False, time_base: str | None = None) -> dict:
     """One line for the top of the report: "Clear, as forecast. The fog at
-    EGTF lifted before you left." The details hold the rest."""
-    route, differs = _route_phrase(strip, hazards)
+    EGTF lifted before you left." The details hold the rest. ``time_base``
+    is the recap's (planned / partial / observed)."""
+    route, differs = _route_phrase(strip, hazards, time_base)
     sentences = []
     if cancelled:
         sentences.append("Cancelled")
@@ -824,7 +878,8 @@ def build_headline(strip: list[dict], airports: list[dict], hazards: list[dict],
 
 def build_summary(strip: list[dict], airports: list[dict], alerts: list[dict], locator, *,
                   hazards: list[dict] | None = None, flown: dict | None = None,
-                  cancelled: bool = False, storms: list[dict] | None = None) -> dict:
+                  cancelled: bool = False, storms: list[dict] | None = None,
+                  time_base: str | None = None, radius_nm: float | None = None) -> dict:
     """The report in a few lines, each saying what was forecast and what was
     observed side by side. No "as forecast" verdict: the pilot reads both.
     ``alerts`` are the in-flight ones (:func:`flight_alerts`)."""
@@ -837,7 +892,7 @@ def build_summary(strip: list[dict], airports: list[dict], alerts: list[dict], l
     for a in dep:
         lines.append({"kind": "departure", "text": airport_line(a, names["departure"])})
     lines.append({"kind": "forecast", "text": _forecast_text(hazards or [], flown or {}, locator)})
-    radar = _radar_text(strip, locator, storms)
+    radar = _radar_text(strip, locator, storms, radius_nm)
     if radar:
         lines.append({"kind": "radar", "text": radar})
     if alerts and not cancelled:
@@ -847,7 +902,7 @@ def build_summary(strip: list[dict], airports: list[dict], alerts: list[dict], l
                       "text": f"{len(alerts)} alert{'s' if len(alerts) > 1 else ''} while you flew: {msgs}{more}."})
     for a in arr:
         lines.append({"kind": "arrival", "text": airport_line(a, names["arrival"])})
-    headline = build_headline(strip, airports, hazards or [], cancelled=cancelled)
+    headline = build_headline(strip, airports, hazards or [], cancelled=cancelled, time_base=time_base)
     return {"headline": headline["text"], "differs_from_forecast": headline["differs_from_forecast"],
             "text": "\n".join(l["text"] for l in lines), "lines": lines}
 
@@ -863,8 +918,13 @@ def build_interest(hazards, strip, airports, alerts, questions, *, cancelled: bo
         reasons.append({"kind": "forecast_at_level", "hazards": sorted({h["kind"] for h in hazards})})
     if alerts:
         reasons.append({"kind": "alert_in_flight", "count": len(alerts)})
-    if any(s["observed"] == "heavy" for s in strip):
+    heavy = heavy_where(strip)
+    if heavy == "on":
         reasons.append({"kind": "heavy_precip_observed"})
+    elif heavy == "near":
+        # Weaker (#1145): heavy within 10 NM, not seen on the track. Still
+        # interesting to look at, but the headline does not call it a miss.
+        reasons.append({"kind": "heavy_precip_nearby"})
     if any(a.get("match") == "worse" for a in airports):
         reasons.append({"kind": "airport_worse_than_taf"})
     if questions:
@@ -985,6 +1045,7 @@ def build_report(recap: dict, *, lane: dict | None, manifest: dict | None, histo
             "from_nm": seg["from_nm"], "to_nm": seg["to_nm"], "at": seg.get("at"),
             "forecast": fc["severity"], "forecast_hazards": fc["hazards"],
             "observed": observed_class(seg), "radar_max_dbz": seg.get("radar_max_dbz"),
+            "on_track": on_track_class(seg), "radar_track_dbz": seg.get("radar_track_dbz"),
             "lightning": seg.get("lightning"),
         })
 
@@ -1014,7 +1075,8 @@ def build_report(recap: dict, *, lane: dict | None, manifest: dict | None, histo
         waypoints=[{"icao": w.get("icao") or w.get("ident"), "along_nm": w.get("along_nm"), "eta": w.get("eta")}
                    for w in recap.get("waypoints") or []],
         summary=build_summary(strip, airports, alerts, locator, hazards=hazards, flown=flown, cancelled=cancelled,
-                              storms=recap.get("storms")),
+                              storms=recap.get("storms"), time_base=recap.get("time_base"),
+                              radius_nm=recap.get("radar_radius_nm")),
         strip=strip,
         airports=airports,
         questions=questions,
@@ -1125,7 +1187,7 @@ def load_proxies(flight_dir: Path | None) -> dict[str, tuple[str | None, str | N
 __all__ = [
     "REPORT_VERSION", "build_report", "report_for_flight", "outcomes_from_answers", "validate_answer",
     "question_as_asked", "push_text", "with_answers",
-    "hazard_stretches", "forecast_at", "observed_class", "flown_altitude", "airport_at",
+    "hazard_stretches", "forecast_at", "observed_class", "on_track_class", "heavy_where", "flown_altitude", "airport_at",
     "build_questions", "build_summary", "build_interest",
     "airport_line", "build_headline", "flight_alerts", "forecast_at_level", "load_proxies",
 ]

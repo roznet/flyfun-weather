@@ -35,6 +35,11 @@ going at T1), and the route locator for wording.
 
 - **Headline** (`build_headline`) judges radar-visible weather only. Heavy showers not forecast,
   or forecast showers that did not show, set `differs_from_forecast`; light rain does not.
+  "Heavy showers en route" needs heavy echo on the 3 NM track band (strip `on_track`, from the
+  recap's `radar_track_*`); heavy only in the 10 NM disc reads "Heavy showers near your route" and
+  never sets `differs_from_forecast` (#1145, meteorology-decisions §105). On `time_base: planned`
+  both add "at the planned times". The radar detail line names the disc ("Radar within 10 NM of
+  the route") and adds each patch's on-track value when recorded.
 - **Airports** enter the headline only when below VFR at your time, worse than the TAF you had,
   fog / low cloud lifting in the 3 h before departure, or a cell / category drop in the hour after
   landing.
@@ -46,7 +51,8 @@ going at T1), and the route locator for wording.
   Showers only where radar could not see. Flown level = median of mid-route airborne fixes, else
   the planned cruise ("You were at FL070 (planned)").
 - **Interest** (`build_interest`): forecast hazard at your level, in-flight alert, heavy precip
-  observed, airport worse than the TAF, or any question. A cancelled flight never is.
+  on the track (`heavy_precip_observed`) or only near it (`heavy_precip_nearby`), airport worse
+  than the TAF, or any question. A cancelled flight never is.
 
 `REPORT_VERSION` is the rules version stored with each answer: bump it when a rules change would
 make an old answer read differently. Question ids are `kind-from_nm-to_nm`, so a rules change

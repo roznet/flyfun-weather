@@ -440,3 +440,25 @@ def test_local_flight_lines_pass_on_the_planned_schedule():
     after, _ = glance(90)
     assert [ln.passed for ln in after.lines] == [True, True, True]
     assert after.lines[1].text.startswith("flight arrived at plan")
+
+
+def test_ribbon_segment_carries_the_on_track_band():
+    """#1145: the 10 NM disc says what was near, the band what was on the
+    track; a layer without the band leaves the track fields None."""
+    layer = _layer(observed=_observed(radar={40: 47.0, 60: 44.0}))
+    refl = layer.observed_conditions.reflectivity
+    refl.track_band_nm = 3.0
+    for st in refl.stations:
+        on = {"p40": None, "p60": 43.0}.get(st.station_id)
+        st.track_band = ObservedAnnulus(radius_nm=3.0, total_px=20, valid_px=20, nodata_px=0,
+                                        undetect_px=0 if on else 20, detected_px=4 if on else 0, max_value=on)
+    _, ribbon = _glance(layer)
+    assert ribbon.radar_track_nm == 3.0
+    seg40 = next(s for s in ribbon.segments if s.from_nm <= 40 < s.to_nm)
+    seg60 = next(s for s in ribbon.segments if s.from_nm <= 60 < s.to_nm)
+    assert (seg40.radar_max_dbz, seg40.radar_track_status, seg40.radar_track_dbz) == (47.0, "measured", None)
+    assert (seg60.radar_max_dbz, seg60.radar_track_status, seg60.radar_track_dbz) == (44.0, "measured", 43.0)
+
+    _, old = _glance(_layer(observed=_observed(radar={40: 47.0})))
+    assert old.radar_track_nm is None
+    assert all(s.radar_track_status is None and s.radar_track_dbz is None for s in old.segments)

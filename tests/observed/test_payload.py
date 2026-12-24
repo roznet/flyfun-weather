@@ -485,3 +485,22 @@ def test_radar_peak_position_lies_inside_its_disc(stocked_store):
             if a.max_value is None:
                 assert a.max_at_nm is None
     assert all(a.max_at_nm is None for s in conditions.cloud_tops.stations for a in s.annuli)
+
+
+def test_reflectivity_carries_the_on_track_band(stocked_store):
+    """#1145: every reflectivity station has its on-track band, inside its
+    10 NM disc; the other gridded fields have none."""
+    from weatherbrief.observed.sampler import TRACK_BAND_NM
+
+    conditions = build_observed_conditions(ROUTE, store=stocked_store, now=NOW)
+    refl = conditions.reflectivity
+    assert refl.track_band_nm == TRACK_BAND_NM
+    for station in refl.stations:
+        band = station.track_band
+        assert band is not None and band.radius_nm == TRACK_BAND_NM
+        disc = next(a for a in station.annuli if a.radius_nm == 10.0)
+        if band.max_value is not None and disc.max_value is not None:
+            assert band.max_value <= disc.max_value
+    if conditions.rain_rate is not None:
+        assert conditions.rain_rate.track_band_nm is None
+        assert all(s.track_band is None for s in conditions.rain_rate.stations)

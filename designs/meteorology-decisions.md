@@ -9225,3 +9225,33 @@ advisories (would raise grades for cloud the route never meets; out of the
 issue's scope); a disc around each point (the issue chose the line, which is
 what is flown past); averaging the corridor (hides the worst case the view is
 for).
+
+## 105. Debrief: "heavy showers en route" only on a 3 NM track band (#1145)
+
+**Date:** 2026-12-24 · **Status:** built · **Code:** `observed/sampler.sample_track_band`,
+`debriefs/report.on_track_class` / `_route_phrase` · **Design:** [debrief-report.md](./debrief-report.md)
+
+The observed lane reads the strongest echo in a 10 NM disc around each route
+point (the storm alert band, §41). That answers "what was near", and the
+headline used it to say "Heavy showers en route that the forecast did not
+have" for a 40 dBZ echo 8 NM off the track while the aircraft saw light rain.
+
+- **On track = within 3 NM of the route line**, over each point's piece of
+  route (halfway to each neighbour), so the pieces tile the route. The issue
+  asked for 2-3 NM; 3 because the line is the filed route, not a recorded
+  track, and a shower the aircraft clipped must not read as "near".
+- **Heavy (41 dBZ) on the band → "Heavy showers en route"**, as before,
+  including `differs_from_forecast` and the `heavy_precip_observed` reason.
+- **Heavy only in the disc → "Heavy showers near your route"**: no
+  `differs_from_forecast` (the aircraft need not have been in it, so it is no
+  miss and no push of its own), reason `heavy_precip_nearby` (the flight stays
+  interesting).
+- **No band known** (recorded before it, band without coverage) counts as
+  near: the data can't support "en route". Lightning stays a 10 NM signal.
+- **Planned times say so**: "… at the planned times". A shower moves several
+  miles in half an hour; on `time_base: planned` the place on the track is a guess.
+
+**Rejected:** a 2.5 NM disc around each point (points are up to 10 NM apart:
+half the track unseen); the 5 NM disc already sampled (wider than asked, and
+zero width midway between points); the peak's position in the 10 NM disc (one
+pixel: a secondary heavy echo on the track would be missed).

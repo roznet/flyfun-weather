@@ -612,6 +612,14 @@ class RibbonSegment(BaseModel):
     # Any flash within the same radius; None when there is no lightning
     # field or no point in this stretch.
     lightning: bool | None = None
+    # Strongest echo *on the track* (#1145): within ``LiveRibbon.radar_track_nm``
+    # of the route line over this stretch, where ``radar_max_dbz`` is the
+    # 10 NM disc. ``radar_track_status`` "measured" (dBZ None = nothing on
+    # the track) or "no_coverage"; None when the layer had no band (written
+    # before it, or no point in this stretch): then nothing is known about
+    # the track itself.
+    radar_track_dbz: float | None = None
+    radar_track_status: Literal["measured", "no_coverage"] | None = None
     # Route SIGMETs (key form "sigmet:LECM|6") whose along-route span
     # overlaps this stretch, and the storms abeam it (ids on ``storms``).
     sigmet_ids: list[str] = Field(default_factory=list)
@@ -725,6 +733,8 @@ class LiveRibbon(BaseModel):
     arrival_at: datetime | None = None
     segment_nm: float
     radar_radius_nm: float
+    # Half-width of the segments' on-track band (#1145); None without one.
+    radar_track_nm: float | None = None
     radar_time: datetime | None = None
     waypoints: list[RibbonWaypoint] = Field(default_factory=list)
     segments: list[RibbonSegment] = Field(default_factory=list)
@@ -1158,6 +1168,10 @@ class RecapSegment(BaseModel):
     lightning: bool | None = None
     sigmet_ids: list[str] | None = None
     storm_ids: list[str] | None = None
+    # On-track echo (#1145, ``RibbonSegment.radar_track_*``); None in
+    # recordings made before the band.
+    radar_track_dbz: float | None = None
+    radar_track_status: str | None = None
 
 
 class RecapWeather(BaseModel):
@@ -1287,6 +1301,7 @@ class RecapResponse(BaseModel):
     segment_nm: float | None = None
     # The base ribbon's scales, so the client draws the recap like the ribbon.
     radar_radius_nm: float | None = None
+    radar_track_nm: float | None = None
     weather_corridor_nm: float | None = None
     weather_bin_nm: float | None = None
     waypoints: list[RecapWaypoint] = Field(default_factory=list)

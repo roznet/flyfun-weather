@@ -966,6 +966,7 @@ def _ribbon_segments(
         last = i == n - 1
         ids = [sid for sid, d in along.items() if lo <= d < hi or (last and d == hi)]
         status, peak, lightning = "no_sample", None, None
+        track_status, track_peak = None, None
         if refl is not None:
             rings = [_exact_ring(refl_by[sid].annuli, RIBBON_RADAR_RADIUS_NM) for sid in ids if sid in refl_by]
             rings = [r for r in rings if r is not None]
@@ -977,6 +978,17 @@ def _ribbon_segments(
                     peak = round(max(values), 1) if values else None
                 else:
                     status = "no_coverage"
+            # The on-track band (#1145), from the same points.
+            bands = [refl_by[sid].track_band for sid in ids if sid in refl_by]
+            bands = [b for b in bands if b is not None]
+            if bands:
+                seen = [b for b in bands if not b.insufficient_coverage]
+                if seen:
+                    track_status = "measured"
+                    values = [b.max_value for b in seen if b.max_value is not None and b.detected_px > 0]
+                    track_peak = round(max(values), 1) if values else None
+                else:
+                    track_status = "no_coverage"
         if light is not None:
             rings = [_exact_ring(light_by[sid].annuli, RIBBON_RADAR_RADIUS_NM) for sid in ids if sid in light_by]
             rings = [r for r in rings if r is not None]
@@ -988,6 +1000,7 @@ def _ribbon_segments(
             eta_from=flight.progress.eta(lo), eta_to=flight.progress.eta(hi),
             radar_max_dbz=peak, radar_intensity=intensity_label(cls) if cls is not None else None,
             radar_status=status, lightning=lightning,
+            radar_track_dbz=track_peak, radar_track_status=track_status,
             sigmet_ids=[
                 s.id for s in sigmets
                 if s.from_nm is not None and s.to_nm is not None and s.from_nm <= hi and s.to_nm >= lo
@@ -1040,6 +1053,11 @@ def build_glance(
         # observed take-off (#760 PR 2) goes in a progress block, not here.
         departure_at=flight.progress.planned_departure, arrival_at=flight.progress.arrival,
         segment_nm=seg_nm, radar_radius_nm=RIBBON_RADAR_RADIUS_NM, radar_time=radar_time,
+        radar_track_nm=(
+            layer.observed_conditions.reflectivity.track_band_nm
+            if layer.observed_conditions is not None and layer.observed_conditions.reflectivity is not None
+            else None
+        ),
         waypoints=[
             RibbonWaypoint(icao=wp.icao, along_nm=round(d, 1), eta=flight.progress.eta(d))
             for wp, d in zip(route.waypoints, flight.track.distances)
