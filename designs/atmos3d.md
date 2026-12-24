@@ -536,7 +536,8 @@ stitched across steps.
   `web/tests/fixtures/atmos3d/route.json`, written by
   `scripts/export_atmos3d_route_fixture.py`, drift-tested in `tests/test_route_3d.py`):
   opens on the step nearest departure, **ties go to the earlier step**; aircraft at
-  the scene's valid time; samples more than **±1.5 h** from it drawn faded.
+  the scene's valid time; samples more than **±1.5 h** from it toned down, but
+  readable end to end (web: tube 65 %, was 25 %, which lost most of a 5 h route).
 - **Drawing** (`layers/route.ts`): tube at true altitude on the same dipped paper as
   the clouds (`ctx.Y`), curtain to `ctx.ground`, and an **x-ray copy without depth
   test** — without it the route vanishes in cloud puffs and ×60 terrain. Tube

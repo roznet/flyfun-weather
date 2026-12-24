@@ -2,8 +2,9 @@
  *  scene's exaggeration and dip, a translucent curtain down to the ground so
  *  the profile reads, an "x-ray" copy drawn through cloud and terrain (without
  *  it the route vanishes inside the weather), and the aircraft at the scene's
- *  valid time. Parts more than ROUTE_FADE_H from that time are faded: the
- *  scene is one moment, the flight is not. */
+ *  valid time. Parts more than ROUTE_FADE_H from that time are toned down
+ *  (the scene is one moment, the flight is not) but stay readable end to end:
+ *  on a 5 h flight they are most of the route. */
 
 import * as THREE from 'three';
 import { px, pz } from '../step-data';
@@ -15,7 +16,10 @@ const FT = 0.3048;
 /** Tube radius as a fraction of the route camera's distance: the same
  *  thickness on screen for a short or a long route at its own framing. */
 export const TUBE_R_PER_R = 0.0045;
-const XRAY_OPACITY = 0.35;
+const XRAY_OPACITY = 0.5;
+/** Tube and curtain opacity near the scene's time, and away from it. */
+const NEAR = { tube: 1, curtain: 0.16 };
+const FAR = { tube: 0.65, curtain: 0.1 };
 
 interface P { v: THREE.Vector3; g: number; t: number }
 
@@ -63,8 +67,9 @@ export function buildRoute(ctx: BuildCtx, R: Route3D, sceneT: number, camR: numb
   let cur = nearSceneTime(P[0].t, sceneT);
   const flush = (): void => {
     if (run.length < 2) return;
-    g.add(tube(run.map((p) => p.v), radius, cur ? 1 : 0.25));
-    g.add(curtain(run, cur ? 0.16 : 0.05));
+    const o = cur ? NEAR : FAR;
+    g.add(tube(run.map((p) => p.v), radius, o.tube));
+    g.add(curtain(run, o.curtain));
   };
   for (let i = 1; i < P.length; i++) {
     run.push(P[i]);
