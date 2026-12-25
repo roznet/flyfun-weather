@@ -1,0 +1,5 @@
+- Cross-section: a new Observed focus shows what has been measured along your route, and focuses now also choose the graph below it.
+- Cross-section: a new cloud option shows the most cloud within a 30 km wide strip across your track, not only on the line itself.
+- Cross-section: METAR columns are outlined and show each reported cloud layer.
+- 3D Synoptic view: open the route view for past flights, and read the whole route more easily on long flights.
+- Fixes and stability improvements.
