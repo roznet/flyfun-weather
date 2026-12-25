@@ -1,4 +1,4 @@
-/** Front markers (opt-in, #196) — first Phase D.3 cross-section layer.
+/** Front markers (#196) — first Phase D.3 cross-section layer.
  *
  *  A front is a sloping 3-D surface, so when the linker associates a boundary
  *  across 925/850/700 (`data.fronts.chains`) we draw it as ONE slanted line

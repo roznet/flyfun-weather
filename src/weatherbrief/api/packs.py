@@ -1942,7 +1942,7 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
     gramet_skip_reason: str | None = None  # why do_gramet is False (#994)
     do_llm_digest = True
     do_icing_enhance = True
-    auto_front_detection = False  # opt-in front-detection artifact (#195)
+    auto_front_detection = True  # front-detection artifact (#195); default-on
     compute_alternates = True  # weather-based divert candidates, D-2 inward (#210); default-on (graduated)
     icing_method = None
     cloud_source = None
@@ -1987,7 +1987,7 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
             gramet_skip_reason = GRAMET_DISABLED
         do_llm_digest = profile_settings.get("llm_digest_enabled", True)
         do_icing_enhance = profile_settings.get("icing_severity_enhance", False)
-        auto_front_detection = profile_settings.get("auto_front_detection", False)
+        auto_front_detection = profile_settings.get("auto_front_detection", True)
         compute_alternates = profile_settings.get("compute_alternates", True)
         icing_method = profile_settings.get("icing_method")
         cloud_source = profile_settings.get("cloud_source")
@@ -4281,8 +4281,8 @@ def get_route_fronts(
 ):
     """Get the front-detection artifact (``route_fronts.json``) for a pack.
 
-    Written only when the opt-in ``auto_front_detection`` preference is
-    on (default off) — 404 otherwise. The data half of #195; visualization /
+    Written only when the ``auto_front_detection`` preference is on
+    (the default) — 404 otherwise. The data half of #195; visualization /
     advisory wiring is Part 2 (#196).
     """
     pack_dir = _get_pack_dir_released(db, flight_id, timestamp, viewer_id=user_id)
@@ -4683,7 +4683,7 @@ def _load_advisory_profile(
     icing_method = profile_settings.get("icing_method")
     cloud_source = profile_settings.get("cloud_source")
     convective_method = profile_settings.get("convective_method")
-    auto_front_detection = bool(profile_settings.get("auto_front_detection", False))
+    auto_front_detection = bool(profile_settings.get("auto_front_detection", True))
     if request is not None:
         db_path = getattr(request.app.state, "db_path", "") or db_path
     locale = load_user_locale(db, user_id)
@@ -4748,7 +4748,7 @@ def recalculate_advisories(
 
     persist = cruise_altitude_ft is None or cruise_altitude_ft == flight.cruise_altitude_ft
 
-    # Opt-in front detection (#196): keep route_fronts.json in sync with
+    # Front detection (#196): keep route_fronts.json in sync with
     # the auto_front_detection master so the overlays + advisory data follow the
     # pref on recalc. Recompute reads the precomputed Hewson snapshot — no
     # re-fetch. The advisory task then picks up (or no longer finds) the artifact;

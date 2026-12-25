@@ -274,9 +274,13 @@ const ASSESSMENT_BADGE_LETTER: Record<AdvisoryStatus, string> = {
 
 function renderAdvisoryChips(manifest: RouteAdvisoriesManifest): string {
   const catalog = new Map(manifest.catalog.map(e => [e.id, e.name]));
+  // Informational advisories (fronts, frost) don't move the grade: list them last.
+  const neutral = new Set(manifest.catalog.filter(e => e.affects_grade === false).map(e => e.id));
   const concerns = manifest.advisories
     .filter(a => a.aggregate_status === 'red' || a.aggregate_status === 'amber')
     .sort((a, b) => {
+      const byGraded = Number(neutral.has(a.advisory_id)) - Number(neutral.has(b.advisory_id));
+      if (byGraded !== 0) return byGraded;
       if (a.aggregate_status === b.aggregate_status) return 0;
       return a.aggregate_status === 'red' ? -1 : 1;
     });

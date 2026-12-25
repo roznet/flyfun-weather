@@ -449,19 +449,19 @@ def _front_context(
     """Load the front artifact (if any) and decide whether its advisory runs.
 
     Returns ``(route_fronts, enabled_ids)``. Two independent per-profile
-    controls gate the opt-in front feature (issue #196, model B):
+    controls gate the front feature (issue #196, model B):
 
     * ``auto_front_detection`` is the *master* — it generates ``route_fronts.json``
       and drives the map / cross-section overlays. Its artifact being on disk is
       what we detect here.
-    * the ``fronts`` advisory toggle independently gates whether the front *grade*
-      (the GREEN/AMBER/RED card that can move the overall assessment) surfaces.
+    * the ``fronts`` advisory toggle independently gates whether the GREEN/AMBER/RED
+      card surfaces. The card is informational (``affects_grade=False``).
 
     The advisory is ``default_enabled=False`` in the catalog, so it never runs on
     its own. When the artifact is present we inject it **by default** (so it is
     discoverable the moment the master is on), but we honor an *explicit* disable
     in the per-profile map — letting a pilot keep the overlays for situational
-    awareness while opting out of the experimental grade.
+    awareness while opting out of the card.
     """
     if pack_dir is None:
         return None, enabled_ids
@@ -661,7 +661,7 @@ def run_advisories(
     try:
         from weatherbrief.analysis.advisories import RouteContext, evaluate_all, get_catalog
 
-        # Front artifact (opt-in) — written before advisories in the
+        # Front artifact — written before advisories in the
         # pipeline, so it is on disk by the time we get here when the pref is on.
         route_fronts, enabled_ids = _front_context(pack_dir, enabled_ids, advisory_enabled)
 
@@ -1167,7 +1167,7 @@ def summarize_advisories(manifest: RouteAdvisoriesManifest) -> AdvisorySummary:
 
     Counts RED and AMBER advisories and builds a severity-ordered list of up
     to ``ADVISORY_SUMMARY_TOP_CAP`` named category chips (RED first, then
-    AMBER), mapping each ``advisory_id`` to its catalog display name. GREEN and
+    AMBER; informational ones last, so one never leads a green briefing), mapping each ``advisory_id`` to its catalog display name. GREEN and
     UNAVAILABLE advisories are excluded entirely. Keeps the server-side
     severity rules consistent with the client glance summary
     (``web/ts/managers/briefing-ui.ts`` ``renderAdvisoryChips``).
@@ -1182,12 +1182,15 @@ def summarize_advisories(manifest: RouteAdvisoriesManifest) -> AdvisorySummary:
         elif adv.aggregate_status == AdvisoryStatus.AMBER:
             amber.append(adv)
 
+    # Stable sort: RED before AMBER within the graded and the informational.
+    neutral = grade_neutral_ids()
+    flagged = sorted(red + amber, key=lambda adv: adv.advisory_id in neutral)
     top = [
-        AdvisoryChip(status="RED", name=names.get(adv.advisory_id, adv.advisory_id))
-        for adv in red
-    ] + [
-        AdvisoryChip(status="AMBER", name=names.get(adv.advisory_id, adv.advisory_id))
-        for adv in amber
+        AdvisoryChip(
+            status=AdvisoryStatus(adv.aggregate_status).value.upper(),
+            name=names.get(adv.advisory_id, adv.advisory_id),
+        )
+        for adv in flagged
     ]
 
     return AdvisorySummary(

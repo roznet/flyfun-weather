@@ -59,7 +59,7 @@ _SCALAR_DEFAULTS: dict[str, Any] = {
     "gramet_enabled": True,
     "llm_digest_enabled": True,
     "icing_severity_enhance": False,
-    "auto_front_detection": False,
+    "auto_front_detection": True,
     "compute_alternates": True,
     "digest_guidance": "balanced",
     **ENGINE_METHOD_DEFAULTS,

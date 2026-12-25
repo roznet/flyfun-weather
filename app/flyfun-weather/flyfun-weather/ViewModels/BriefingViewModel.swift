@@ -139,7 +139,7 @@ final class BriefingViewModel {
     private(set) var routeAnalysesState: LoadingState<RouteAnalysesResponse> = .idle
     private(set) var elevationState: LoadingState<ElevationResponse> = .idle
     /// The pack's front-detection artifact (#196), or nil when it has none —
-    /// the usual case, since "Auto Front Detection" is an opt-in preference.
+    /// "Auto Front Detection" was off, or no model carries it.
     /// Only the cross-section's air-mass boundary layer reads it, so a miss is
     /// never an error state.
     private(set) var routeFronts: RouteFrontsResponse?

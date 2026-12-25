@@ -11,7 +11,7 @@ nonisolated enum A3DLayer: String, CaseIterable, Hashable, Sendable {
         case .terrain: "Terrain"
         case .isobars: "Isobars"
         case .centres: "H / L"
-        case .fronts: "Fronts (exp.)"
+        case .fronts: "Fronts"
         case .clouds: "Cloud"
         case .cells: "Show cells"
         case .convection: "Convection"

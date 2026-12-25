@@ -13,7 +13,7 @@ live link.
 
 1. **code defaults**: `code_defaults()`: altitudes 8000 / 18000, `flight_rules`
    `vfr_ifr`, `models` = the `MODEL_ENDPOINTS` slots flagged `default`, GRAMET / AI
-   digest / alternates on, front detection and icing enhance off, `digest_guidance`
+   digest / alternates / front detection on, icing enhance off, `digest_guidance`
    `balanced` (pinned by a test to `llm_config.DEFAULT_GUIDANCE`), the engine methods
    (`engine_methods.ENGINE_METHOD_DEFAULTS`), aggregation `majority`. Advisory params
    still default to the catalog, merged by `evaluate_all`.

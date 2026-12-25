@@ -50,7 +50,7 @@ def test_code_defaults_match_the_inline_fallbacks_they_replace():
     assert set(d["models"]) == {m.value for m in DEFAULT_MODELS}
     assert d["gramet_enabled"] is True and d["llm_digest_enabled"] is True
     assert d["compute_alternates"] is True
-    assert d["auto_front_detection"] is False and d["icing_severity_enhance"] is False
+    assert d["auto_front_detection"] is True and d["icing_severity_enhance"] is False
     assert (d["cruise_altitude_ft"], d["flight_ceiling_ft"]) == (8000, 18000)
     for k, v in ENGINE_METHOD_DEFAULTS.items():
         assert d[k] == v

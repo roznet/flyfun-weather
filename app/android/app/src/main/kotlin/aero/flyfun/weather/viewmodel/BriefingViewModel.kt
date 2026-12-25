@@ -91,7 +91,7 @@ class BriefingViewModel(
     val elevation: StateFlow<ElevationResponse?> = _elevation.asStateFlow()
 
     /** The pack's front-detection artifact (#196), or null when it has none —
-     *  the usual case, since "Auto Front Detection" is an opt-in preference. */
+     *  "Auto Front Detection" was off, or no model carries it. */
     private val _routeFronts = MutableStateFlow<RouteFrontsResponse?>(null)
     val routeFronts: StateFlow<RouteFrontsResponse?> = _routeFronts.asStateFlow()
 

@@ -9288,3 +9288,23 @@ the worst icing on the 15 samples across the track
 per sample, not stored; they stay on the route and the app says so); averaging
 the corridor (hides the worst case).
 
+
+## 107. Fronts shown to everyone, not in the overall grade (#196)
+
+**Date:** 2026-12-25 · **Status:** built · **Code:** `advisories/fronts.py`
+(`affects_grade=False`), `profile_defaults._SCALAR_DEFAULTS`
+
+`auto_front_detection` is on by default, so every profile that never set it
+gets the front advisory and overlays. The advisory is informational, like
+frost (§69): its colour is shown, but the overall assessment, its reason and
+the digest's grade leave it out.
+
+- **Why show it:** the lines have been scored against the DWD and Met Office
+  analyses since 20 Nov 2026 (`/front-review`, 83 chart times).
+- **Why not grade on it yet:** owner's call. That scoring measures where the
+  lines are, not whether the advisory's AMBER / RED match the flight. The weather
+  on a front is already graded by the cloud, icing, convective and wind advisories.
+- **Applies to everyone**, including profiles that had fronts on before: their
+  front advisory used to count and no longer does.
+- **The digest sets the grade when there is one**, so the exclusion there is a
+  prompt rule (`briefer_v6` / `v7`), not code.

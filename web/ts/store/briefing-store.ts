@@ -205,7 +205,7 @@ export interface BriefingState {
   /** Fetch state of the agreement above, so the view can say why it is empty. */
   compareAgreementStatus: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error';
   routeAdvisories: RouteAdvisoriesManifest | null;
-  /** Opt-in Hewson front-detection artifact (#196). null unless the
+  /** Hewson front-detection artifact (#196). null unless the
    *  "Auto Front Detection" pref was on at generation time. Feeds the route-map
    *  + cross-section front overlays. */
   routeFronts: RouteFrontsManifest | null;
@@ -565,8 +565,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
         }
       }
       // Fetch route analyses, advisories, elevation, and fronts in parallel.
-      // route-fronts is opt-in + frequently absent (pref off) — fetch it
-      // non-blocking and treat any rejection as "no fronts".
+      // route-fronts can be absent (pref off): fetch it non-blocking and treat any rejection as "no fronts".
       let routeAdvisories: RouteAdvisoriesManifest | null = null;
       let routeFronts: RouteFrontsManifest | null = null;
       // Precomputed altitude table (#259) — cheap, best-effort. Absent on old

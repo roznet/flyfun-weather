@@ -36,7 +36,7 @@ export const LAYER_LABELS: Readonly<Record<LayerKey, string>> = {
   terrain: 'Terrain',
   isobars: 'Isobars',
   centres: 'H / L',
-  fronts: 'Fronts (exp.)',
+  fronts: 'Fronts',
   clouds: 'Cloud',
   cells: 'Show cells',
   convection: 'Convection',

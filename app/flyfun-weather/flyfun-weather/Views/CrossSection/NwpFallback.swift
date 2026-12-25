@@ -95,7 +95,7 @@ enum NwpFallback {
         // family can be on screen without an observed payload at all.
         if data.observed?.cloudTops == nil { unavailable.insert("observed-tops") }
         // Air-mass boundary: only when the server linked a chain for this model
-        // (front detection is opt-in, and only some models carry it).
+        // (front detection can be off, and only some models carry it).
         if data.frontChains.isEmpty { unavailable.insert("fronts-markers") }
         if data.observed?.reflectivity == nil && data.observed?.lightning == nil {
             unavailable.insert("observed-surface")

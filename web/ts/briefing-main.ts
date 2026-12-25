@@ -126,7 +126,7 @@ function buildXsectionSnapshotProps(
 }
 
 
-// --- Route-map gated front lines (opt-in #196) -----------------------
+// --- Route-map gated front lines (#196) -----------------------
 // The 2-D TFP=0 front axes for the *selected* model, drawn on the route map when
 // the fronts layer is on. Reuses the same precomputed Hewson snapshot + the same
 // FrontGateConfig the advisory used (recorded in route_fronts.json), so the line

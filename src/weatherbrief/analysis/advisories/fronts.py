@@ -1,17 +1,19 @@
-"""Front advisory — air-mass boundaries the route crosses (opt-in, #196).
+"""Front advisory — air-mass boundaries the route crosses (#196).
 
 Grades the per-briefing Hewson front-detection artifact (``route_fronts.json``,
 produced by Part 1 / #195) into a route advisory. It reads
 :attr:`RouteContext.route_fronts`, which is populated *only* when the
-opt-in ``auto_front_detection`` preference was on at generation time — so
+``auto_front_detection`` preference (default on) was on at generation time — so
 the evaluator returns ``UNAVAILABLE`` (and the advisory disappears) whenever the
 feature is off. ``default_enabled=False`` keeps it out of the default catalog
 run; ``tasks/advise.py`` (``_front_context``) enables it *by default* whenever
 the artifact is present, but honors an explicit per-profile ``fronts: false``
 opt-out — two independent controls (issue #196, model B): ``auto_front_detection``
 is the master (data + overlays) and this advisory toggle independently gates the
-grade, so a pilot can keep the overlays without letting the front signal
-move the overall assessment.
+card, so a pilot can keep the overlays without it.
+
+**Informational for now** (``affects_grade=False``, meteorology-decisions §107):
+the card is shown to everyone but never moves the briefing's overall assessment.
 
 Grading is gated by the weather *on* the boundary, not the θe gradient alone —
 so a dry orographic ribbon doesn't false-RED and a front you overfly whose cloud
@@ -198,10 +200,13 @@ class FrontsEvaluator:
                 "signal of a front — and grades them along the route or off-track. "
                 "They are graded by their intensity, the sharpness of the air-mass "
                 "change, and whether they are linked to bad weather: dry air is "
-                "benign, while wet or convective weather raises the grade."
+                "benign, while wet or convective weather raises the grade. "
+                "For information: it does not count towards the briefing's "
+                "overall grade."
             ),
             category="fronts",
             default_enabled=False,
+            affects_grade=False,
             parameters=[
                 AdvisoryParameterDef(
                     key="closing_within_km",

@@ -388,3 +388,35 @@ def test_per_model_primary_level_not_flattened():
     manifest_old = manifest.model_copy(update={"per_model_primary_hPa": {}})
     result_old = FrontsEvaluator.evaluate(_ctx(manifest_old), _PARAMS)
     assert result_old.aggregate_status == AdvisoryStatus.AMBER
+
+
+class TestInformational:
+    """Shown to everyone, never in the overall grade (meteorology-decisions §107)."""
+
+    @staticmethod
+    def _manifest(fronts: str, other: str):
+        from weatherbrief.analysis.advisories import get_catalog
+        from weatherbrief.models import RouteAdvisoriesManifest, RouteAdvisoryResult
+
+        return RouteAdvisoriesManifest(catalog=get_catalog(), advisories=[
+            RouteAdvisoryResult(advisory_id="fronts", aggregate_status=fronts, per_model=[]),
+            RouteAdvisoryResult(advisory_id="airport_wind", aggregate_status=other, per_model=[]),
+        ])
+
+    def test_red_front_does_not_move_the_assessment(self):
+        from weatherbrief.tasks.advise import derive_assessment_from_advisories
+
+        assert derive_assessment_from_advisories(self._manifest("red", "green")) == ("GREEN", "All clear")
+
+    def test_digest_labels_fronts_informational(self):
+        from weatherbrief.digest.prompt_builder import _format_route_advisories_context
+
+        text = _format_route_advisories_context(self._manifest("red", "green"))
+        assert "[RED] Fronts (informational, not part of the grade):" in text
+
+    def test_red_front_is_listed_after_a_graded_amber(self):
+        from weatherbrief.tasks.advise import summarize_advisories
+
+        s = summarize_advisories(self._manifest("red", "amber"))
+        assert (s.red, s.amber) == (1, 1)
+        assert [(c.status, c.name) for c in s.top] == [("AMBER", "Airport Wind"), ("RED", "Fronts")]

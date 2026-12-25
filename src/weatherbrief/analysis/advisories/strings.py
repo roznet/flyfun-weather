@@ -855,7 +855,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "es": "Condiciones IFR aceptables en toda la ruta",
     },
 
-    # --- fronts (opt-in Hewson front detection, #196) ---
+    # --- fronts (Hewson front detection, #196) ---
     "fronts.none": {
         "en": "No active fronts along route",
         "fr": "Aucun front actif sur le trajet",

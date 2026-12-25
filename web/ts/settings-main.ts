@@ -71,7 +71,7 @@ import {
 import { clearOffered } from './tour/tour-storage';
 import { confirmDialog } from './components/confirm-dialog';
 
-/** Advisory id of the opt-in front advisory (mirrors FRONTS_ADVISORY_ID in the backend). */
+/** Advisory id of the front advisory (mirrors FRONTS_ADVISORY_ID in the backend). */
 const FRONTS_ADVISORY_ID = 'fronts';
 
 let catalog: AdvisoryCatalogEntry[] = [];
@@ -243,7 +243,7 @@ function populateProfileForm(profile: ProfileResponse): void {
   if (llmToggle) llmToggle.checked = s.llm_digest_enabled ?? true;
   if (icingEnhanceToggle) icingEnhanceToggle.checked = s.icing_severity_enhance ?? false;
   const autoFrontToggle = document.getElementById('toggle-auto-front-detection') as HTMLInputElement;
-  if (autoFrontToggle) autoFrontToggle.checked = s.auto_front_detection ?? false;
+  if (autoFrontToggle) autoFrontToggle.checked = s.auto_front_detection ?? true;
   const computeAlternatesToggle = document.getElementById('toggle-compute-alternates') as HTMLInputElement;
   if (computeAlternatesToggle) computeAlternatesToggle.checked = s.compute_alternates ?? true;  // default-on (graduated)
 
@@ -279,7 +279,7 @@ function populateProfileForm(profile: ProfileResponse): void {
   if (aggSelect) aggSelect.value = advPrefs.aggregation ?? 'majority';
   // Interview answers travel with the profile so the assistant pre-selects them.
   interviewAnswers = { ...(s.interview ?? {}) };
-  renderAdvisorySettings(catalog, advPrefs, s.auto_front_detection ?? false);
+  renderAdvisorySettings(catalog, advPrefs, s.auto_front_detection ?? true);
   // Re-baseline the live preview against this profile's saved settings. Placed
   // here (not in switchProfile) so EVERY entry point that loads a profile's form
   // — switch, new, duplicate, reset-to-template — re-baselines, not just the
@@ -1203,7 +1203,7 @@ function renderAdvisorySettings(
     html += `<div class="advisory-category-title">${escapeHtml(label)}</div>`;
 
     for (const entry of catEntries) {
-      // The opt-in front advisory is gated by the Auto Front Detection
+      // The front advisory is gated by the Auto Front Detection
       // master (issue #196, model B): the master generates the data + overlays,
       // this toggle independently controls the GREEN/AMBER/RED grade. Default it
       // *on* when the master is on (so it is discoverable), but let the pilot opt

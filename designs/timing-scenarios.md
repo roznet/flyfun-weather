@@ -153,8 +153,8 @@ It is declarative: a `timing_class` flag on `AdvisoryCatalogEntry` (sibling of
 `altitude_dependent`) with a registry helper, so a new evaluator auto-participates.
 Current split across the 22 evaluators: 9 `scan` / 6 `cheap` / 7 `none`. The hint
 set is `get_scan_class_ids() | get_timing_hint_ids()` — the 9 scan rows plus
-`flight_category` (`timing_hint=True`); `fronts` is excluded as opt-in and
-default-off.
+`flight_category` (`timing_hint=True`); `fronts` is excluded: informational
+(§107), and the scan runs no front detection for its candidates.
 
 Two evaluators register their IDs via constants (`fronts`, `sun`) — grepping for
 a literal `id="…"` will miss them.

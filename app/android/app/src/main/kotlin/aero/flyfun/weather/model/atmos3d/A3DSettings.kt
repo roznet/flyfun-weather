@@ -11,7 +11,7 @@ enum class A3DLayer(val key: String, val label: String, val default: Boolean) {
     TERRAIN("terrain", "Terrain", true),
     ISOBARS("isobars", "Isobars", true),
     CENTRES("centres", "H / L", true),
-    FRONTS("fronts", "Fronts (exp.)", true),
+    FRONTS("fronts", "Fronts", true),
     CLOUDS("clouds", "Cloud", true),
     CELLS("cells", "Show cells", false),
     CONVECTION("convection", "Convection", true),

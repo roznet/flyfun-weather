@@ -8,7 +8,7 @@ bands have data.
 
 Two surfaces, one core (mirrors ``run_advisories`` / ``run_advisories_from_pack``):
 
-* :func:`run_fronts` — called inline by the pipeline when the opt-in
+* :func:`run_fronts` — called inline by the pipeline when the
   ``auto_front_detection`` preference is on. Takes the in-memory route-point
   analyses (which carry per-waypoint ETAs).
 * :func:`run_fronts_from_pack` — recompute twin that reads ``route_analyses.json``
@@ -824,7 +824,7 @@ def run_fronts_from_pack(
 ) -> RouteFrontsManifest | None:
     """Recompute fronts from a pack's persisted ``route_analyses.json``.
 
-    Lets the opt-in preference be toggled on for an existing briefing
+    Lets the preference be toggled on for an existing briefing
     without re-fetching — the snapshot already holds the grid. Returns ``None``
     if the route analyses are missing or lack ETA-stamped waypoints.
     """
@@ -867,8 +867,7 @@ def repick_primary_levels(
 
     Detection runs every stored level regardless of cruise; the altitude only
     chooses which level each model is graded on.  So a new altitude needs this
-    relabel, not the ~20 s re-detection (dominated by terrain-filling every
-    θe grid).
+    relabel, not a re-detection.
     """
     per_model_primary = {
         model: nearest_cruise_level(
