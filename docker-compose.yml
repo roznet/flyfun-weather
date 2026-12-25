@@ -49,9 +49,10 @@ services:
       # complete, validated run into DATA_DIR/atmos3d.
       - ${HOST_ATMOS3D_INBOX:-./data/atmos3d_inbox}:/app/atmos3d_inbox:ro
       # Caddy autoban state (shared-infra/caddy/autoban.py, brice's crontab on
-      # the host): the admin digest reads bans.jsonl to flag IPs banned at the
-      # edge in the last 24h. Read-only; autoban owns the files. Without
-      # HOST_AUTOBAN_DIR the digest reports "Ban log not available".
+      # the host): bans.jsonl for the admin digest, alerts.jsonl for the digest's
+      # warning sign and the immediate mail (tasks/edge_alerts.py). Read-only;
+      # autoban owns the files. Without HOST_AUTOBAN_DIR the admins are mailed
+      # daily that the checks are not running.
       - ${HOST_AUTOBAN_DIR:-./data/autoban}:/app/autoban:ro
     group_add:
       - "2002"  # weatherdata — lets app user write sentinels to ECMWF delivery dir

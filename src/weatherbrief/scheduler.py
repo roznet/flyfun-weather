@@ -84,6 +84,8 @@ _STARTED_TICK_SECONDS = _VERIF_POLL_SECONDS // 2
 _VERIF_STARTUP_DELAY_SECONDS = 60  # let auto-refresh settle first
 _DIGEST_INTERVAL_SECONDS = 86_400  # 24 hours
 _DIGEST_STARTUP_DELAY_SECONDS = 180  # let verification settle first
+_EDGE_ALERT_STARTUP_DELAY_SECONDS = 60
+_EDGE_ALERT_POLL_SECONDS = 300  # autoban writes the file every 5 min
 _STANDALONE_STARTUP_DELAY_SECONDS = 240  # let other loops settle first
 # METAR ingest fires every 30 min on :00/:30. Most EU airports issue at HH:20
 # and HH:50, so by HH:00/HH:30 aviationweather.gov has fully absorbed the
@@ -1093,6 +1095,25 @@ def _run_digest_once() -> None:
         logger.info("Admin digest: sent to %d admin(s)", len(admin_emails))
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# Edge alert loop
+# ---------------------------------------------------------------------------
+
+
+async def run_edge_alert_loop(app_state) -> None:
+    """Mail the admins each new edge alert, within minutes of the attack."""
+    from weatherbrief.tasks.edge_alerts import mail_new_edge_alerts
+
+    logger.info("Edge alert loop started (every %ds)", _EDGE_ALERT_POLL_SECONDS)
+    await asyncio.sleep(_EDGE_ALERT_STARTUP_DELAY_SECONDS)
+    while True:
+        try:
+            await asyncio.to_thread(mail_new_edge_alerts)
+        except Exception:
+            logger.error("Edge alert check failed", exc_info=True)
+        await asyncio.sleep(_EDGE_ALERT_POLL_SECONDS)
 
 
 # ---------------------------------------------------------------------------
