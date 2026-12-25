@@ -1,0 +1,5 @@
+- Cross-section: a new Observed focus shows what was measured along your route, and focuses now also choose the graph below.
+- Cross-section: a new cloud option shows the most cloud within a 30 km wide strip across your track.
+- Cross-section: METAR columns show each reported cloud layer.
+- 3D view: open the route view for past flights, and read long routes more easily.
+- Fixed a crash on Android 12 when opening an airport on the Now map.
