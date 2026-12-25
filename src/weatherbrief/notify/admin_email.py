@@ -505,12 +505,13 @@ def send_signup_refused_alert(refusal) -> None:
     logger.info("Signup-refused alert sent (%s)", refusal.reason)
 
 
-def send_edge_alerts(alerts, *, watch_stopped: bool = False) -> None:
+def send_edge_alerts(alerts, *, watch_stopped: bool = False) -> bool:
     """Tell the admins at once that an attacker got further than a scanner.
 
     ``alerts`` are ``EdgeAlertInfo``; ``watch_stopped`` says the checks
     themselves are not running. ``tasks.edge_alerts`` calls this once per alert.
-    In dev mode, or with no admins or SMTP, logs only. A failed send raises.
+    Returns True once sent. In dev mode, or with no admins or SMTP, logs only and
+    returns False. A failed send raises.
     """
     from flyfun_common.auth import is_dev_mode
 
@@ -523,12 +524,12 @@ def send_edge_alerts(alerts, *, watch_stopped: bool = False) -> None:
     logger.warning("Edge alerts: %s", "; ".join(summaries))
     admin_emails = get_admin_emails()
     if is_dev_mode() or not admin_emails:
-        return
+        return False
     try:
         smtp_config = SmtpConfig.from_env()
     except ValueError:
         logger.warning("SMTP not configured — cannot send edge alerts")
-        return
+        return False
 
     ips = list(dict.fromkeys(a.ip for a in alerts if a.ip))
     if ips:
@@ -573,6 +574,7 @@ def send_edge_alerts(alerts, *, watch_stopped: bool = False) -> None:
     msg.attach(MIMEText(html_body, "html"))
     send_message(msg, smtp_config)
     logger.info("Edge alert mail sent (%d alerts)", len(alerts))
+    return True
 
 
 def send_llm_budget_alert(spent_usd: float, budget_usd: float) -> None:

@@ -32,6 +32,10 @@ _DAY_S = 24 * 3600
 _MAILED_KEEP_S = 40 * _DAY_S  # longer than autoban keeps an alert (30 days)
 _STOPPED_KEY = "watch-stopped"
 
+# Mailed by this process: what stops a mail every 5 minutes when the state
+# file can't be written (disk full).
+_mailed_here: dict[str, float] = {}
+
 
 def autoban_dir() -> Path:
     return Path(os.environ.get("AUTOBAN_DIR", _AUTOBAN_DIR_DEFAULT).strip())
@@ -58,7 +62,7 @@ def read_edge_alerts(since: datetime, until: datetime) -> EdgeAlertsSectionData:
                 continue
             alerts.append(EdgeAlertInfo(
                 kind=rec["kind"],
-                ip=rec["ip"],
+                ip=rec.get("ip") or "",
                 raised_at=datetime.fromtimestamp(rec["ts"], tz=timezone.utc),
                 last_seen_at=datetime.fromtimestamp(rec["last"], tz=timezone.utc),
                 summary=rec["summary"],
@@ -87,7 +91,8 @@ def mail_new_edge_alerts() -> int:
 
     Also mails when the checks have stopped, at most once a day. What was
     mailed is kept in ``DATA_DIR``, so a restart doesn't repeat it, and is
-    recorded only after the send: a failed send is tried again next time.
+    recorded only after the send: a failed one, or no SMTP or admins
+    configured, is tried again next time.
     Returns the number of alerts mailed.
     """
     from weatherbrief.notify.admin_email import send_edge_alerts
@@ -98,8 +103,10 @@ def mail_new_edge_alerts() -> int:
         datetime.fromtimestamp(now, tz=timezone.utc),
     )
     path = paths.data_dir() / _MAILED_FILE
-    mailed = _load_mailed(path)
+    mailed = _load_mailed(path) | _mailed_here
 
+    # Keyed by the time it was raised: autoban raises an IP again only after 24 h
+    # without it, and that is worth a new mail.
     new = {
         f"{int(a.raised_at.timestamp())}:{a.kind}:{a.ip}": a for a in section.alerts
     }
@@ -108,13 +115,17 @@ def mail_new_edge_alerts() -> int:
     if not new and not stopped:
         return 0
 
-    send_edge_alerts(list(new.values()), watch_stopped=stopped)
+    if not send_edge_alerts(list(new.values()), watch_stopped=stopped):
+        return 0
 
-    mailed = {k: t for k, t in mailed.items() if now - t < _MAILED_KEEP_S}
-    mailed.update(dict.fromkeys(new, now))
+    _mailed_here.update(dict.fromkeys(new, now))
     if stopped:
-        mailed[_STOPPED_KEY] = now
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(mailed))
-    os.replace(tmp, path)
+        _mailed_here[_STOPPED_KEY] = now
+    mailed = {k: t for k, t in (mailed | _mailed_here).items() if now - t < _MAILED_KEEP_S}
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(mailed))
+        os.replace(tmp, path)
+    except OSError:
+        logger.error("Could not write %s: a restart will mail these alerts again", path, exc_info=True)
     return len(new)
