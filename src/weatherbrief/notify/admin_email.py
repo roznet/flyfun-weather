@@ -43,13 +43,16 @@ def is_admin_email(email: str | None) -> bool:
     return email.strip().lower() in get_admin_emails()
 
 
-def generate_approve_url(user_id: str, base_url: str, secret: str) -> str:
+def generate_approve_url(user_id: str, base_url: str) -> str:
     """Build an HMAC-signed one-click approval URL.
 
     The URL is valid for 7 days. The signature covers
-    ``approve:{user_id}:{timestamp}`` using HMAC-SHA256. ``secret`` is
-    ``derive_secret(APPROVE_LINK_KEY_PURPOSE)``.
+    ``approve:{user_id}:{timestamp}`` using HMAC-SHA256, with the
+    key ``one_click_approve`` checks: ``derive_secret(APPROVE_LINK_KEY_PURPOSE)``.
     """
+    from flyfun_common.auth import derive_secret
+
+    secret = derive_secret(APPROVE_LINK_KEY_PURPOSE)
     ts = str(int(time.time()))
     sig = hmac.new(
         secret.encode(), f"approve:{user_id}:{ts}".encode(), hashlib.sha256

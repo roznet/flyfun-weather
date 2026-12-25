@@ -285,6 +285,8 @@ def test_push_config_refuses_production(monkeypatch):
     assert node_usage.push_config() == ("https://weather.example", "ff_x")
     monkeypatch.setenv("ENVIRONMENT", "production")
     assert node_usage.push_config() is None
+    monkeypatch.delenv("ENVIRONMENT")  # not set: not guessed to be a node
+    assert node_usage.push_config() is None
 
 
 # --- auth --------------------------------------------------------------------

@@ -194,6 +194,10 @@ def _row_to_profile(row: FlightProfileRow) -> FlightProfile:
     )
 
 
+# derive_secret() purpose of the key that signs pack rows
+PACK_HMAC_KEY_PURPOSE = "weather-pack-integrity"
+
+
 def _pack_hmac_key() -> bytes:
     """The key of new pack HMACs: its own, derived from JWT_SECRET.
 
@@ -202,11 +206,15 @@ def _pack_hmac_key() -> bytes:
     """
     from flyfun_common.auth import derive_secret
 
-    return bytes.fromhex(derive_secret("weather-pack-integrity"))
+    return bytes.fromhex(derive_secret(PACK_HMAC_KEY_PURPOSE))
 
 
 def _pack_hmac_key_before_derive_secret() -> bytes:
-    """The key of pack HMACs written up to December 2026; only to verify them."""
+    """The key of pack HMACs written up to December 2026; only to verify them.
+
+    Needed for as long as such rows exist: packs aren't re-signed, so without it
+    each read of an older pack would log an integrity failure.
+    """
     from flyfun_common.auth import get_jwt_secret
 
     return hashlib.sha256(f"pack-integrity:{get_jwt_secret()}".encode()).digest()

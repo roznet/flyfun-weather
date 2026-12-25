@@ -284,14 +284,16 @@ def push_config() -> tuple[str, str] | None:
     """``(base_url, token)`` from the environment, or None when not configured.
 
     Never on a production server: prod's rows are already prod's, and pushing
-    them to itself would count every call twice.
+    them to itself would count every call twice. A missing ``ENVIRONMENT`` is
+    not guessed to be a node: no push either.
     """
     url = os.environ.get("WB_USAGE_PUSH_URL", "").strip().rstrip("/")
     token = os.environ.get("WB_USAGE_PUSH_TOKEN", "").strip()
     if not url or not token:
         return None
-    if os.environ.get("ENVIRONMENT", "development").strip().lower() in ("production", "prod"):
-        logger.warning("Usage push: configured on a production server, ignored")
+    env = os.environ.get("ENVIRONMENT", "").strip().lower()
+    if env in ("", "production", "prod"):
+        logger.warning("Usage push: configured with ENVIRONMENT=%s, ignored", env or "(not set)")
         return None
     return url, token
 

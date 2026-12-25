@@ -56,25 +56,26 @@ def test_pack_hmac_refuses_a_changed_row(sign):
 
 
 def test_approval_link_needs_its_own_key():
-    from flyfun_common.auth import derive_secret
     from urllib.parse import parse_qs, urlsplit
 
     from weatherbrief.api.admin import one_click_approve
-    from weatherbrief.notify.admin_email import APPROVE_LINK_KEY_PURPOSE, generate_approve_url
+    from weatherbrief.notify.admin_email import generate_approve_url
 
     class NoUser:
         def query(self, *a): return self
         def filter(self, *a): return self
         def first(self): return None
 
-    def status(secret):
-        q = parse_qs(urlsplit(generate_approve_url("u1", "https://x", secret)).query)
+    def status(ts, sig):
         with pytest.raises(HTTPException) as e:
-            one_click_approve(None, "u1", q["ts"][0], q["sig"][0], NoUser())
+            one_click_approve(None, "u1", ts, sig, NoUser())
         return e.value.status_code
 
-    assert status(derive_secret(APPROVE_LINK_KEY_PURPOSE)) == 404  # signature accepted, no such user
-    assert status(SECRET) == 403
+    q = parse_qs(urlsplit(generate_approve_url("u1", "https://x")).query)
+    ts = q["ts"][0]
+    assert status(ts, q["sig"][0]) == 404  # signature accepted, no such user
+    with_jwt_secret = hmac.new(SECRET.encode(), f"approve:u1:{ts}".encode(), hashlib.sha256).hexdigest()
+    assert status(ts, with_jwt_secret) == 403
 
 
 def test_session_cookie_has_its_own_key(monkeypatch):
