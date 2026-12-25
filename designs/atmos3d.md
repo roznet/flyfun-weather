@@ -537,14 +537,14 @@ stitched across steps.
   `scripts/export_atmos3d_route_fixture.py`, drift-tested in `tests/test_route_3d.py`):
   opens on the step nearest departure, **ties go to the earlier step**; aircraft at
   the scene's valid time; samples more than **±1.5 h** from it toned down, but
-  readable end to end (web: tube 65 %, was 25 %, which lost most of a 5 h route).
+  readable end to end (opacities under **Drawing**).
 - **Drawing** (`layers/route.ts`): tube at true altitude on the same dipped paper as
   the clouds (`ctx.Y`), curtain to `ctx.ground`, and an **x-ray copy without depth
   test** — without it the route vanishes in cloud puffs and ×60 terrain. Tube
   radius scales with the route camera's distance, so short and long routes read
-  the same at their own framing. Opacity, same on iOS and Android
-  (#1148) and on web once #1147 is in: near the scene's time tube 100 %, curtain 16 %; beyond ±1.5 h tube
-  65 %, curtain 10 % (was 25 % / 5 %, which lost most of a 5 h route). X-ray
+  the same at their own framing. Opacity, same on web (#1147), iOS
+  and Android (#1148): near the scene's time tube 100 %, curtain 16 %; beyond
+  ±1.5 h tube 65 %, curtain 10 % (was 25 % / 5 %, which lost most of a 5 h route). X-ray
   copy = tube opacity × 0.5 (was × 0.35), so 50 % near, about 33 % far.
 - **Camera** (owner choices, 12-14, from a prototype on prod data): default
   "Route: side", square onto the route with departure on the left, **20° above the
