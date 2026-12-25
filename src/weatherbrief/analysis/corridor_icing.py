@@ -245,6 +245,9 @@ def build_corridor_icing(
     unknown). ``n_samples`` counts every sample, the route included. A level
     whose known samples are fewer than ``MIN_VALID_SHARE`` gets no shares
     (drawn at full strength); its worst risk still counts every known sample.
+
+    A band's shares are the highest of its levels, each taken on its own, so the
+    light and moderate shares can come from different levels of the band.
     """
     from weatherbrief.analysis.sounding.thin_layers import widen_thin_layer
     from weatherbrief.models.analysis import CorridorIcingBand, IcingRisk, IcingType

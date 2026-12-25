@@ -807,9 +807,6 @@ final class CrossSectionViewModel {
         altitudeFt <= 36089 ? 15 - 1.9812 * (altitudeFt / 1000) : -56.5
     }
 
-    /// The server's corridor layers as viz layers (#1131). Graded carries the
-    /// server's shade; Max draws them at full strength. Port of web
-    /// `corridorVizLayers`.
     /// The server's corridor icing bands as viz zones (#1137). Graded carries
     /// the server's shade; Max draws them at full strength. Port of web
     /// `corridorIcingZones`.
@@ -823,6 +820,9 @@ final class CrossSectionViewModel {
         }
     }
 
+    /// The server's corridor layers as viz layers (#1131). Graded carries the
+    /// server's shade; Max draws them at full strength. Port of web
+    /// `corridorVizLayers`.
     static func corridorVizLayers(_ layers: [EnhancedCloudLayer], graded: Bool) -> [VizCloudLayer] {
         layers.map {
             VizCloudLayer(

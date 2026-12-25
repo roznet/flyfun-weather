@@ -245,15 +245,17 @@ def _corridor_point_times(route_points, departure_time, duration_hours):
 
     The corridor keeps its icing inputs only near these times. The analysis
     may time points by the flight path instead; minutes apart, well inside
-    the kept window. None (keep every hour) without a departure time.
+    the kept window. None (keep every hour) without a departure time or a
+    duration: every point would sit at the departure, while a flight path
+    gives the analysis real pass times.
     """
-    if departure_time is None or not route_points:
+    if departure_time is None or not route_points or not duration_hours or duration_hours <= 0:
         return None
     from weatherbrief.tasks.analyze import compute_interpolated_time
 
     total = route_points[-1].distance_from_origin_nm
     return [
-        compute_interpolated_time(departure_time, duration_hours or 0.0, rp.distance_from_origin_nm, total)
+        compute_interpolated_time(departure_time, duration_hours, rp.distance_from_origin_nm, total)
         for rp in route_points
     ]
 

@@ -7,7 +7,7 @@ default view.
 The cross-section can show, instead of the NWP cloud on the route line, the
 most cloud in a line across the track (15 km each side, 30 km in all). Three
 views from the same stored values: **Route only** (default, as before),
-**30 km: most cloud** (Max) and **30 km: graded** (Max with each layer faded by
+**30 km: worst case** (Max) and **30 km: graded** (Max with each layer faded by
 how much of the corridor is cloudy). Origin: DWD practice, see
 [future/cloud-interpretation-research.md](./future/cloud-interpretation-research.md) idea 1.
 
@@ -74,7 +74,8 @@ SLD keep drawing the route and the row says so.
    icing is possible (cover known and cloudy, cover >= 1 % or condensate > 0,
    T >= -40 C, RH known); everything else is the missing marker. Only hours
    within 2 h (`SAMPLE_HOUR_WINDOW_S`) of the point's linear-time pass
-   (`tasks/fetch.py:_corridor_point_times`); cloud stats keep every hour.
+   (`tasks/fetch.py:_corridor_point_times`; every hour when the flight has no
+   duration); cloud stats keep every hour.
    uint8 cover/RH, float16 the rest.
 2. **Per sample at analysis** (`corridor_icing.py:point_corridor_icing`,
    called from `analyze_all_route_points`). The middle sample is the route
@@ -100,7 +101,11 @@ SLD keep drawing the route and the row says so.
 
 Cost (synthetic, see the PR): ~10 ms per off-route sample, worst case
 ~130 ms per point and model (all levels cloudy and in range), MetPy wet bulb
-dominates. Sidecar size grows by the samples kept; real size checked on the Mac.
+dominates. Sidecar size grows by the samples kept. Real refreshes, 2026-12-25
+(ECMWF + ICON, on the Mac): 65 points in widespread icing (Warsaw to Skopje,
+ICON-EU) 299 KB and 3.1 s over both models, worst point 68 ms (both models);
+near icing-free, 45 points with ICON-D2 149 KB and 85 points with ICON-EU
+256 KB, both under 0.2 s.
 
 ## Clients
 
@@ -121,7 +126,7 @@ corridor share.
   in `vizSettings.cloudView`. Compare mode always uses the route. Tooltip adds
   "n% of corridor cloudy, n% BKN+".
 - iOS: `CrossSectionViewModel.cloudView` (persisted, `crossSectionCloudView`),
-  menu "Cloud at" in `FamilyPills`; shade applied in natural and soft painters.
+  menu "Cloud and icing at" in `FamilyPills`; shade applied in natural and soft painters.
 - Android: `CrossSectionViewModel.cloudView` (not persisted, like the cloud
   style), chips in the CLOUDS row of `LayerBarView`; `Color.shaded` in
   `CrossSectionCanvas`.

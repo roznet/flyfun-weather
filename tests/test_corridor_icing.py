@@ -331,6 +331,9 @@ def test_fetch_point_times_linear_in_distance():
     times = _corridor_point_times(_route(3), T0, 2.0)
     assert times == [T0, T0 + timedelta(hours=1), T0 + timedelta(hours=2)]
     assert _corridor_point_times(_route(3), None, 2.0) is None
+    # No duration: keep every hour rather than only those near the departure.
+    assert _corridor_point_times(_route(3), T0, 0.0) is None
+    assert _corridor_point_times(_route(3), T0, None) is None
 
 
 @pytest.mark.parametrize("kw", [dict(t_sfc=25.0, cloud=(950, 850)), dict(cloud=(350, 300)), dict(clw=0.0, ice=0.0)])
