@@ -150,9 +150,31 @@ def test_report_day_mix_and_threshold():
     for d in range(10, 15):
         rows += [_row(None, None, None, day=date(2026, 12, d), icao=f"ZZ{i:02d}") for i in range(10)]
     text = nc.render_report(rows)
-    assert "(5 low cloud, 5 of them with mean QNH > 1025; 5 clear)" in text
+    assert "(5 low cloud, 5 of them with mean QNH > 1025; 5 with a clear country: ZZ 5)" in text
     assert "(5 low cloud incl. some high QNH, 5 clear): met." in text
     assert "Native hits that the pressure method misses: 10; of those, 10" in text
+
+
+def test_clear_mornings_are_per_country():
+    # YY is low everywhere, so the area as a whole is never clear; ZZ is clear.
+    # XX is clear too but has too few stations to say so.
+    day = date(2026, 12, 22)
+    rows = [_row(400, 400, 400, day=day, icao=f"YY{i:02d}") for i in range(10)]
+    rows += [_row(None, None, 600, day=day, icao=f"ZZ{i:02d}") for i in range(10)]
+    rows += [_row(None, None, 600, day=day, icao=f"XX{i:02d}") for i in range(9)]
+    info = nc.classify_days(rows)[(rows[0].model, day)]
+    assert info["kind"] == "low cloud"
+    assert info["clear_regions"] == ["ZZ"]
+    text = nc.render_report(rows)
+    assert "1 with a clear country: ZZ 1)" in text
+    clear_table = text.split("**Clear countries only")[1].split("**Model terrain")[0]
+    assert "| native | 10 | 0 | 0 | 10 |" in clear_table
+    assert "| pressure | 10 | 0 | 0 | 0 |" in clear_table
+
+
+def test_one_low_station_in_ten_is_not_clear():
+    lows = {f"ZZ{i:02d}": i == 0 for i in range(10)}
+    assert nc.clear_regions(lows) == []
 
 
 def test_load_scored_roundtrip(tmp_path):

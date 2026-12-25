@@ -92,6 +92,8 @@ Running `collect` again fills only the missing steps. METARs are asked for by
 valid time in small batches, because aviationweather.gov silently cuts every
 answer at 400 reports. The score also has a table limited to stations within
 60 m of the model terrain, since the two bases have different zero heights.
+Clear mornings are counted per country (ICAO prefix, 10+ stations, at most 2 %
+low): somewhere in Europe is always low in winter, so the whole area never is.
 
 What the code already shows, before any data:
 

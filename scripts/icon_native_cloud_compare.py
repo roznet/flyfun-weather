@@ -57,7 +57,7 @@ import os
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -92,10 +92,14 @@ NO_CEILING_M = 9999.0
 #: High-pressure split of the report (hPa, METAR QNH).
 HIGH_QNH_HPA = 1025.0
 #: A morning is a "low cloud morning" for a model when at least this share of
-#: its matched stations report a ceiling below LOW_CEILING_FT, and "clear" when
-#: at most CLEAR_DAY_SHARE do.
+#: its matched stations report a ceiling below LOW_CEILING_FT.
 STRATUS_DAY_SHARE = 0.10
+#: Clear mornings are judged per country (ICAO prefix): somewhere in Europe is
+#: always low in winter, so the whole area is never clear. A country is clear
+#: when at most this share of its stations is low, and is only judged with
+#: CLEAR_MIN_STATIONS or more.
 CLEAR_DAY_SHARE = 0.02
+CLEAR_MIN_STATIONS = 10
 #: The report's terrain split: the METAR base is above the station, the model
 #: base above the model's terrain, so a larger gap (m) shifts one against the
 #: other by as much as the effect under test.
@@ -367,8 +371,24 @@ def tally(rows: list[Scored], pred=lambda r: True) -> dict[str, Tally]:
     return out
 
 
+def region(icao: str) -> str:
+    """The station's country, as its ICAO prefix."""
+    return icao[:2]
+
+
+def clear_regions(low_by_station: dict[str, bool]) -> list[str]:
+    """Countries with enough stations and (almost) no low ceiling that morning."""
+    by: dict[str, list[bool]] = defaultdict(list)
+    for icao, low in low_by_station.items():
+        by[region(icao)].append(low)
+    return sorted(
+        reg for reg, lows in by.items()
+        if len(lows) >= CLEAR_MIN_STATIONS and sum(lows) / len(lows) <= CLEAR_DAY_SHARE
+    )
+
+
 def classify_days(rows: list[Scored]) -> dict[tuple[str, date], dict]:
-    """Per model and day: stations, share with a low ceiling, mean QNH, kind."""
+    """Per model and day: stations, share low, mean QNH, kind, clear countries."""
     by: dict[tuple[str, date], dict[str, list[Scored]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         by[(r.model, r.day)][r.icao].append(r)
@@ -377,10 +397,11 @@ def classify_days(rows: list[Scored]) -> dict[tuple[str, date], dict]:
         low_st = [s for s, rs in stations.items() if any(is_low(x.obs_ft) for x in rs)]
         qnh = [x.qnh_hpa for s in low_st for x in stations[s] if x.qnh_hpa is not None]
         share = len(low_st) / len(stations) if stations else 0.0
-        kind = "low cloud" if share >= STRATUS_DAY_SHARE else ("clear" if share <= CLEAR_DAY_SHARE else "mixed")
+        kind = "low cloud" if share >= STRATUS_DAY_SHARE else "other"
         out[key] = {
             "stations": len(stations), "low": len(low_st), "share": share,
             "qnh_low": float(np.mean(qnh)) if qnh else None, "kind": kind,
+            "clear_regions": clear_regions({s: s in low_st for s in stations}),
         }
     return out
 
@@ -430,22 +451,28 @@ def render_report(rows: list[Scored], brief: bool = False) -> str:
             v["kind"] == "low cloud" and v["qnh_low"] is not None and v["qnh_low"] > HIGH_QNH_HPA
             for v in mdays.values()
         )
-        n_clear = sum(v["kind"] == "clear" for v in mdays.values())
+        # Counted in days: two countries clear on one morning are one weather case.
+        n_clear = sum(bool(v["clear_regions"]) for v in mdays.values())
+        clear_n = Counter(reg for v in mdays.values() for reg in v["clear_regions"])
+        clear_txt = ", ".join(f"{reg} {n}" for reg, n in clear_n.most_common()) or "none"
         ready = n_low >= 5 and n_clear >= 5 and n_low_hq >= 1
         out += [
             f"## {model}", "",
             f"Mornings: {len(mdays)} ({n_low} low cloud, {n_low_hq} of them with mean QNH > "
-            f"{HIGH_QNH_HPA:.0f}; {n_clear} clear). Issue minimum (5 low cloud incl. some high "
+            f"{HIGH_QNH_HPA:.0f}; {n_clear} with a clear country: {clear_txt}). Issue minimum (5 low cloud incl. some high "
             f"QNH, 5 clear): {'met' if ready else 'not met yet'}.", "",
         ]
         day_table = [
-            "| day | stations | low ceiling | share | mean QNH (low stations) | kind |",
-            "|---|---|---|---|---|---|",
+            "| day | stations | low ceiling | share | mean QNH (low stations) | kind | clear countries |",
+            "|---|---|---|---|---|---|---|",
         ]
         for d in sorted(mdays):
             v = mdays[d]
             q = "-" if v["qnh_low"] is None else f"{v['qnh_low']:.0f}"
-            day_table.append(f"| {d} | {v['stations']} | {v['low']} | {_pct(v['share'])} | {q} | {v['kind']} |")
+            day_table.append(
+                f"| {d} | {v['stations']} | {v['low']} | {_pct(v['share'])} | {q} | {v['kind']} "
+                f"| {', '.join(v['clear_regions']) or '-'} |"
+            )
         if not brief:
             out += day_table + [""]
         out += _table("All samples", tally(mrows))
@@ -458,8 +485,8 @@ def render_report(rows: list[Scored], brief: bool = False) -> str:
             tally(mrows, lambda r: mdays.get(r.day, {}).get("kind") == "low cloud"),
         )
         splits += _table(
-            "Clear mornings only",
-            tally(mrows, lambda r: mdays.get(r.day, {}).get("kind") == "clear"),
+            "Clear countries only (almost nothing to hit: read the false alarm count, not FAR)",
+            tally(mrows, lambda r: region(r.icao) in mdays[r.day]["clear_regions"]),
         )
         splits += _table(
             f"Model terrain within {TERRAIN_GAP_M:.0f} m of the station",
