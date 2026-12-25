@@ -1,4 +1,5 @@
 import MetalKit
+import OSLog
 import QuartzCore
 import UIKit
 
@@ -9,6 +10,8 @@ import UIKit
 /// values exactly as WebGL does). Renders on demand: the view is paused unless a flight, the wind,
 /// lightning or falling precipitation animates. Same pipeline as the Android `A3DGlRenderer.kt`.
 final class A3DMetalRenderer: NSObject, MTKViewDelegate {
+    private static let logger = Logger(subsystem: "aero.flyfun.weather", category: "Atmos3D")
+
     private struct Gpu {
         let pos: MTLBuffer
         let col: MTLBuffer
@@ -90,7 +93,7 @@ final class A3DMetalRenderer: NSObject, MTKViewDelegate {
         do {
             try buildPipelines(view)
         } catch {
-            print("A3DMetalRenderer: pipeline failed: \(error)")
+            Self.logger.error("Metal pipeline failed: \(error, privacy: .public)")
             return nil
         }
         textures[.soft] = makeTexture(Self.softPixel)
