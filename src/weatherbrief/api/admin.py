@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Integer, and_, case, distinct, func, literal, null, or_, select, union_all
 from sqlalchemy.orm import Session
 
-from flyfun_common.auth import get_jwt_secret, is_dev_mode
+from flyfun_common.auth import derive_secret, is_dev_mode
 from flyfun_common.db import get_db, DEV_USER_ID
 from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import ApiTokenRow, UserPreferencesRow, UserRow
@@ -35,7 +35,12 @@ from weatherbrief.privacy import mask_email
 from weatherbrief.db.models import (
     BriefingUsageRow, FlightRow, McpToolCallRow, UserPlatformDayRow,
 )
-from weatherbrief.notify.admin_email import APPROVE_LINK_EXPIRY_SECONDS, get_admin_emails, is_admin_email
+from weatherbrief.notify.admin_email import (
+    APPROVE_LINK_EXPIRY_SECONDS,
+    APPROVE_LINK_KEY_PURPOSE,
+    get_admin_emails,
+    is_admin_email,
+)
 from weatherbrief.api.security import audit_admin_action
 
 logger = logging.getLogger(__name__)
@@ -761,7 +766,7 @@ def one_click_approve(
 ):
     """One-click approval from email link. Auth is via HMAC signature, no login needed."""
     # Validate HMAC
-    secret = get_jwt_secret()
+    secret = derive_secret(APPROVE_LINK_KEY_PURPOSE)
     expected = hmac.new(
         secret.encode(), f"approve:{user_id}:{ts}".encode(), hashlib.sha256
     ).hexdigest()

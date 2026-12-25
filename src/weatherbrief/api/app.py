@@ -22,6 +22,7 @@ from flyfun_common.auth import (
     create_auth_router,
     get_jwt_secret,
     is_dev_mode,
+    session_middleware_secret,
 )
 from flyfun_common.autorouter import create_autorouter_router
 from flyfun_common.oauth import create_oauth_router
@@ -212,7 +213,7 @@ async def lifespan(app: FastAPI):
 
     warm_euro_aip_imports()
 
-    env = os.environ.get("ENVIRONMENT", "development")
+    env = os.environ.get("ENVIRONMENT")
     engine = get_engine()
 
     if env == "development":
@@ -480,7 +481,7 @@ def create_app() -> FastAPI:
     # so SameSite must be "none" + https_only for the cookie to survive.
     app.add_middleware(
         SessionMiddleware,
-        secret_key=get_jwt_secret(),
+        secret_key=session_middleware_secret(),  # its own key, never JWT_SECRET itself
         same_site="none",
         https_only=not is_dev_mode(),
     )

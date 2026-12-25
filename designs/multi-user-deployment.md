@@ -340,7 +340,7 @@ Config and secrets are split: plain settings in `.env`, secrets (anything that w
 
 | Variable | Required | Default | Notes |
 |----------|----------|---------|-------|
-| `ENVIRONMENT` | No | `development` | `production` for Docker/MySQL |
+| `ENVIRONMENT` | Yes (flyfun-common 0.6.20) | none | `production` for Docker/MySQL, `development` for a local setup without login |
 | `DATABASE_URL` | Prod only | — | MySQL connection string |
 | `DATA_DIR` | No | `data` | Artifact storage root |
 | `AIRPORTS_DB` | Yes | — | Path to `data/nav.db` (built by euro_aip) |
@@ -369,7 +369,6 @@ Config and secrets are split: plain settings in `.env`, secrets (anything that w
 | `HEWSON_INGEST_HEALTHCHECK_URL` | No | — | Deadman for the Hewson ingest: pinged when the node delivered every model, `/fail` when the droplet falls back |
 | `CELLS_INBOX_DIR` | No | `/app/cells_inbox` | Container path of that inbox; set to a local path on a dev server |
 | `WB_CELLS_INGEST_ENABLED` | No | off | `1` ingests the cell overlay into `DATA_DIR/observed/cells/display` (24 h) and serves `/api/observed/cells/*`; off → endpoints say `disabled`. See [cells-overlay.md](./cells-overlay.md) |
-| `HMAC_SECRET` | Prod only | derived from JWT_SECRET | HMAC key for pack integrity + admin approval links |
 | `WB_LIMIT_FUTURE_FLIGHTS`, `WB_LIMIT_FLIGHTS_PER_DAY`, `WB_LIMIT_AUTO_REFRESH_FLIGHTS`, `WB_LIMIT_PROFILES`, `WB_LIMIT_TRIPS`, `WB_LIMIT_PUSH_DEVICES`, `WB_LIMIT_REFRESHES_PER_DAY`, `WB_LIMIT_REFRESHES_PER_FLIGHT_PER_DAY`, `WB_LIMIT_TRIP_SUMMARIES_PER_DAY` | No | 50, 40, 15, 30, 50, 10, 100, 24, 20 | Per-user limits; `0` disables one. See [Per-user limits](#per-user-limits) |
 | `WB_LLM_DAILY_BUDGET_USD` | No | `25` | Service-wide daily LLM spend before non-admin AI generation pauses until midnight UTC; `0` disables |
 | `WB_REFRESH_MAX_ATTEMPTS` | No | `2` | Total attempts per briefing refresh, counting the original run. `1` disables resume-after-restart; see [refresh-durability.md](./refresh-durability.md) |

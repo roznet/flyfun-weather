@@ -22,6 +22,8 @@ from weatherbrief.privacy import mask_email
 logger = logging.getLogger(__name__)
 
 APPROVE_LINK_EXPIRY_SECONDS = 7 * 24 * 3600  # 7 days
+# derive_secret() purpose of the key that signs approval links
+APPROVE_LINK_KEY_PURPOSE = "weather-approve-link"
 
 
 def get_admin_emails() -> list[str]:
@@ -45,7 +47,8 @@ def generate_approve_url(user_id: str, base_url: str, secret: str) -> str:
     """Build an HMAC-signed one-click approval URL.
 
     The URL is valid for 7 days. The signature covers
-    ``approve:{user_id}:{timestamp}`` using HMAC-SHA256.
+    ``approve:{user_id}:{timestamp}`` using HMAC-SHA256. ``secret`` is
+    ``derive_secret(APPROVE_LINK_KEY_PURPOSE)``.
     """
     ts = str(int(time.time()))
     sig = hmac.new(

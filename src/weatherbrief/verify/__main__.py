@@ -35,7 +35,7 @@ def _init_db():
     import weatherbrief.db.models  # noqa: F401 — register models
 
     engine = get_engine()
-    if os.environ.get("ENVIRONMENT", "development") == "development":
+    if os.environ.get("ENVIRONMENT") == "development":
         init_shared_db(engine)
 
     return SessionLocal
