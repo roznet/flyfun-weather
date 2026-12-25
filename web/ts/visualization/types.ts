@@ -643,6 +643,11 @@ export interface VizIcingZone {
   meanTemperatureC?: number;
   /** Super-cooled large drop risk flag. */
   sldRisk?: boolean;
+  /** Corridor bands only (#1137): shares (%) of the corridor at light+ and
+   *  moderate+, and the Graded view's opacity factor. */
+  corridorLightSharePct?: number;
+  corridorModerateSharePct?: number;
+  corridorShade?: number;
 }
 
 export interface VizSfipZone {
@@ -654,6 +659,10 @@ export interface VizSfipZone {
   variant: string;  // "full", "proxy", "interp_no_vv", etc.
   /** Layer-mean temperature (°C). */
   meanTemperatureC?: number;
+  /** Corridor bands only (#1137), as on {@link VizIcingZone}. */
+  corridorLightSharePct?: number;
+  corridorModerateSharePct?: number;
+  corridorShade?: number;
 }
 
 export interface VizSldZone {

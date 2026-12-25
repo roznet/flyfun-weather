@@ -42,6 +42,9 @@ final class CrossSectionViewModel {
     /// True when the loaded briefing has corridor cloud for the drawn model,
     /// so the picker is offered.
     private(set) var cloudViewAvailable = false
+    /// True when the loaded briefing also has corridor icing for the drawn
+    /// model (#1137). Briefings sampled before it have cloud only.
+    private(set) var icingViewAvailable = false
     /// The inputs of the last `update`, so a cloud-view change can re-extract
     /// without the caller.
     private var lastUpdate: LastUpdate?
@@ -295,6 +298,7 @@ final class CrossSectionViewModel {
             observed: observed, routeObservations: routeObservations,
             routeSigmets: routeSigmets, routeFronts: routeFronts)
         cloudViewAvailable = Self.hasCorridorCloud(routeAnalyses, model: model)
+        icingViewAvailable = Self.hasCorridorIcing(routeAnalyses, model: model)
         vizData = Self.extractVizData(
             from: routeAnalyses, model: model, elevation: elevation,
             observed: observed, observedRadiusNm: observedRadiusNm,
@@ -340,6 +344,29 @@ final class CrossSectionViewModel {
     static func hasCorridorCloud(_ manifest: RouteAnalysesResponse, model: String) -> Bool {
         guard manifest.cloudCorridor != nil else { return false }
         return manifest.analyses.contains { $0.corridorCloudLayers?[model] != nil }
+    }
+
+    /// True when the manifest carries corridor icing for this model (#1137).
+    /// Same rule as web `hasCorridorIcing`.
+    static func hasCorridorIcing(_ manifest: RouteAnalysesResponse, model: String) -> Bool {
+        guard manifest.cloudCorridor != nil else { return false }
+        return manifest.analyses.contains { $0.corridorIcing?[model] != nil }
+    }
+
+    /// Icing layers that keep drawing the route in a corridor view, and say so
+    /// (#1137). SLD stays on the route too; the menu's help says it.
+    static let routeOnlyIcingLayerIds = ["icing-bands", "ieng-icing-bands"]
+
+    /// What the icing row says is still drawn on the route in a corridor view
+    /// (#1137); nil when everything drawn follows the picker. Same rule as web
+    /// `icingViewHtml`.
+    var corridorIcingNote: String? {
+        guard cloudViewAvailable, cloudView != .route else { return nil }
+        if !icingViewAvailable { return "Icing: route only for this briefing" }
+        if Self.routeOnlyIcingLayerIds.contains(where: { isLayerOn($0) }) {
+            return "Ogimet-DD and IENG show the route only"
+        }
+        return nil
     }
 
     // MARK: - NWP availability & fallback (port of web getUnavailableLayers +
@@ -783,6 +810,19 @@ final class CrossSectionViewModel {
     /// The server's corridor layers as viz layers (#1131). Graded carries the
     /// server's shade; Max draws them at full strength. Port of web
     /// `corridorVizLayers`.
+    /// The server's corridor icing bands as viz zones (#1137). Graded carries
+    /// the server's shade; Max draws them at full strength. Port of web
+    /// `corridorIcingZones`.
+    static func corridorIcingZones(_ bands: [CorridorIcingBand], graded: Bool) -> [VizIcingZone] {
+        bands.map {
+            VizIcingZone(
+                baseFt: $0.baseFt, topFt: $0.topFt, risk: $0.risk, type: $0.icingType,
+                corridorLightSharePct: $0.lightSharePct,
+                corridorModerateSharePct: $0.moderateSharePct,
+                corridorShade: graded ? ($0.shade ?? 1) : nil)
+        }
+    }
+
     static func corridorVizLayers(_ layers: [EnhancedCloudLayer], graded: Bool) -> [VizCloudLayer] {
         layers.map {
             VizCloudLayer(
@@ -838,12 +878,27 @@ final class CrossSectionViewModel {
             VizIcingZone(baseFt: $0.baseFt, topFt: $0.topFt, risk: $0.risk, type: $0.icingType)
         }
 
-        let icingOgimetNwpZones = (sounding?.icingOgimetNwpZones ?? []).map {
+        var icingOgimetNwpZones = (sounding?.icingOgimetNwpZones ?? []).map {
             VizIcingZone(baseFt: $0.baseFt, topFt: $0.topFt, risk: $0.risk, type: $0.icingType)
         }
 
-        let sfipZones = (sounding?.sfipZones ?? []).map {
+        var sfipZones = (sounding?.sfipZones ?? []).map {
             VizSfipZone(baseFt: $0.baseFt, topFt: $0.topFt, risk: $0.risk, type: $0.icingType, meanSfip100: $0.meanSfip100, variant: $0.variant)
+        }
+
+        // Corridor icing (#1137): the same picker swaps the two NWP icing
+        // methods where this point has them; the others read the route.
+        if cloudView != .route, let icing = rpa.corridorIcing?[model] {
+            let graded = cloudView == .graded
+            icingOgimetNwpZones = Self.corridorIcingZones(icing.ogimetNwp ?? [], graded: graded)
+            sfipZones = Self.corridorIcingZones(icing.sfip ?? [], graded: graded).map {
+                VizSfipZone(
+                    baseFt: $0.baseFt, topFt: $0.topFt, risk: $0.risk, type: $0.type,
+                    meanSfip100: nil, variant: "corridor",
+                    corridorLightSharePct: $0.corridorLightSharePct,
+                    corridorModerateSharePct: $0.corridorModerateSharePct,
+                    corridorShade: $0.corridorShade)
+            }
         }
 
         let catLayers = (sounding?.verticalMotion?.catRiskLayers ?? []).map {

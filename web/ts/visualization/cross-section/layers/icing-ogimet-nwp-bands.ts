@@ -3,6 +3,8 @@
 import type { CrossSectionLayer, CoordTransform, VizRouteData } from '../../types';
 import { icingRiskColor } from '../../scales';
 import { renderMatchedZones, maxRisk } from './zone-matching';
+import { scaleAlpha } from './cloud-bands-factory';
+import { corridorZoneShade } from './corridor-shade';
 
 export const icingOgimetNwpBandsLayer: CrossSectionLayer = {
   id: 'icing-ogimet-nwp-bands',
@@ -14,7 +16,11 @@ export const icingOgimetNwpBandsLayer: CrossSectionLayer = {
   render(ctx: CanvasRenderingContext2D, transform: CoordTransform, data: VizRouteData) {
     renderMatchedZones(ctx, transform, data, {
       getZones: (p) => p.icingOgimetNwpZones.filter((z) => z.risk !== 'none'),
-      getColor: (z, matched) => icingRiskColor(matched ? maxRisk(z.risk, matched.risk) : z.risk),
+      // Graded corridor view (#1137): faded by how much of the corridor ices.
+      getColor: (z, matched) => scaleAlpha(
+        icingRiskColor(matched ? maxRisk(z.risk, matched.risk) : z.risk),
+        corridorZoneShade(z, matched),
+      ),
     });
   },
 };

@@ -971,8 +971,43 @@ class CloudCorridorInfo(BaseModel):
     samples_per_point: int
     # model -> the variant actually sampled (``icon_eu`` / ``icon_d2`` / ``ecmwf``).
     models: dict[str, str] = Field(default_factory=dict)
-    # Sidecar format: 1 (#1131), 2 adds the OVC share (#1137).
+    # Sidecar format: 1 (#1131), 2 adds the OVC share, 3 the icing samples (#1137).
     version: int = 1
+    # Models whose corridor also carries icing (#1137): version 3 and the
+    # model's icing inputs were sampled. Others show route icing only.
+    icing_models: list[str] = Field(default_factory=list)
+
+
+class CorridorIcingBand(BaseModel):
+    """Icing in a line across the track (#1137), for one method.
+
+    Per level, the worst risk among the corridor samples (each computed on
+    its own column by the existing method); consecutive levels with icing
+    make one band, as zones do. The shares say how much of the corridor is
+    at light or more and at moderate or more (the highest level of the band).
+    """
+
+    base_ft: float
+    top_ft: float
+    base_pressure_hpa: Optional[int] = None
+    top_pressure_hpa: Optional[int] = None
+    risk: IcingRisk = IcingRisk.NONE
+    icing_type: IcingType = IcingType.NONE
+    mean_temperature_c: Optional[float] = None
+    # Share of the known samples at light or more / moderate or more. None
+    # where fewer than half the samples are known.
+    light_share_pct: float | None = None
+    moderate_share_pct: float | None = None
+    # Opacity factor for the "Graded" view, 0..1, from the share at the
+    # band's own risk, with a higher floor for moderate and severe.
+    shade: float = 1.0
+
+
+class CorridorIcing(BaseModel):
+    """Corridor icing of one model at one route point (#1137)."""
+
+    ogimet_nwp: list[CorridorIcingBand] = Field(default_factory=list)
+    sfip: list[CorridorIcingBand] = Field(default_factory=list)
 
 
 # EnhancedCloudLayer.source values that are MODEL-NATIVE (independent of the
@@ -1474,6 +1509,10 @@ class RoutePointAnalysis(BaseModel):
     # pack, a model without cover per level, an hour that was not sampled);
     # an empty list means the corridor is clear.
     corridor_cloud_layers: dict[str, list[CorridorCloudLayer]] = Field(default_factory=dict)
+    # Icing in the same corridor (#1137): model -> bands per method (Ogimet-NWP,
+    # SFIP). Display only, as above. A model absent has no corridor icing here
+    # (briefing sampled before #1137, no icing inputs, no model cloud envelope).
+    corridor_icing: dict[str, CorridorIcing] = Field(default_factory=dict)
 
 
 class NightInterval(BaseModel):

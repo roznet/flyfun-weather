@@ -2117,6 +2117,31 @@ export interface RoutePointAnalysis {
    *  cloud in the corridor. Absent on old packs; a model missing from it has
    *  no corridor data at this point; an empty list is a clear corridor. */
   corridor_cloud_layers?: Record<string, CorridorCloudLayer[]>;
+  /** Icing in the same corridor (#1137): model -> bands per method. A model
+   *  absent has no corridor icing at this point. */
+  corridor_icing?: Record<string, CorridorIcing>;
+}
+
+/** One corridor icing band (#1137): the worst risk among the corridor's
+ *  samples level by level, with the shares of the corridor at light+ and
+ *  moderate+ (null where fewer than half the samples are known). `shade` is
+ *  the Graded view's opacity factor, built on the server. */
+export interface CorridorIcingBand {
+  base_ft: number;
+  top_ft: number;
+  base_pressure_hpa?: number | null;
+  top_pressure_hpa?: number | null;
+  risk: string;
+  icing_type: string;
+  mean_temperature_c?: number | null;
+  light_share_pct: number | null;
+  moderate_share_pct: number | null;
+  shade: number;
+}
+
+export interface CorridorIcing {
+  ogimet_nwp: CorridorIcingBand[];
+  sfip: CorridorIcingBand[];
 }
 
 /** A layer built from the corridor maximum (#1131), with its share of the
@@ -2135,6 +2160,8 @@ export interface CloudCorridorInfo {
   samples_per_point: number;
   models: Record<string, string>;
   version: number;
+  /** Models whose corridor also carries icing (#1137). */
+  icing_models?: string[];
 }
 
 export interface NightInterval {

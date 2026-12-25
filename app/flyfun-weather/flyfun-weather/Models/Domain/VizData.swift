@@ -282,12 +282,15 @@ nonisolated enum CloudView: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     /// Help text, same as the web hint.
-    static let help = "NWP cloud at the route, or the most cloud in a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor is cloudy. Display only: advisories use the route."
+    static let help = "NWP cloud and icing at the route, or the worst case on a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor has it; moderate and severe icing never fade below clearly visible. Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). Display only: advisories use the route."
+
+    /// Menu title; the same picker drives cloud and icing (#1137).
+    static let title = "Cloud and icing at"
 
     var label: String {
         switch self {
         case .route: return "Route only"
-        case .max: return "30 km: most cloud"
+        case .max: return "30 km: worst case"
         case .graded: return "30 km: graded"
         }
     }
@@ -298,6 +301,22 @@ nonisolated struct VizIcingZone {
     let topFt: Double
     let risk: String
     let type: String
+    /// Corridor bands only (#1137): shares (%) of the corridor at light+ and
+    /// moderate+, and the Graded view's opacity factor (0–1).
+    var corridorLightSharePct: Double? = nil
+    var corridorModerateSharePct: Double? = nil
+    var corridorShade: Double? = nil
+}
+
+/// The Graded corridor view's opacity factor of a (possibly matched) icing
+/// zone (#1137); 1 when it carries none. Same rule as web `corridorZoneShade`.
+nonisolated func corridorZoneShade(_ a: Double?, _ b: Double?) -> Double {
+    switch (a, b) {
+    case (nil, nil): return 1
+    case let (x?, y?): return Swift.max(x, y)
+    case let (x?, nil): return x
+    case let (nil, y?): return y
+    }
 }
 
 nonisolated struct VizSfipZone {
@@ -307,6 +326,10 @@ nonisolated struct VizSfipZone {
     let type: String
     let meanSfip100: Double?
     let variant: String
+    /// Corridor bands only (#1137), as on `VizIcingZone`.
+    var corridorLightSharePct: Double? = nil
+    var corridorModerateSharePct: Double? = nil
+    var corridorShade: Double? = nil
 }
 
 nonisolated struct VizCATLayer {

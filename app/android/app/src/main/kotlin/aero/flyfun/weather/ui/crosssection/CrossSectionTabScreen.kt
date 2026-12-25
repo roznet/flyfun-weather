@@ -60,6 +60,7 @@ import aero.flyfun.weather.model.rules.CompareLayers
 import aero.flyfun.weather.model.rules.CompareReadout
 import aero.flyfun.weather.model.rules.CompareSelection
 import aero.flyfun.weather.model.rules.CompareStatus
+import aero.flyfun.weather.model.viz.CloudView
 import aero.flyfun.weather.model.viz.CrossSectionPresets
 import aero.flyfun.weather.model.viz.LayerFamily
 import aero.flyfun.weather.ui.briefing.shortModelName
@@ -109,6 +110,7 @@ fun CrossSectionTabScreen(
     val cloudStyle by crossSectionViewModel.cloudStyle.collectAsState()
     val cloudView by crossSectionViewModel.cloudView.collectAsState()
     val cloudViewAvailable by crossSectionViewModel.cloudViewAvailable.collectAsState()
+    val icingViewAvailable by crossSectionViewModel.icingViewAvailable.collectAsState()
     val advisoryHighlightVisible by crossSectionViewModel.advisoryHighlightVisible.collectAsState()
     val effectiveTheme by crossSectionViewModel.selectedTheme.collectAsState()
     val activePresetId by crossSectionViewModel.activePresetId.collectAsState()
@@ -422,6 +424,7 @@ fun CrossSectionTabScreen(
             },
             cloudView = cloudView,
             cloudViewAvailable = cloudViewAvailable,
+            icingViewAvailable = icingViewAvailable,
             onSetCloudView = { view -> crossSectionViewModel.setCloudView(view) },
             hasAdvisoryHighlight = currentVizData.advisoryHighlights != null,
             advisoryHighlightOn = advisoryHighlightVisible,
@@ -542,7 +545,9 @@ fun CrossSectionTabScreen(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Route graph and sounding below: ${activeModel.shortModelName()}",
+                    // Compare draws the route only, whatever the corridor picker says (#1137).
+                    text = "Route graph and sounding below: ${activeModel.shortModelName()}" +
+                        if (cloudViewAvailable && cloudView != CloudView.ROUTE) " · Compare shows the route only" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp).weight(1f),

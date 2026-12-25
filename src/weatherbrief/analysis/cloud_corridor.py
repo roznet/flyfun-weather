@@ -15,11 +15,17 @@ byte per value) so the views and shading rules can change later without the
 model files. The analysis stage turns them into layers per route point
 (:func:`build_corridor_layers`), so web, iOS and Android draw the same thing.
 
+Corridor icing (#1137, format version 3): where icing is possible (cloudy,
+T >= -40 C) the raw sample values (cover, T, RH, cloud water, ice, omega) are
+also kept, only for hours within 2 h of the point's pass, so the analysis can
+run Ogimet-NWP and SFIP per sample (``analysis/corridor_icing.py``).
+
 Display only: no advisory, ceiling, icing or digest input reads any of this.
 
 Sampling happens inside the GRIB decode workers, on fields they have already
-unpacked (ICON ``P`` + ``CLC``, ECMWF ``cc``). It is opt-in: a caller turns it
-on with :func:`collecting`, and only the briefing fetch does.
+unpacked (ICON ``P``, ``CLC``, ``T``, ``QV``, ``QC``, ``QI``, ``W``; ECMWF
+pressure levels). It is opt-in: a caller turns it on with :func:`collecting`,
+and only the briefing fetch does.
 """
 
 from __future__ import annotations
@@ -76,8 +82,23 @@ MAX_HOUR_GAP_S = 90 * 60
 SIDECAR_FILENAME = "cloud_corridor.npz"
 # 2 (#1137): adds the OVC share. Version 1 files are still read, with the OVC
 # share unknown (they cannot be backfilled: the model files are gone).
-FORMAT_VERSION = 2
-READABLE_VERSIONS = (1, 2)
+# 3 (#1137): adds the icing inputs per sample (``<slot>__s_*``). Version 1
+# and 2 files have none: their briefings show route icing only.
+FORMAT_VERSION = 3
+READABLE_VERSIONS = (1, 2, 3)
+
+# Icing inputs per sample (#1137) are kept only where icing is possible:
+# a cloudy level (cover >= CLOUDY_COVER_PCT, or any cloud water or ice) not
+# colder than ICING_MIN_TEMP_C. Neither Ogimet-NWP nor SFIP can find icing at
+# a level without cloud water or ice, nor below -40 C; such a level is read
+# back as clear (cover kept, no condensate).
+CLOUDY_COVER_PCT = 1.0
+ICING_MIN_TEMP_C = -40.0
+# Icing inputs are kept only for the forecast hours within this much of the
+# time the flight passes each point (the analysis reads the nearest hour).
+# Cloud stats keep every hour. Without it a long flight stores ten hours per
+# point where one is read, and the sidecar passes the issue's 1 MB budget.
+SAMPLE_HOUR_WINDOW_S = 2 * 3600
 
 _EARTH_RADIUS_KM = 6371.0088
 
@@ -172,6 +193,90 @@ def corridor_geometry(
 
 
 @dataclass
+class CorridorSamples:
+    """Icing inputs at every sample of one forecast hour (#1137).
+
+    ``(n_samples, n_levels)`` each, samples point-major as in
+    :class:`CorridorGeometry`. ``cover_pct`` is known (not ``MISSING``) at
+    every decoded sample level; the other fields only where icing is
+    possible (see ``CLOUDY_COVER_PCT``), NaN / ``MISSING`` elsewhere.
+    Condensate in g/kg, omega in Pa/s.
+    """
+
+    levels_hpa: list[int]
+    cover_pct: np.ndarray  # uint8
+    temperature_c: np.ndarray  # float16
+    rh_pct: np.ndarray  # uint8
+    clw_g_kg: np.ndarray  # float16
+    ice_g_kg: np.ndarray  # float16
+    omega_pa_s: np.ndarray  # float16
+
+
+# Per-sample fields as decoded (PressureLevelData names), in the order the
+# decoders hand them over. Cover first: it decides which samples are known.
+SAMPLE_FIELDS = (
+    "cloud_area_fraction_pct",
+    "temperature_c",
+    "relative_humidity_pct",
+    "cloud_liquid_water_kg_kg",
+    "ice_mixing_ratio_kg_kg",
+    "vertical_velocity_pa_s",
+)
+
+
+def pack_samples(levels_hpa: Sequence[int], fields: dict[str, np.ndarray]) -> CorridorSamples | None:
+    """Keep the icing inputs where icing is possible, in compact dtypes.
+
+    ``fields`` maps the ``SAMPLE_FIELDS`` names to ``(n_samples, n_levels)``
+    float arrays, NaN = no value. None when there is no cover at all.
+    """
+    cover = fields.get("cloud_area_fraction_pct")
+    if cover is None:
+        return None
+    cover = np.asarray(cover, dtype=np.float64)
+    shape = cover.shape
+
+    def _f(name: str) -> np.ndarray:
+        a = fields.get(name)
+        if a is None:
+            return np.full(shape, np.nan)
+        return np.asarray(a, dtype=np.float64)
+
+    t = _f("temperature_c")
+    rh = _f("relative_humidity_pct")
+    clw = _f("cloud_liquid_water_kg_kg") * 1000.0
+    ice = _f("ice_mixing_ratio_kg_kg") * 1000.0
+    omega = _f("vertical_velocity_pa_s")
+    known = np.isfinite(cover)
+    if not known.any():
+        return None
+    with np.errstate(invalid="ignore"):
+        cloudy = (cover >= CLOUDY_COVER_PCT) | (clw > 0) | (ice > 0)
+        keep = known & cloudy & np.isfinite(t) & (t >= ICING_MIN_TEMP_C) & np.isfinite(rh)
+
+    def _u8(a: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        out = np.full(shape, MISSING, dtype=np.uint8)
+        out[mask] = np.rint(np.clip(a[mask], 0.0, 254.0)).astype(np.uint8)
+        return out
+
+    def _f16(a: np.ndarray) -> np.ndarray:
+        out = np.full(shape, np.nan, dtype=np.float16)
+        ok = keep & np.isfinite(a)
+        out[ok] = a[ok].astype(np.float16)
+        return out
+
+    return CorridorSamples(
+        levels_hpa=[int(p) for p in levels_hpa],
+        cover_pct=_u8(np.clip(cover, 0.0, 100.0), known),
+        temperature_c=_f16(t),
+        rh_pct=_u8(rh, keep),
+        clw_g_kg=_f16(clw),
+        ice_g_kg=_f16(ice),
+        omega_pa_s=_f16(omega),
+    )
+
+
+@dataclass
 class CorridorStats:
     """One forecast hour of one model: ``(n_points, n_levels)`` uint8 each."""
 
@@ -181,6 +286,8 @@ class CorridorStats:
     bkn_share_pct: np.ndarray
     # None only for stats built without it (all MISSING when saved).
     ovc_share_pct: np.ndarray | None = None
+    # Icing inputs per sample (#1137); None when the decoder gave none.
+    samples: CorridorSamples | None = None
 
 
 def reduce_corridor(
@@ -267,8 +374,18 @@ class _SlotData:
 class CorridorCollector:
     """Gathers the corridor stats the decode workers return, per model slot."""
 
-    def __init__(self, geometry: CorridorGeometry) -> None:
+    def __init__(
+        self,
+        geometry: CorridorGeometry,
+        point_times: Sequence[datetime] | None = None,
+    ) -> None:
         self.geometry = geometry
+        # When the flight passes each point (#1137): icing inputs are saved
+        # only near it. None keeps every hour.
+        self.point_times = (
+            [_utc(t) for t in point_times]
+            if point_times is not None and len(point_times) == geometry.n_points else None
+        )
         self._slots: dict[str, _SlotData] = {}
 
     def reset(self, slot: str) -> None:
@@ -333,8 +450,13 @@ class CorridorCollector:
                 [int(t.timestamp()) for t in times], dtype=np.int64,
             )
             meta["slots"][slot] = {"variant": data.variant}
+            sample_arrays = self._sample_arrays(data, times)
+            if sample_arrays:
+                arrays.update({f"{slot}__s_{k}": v for k, v in sample_arrays.items()})
+                meta["slots"][slot]["samples"] = True
         if not meta["slots"]:
             return None
+        meta["samples_per_point"] = self.geometry.samples_per_point
         arrays["meta"] = np.frombuffer(json.dumps(meta).encode(), dtype=np.uint8)
         pack_dir.mkdir(parents=True, exist_ok=True)
         path = pack_dir / SIDECAR_FILENAME
@@ -342,6 +464,49 @@ class CorridorCollector:
         np.savez_compressed(tmp, **arrays)
         tmp.replace(path)
         return path
+
+
+    def _sample_arrays(self, data: _SlotData, times: list[datetime]) -> dict[str, np.ndarray]:
+        """``(n_hours, n_points, n_samples, n_levels)`` icing inputs (#1137)."""
+        with_samples = [data.hours[t].samples for t in times]
+        if not any(s is not None for s in with_samples):
+            return {}
+        levels = sorted(
+            {p for s in with_samples if s is not None for p in s.levels_hpa}, reverse=True,
+        )
+        col = {p: j for j, p in enumerate(levels)}
+        n_s = self.geometry.samples_per_point
+        shape = (len(times), self.geometry.n_points, n_s, len(levels))
+        out = {
+            "cover": np.full(shape, MISSING, dtype=np.uint8),
+            "t": np.full(shape, np.nan, dtype=np.float16),
+            "rh": np.full(shape, MISSING, dtype=np.uint8),
+            "clw": np.full(shape, np.nan, dtype=np.float16),
+            "ice": np.full(shape, np.nan, dtype=np.float16),
+            "omega": np.full(shape, np.nan, dtype=np.float16),
+        }
+        for t_i, smp in enumerate(with_samples):
+            if smp is None or smp.cover_pct.shape[0] != self.geometry.n_points * n_s:
+                continue
+            idx = [col[p] for p in smp.levels_hpa]
+            near = np.ones(self.geometry.n_points, dtype=bool)
+            if self.point_times is not None:
+                near = np.array([
+                    abs((times[t_i] - pt).total_seconds()) <= SAMPLE_HOUR_WINDOW_S
+                    for pt in self.point_times
+                ])
+            if not near.any():
+                continue
+            for key, arr in (
+                ("cover", smp.cover_pct), ("t", smp.temperature_c), ("rh", smp.rh_pct),
+                ("clw", smp.clw_g_kg), ("ice", smp.ice_g_kg), ("omega", smp.omega_pa_s),
+            ):
+                block = arr.reshape(self.geometry.n_points, n_s, len(idx))
+                dest = out[key][t_i]
+                for p_i in np.flatnonzero(near):
+                    dest[p_i][:, idx] = block[p_i]
+        out["levels"] = np.asarray(levels, dtype=np.int16)
+        return out
 
 
 def _utc(t: datetime) -> datetime:
@@ -359,9 +524,12 @@ def active_collector() -> CorridorCollector | None:
 
 
 @contextmanager
-def collecting(geometry: CorridorGeometry) -> Iterator[CorridorCollector]:
+def collecting(
+    geometry: CorridorGeometry,
+    point_times: Sequence[datetime] | None = None,
+) -> Iterator[CorridorCollector]:
     """Turn corridor sampling on for GRIB enrichment run inside the block."""
-    collector = CorridorCollector(geometry)
+    collector = CorridorCollector(geometry, point_times)
     token = _ACTIVE.set(collector)
     try:
         yield collector
@@ -375,6 +543,19 @@ def collecting(geometry: CorridorGeometry) -> Iterator[CorridorCollector]:
 
 
 @dataclass
+class CorridorSampleStore:
+    """Icing inputs read back (#1137): ``(n_hours, n_points, n_samples, n_levels)``."""
+
+    levels_hpa: list[int]
+    cover_pct: np.ndarray
+    temperature_c: np.ndarray
+    rh_pct: np.ndarray
+    clw_g_kg: np.ndarray
+    ice_g_kg: np.ndarray
+    omega_pa_s: np.ndarray
+
+
+@dataclass
 class CorridorSlot:
     variant: str
     levels_hpa: list[int]
@@ -384,6 +565,8 @@ class CorridorSlot:
     bkn_share_pct: np.ndarray
     # None for a version 1 file: the OVC share was not recorded.
     ovc_share_pct: np.ndarray | None = None
+    # Icing inputs per sample (#1137); None before version 3.
+    samples: CorridorSampleStore | None = None
 
     def hour_index(self, t: datetime, max_gap_s: float = MAX_HOUR_GAP_S) -> int | None:
         """Index of the stored hour nearest ``t`` (ties: the earlier one).
@@ -424,6 +607,7 @@ class CorridorStore:
             samples_per_point=len(self.offsets_km),
             models={slot: s.variant for slot, s in self.slots.items()},
             version=self.version,
+            icing_models=sorted(slot for slot, s in self.slots.items() if s.samples is not None),
         )
 
 
@@ -454,6 +638,7 @@ def load_corridor(pack_dir: Path | None) -> CorridorStore | None:
                     few_share_pct=z[f"{slot}__few"],
                     bkn_share_pct=z[f"{slot}__bkn"],
                     ovc_share_pct=z[f"{slot}__ovc"] if version >= 2 else None,
+                    samples=_read_samples(z, slot) if version >= 3 and sm.get("samples") else None,
                 )
             return CorridorStore(
                 width_km=float(meta["width_km"]),
@@ -464,6 +649,22 @@ def load_corridor(pack_dir: Path | None) -> CorridorStore | None:
             )
     except Exception:
         logger.warning("cloud corridor %s unreadable", path, exc_info=True)
+        return None
+
+
+def _read_samples(z, slot: str) -> CorridorSampleStore | None:
+    try:
+        return CorridorSampleStore(
+            levels_hpa=[int(p) for p in z[f"{slot}__s_levels"]],
+            cover_pct=z[f"{slot}__s_cover"],
+            temperature_c=z[f"{slot}__s_t"],
+            rh_pct=z[f"{slot}__s_rh"],
+            clw_g_kg=z[f"{slot}__s_clw"],
+            ice_g_kg=z[f"{slot}__s_ice"],
+            omega_pa_s=z[f"{slot}__s_omega"],
+        )
+    except KeyError:
+        logger.warning("cloud corridor %s: icing samples incomplete; ignored", slot)
         return None
 
 

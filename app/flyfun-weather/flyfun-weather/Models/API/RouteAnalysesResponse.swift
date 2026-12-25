@@ -65,6 +65,30 @@ nonisolated struct RoutePointAnalysis: Codable, Sendable {
     /// server from the most cloud in the corridor. A model missing here has no
     /// corridor data at this point; an empty list is a clear corridor.
     var corridorCloudLayers: [String: [EnhancedCloudLayer]]? = nil
+    /// Icing in the same corridor (#1137): model -> bands per method. A model
+    /// missing here has no corridor icing at this point.
+    var corridorIcing: [String: CorridorIcing]? = nil
+}
+
+/// Corridor icing of one model at one point (#1137), per method.
+nonisolated struct CorridorIcing: Codable, Sendable {
+    var ogimetNwp: [CorridorIcingBand]? = nil
+    var sfip: [CorridorIcingBand]? = nil
+}
+
+/// One corridor icing band (#1137): the worst risk among the corridor's samples
+/// level by level, the shares of the corridor at light+ and moderate+ (nil where
+/// fewer than half the samples are known), and the Graded view's opacity factor,
+/// all built on the server.
+nonisolated struct CorridorIcingBand: Codable, Sendable {
+    let baseFt: Double
+    let topFt: Double
+    let risk: String
+    let icingType: String
+    var meanTemperatureC: Double? = nil
+    var lightSharePct: Double? = nil
+    var moderateSharePct: Double? = nil
+    var shade: Double? = nil
 }
 
 /// Full sounding analysis for cross-section rendering.

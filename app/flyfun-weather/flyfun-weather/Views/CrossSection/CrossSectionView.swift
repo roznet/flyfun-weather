@@ -288,6 +288,13 @@ struct CrossSectionView: View {
             Label("Route graph and sounding below: \(viewModel.selectedModel.shortModelName)",
                   systemImage: "cloud.sun")
                 .foregroundStyle(Theme.textMuted)
+            // The 30 km corridor view is single-model (#1137): compare paints
+            // the route, and says so.
+            if csVM.cloudViewAvailable && csVM.cloudView != .route {
+                Text("Compare shows the route only")
+                    .foregroundStyle(Theme.textMuted)
+                    .accessibilityIdentifier("compare-route-only")
+            }
             Spacer(minLength: 0)
             if compare.status == .offline && compare.isSubset(of: viewModel.availableModels) {
                 // Only the default set is in the offline bundle (#1046).

@@ -3,6 +3,8 @@
 import type { CrossSectionLayer, CoordTransform, VizRouteData } from '../../types';
 import { getActiveTheme } from '../theme';
 import { renderMatchedZones, maxRisk } from './zone-matching';
+import { scaleAlpha } from './cloud-bands-factory';
+import { corridorZoneShade } from './corridor-shade';
 
 function sfipRiskColor(risk: string): string {
   return getActiveTheme().sfipIcing[risk] ?? 'transparent';
@@ -18,7 +20,11 @@ export const sfipBandsLayer: CrossSectionLayer = {
   render(ctx: CanvasRenderingContext2D, transform: CoordTransform, data: VizRouteData) {
     renderMatchedZones(ctx, transform, data, {
       getZones: (p) => p.sfipZones.filter((z) => z.risk !== 'none'),
-      getColor: (z, matched) => sfipRiskColor(matched ? maxRisk(z.risk, matched.risk) : z.risk),
+      // Graded corridor view (#1137): faded by how much of the corridor ices.
+      getColor: (z, matched) => scaleAlpha(
+        sfipRiskColor(matched ? maxRisk(z.risk, matched.risk) : z.risk),
+        corridorZoneShade(z, matched),
+      ),
     });
   },
 };

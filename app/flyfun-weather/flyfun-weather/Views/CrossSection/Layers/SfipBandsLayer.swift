@@ -13,7 +13,9 @@ struct SfipBandsLayer: CrossSectionLayerProtocol {
             getZones: { $0.sfipZones.filter { $0.risk != "none" } },
             getColor: { z, matched in
                 let risk = matched.map { maxRisk(z.risk, $0.risk) } ?? z.risk
-                return ColorScales.sfipRiskColor(risk)
+                // Graded corridor view (#1137): faded by how much of the corridor ices.
+                let shade = corridorZoneShade(z.corridorShade, matched?.corridorShade)
+                return ColorScales.sfipRiskColor(risk).opacity(shade)
             }
         )
     }

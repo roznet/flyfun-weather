@@ -2,6 +2,7 @@ package aero.flyfun.weather.model.viz
 
 import aero.flyfun.weather.model.AdvisoriesResponse
 import aero.flyfun.weather.model.AdvisoryHighlights
+import aero.flyfun.weather.model.CorridorIcingBand
 import aero.flyfun.weather.model.ElevationResponse
 import aero.flyfun.weather.model.EnhancedCloudLayer
 import aero.flyfun.weather.model.FlightResponse
@@ -37,14 +38,18 @@ data class VizCloudLayer(
  */
 enum class CloudView(val id: String, val label: String) {
     ROUTE("route", "Route only"),
-    MAX("max", "30 km: most cloud"),
+    MAX("max", "30 km: worst case"),
     GRADED("graded", "30 km: graded");
 
     companion object {
-        const val HELP = "NWP cloud at the route, or the most cloud in a line 15 km either side of " +
-            "track. The 30 km views show the worst case nearby: layers from opposite sides of the " +
-            "track can appear stacked. Graded fades a layer by how much of the corridor is cloudy. " +
-            "Display only: advisories use the route."
+        /** Title of the picker; one setting drives cloud and icing (#1137). */
+        const val TITLE = "Cloud and icing at"
+        const val HELP = "NWP cloud and icing at the route, or the worst case on a line 15 km " +
+            "either side of track. The 30 km views show the worst case nearby: layers from " +
+            "opposite sides of the track can appear stacked. Graded fades a layer by how much of " +
+            "the corridor has it; moderate and severe icing never fade below clearly visible. " +
+            "Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). Display only: " +
+            "advisories use the route."
 
         fun byId(id: String?): CloudView = entries.firstOrNull { it.id == id } ?: ROUTE
     }
@@ -56,6 +61,11 @@ data class VizIcingZone(
     val risk: String = "light",
     val type: String = "rime",
     val meanIndex: Double? = null,
+    /** Corridor bands only (#1137): shares (%) of the corridor at light+ / moderate+. */
+    val corridorLightSharePct: Double? = null,
+    val corridorModerateSharePct: Double? = null,
+    /** Graded view only (#1137): the server's opacity factor (0..1); null draws at full strength. */
+    val corridorShade: Double? = null,
 )
 
 data class VizSfipZone(
@@ -64,7 +74,21 @@ data class VizSfipZone(
     val risk: String = "light",
     val variant: String = "full",
     val meanSfip: Double? = null,
+    /** Corridor bands only (#1137), as on [VizIcingZone]. */
+    val corridorLightSharePct: Double? = null,
+    val corridorModerateSharePct: Double? = null,
+    val corridorShade: Double? = null,
 )
+
+/**
+ * The Graded corridor view's opacity factor of a (possibly matched) icing zone (#1137); 1 when it
+ * carries none. Same rule as web `corridorZoneShade`.
+ */
+fun corridorZoneShade(a: Double?, b: Double?): Double = when {
+    a == null && b == null -> 1.0
+    a != null && b != null -> max(a, b)
+    else -> a ?: b ?: 1.0
+}
 
 data class VizSldZone(
     val baseFt: Double,
@@ -295,6 +319,48 @@ object VizDataExtractor {
         return routeAnalyses.analyses.any { it.corridorCloudLayers?.containsKey(model) == true }
     }
 
+    /** True when the manifest carries corridor icing for this model (#1137). Same rule as web `hasCorridorIcing`. */
+    fun hasCorridorIcing(routeAnalyses: RouteAnalysesResponse?, model: String): Boolean {
+        if (routeAnalyses?.cloudCorridor == null) return false
+        return routeAnalyses.analyses.any { it.corridorIcing?.containsKey(model) == true }
+    }
+
+    /** The server's corridor icing bands as viz zones (#1137). Port of web `corridorIcingZones`. */
+    fun corridorIcingZones(bands: List<CorridorIcingBand>, graded: Boolean): List<VizIcingZone> =
+        bands.map { b ->
+            VizIcingZone(
+                baseFt = b.baseFt,
+                topFt = b.topFt,
+                risk = b.risk.lowercase(),
+                type = b.icingType.lowercase(),
+                corridorLightSharePct = b.lightSharePct,
+                corridorModerateSharePct = b.moderateSharePct,
+                corridorShade = if (graded) (b.shade ?: 1.0) else null,
+            )
+        }
+
+    /**
+     * Icing layers that keep drawing the route in a corridor view, and say so (#1137). SLD stays
+     * on the route too; the help says it.
+     */
+    val ROUTE_ONLY_ICING_LAYERS = listOf("icing-bands", "ieng-icing-bands")
+
+    /**
+     * What the icing row says is still drawn on the route in a corridor view (#1137); null when
+     * everything drawn follows the picker. Same rule as web `icingViewHtml`.
+     */
+    fun corridorIcingNote(
+        cloudView: CloudView,
+        cloudViewAvailable: Boolean,
+        icingViewAvailable: Boolean,
+        enabledLayers: Set<String>,
+    ): String? {
+        if (!cloudViewAvailable || cloudView == CloudView.ROUTE) return null
+        if (!icingViewAvailable) return "Icing: route only for this briefing"
+        if (ROUTE_ONLY_ICING_LAYERS.any { it in enabledLayers }) return "Ogimet-DD and IENG show the route only"
+        return null
+    }
+
     /** The server's corridor layers as viz layers (#1131). Port of web `corridorVizLayers`. */
     fun corridorVizLayers(layers: List<EnhancedCloudLayer>, graded: Boolean): List<VizCloudLayer> =
         layers.map { cl ->
@@ -510,24 +576,47 @@ object VizDataExtractor {
             )
         }
 
-        val icingOgimetNwpZones = sounding?.icingOgimetNwpZones.orEmpty().map { iz ->
-            VizIcingZone(
-                baseFt = iz.baseFt,
-                topFt = iz.topFt,
-                risk = iz.risk.lowercase(),
-                type = iz.icingType.lowercase(),
-                meanIndex = iz.meanIcingIndex,
-            )
+        // Corridor icing (#1137): the same picker swaps the two NWP icing methods where this
+        // point has them; the other methods keep reading the route.
+        val corridorIcing = if (cloudView != CloudView.ROUTE) rpa.corridorIcing?.get(model) else null
+        val graded = cloudView == CloudView.GRADED
+
+        val icingOgimetNwpZones = if (corridorIcing != null) {
+            corridorIcingZones(corridorIcing.ogimetNwp, graded)
+        } else {
+            sounding?.icingOgimetNwpZones.orEmpty().map { iz ->
+                VizIcingZone(
+                    baseFt = iz.baseFt,
+                    topFt = iz.topFt,
+                    risk = iz.risk.lowercase(),
+                    type = iz.icingType.lowercase(),
+                    meanIndex = iz.meanIcingIndex,
+                )
+            }
         }
 
-        val sfipZones = sounding?.sfipZones.orEmpty().map { sz ->
-            VizSfipZone(
-                baseFt = sz.baseFt,
-                topFt = sz.topFt,
-                risk = sz.risk.lowercase(),
-                variant = sz.variant ?: "full",
-                meanSfip = sz.meanSfip100,
-            )
+        val sfipZones = if (corridorIcing != null) {
+            corridorIcingZones(corridorIcing.sfip, graded).map { z ->
+                VizSfipZone(
+                    baseFt = z.baseFt,
+                    topFt = z.topFt,
+                    risk = z.risk,
+                    variant = "corridor",
+                    corridorLightSharePct = z.corridorLightSharePct,
+                    corridorModerateSharePct = z.corridorModerateSharePct,
+                    corridorShade = z.corridorShade,
+                )
+            }
+        } else {
+            sounding?.sfipZones.orEmpty().map { sz ->
+                VizSfipZone(
+                    baseFt = sz.baseFt,
+                    topFt = sz.topFt,
+                    risk = sz.risk.lowercase(),
+                    variant = sz.variant ?: "full",
+                    meanSfip = sz.meanSfip100,
+                )
+            }
         }
 
         val iengIcingZones = sounding?.iengIcingZones.orEmpty().map { iz ->
