@@ -191,7 +191,7 @@ class FrontsEvaluator:
     def catalog_entry() -> AdvisoryCatalogEntry:
         return AdvisoryCatalogEntry(
             id=FRONTS_ADVISORY_ID,
-            name="Fronts (experimental)",
+            name="Fronts",
             short_description="Air-mass boundaries the route crosses",
             description=(
                 "This advisory looks for air-mass boundaries — which can be the "

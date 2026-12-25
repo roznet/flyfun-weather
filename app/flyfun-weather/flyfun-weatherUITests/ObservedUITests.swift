@@ -57,7 +57,7 @@ final class ObservedUITests: FlyfunUITestCase {
         XCTAssertTrue(app.staticTexts["Observed 08:10Z · as briefed"].firstMatch.exists,
                       "with no highlight, the headline should stand in its slot")
         XCTAssertFalse(app.descendants(matching: .any)["observedHighlightCaption"].firstMatch.exists,
-                       "the experimental caption belongs to a highlight, not the headline")
+                       "the AI-written caption belongs to a highlight, not the headline")
         XCTAssertTrue(app.descendants(matching: .any)["observedRibbon"].firstMatch.exists, "the route ribbon should render")
         attachScreenshot(app, "Observed-Nutshell")
 
@@ -181,7 +181,7 @@ final class ObservedUITests: FlyfunUITestCase {
         let body = app.descendants(matching: .any)["observedHighlightText"].firstMatch
         XCTAssertTrue(body.exists && body.label == text, "the highlight is the server's text, word for word")
         let caption = app.descendants(matching: .any)["observedHighlightCaption"].firstMatch
-        XCTAssertTrue(caption.label.contains("Experimental, still being calibrated"), "got \(caption.label)")
+        XCTAssertTrue(caption.label.contains("AI-written from the observations"), "got \(caption.label)")
         XCTAssertTrue(caption.label.contains("written 08:20Z"), "the caption should carry the written time")
         XCTAssertTrue(app.buttons["highlightThumb-up"].firstMatch.exists, "the highlight should offer 👍")
         XCTAssertTrue(app.buttons["highlightThumb-down"].firstMatch.exists, "the highlight should offer 👎")

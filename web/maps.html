@@ -126,7 +126,6 @@
     /* "Now" tab (#656): per-layer toggles and the observed label (ages + ⓘ details). */
     .now-toggle { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; cursor: pointer; }
     .now-toggle input:disabled + span { opacity: 0.45; }
-    .now-exp { font-size: 0.7rem; padding: 0.1rem 0.4rem; border-radius: 3px; background: #f59e0b; color: #111; }
     /* The briefing route map's observed panel, top-right here: the flight
        category legend owns bottom-left. Above Leaflet's panes (z 400-700). */
     .now-observed { left: auto; bottom: auto; top: 10px; right: 10px; z-index: 1000; max-width: min(420px, calc(100% - 70px)); }
@@ -405,29 +404,7 @@
     .btn-share-link:disabled { opacity: 0.7; cursor: default; }
     .btn-share-link svg { flex-shrink: 0; }
 
-    /* Experimental banner */
-    .experimental-banner {
-      display: inline-flex; align-items: center; gap: 0.4rem;
-      padding: 0.25rem 0.6rem; margin-bottom: 0.75rem;
-      background: #fef3c7; border: 1px solid #f59e0b; border-radius: 4px;
-      font-size: 0.8rem; color: #92400e;
-    }
-    [data-theme="dark"] .experimental-banner {
-      background: #451a03; border-color: #b45309; color: #fbbf24;
-    }
-    .experimental-banner .badge { font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
-    .experimental-info {
-      cursor: help; font-weight: 700; width: 16px; height: 16px;
-      border-radius: 50%; border: 1.5px solid currentColor;
-      display: inline-flex; align-items: center; justify-content: center;
-      font-size: 0.7rem; flex-shrink: 0;
-    }
-    .experimental-detail {
-      display: none; margin-top: 0.4rem; font-size: 0.75rem; line-height: 1.4;
-      padding: 0.4rem 0.6rem; background: var(--surface); border: 1px solid var(--border);
-      border-radius: 4px; color: var(--text-muted); margin-bottom: 0.75rem;
-    }
-    .experimental-detail.open { display: block; }
+    .synoptic-note { font-size: 0.75rem; color: var(--text-muted); margin: 0 0 0.75rem; }
 
     /* Stats iframe panel */
     #stats-frame {
@@ -597,7 +574,7 @@
     </div>
 
     <!-- Tab: Now (#656) — current conditions across Europe: latest METAR,
-         radar, satellite IR, lightning and the experimental radar-cell
+         radar, satellite IR, lightning and the radar-cell
          overlay. Each layer toggles; each badge line carries its own time. -->
     <div id="panel-now" class="tab-panel">
       <div class="maps-controls" id="controls-now">
@@ -609,7 +586,6 @@
           <label class="now-toggle"><input type="checkbox" data-layer="lightning"><span>Lightning</span></label>
           <label class="now-toggle"><input type="checkbox" data-layer="cells"><span>Cells</span></label>
           <label class="now-toggle" title="Rain areas of at least 2000 km² (outlines and markers)"><input type="checkbox" data-layer="rain"><span>Rain areas</span></label>
-          <span class="now-exp" title="Cell detection, motion and trend use provisional thresholds">Cells: experimental</span>
         </span>
         <button class="btn-toggle" id="now-refresh" title="Refreshes by itself every 5 minutes">Refresh</button>
       </div>
@@ -626,17 +602,7 @@
 
     <!-- Tab: Synoptic Forecast (Hewson gridded fields) -->
     <div id="panel-synoptic" class="tab-panel">
-      <div class="experimental-banner">
-        <span class="badge">Experimental</span>
-        <span class="experimental-info" id="experimental-toggle">i</span>
-      </div>
-      <div class="experimental-detail" id="experimental-detail">
-        The Synoptic Forecast view is experimental. It renders gridded fields
-        (θe, |∇θe|, TFP, advection, tendency) derived from NWP models for
-        frontal-zone detection using the Hewson method. Thresholds and
-        colour scales are still being calibrated against analysed surface
-        charts — treat the overlays as indicative, not definitive.
-      </div>
+      <p class="synoptic-note">Computed from model data; compare with the official charts.</p>
       <div class="maps-controls synoptic-controls" id="controls-synoptic">
         <label title="2D: the Hewson fields on a map. 3D: the forecast atmosphere (ECMWF) as a rotatable scene.">View</label>
         <div class="btn-group" id="syn-mode-picker">
@@ -681,7 +647,7 @@
           <span class="range-value" id="syn-opacity-value">20%</span>
         </span>
         <label class="syn-2d-only" title="Overlay gate-detected TFP=0 front axes. Pick a gate preset to compare against the raw field / official charts.">Fronts</label>
-        <select id="syn-fronts-picker" class="syn-2d-only" title="Overlay gate-detected front axes (calibration)">
+        <select id="syn-fronts-picker" class="syn-2d-only" title="Overlay gate-detected front axes">
           <option value="off">Off</option>
           <option value="default" selected>default gate</option>
           <option value="default-gap75">default + 75 km gaps</option>

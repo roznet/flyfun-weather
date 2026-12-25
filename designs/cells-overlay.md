@@ -4,7 +4,7 @@
 > small **display file** per radar frame.  This doc is everything after the
 > push: the droplet's inbox → store → API, and the shared Leaflet overlay
 > drawn on the forecast map's "Now" tab and the briefing route map.
-> Experimental: thresholds are provisional (`CellPolicy`); the overlay
+> Thresholds are provisional (`CellPolicy`); the overlay
 > directs attention, it never gives a verdict.
 
 ## Flow
@@ -135,7 +135,7 @@ badge gets its own line with the overlay's own time.  Never a shared "as of".
   instead of ~1 MB raw JSON).  Cells on by default there.
 - **Route map**: a "Cells" checkbox next to Satellite, offered whenever the
   observed layers are (the briefing carries observed conditions).  **Off by
-  default** (`vizSettings.observedCells`) — experimental on a safety
+  default** (`vizSettings.observedCells`) — a derived analysis on a safety
   product.  Requests the corridor box widened by 50 NM
   (`CELLS_MARGIN_NM`); pairs with the radar frame on screen only when the
   drawn layer is reflectivity, else takes the newest.  Its line is appended

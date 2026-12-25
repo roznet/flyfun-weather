@@ -177,12 +177,11 @@ test.describe('Briefing route map — cell overlay', () => {
     await page.locator('#rm-layers summary').click();
     const toggle = page.locator('#rm-cells');
     await expect(toggle).toBeVisible();
-    await expect(toggle).not.toBeChecked();  // experimental: off by default
+    await expect(toggle).not.toBeChecked();  // off by default
     await toggle.check();
 
     const badge = page.locator('.map-observed-badge');
     await expect(badge).toContainText(`Cells ${hhmm(cellsFrame.iso)}`);
-    await expect(badge).toContainText('experimental');
     await expect(page.locator('.leaflet-cells-pane path[fill="#7a7a7a"]')).toHaveCount(1);
     // Collapsed, the panel is one line of per-layer ages; the full lines,
     // ramp and cell legend open from it rather than covering the map.

@@ -506,7 +506,7 @@ class TestFlightDayEmail:
         _, html_body, text_body = flight_day_samples[("RED", True)]
         for body in (html_body, text_body):
             assert "LFAT has dropped to IFR in mist" in body
-            assert "Experimental" in body and "07:03Z" in body
+            assert "AI-written" in body and "07:03Z" in body
             assert "LFAT METAR: VFR → IFR" in body           # alert-tier row
             assert "Heavy radar echo" not in body            # highlight-tier row is not an alert
             assert "TAF at ETA MVFR" in body                 # arrival glance line
@@ -546,7 +546,7 @@ class TestFlightDayEmail:
         args = (_fd_flight(), _fd_pack("AMBER"), _fd_digest("AMBER"), _fd_advisories("AMBER"))
         kwargs = dict(live=live, since=_fd_since(False, "AMBER"), has_device=False, briefing_link="")
         for body in (build_flight_day_html(*args, **kwargs), build_flight_day_plain(*args, **kwargs)):
-            assert "Experimental" not in body
+            assert "AI-written" not in body
             assert "LFAT METAR: VFR → IFR" in body
 
     def test_no_live_layer_still_renders(self):

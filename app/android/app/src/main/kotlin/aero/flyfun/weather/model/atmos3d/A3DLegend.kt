@@ -126,7 +126,7 @@ object A3DLegend {
                     "450 km ring (≥ 2 hPa); on the frame edge it says \"centre outside\".",
             ),
             A3DLegendItem(
-                listOf(0x4d8bff, 0xe0262e, 0x9b4dca), "Fronts (experimental)",
+                listOf(0x4d8bff, 0xe0262e, 0x9b4dca), "Fronts",
                 "Hewson $gate gate on $m at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's " +
                     "height, the same lines as the 2D Synoptic overlay. Band (translucent, lighter top edge): joined where " +
                     "the next level's line of the same type lies within 300 km, so the front's slope shows; gaps left " +

@@ -306,7 +306,7 @@ Choices:
   the scene's run.
 - **Defaults**: terrain, isobars, H/L, fronts, cloud ≥ 50 %, convection, airports,
   wind 850 hPa, precipitation, pressure dip on; cells, 0 °C, −10 °C, icing off. Fronts are
-  on, as in 2D, tagged experimental (#1070 open question; one line in `state.ts`).
+  on, as in 2D (one line in `state.ts`).
 - **Icing tint** (`layers/clouds.ts`, `ICING_TINTS`): with `icing_<p>` in the
   step, puffs and cells take one blue scale by SFIP severity (light pale blue,
   moderate mid blue, severe deep indigo, each with a minimum opacity rising

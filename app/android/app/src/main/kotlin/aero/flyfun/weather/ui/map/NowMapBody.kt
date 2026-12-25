@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
 
 /**
  * The map's **Now** mode (#1074), the web "Now" tab (#656): the latest METAR per airport as
- * flight-category markers, radar over satellite IR, lightning and the experimental radar cells (rain
+ * flight-category markers, radar over satellite IR, lightning and the radar cells (rain
  * areas as a sub-toggle), each layer switched from the bottom panel and labelled by its own age.
  * Refreshes every 5 min while on screen; stops when the app is in the background.
  */
@@ -225,7 +225,7 @@ internal fun NowMapBody(
         AlertDialog(
             onDismissRequest = { tappedCell = null },
             confirmButton = { TextButton(onClick = { tappedCell = null }) { Text("Done") } },
-            title = { Text(CellsOverlayRules.tierLabel(cell.tier) + " · experimental") },
+            title = { Text(CellsOverlayRules.tierLabel(cell.tier)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     CellsOverlayRules.detailLines(cell).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }

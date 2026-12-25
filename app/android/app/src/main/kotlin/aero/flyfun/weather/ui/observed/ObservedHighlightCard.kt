@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Primary flight-day highlight card signature for a single [LiveHighlight].
  * Displays the alert/headline prominently with an optional expandable "Details" fold,
- * experimental caption, generation timestamp, and thumbs-up / thumbs-down rating buttons.
+ * AI-written caption, generation timestamp, and thumbs-up / thumbs-down rating buttons.
  */
 @Composable
 fun ObservedHighlightCard(
@@ -317,14 +317,14 @@ private fun ObservedHighlightCardContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-            // Footer: Experimental caption + Thumbs-up / Thumbs-down rating buttons
+            // Footer: AI-written caption + Thumbs-up / Thumbs-down rating buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Experimental · Verify with official METAR/SIGMETs",
+                    text = "AI-written from the observations below. Tell us if it's wrong.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),

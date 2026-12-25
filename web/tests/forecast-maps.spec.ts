@@ -137,15 +137,10 @@ test.describe('Maps page', () => {
     await expect(page.locator('#fc-next')).toBeEnabled();
   });
 
-  test('experimental banner toggle shows detail', async ({ page }) => {
+  test('synoptic tab says its fields are computed from models', async ({ page }) => {
     await page.goto('/maps.html');
-    // Banner is now scoped to the Synoptic Forecast tab only
     await page.click('.tab-btn[data-tab="synoptic"]');
-    const detail = page.locator('#experimental-detail');
-    await expect(detail).not.toBeVisible();
-    await page.click('#experimental-toggle');
-    await expect(detail).toBeVisible();
-    await expect(detail).toContainText('experimental');
+    await expect(page.locator('.synoptic-note')).toContainText('Computed from model data');
   });
 
   test('switching to Accuracy Stats tab shows iframe', async ({ page }) => {

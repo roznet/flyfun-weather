@@ -22,7 +22,7 @@ nonisolated enum NowLayer: String, CaseIterable, Sendable {
         case .radar: "Radar"
         case .satellite: "Satellite infrared"
         case .lightning: "Lightning"
-        case .cells: "Radar cells (experimental)"
+        case .cells: "Radar cells"
         case .rain: "Rain areas"
         }
     }

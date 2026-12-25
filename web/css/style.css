@@ -7226,9 +7226,8 @@ html {
 [data-theme="dark"] .mob-warn { color: #fbbf24; }
 
 /* Radar cell overlay (#656), shared by the briefing route map and the maps
- * page's "Now" tab: legend swatches, the experimental pill, muted caveats. */
+ * page's "Now" tab: legend swatches, muted caveats. */
 .cells-sw { display: inline-block; width: 9px; height: 9px; border: 1px solid #333; margin: 0 2px 0 6px; vertical-align: middle; }
-.cells-exp { font-size: 0.65rem; padding: 0 0.3rem; border-radius: 3px; background: #f59e0b; color: #111; font-weight: 600; }
 .cells-muted { color: var(--text-muted); }
 /* Motion arrowhead: a divIcon, so Leaflet's default white marker box must go. */
 .cells-arrowhead { background: none; border: none; }

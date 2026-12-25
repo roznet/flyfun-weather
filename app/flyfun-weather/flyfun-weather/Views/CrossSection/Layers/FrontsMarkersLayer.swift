@@ -19,7 +19,7 @@ import SwiftUI
 /// colours and weights from `web/ts/visualization/front-style.ts`.
 struct FrontsMarkersLayer: CrossSectionLayerProtocol {
     let id = "fronts-markers"
-    let name = "Air-mass boundary (experimental)"
+    let name = "Air-mass boundary"
     let group: LayerGroup = .fronts
 
     private static let kmPerNm = 1.852

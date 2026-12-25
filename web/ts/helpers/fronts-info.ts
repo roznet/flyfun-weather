@@ -1,4 +1,4 @@
-/** Info-popup content for the experimental cross-section "Fronts" layer.
+/** Info-popup content for the cross-section "Fronts" layer.
  *
  * Fronts are a hard concept, so this is layered: a plain-language explanation
  * first, then how relevance is judged, then the actual Hewson maths for advanced
@@ -12,10 +12,10 @@ function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-const NAME = 'Front detection (experimental)';
+const NAME = 'Front detection';
 
 // The AI-discussion subject is the *meteorological method*, not our feature
-// label — "(experimental)" is about our code, irrelevant to the chat. Naming
+// label. Naming
 // Hewson + TFP + θe points the model straight at the right technique. This
 // fills the "Tell me more about {metric} …" slot in info-popup.ts.
 const AI_TOPIC =

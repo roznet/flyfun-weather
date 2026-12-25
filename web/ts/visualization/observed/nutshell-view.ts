@@ -11,7 +11,7 @@
  * Reading order (#881, the shared order on every client): the offline
  * banner when the last `/live` read failed, the flight strip (where the
  * flight is, ETA), the alert-tier lines, the model-written highlight with its
- * "experimental · written HH:MMZ" caption and 👍/👎 (the headline in its slot
+ * "AI-written … · written HH:MMZ" caption and 👍/👎 (the headline in its slot
  * when there is none, #697), the departure + arrival airport cards
  * (`airport-card-view.ts`; they stand in for a non-alert departure / arrival
  * line), then a "Details" fold, collapsed and remembered: the headline (when
@@ -74,10 +74,10 @@ export function highlightRatingKey(flightId: string, highlight: LiveHighlight): 
   return `${flightId}|${highlight.facts_hash}`;
 }
 
-/** "Experimental, still being calibrated. … · written 08:20Z". */
+/** "AI-written from the observations below. … · written 08:20Z". */
 export function highlightCaption(highlight: LiveHighlight): string {
   const written = formatHhmmZ(highlight.generated_at);
-  const note = t('observed.highlight.experimental');
+  const note = t('observed.highlight.note');
   return written ? `${note} · ${t('observed.highlight.written', { time: written })}` : note;
 }
 

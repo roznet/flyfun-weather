@@ -290,7 +290,7 @@ Matches the approach used by CloudPath. Convective component added when CAPE > 1
 
 **Model availability:** Works with all models (uses temperature/wet-bulb profile, not GRIB-specific fields). The `mechanism` field on `SldZone` indicates which detection fired ("warm_nose" or "coalescence").
 
-**Cross-section:** Layer `sld-bands`, disabled by default in every preset (experimental), and marked unavailable when the sounding carries no `sld_zones`. Zones expanded to minimum 1000ft thickness for visibility.
+**Cross-section:** Layer `sld-bands`, disabled by default in every preset (the icing and freezing-precipitation focuses turn it on), and marked unavailable when the sounding carries no `sld_zones`. Zones expanded to minimum 1000ft thickness for visibility.
 
 **Gotcha — two unrelated SLD channels.** `sounding.sld_zones` (from `sld.py`) is the live one. `IcingZone.sld_risk` is a *separate* field that **nothing populates**: `icing._build_zone_simple` never sets it and `icing._detect_sld()` returns `False` unconditionally. Advisory code in `advisories/_helpers.py`, `fiki_icing.py` and `icing_escape.py` branches on `zone.sld_risk`, so those branches are all currently unreachable — the safe default there must stay "SLD survives a NONE risk" for whenever it is wired. Don't "clean up" the dormant clauses.
 

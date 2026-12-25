@@ -66,7 +66,7 @@ Each advisory evaluates a specific weather hazard along your route, per model. T
 | Precipitation | En-route precipitation and visibility |
 | Turbulence | Turbulence (CAT + vertical motion), mountain wind (wave-corroborated) |
 | Sun | Low-sun glare on the runway, day-VFR arrival near sunset |
-| Fronts | Air-mass boundaries crossing the route (experimental, opt-in) |
+| Fronts | Air-mass boundaries crossing the route (opt-in) |
 | Model (diagnostics) | Forecast confidence, DD vs NWP agreement (off by default) |
 
 Advisory parameters are user-tunable (terrain margins, percentage thresholds, etc.) and can be recalculated without re-fetching weather data.

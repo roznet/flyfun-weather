@@ -113,7 +113,7 @@ private let glanceJSON = """
         let written = try #require(Date.parseISO8601("2099-06-30T08:20:00Z"))
         let fresh = written.addingTimeInterval(12 * 60)
         #expect(ObservedHighlightCard.caption(hl, now: fresh)
-                == "Experimental, still being calibrated. Thanks for flagging issues. · written 08:20Z · 12 min ago")
+                == "AI-written from the observations below. Tell us if it's wrong. · written 08:20Z · 12 min ago")
         #expect(!ObservedHighlightCard.isStale(hl, now: fresh))
         #expect(ObservedHighlightCard.isStale(hl, now: written.addingTimeInterval(31 * 60)))
     }

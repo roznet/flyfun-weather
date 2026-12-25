@@ -16,7 +16,7 @@ enum class NowLayer(val token: String, val label: String) {
     RADAR("radar", "Radar"),
     SATELLITE("satellite", "Satellite infrared"),
     LIGHTNING("lightning", "Lightning"),
-    CELLS("cells", "Radar cells (experimental)"),
+    CELLS("cells", "Radar cells"),
     RAIN("rain", "Rain areas"),
 }
 

@@ -1049,8 +1049,8 @@ further calibration gate, no What's New entry).
 
 - **Reading order, both clients** (superseded by #816 above: strip and alert
   lines now come before the highlight): the highlight first, at body size, with
-  one gray caption "Experimental, still being calibrated. Thanks for flagging
-  issues. · written HH:MMZ" (the written time stays: a carried-forward line
+  one gray caption "AI-written from the observations below. Tell us if
+  it's wrong. · written HH:MMZ" (the written time stays: a carried-forward line
   can be older than the layer) and 👍/👎; then the alert-tier nutshell lines
   (and on iOS the alert-tier change rows), never folded; then the ribbon. The
   owner moved the highlight above the alerts on 2026-10-09 after seeing it on

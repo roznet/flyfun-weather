@@ -396,7 +396,7 @@ class LiveHighlight(BaseModel):
     :attr:`LiveGlance.headline`.
 
     Displayed (owner, 2026-10-09) above the nutshell on iOS and web, with an
-    "experimental" caption, its written time and a 👍/👎 rated as feedback
+    "AI-written" caption, its written time and a 👍/👎 rated as feedback
     ``target="live_highlight"``; the agent ``live`` block quotes ``text`` and
     ``generated_at`` (as ``written_at``) only. ``gate`` is never served.
     """

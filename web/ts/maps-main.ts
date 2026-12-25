@@ -1939,14 +1939,6 @@ async function main(): Promise<void> {
     $('panel-stats')?.remove();
   }
 
-  // Experimental banner toggle — banner is now scoped to the Synoptic
-  // tab only (it's still calibrating). The Forecast Overview map is
-  // stable, so we don't want a page-wide "Experimental" badge anymore.
-  $('experimental-toggle')?.addEventListener('click', () => {
-    const detail = $('experimental-detail');
-    if (detail) detail.classList.toggle('open');
-  });
-
   // Init forecast map
   const container = $('map-container');
   if (!container) return;

@@ -69,10 +69,10 @@ private let glanceJSON = """
     @Test func captionCarriesTheWrittenTime() throws {
         let hl = try #require(try glance().highlight)
         #expect(ObservedHighlightCard.caption(hl)
-                == "Experimental, still being calibrated. Thanks for flagging issues. · written 08:20Z")
+                == "AI-written from the observations below. Tell us if it's wrong. · written 08:20Z")
         let undated = LiveHighlight(text: "x", model: "m", factsHash: "h", generatedAt: "nope")
         #expect(ObservedHighlightCard.caption(undated)
-                == "Experimental, still being calibrated. Thanks for flagging issues.")
+                == "AI-written from the observations below. Tell us if it's wrong.")
     }
 
     @Test func ratingSendsTheRatedLineVerbatim() throws {

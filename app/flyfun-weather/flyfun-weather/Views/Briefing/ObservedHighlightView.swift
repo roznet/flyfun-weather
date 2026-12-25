@@ -65,7 +65,7 @@ struct ObservedAlertsCard: View {
 // MARK: - Highlight
 
 /// The one-glance highlight at body size, then one gray caption line
-/// ("Experimental, still being calibrated. Thanks for flagging issues. ·
+/// ("AI-written from the observations below. Tell us if it's wrong. ·
 /// written HH:MMZ") and 👍/👎. With no highlight, the nutshell headline in
 /// its place, with no caption and no thumbs.
 struct ObservedHighlightCard: View {
@@ -111,11 +111,11 @@ struct ObservedHighlightCard: View {
         .accessibilityIdentifier("observedHighlight")
     }
 
-    /// The experimental note, then the written time when it parses: a line
+    /// The AI-written note, then the written time when it parses: a line
     /// carried forward over unchanged ticks is older than the layer. With
     /// `now`, also its age ("written 08:20Z · 12 min ago", #816).
     static func caption(_ highlight: LiveHighlight, now: Date? = nil) -> String {
-        let note = String(localized: "Experimental, still being calibrated. Thanks for flagging issues.")
+        let note = String(localized: "AI-written from the observations below. Tell us if it's wrong.")
         guard let written = highlight.generatedAt.flatMap(Date.parseISO8601) else { return note }
         var text = note + " · " + String(localized: "written \(LiveTime.zulu(written))")
         if let now { text += " · " + LiveTime.ageLabel(from: written, now: now) }

@@ -5,7 +5,7 @@ import SwiftUI
 /// The map's **Now** mode (#1074), the iOS port of the web "Now" tab (#656):
 /// current conditions across Europe on one map. The latest METAR per airport
 /// as flight-category markers, radar over satellite IR, lightning and the
-/// experimental radar cells (rain areas as a sub-toggle), each layer switched
+/// radar cells (rain areas as a sub-toggle), each layer switched
 /// from the bottom panel and labelled by its own age.
 ///
 /// Laid out like the Forecast and Past maps with the shared `MapChrome`: close,
@@ -276,7 +276,7 @@ struct NowMapView: View {
                     Section {
                         ObservedLegends.cells
                     } header: {
-                        Text("Radar cells (experimental)")
+                        Text("Radar cells")
                     } footer: {
                         Text("Markers are coloured by trend; the magenta arrow points to where a core would be in 30 min if its motion continued. Tap a marker for its measurements. "
                              + (viewModel.layers.showsRain ? "Dashed grey outlines are rain areas (≥20 dBZ). " : "")

@@ -454,7 +454,7 @@ struct ObservedNowView: View {
 /// same list the ribbon, the alerts, the web and Android show — ahead first in
 /// route order, each with where it is against the track, how it moves toward
 /// it and when the flight is abeam. Nothing is measured on the phone; the map
-/// keeps the raw cell feed. Describes evolution, not safety: experimental.
+/// keeps the raw cell feed. Describes evolution, not safety.
 struct ObservedCellsSection: View {
     let viewModel: BriefingViewModel
     let storms: LiveStorms
@@ -469,11 +469,6 @@ struct ObservedCellsSection: View {
                 Text("Radar cells")
                     .font(.headline)
                     .foregroundStyle(Theme.text)
-                Text("experimental")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .overlay(Capsule().stroke(Theme.border))
                 Spacer(minLength: 0)
             }
             content

@@ -6,15 +6,14 @@ import UIKit
 // =============================================================================
 // SYNC — port of web/ts/visualization/cells-overlay-core.ts (#656 → iOS #661).
 //
-// The experimental radar-cell overlay: outlines per tier, a marker per cell
+// The radar-cell overlay: outlines per tier, a marker per cell
 // coloured by **trend** (evolution, not safety — no red/green "go"), and a
 // magenta arrow to where a core would be in 30 min, only for measured motion.
 // Everything in `CellsOverlay` is pure so the rules — which overlay pairs with
 // the radar frame, when it is too old to draw, what the badge and the cell
 // sheet say — are unit-testable; `RouteMapKitView` only applies the result.
 //
-// Product voice: it directs attention, it never gives a verdict, and it is
-// labelled experimental everywhere it appears.
+// Product voice: it directs attention, it never gives a verdict.
 // =============================================================================
 
 enum CellsOverlay {
@@ -159,7 +158,7 @@ enum CellsOverlay {
             if let missing = display?.unavailable, !missing.isEmpty {
                 text += " · " + missing.map(\.what).joined(separator: ", ") + " unavailable"
             }
-            return text + " · experimental"
+            return text
         }
     }
 
@@ -226,7 +225,7 @@ enum CellsOverlay {
     }
 
     /// The caveat every cell surface carries.
-    static let caveat = "Provisional thresholds: cells often flicker in as \"new\", rain rate can show "
+    static let caveat = "Cells often flicker in as \"new\", rain rate can show "
         + "artefact peaks and lag the radar by ~10 min. Describes evolution, not safety."
 
     /// "pending" while the frame's lightning is on its way (#666), else the count or "–".
@@ -307,7 +306,7 @@ nonisolated final class CellArrowRenderer: MKPolylineRenderer {
 final class CellAnnotation: NSObject, MKAnnotation {
     let cell: DisplayCell
     @objc dynamic var coordinate: CLLocationCoordinate2D
-    var title: String? { CellsOverlay.tierLabel(cell.tier) + " · experimental" }
+    var title: String? { CellsOverlay.tierLabel(cell.tier) }
 
     init(cell: DisplayCell) {
         self.cell = cell

@@ -345,7 +345,7 @@ describe('stamp and legend', () => {
     const l = legendHtml(S.header, { ...defaultSettings(), cloudMin: 70 });
     expect(l).toContain('≥ 70 %');
     expect(l).toContain('FL180');
-    expect(l).toContain('Fronts (experimental)');
+    expect(l).toContain('Fronts:');
     expect(l).toContain('cumulonimbus');
     expect(l).toContain('SFIP (Belo-Pereira 2015)');
     expect(l).not.toContain('Icing proxy');

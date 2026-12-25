@@ -489,7 +489,7 @@ order). Subject `Today 09:00Z EGTK → LFAT · AMBER · <headline>`, the headlin
 being the top alert-tier change message (none → grade only).
 
 1. *Observed now* — from `live_summary` (= `summarize_live`), word for word:
-   glance headline, highlight ("Experimental · written HH:MMZ"), alert-tier
+   glance headline, highlight ("AI-written from the observations · HH:MMZ"), alert-tier
    change messages, the departure / en-route / arrival glance lines (TAF at
    ETA, storms, SIGMETs live there), departure and destination raw METARs, the
    route SIGMET list. Nothing re-derived.

@@ -784,7 +784,7 @@ def build_flight_day_plain(
             lines.append(obs["headline"])
         hl = obs["highlight"]
         if hl and hl.get("text"):
-            lines.append(f"{hl['text']} (Experimental · written {_hhmmz(hl.get('written_at'))})")
+            lines.append(f"{hl['text']} (AI-written from the observations · {_hhmmz(hl.get('written_at'))})")
         for msg in obs["alerts"]:
             lines.append(f"  ! {msg}")
         for label, text in obs["lines"]:
@@ -876,7 +876,7 @@ def build_flight_day_html(
                 f'<div style="background:#f3f4f6;border-left:3px solid #6366f1;padding:6px 10px;margin:6px 0;">'
                 f'{esc(hl["text"])}'
                 f'<div style="color:#888;font-size:11px;margin-top:2px;">'
-                f'Experimental &middot; written {esc(_hhmmz(hl.get("written_at")))}</div></div>'
+                f'AI-written from the observations &middot; {esc(_hhmmz(hl.get("written_at")))}</div></div>'
             )
         if obs["alerts"]:
             items = "".join(

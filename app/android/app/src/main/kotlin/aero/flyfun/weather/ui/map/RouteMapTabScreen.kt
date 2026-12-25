@@ -117,7 +117,7 @@ object RouteMapSession {
     var radarOpacity by mutableFloatStateOf(ObservedImageryRules.DEFAULT_OPACITY)
     /** On by default: radar over the satellite picture is the view pilots know. */
     var satellite by mutableStateOf(true)
-    /** A measurement, on by default; cells are experimental and opted into. */
+    /** A measurement, on by default; cells are an analysis and opted into. */
     var lightning by mutableStateOf(true)
     var cells by mutableStateOf(false)
     /** Off by default, as on web and iOS. */
@@ -919,12 +919,12 @@ private fun LayersDialog(
                     if (lightningCollected) {
                         SwitchRow("Lightning", session.lightning, "map.layer.lightning") { session.lightning = it }
                     }
-                    SwitchRow("Radar cells (experimental)", session.cells, "map.layer.cells") { session.cells = it }
+                    SwitchRow("Radar cells", session.cells, "map.layer.cells") { session.cells = it }
                 }
                 if (hasFronts) {
                     if (hasAirports || showsObserved) HorizontalDivider()
                     SectionHeader("Forecast")
-                    SwitchRow("Fronts (experimental)", session.fronts, "map.layer.fronts") { session.fronts = it }
+                    SwitchRow("Fronts", session.fronts, "map.layer.fronts") { session.fronts = it }
                 }
             }
         },
@@ -1128,7 +1128,7 @@ private fun RouteMapSelectionCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = CellsOverlayRules.tierLabel(cell.tier) + " · experimental",
+                            text = CellsOverlayRules.tierLabel(cell.tier),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )

@@ -122,12 +122,11 @@ describe('revisions (#666)', () => {
 });
 
 describe('badge', () => {
-  it('carries the overlay\'s own time and says experimental', () => {
+  it('carries the overlay\'s own time', () => {
     const m = matchCellFrame(info(['11:45']), '20261004T1150', NOW);
     const text = cellsBadge(m, null, NOW);
     expect(text).toContain('11:45Z');
     expect(text).toContain('15 min old');
-    expect(text).toContain('experimental');
   });
 });
 
@@ -160,9 +159,9 @@ describe('words', () => {
     expect(cellPopupHtml(cell({ peak_dbz: 75.5 }))).toContain('peak <b>76 dBZ</b>');
     expect(cellPopupHtml(cell({ peak_dbz: null }))).toContain('peak <b>–</b>');
   });
-  it('legend explains colours, tiers and the arrow, and is labelled experimental', () => {
+  it('legend explains colours, tiers and the arrow', () => {
     const html = cellsLegendHtml();
-    for (const word of ['developing', 'decaying', 'steady', 'mixed', 'new', 'experimental', 'position in 30 min']) {
+    for (const word of ['developing', 'decaying', 'steady', 'mixed', 'new', 'position in 30 min']) {
       expect(html).toContain(word);
     }
   });

@@ -240,7 +240,7 @@ fun ObservedLayersDetailsDialog(
                     )
                 }
                 if (showsCells) {
-                    DetailsHeader("Radar cells (experimental)")
+                    DetailsHeader("Radar cells")
                     CellsLegend()
                     DetailsFootnote(
                         "Markers are coloured by trend; the magenta arrow points to where a core would be in 30 min if its " +

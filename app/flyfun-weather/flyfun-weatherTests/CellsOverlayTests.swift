@@ -129,7 +129,7 @@ struct CellsOverlayTests {
     func badgeOk() throws {
         let match = CellsOverlay.Match.ok(Self.frame("20261003T1405", "2026-10-03T14:05:00+00:00"))
         #expect(CellsOverlay.badge(match, display: try Self.display(), now: Self.now)
-                == "Cells 14:05Z · 12 min old · 3 cells · lightning unavailable · experimental")
+                == "Cells 14:05Z · 12 min old · 3 cells · lightning unavailable")
     }
 
     @Test("chip carries the overlay's own age; unavailable is a warning")

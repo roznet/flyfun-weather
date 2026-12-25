@@ -71,7 +71,7 @@ describe('observed highlight', () => {
     // The headline moves under Details when the highlight took its slot.
     expect(html.indexOf('data-testid="glance-headline"')).toBeGreaterThan(detailsAt);
     // Caption with the written time, and the thumbs.
-    expect(html).toContain('Experimental, still being calibrated. Thanks for flagging issues.');
+    expect(html).toContain('AI-written from the observations below.');
     expect(html).toContain('written 08:20Z');
     expect(html).toContain('data-hl-thumb="up"');
     expect(html).toContain('data-hl-thumb="down"');
@@ -92,7 +92,7 @@ describe('observed highlight', () => {
     // In the highlight's slot, above the cards, not under Details.
     expect(html.indexOf('data-testid="glance-headline"')).toBeLessThan(html.indexOf('data-testid="airport-cards"'));
     expect(html).not.toContain('data-testid="glance-highlight"');
-    expect(html).not.toContain('Experimental');
+    expect(html).not.toContain('AI-written');
     expect(html).not.toContain('data-hl-thumb');
   });
 
@@ -128,7 +128,7 @@ describe('observed highlight', () => {
 
   it('caption drops the written time when it is unparseable', () => {
     const cap = highlightCaption({ text: 'x', model: 'm', facts_hash: 'h', generated_at: 'nope' });
-    expect(cap).toBe('Experimental, still being calibrated. Thanks for flagging issues.');
+    expect(cap).toBe("AI-written from the observations below. Tell us if it's wrong.");
   });
 
   it('dedups a rating on flight and rated line', () => {

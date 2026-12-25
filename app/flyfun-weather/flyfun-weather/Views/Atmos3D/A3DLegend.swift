@@ -127,7 +127,7 @@ nonisolated enum A3DLegend {
                     + "450 km ring (≥ 2 hPa); on the frame edge it says \"centre outside\"."
             ),
             A3DLegendItem(
-                swatches: [0x4d8bff, 0xe0262e, 0x9b4dca], title: "Fronts (experimental)",
+                swatches: [0x4d8bff, 0xe0262e, 0x9b4dca], title: "Fronts",
                 text: "Hewson \(gate) gate on \(m) at 925 (thick, with symbols), 850 and 700 hPa (thin), each at its level's "
                     + "height, the same lines as the 2D Synoptic overlay. Band (translucent, lighter top edge): joined where "
                     + "the next level's line of the same type lies within 300 km, so the front's slope shows; gaps left "

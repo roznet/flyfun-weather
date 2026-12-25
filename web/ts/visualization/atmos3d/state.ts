@@ -15,8 +15,7 @@ export type LayerKey = typeof LAYERS[number];
 export type LayerState = Record<LayerKey, boolean>;
 
 /** Defaults agreed in the plan (designs/plans/synoptic-3d.md § P2). Fronts are
- *  on, as in the 2D Synoptic tab, with an "experimental" tag (#1070 open
- *  question: flip here if the front review wants them off). */
+ *  on, as in the 2D Synoptic tab (flip here if the front review wants them off). */
 export const DEFAULT_LAYERS: Readonly<LayerState> = Object.freeze({
   terrain: true,
   isobars: true,

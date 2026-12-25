@@ -11,7 +11,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * The experimental radar-cell overlay on the route map (#907): outlines per tier, a marker per
+ * The radar-cell overlay on the route map (#907): outlines per tier, a marker per
  * core coloured by **trend** (evolution, not safety), and a magenta arrow to where a core would
  * be in 30 min, only for measured motion. Everything here is pure so the rules (which overlay to
  * draw, when it is too old, what the badge and the cell card say) are unit-testable; the map
@@ -162,7 +162,6 @@ object CellsOverlayRules {
             display?.unavailable?.takeIf { it.isNotEmpty() }?.let {
                 append(" · " + it.joinToString(", ") { u -> u.what } + " unavailable")
             }
-            append(" · experimental")
         }
     }
 
@@ -230,7 +229,7 @@ object CellsOverlayRules {
     }
 
     /** The caveat every cell surface carries. */
-    const val CAVEAT: String = "Provisional thresholds: cells often flicker in as \"new\", rain rate can show " +
+    const val CAVEAT: String = "Cells often flicker in as \"new\", rain rate can show " +
         "artefact peaks and lag the radar by ~10 min. Describes evolution, not safety."
 
     /** "pending" while the frame's lightning is on its way (#666), else the count or "–". */

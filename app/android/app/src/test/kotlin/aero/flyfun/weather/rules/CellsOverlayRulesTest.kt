@@ -130,7 +130,7 @@ class CellsOverlayRulesTest {
     @Test
     fun `badge carries the overlay's own time, age, count and what is missing`() {
         val match = Match.Ok(frame("20261003T1405", "2026-10-03T14:05:00+00:00"))
-        assertEquals("Cells 14:05Z · 12 min old · 3 cells · lightning unavailable · experimental",
+        assertEquals("Cells 14:05Z · 12 min old · 3 cells · lightning unavailable",
             CellsOverlayRules.badge(match, display(), NOW))
     }
 

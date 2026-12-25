@@ -396,7 +396,7 @@ class Atmos3DTest {
     fun `legend names the model and run details count the step`() {
         val h = step().header
         val items = A3DLegend.items(h, A3DSettings())
-        assertTrue(items.any { it.title == "Fronts (experimental)" && it.text.contains("Hewson default gate on ECMWF") })
+        assertTrue(items.any { it.title == "Fronts" && it.text.contains("Hewson default gate on ECMWF") })
         assertTrue(items.first { it.title == "Convection column (CB)" }.text.contains("FL180"))
         val rows = A3DLegend.runDetails(h, A3DSettings(), 1234, 0, "loading", null, null)
         assertEquals("ECMWF run Sat 12 Dec 00Z · valid Sat 12 Dec 12Z (+12 h)", rows[0])

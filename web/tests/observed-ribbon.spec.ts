@@ -431,7 +431,7 @@ test.describe('Observed nutshell + route ribbon', () => {
     const block = page.locator('[data-testid="glance-highlight"]');
     await expect(block).toBeVisible();
     await expect(block).toContainText(HIGHLIGHT.text);
-    await expect(block).toContainText('Experimental, still being calibrated');
+    await expect(block).toContainText('AI-written from the observations');
     await expect(block).toContainText('written 05:50Z');
 
     // Reading order (#816): the alert line, the highlight, then the headline

@@ -12,8 +12,7 @@
  * arrow to where the cell would be in 30 min, only when motion is
  * `available`.
  *
- * Product voice: it directs attention, it never gives a verdict. It is
- * labelled experimental everywhere it appears.
+ * Product voice: it directs attention, it never gives a verdict.
  */
 
 import { escapeHtml } from '../utils';
@@ -223,7 +222,7 @@ export function cellsBadge(match: CellMatch, display: CellDisplay | null, now: D
   const missing = display?.unavailable?.length
     ? ` · ${display.unavailable.map((u) => u.what).join(', ')} unavailable`
     : '';
-  return `Cells ${hhmmZ(valid)} · ${age} min old${count}${pending}${missing} · experimental`;
+  return `Cells ${hhmmZ(valid)} · ${age} min old${count}${pending}${missing}`;
 }
 
 /** The overlay's chip in the map's one-line summary — its own age, never the radar's. */
@@ -279,7 +278,7 @@ export function cellPopupHtml(c: DisplayCell): string {
   const asOf = c.rate_as_of && c.rate_peak_mm_h != null ? ` (as of ${hhmmZ(c.rate_as_of)})` : '';
   const lightning = c.flashes == null && c.flashes_pending ? 'pending' : value(c.flashes);
   const lines = [
-    `<b>${escapeHtml(tier)}</b> <span class="cells-exp">experimental</span>`,
+    `<b>${escapeHtml(tier)}</b>`,
     `peak <b>${c.peak_dbz == null ? '–' : `${Math.round(c.peak_dbz)} dBZ`}</b> · area ${value(c.area_km2, ' km²')}`,
     `rain rate peak ${value(c.rate_peak_mm_h, ' mm/h')}${asOf} · lightning ${lightning}`
       + (c.top_fl != null ? ` · cloud top FL${c.top_fl}` : ''),
@@ -299,10 +298,10 @@ export function cellsLegendHtml(): string {
   const tiers = (Object.keys(OUTLINE_STYLE) as CellTier[])
     .map((k) => `${swatch(OUTLINE_STYLE[k].color, false)}${escapeHtml(TIER_LABEL[k])}`).join(' ');
   return [
-    '<b>Radar cells</b> <span class="cells-exp">experimental</span>',
+    '<b>Radar cells</b>',
     `Marker colour = trend over ~30 min: ${trends}`,
     `Outlines: ${tiers}`,
     `<span style="color:${ARROW_COLOUR}">━➤</span> arrow = position in 30 min if the recent motion continues`,
-    '<span class="cells-muted">Provisional thresholds: cells often flicker in as "new", rain rate can show artefact peaks and lag the radar by ~10 min. Describes evolution, not safety.</span>',
+    '<span class="cells-muted">Cells often flicker in as "new", rain rate can show artefact peaks and lag the radar by ~10 min. Describes evolution, not safety.</span>',
   ].join('<br>');
 }

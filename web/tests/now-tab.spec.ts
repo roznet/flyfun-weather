@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 // "Now" tab (#656): METAR markers, radar/satellite tiles, lightning and the
-// experimental cell overlay, each with its own time on the badge. Every API is
+// radar-cell overlay, each with its own time on the badge. Every API is
 // stubbed; times are relative to the real clock so staleness is deterministic.
 
 const MOCK_USER = {
@@ -110,7 +110,6 @@ test.describe('Now tab', () => {
     await expect(page.locator('.tab-btn[data-tab="now"]')).toHaveClass(/active/);
     const badge = page.locator('#now-badge');
     await expect(badge).toContainText(`Cells ${hhmm(cellsFrame.iso)}`);
-    await expect(badge).toContainText('experimental');
     await expect(badge).toContainText(`OPERA radar reflectivity ${hhmm(radar.iso)}`);
     await expect(badge).toContainText('Lightning');
     await expect(badge).toContainText('METAR');

@@ -58,14 +58,14 @@ struct RouteMapView: View {
     /// Satellite infrared underlay. On by default: radar over the satellite
     /// picture is the view pilots know, and radar alone hides where the cloud is.
     @AppStorage("mapObservedSatellite") private var observedSatellite = true
-    /// Experimental radar-cell overlay (#661). Off by default, as on the web —
-    /// an experimental layer on a safety product is opted into.
+    /// Radar-cell overlay (#661). Off by default, as on the web —
+    /// a derived analysis on a safety product is opted into.
     @AppStorage("mapObservedCells") private var observedCells = false
     /// The map's cell model: it pairs with the drawn reflectivity frame. The
     /// Observed tab's Cells list reads the server's `/live` storms instead.
     @State private var cellsModel: RouteCellsModel?
     /// Lightning flashes as small bolts (#665). On by default: a measurement,
-    /// not an experimental analysis, and the web route map always draws it.
+    /// not a derived analysis, and the web route map always draws it.
     @AppStorage("mapObservedLightning") private var observedLightning = true
     @State private var lightningModel: RouteLightningModel?
     /// The cross-section's corridor pick (0 = unset → the sampled default).
@@ -437,7 +437,7 @@ struct RouteMapView: View {
                     Section {
                         ObservedLegends.cells
                     } header: {
-                        Text("Radar cells (experimental)")
+                        Text("Radar cells")
                     } footer: {
                         Text("Markers are coloured by trend; the magenta arrow points to where a core would be in 30 min if its motion continued. Tap a marker for its measurements. "
                              + CellsOverlay.caveat)
@@ -627,7 +627,7 @@ struct RouteMapView: View {
                         Toggle("Lightning", isOn: $observedLightning)
                             .accessibilityIdentifier("map.observedLightningToggle")
                     }
-                    Toggle("Radar cells (experimental)", isOn: $observedCells)
+                    Toggle("Radar cells", isOn: $observedCells)
                         .accessibilityIdentifier("map.observedCellsToggle")
                     if !observedRadar.isEmpty {
                         Menu("Radar opacity \(Int((observedOpacity * 100).rounded()))%") {

@@ -189,7 +189,7 @@ function renderVerticalMarkers(
 
 export const frontsMarkersLayer: CrossSectionLayer = {
   id: 'fronts-markers',
-  name: 'Air-mass boundary (experimental)',
+  name: 'Air-mass boundary',
   group: 'fronts',
   defaultEnabled: false,
 

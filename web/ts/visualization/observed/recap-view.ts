@@ -295,7 +295,7 @@ export function mountRecap(
     + '<div class="recap-ribbon"></div>'
     + '<div class="recap-lanes"></div>'
     + '<label class="recap-grid-toggle"><input type="checkbox" data-grid-toggle'
-    + `${model.showGrid ? ' checked' : ''}> Show over time (experiment)</label>`
+    + `${model.showGrid ? ' checked' : ''}> Show over time</label>`
     + `<div class="recap-grid"${model.showGrid ? '' : ' hidden'}></div>`
     + '</div>';
 
