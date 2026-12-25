@@ -194,7 +194,7 @@ protocol BriefingRepository: Sendable {
     func snapshot(flightId: String, timestamp: String) async throws -> SnapshotResponse
     func routeAnalyses(flightId: String, timestamp: String) async throws -> RouteAnalysesResponse
     func elevation(flightId: String, timestamp: String) async throws -> ElevationResponse
-    /// The experimental front-detection artifact (#196). Throws `notFound` when
+    /// The opt-in front-detection artifact (#196). Throws `notFound` when
     /// the pack has none (the "Auto Front Detection" preference was off).
     func routeFronts(flightId: String, timestamp: String) async throws -> RouteFrontsResponse
     /// Model agreement for the cross-section compare mode (#1043/#1044) over

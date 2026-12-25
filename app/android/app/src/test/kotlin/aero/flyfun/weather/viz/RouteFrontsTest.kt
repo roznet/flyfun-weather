@@ -13,7 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The air-mass boundary layer's data (experimental Hewson fronts, #196): the
+/** The air-mass boundary layer's data (Hewson fronts, #196): the
  *  wire shape of `route_fronts.json`, and that the extractor hands the server's
  *  linked chains through for the rendered model only. */
 class RouteFrontsTest {

@@ -71,7 +71,7 @@ import {
 import { clearOffered } from './tour/tour-storage';
 import { confirmDialog } from './components/confirm-dialog';
 
-/** Advisory id of the experimental front advisory (mirrors FRONTS_ADVISORY_ID in the backend). */
+/** Advisory id of the opt-in front advisory (mirrors FRONTS_ADVISORY_ID in the backend). */
 const FRONTS_ADVISORY_ID = 'fronts';
 
 let catalog: AdvisoryCatalogEntry[] = [];
@@ -1203,7 +1203,7 @@ function renderAdvisorySettings(
     html += `<div class="advisory-category-title">${escapeHtml(label)}</div>`;
 
     for (const entry of catEntries) {
-      // The experimental front advisory is gated by the Auto Front Detection
+      // The opt-in front advisory is gated by the Auto Front Detection
       // master (issue #196, model B): the master generates the data + overlays,
       // this toggle independently controls the GREEN/AMBER/RED grade. Default it
       // *on* when the master is on (so it is discoverable), but let the pilot opt

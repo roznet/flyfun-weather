@@ -2,7 +2,7 @@
 //  CrossSectionFrontsTests.swift
 //  flyfun-weatherTests
 //
-//  The air-mass boundary layer (experimental Hewson fronts, #196): the wire
+//  The air-mass boundary layer (Hewson fronts, #196): the wire
 //  shape of `route_fronts.json`, where the layer sits on the layer bar (web
 //  #945 moved it to Stability), and when it greys out. The view-model side
 //  (lenses and emulations leave it alone) is in `CrossSectionLensTests`.

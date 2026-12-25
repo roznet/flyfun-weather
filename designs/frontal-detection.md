@@ -10,7 +10,7 @@ Detect fronts at zone scale (~200-400km) to answer "which fronts are active, whe
 
 Cross-section annotation is explicitly deferred — the cross-section already shows front effects (cloud, icing, wind shifts) at route-point resolution.
 
-**Integration status**: integrated but experimental. The per-leg Hewson direction is wired into the briefing pipeline (`pipeline.py` / `advise.py` call `run_fronts`, gated by the `auto_front_detection` pref, default off) and the Hewson fields are precomputed by `run_hewson_precompute_loop` in `scheduler.py` (08Z/20Z, picking up all three models' 00Z/12Z run) **from each model's own GRIB since #911** — ECMWF a2 in `ECMWF_GRIB_DIR`, GFS pgrb2.0p25 from NOAA S3 by `.idx` byte ranges, ICON-EU pressure-level files from DWD (`hewson/grib_source.py`); 0 Open-Meteo calls on this path. **Compute offload:** when `HEWSON_INBOX_DIR` holds a model dir, the loop first waits up to 30 min for a home node's snapshots (an `rsync --delete` mirror of its `hewson/<model>/*.npz`), copies each fully-validated one into `DATA_DIR/hewson` (`hewson/inbox.py`: every array read for the zip CRC, grid/schema checked, temp name + `os.replace`), and computes locally only the models whose top-of-hour GRIB init (resolved the same way the node does: dir scan / HEAD probes, `_hewson_expected_inits`) never arrived, plus any model outside `HEWSON_INBOX_MODELS` (default all three; e.g. `gfs,icon` when the node has no ECMWF a2 files), which is computed here without the wait. Readers only ever see `DATA_DIR/hewson`; the loop rebuilds `terrain_mask.npz` at startup if the grid changed (`ensure_terrain_cache`), since a fully-offloaded box would otherwise never rewrite it. Expected inits are read once at HH:00, not per poll — a run landing mid-wait would otherwise force a needless local run. The original **zone-aggregation** path (zones.py + tracking.py) remains CLI-only — calibration-first, never wired into a briefing. Baselines for the zone path still pending the ERA5 retrospective set (see Calibration).
+**Integration status**: integrated, opt-in; scored daily against the DWD and Met Office analyses (`/front-review`). The per-leg Hewson direction is wired into the briefing pipeline (`pipeline.py` / `advise.py` call `run_fronts`, gated by the `auto_front_detection` pref, default off) and the Hewson fields are precomputed by `run_hewson_precompute_loop` in `scheduler.py` (08Z/20Z, picking up all three models' 00Z/12Z run) **from each model's own GRIB since #911** — ECMWF a2 in `ECMWF_GRIB_DIR`, GFS pgrb2.0p25 from NOAA S3 by `.idx` byte ranges, ICON-EU pressure-level files from DWD (`hewson/grib_source.py`); 0 Open-Meteo calls on this path. **Compute offload:** when `HEWSON_INBOX_DIR` holds a model dir, the loop first waits up to 30 min for a home node's snapshots (an `rsync --delete` mirror of its `hewson/<model>/*.npz`), copies each fully-validated one into `DATA_DIR/hewson` (`hewson/inbox.py`: every array read for the zip CRC, grid/schema checked, temp name + `os.replace`), and computes locally only the models whose top-of-hour GRIB init (resolved the same way the node does: dir scan / HEAD probes, `_hewson_expected_inits`) never arrived, plus any model outside `HEWSON_INBOX_MODELS` (default all three; e.g. `gfs,icon` when the node has no ECMWF a2 files), which is computed here without the wait. Readers only ever see `DATA_DIR/hewson`; the loop rebuilds `terrain_mask.npz` at startup if the grid changed (`ensure_terrain_cache`), since a fully-offloaded box would otherwise never rewrite it. Expected inits are read once at HH:00, not per poll — a run landing mid-wait would otherwise force a needless local run. The original **zone-aggregation** path (zones.py + tracking.py) remains CLI-only — calibration-first, never wired into a briefing. Baselines for the zone path still pending the ERA5 retrospective set (see Calibration).
 
 ## Architecture
 
@@ -109,7 +109,7 @@ detection algorithm serves the briefing pipeline, calibration, and the 2-D map:
   with zero re-sampling — the basis of the `front-calibrate` sweep CLI.
 
 Pipeline wiring lives in `tasks/fronts.py` (`run_fronts` + `run_fronts_from_pack`),
-gated by the experimental `auto_front_detection` preference (default off); the
+gated by the opt-in `auto_front_detection` preference (default off); the
 artifact is served at `GET .../packs/{ts}/route-fronts`. The 2-D extractor is
 served at `GET /api/hewson-map/fronts` and overlaid on the synoptic map. The extraction lives in `hewson/fronts.py` (`snapshot_front_lines`, `front_features`), shared with the 3D snapshot ([atmos3d.md](./atmos3d.md)) so both draw the same lines.
 `extract_front_lines` closes a line at a failing TFP=0 contour point unless
@@ -127,7 +127,7 @@ overlays. The `fronts` advisory toggle (in the per-profile advisory catalog)
 the overall flight assessment. `tasks/advise.py:_front_context` enables the advisory
 by default when the artifact is present (discoverable the moment the master is on)
 but honors an explicit `advisories.enabled["fronts"] = false` opt-out, so a pilot
-can keep the overlays for situational awareness without letting the experimental
+can keep the overlays for situational awareness without letting the front
 grade affect the badge. The settings UI defaults the `fronts` checkbox to the
 master state and disables it while the master is off.
 

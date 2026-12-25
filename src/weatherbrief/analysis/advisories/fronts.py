@@ -1,16 +1,16 @@
-"""Front advisory — air-mass boundaries the route crosses (experimental, #196).
+"""Front advisory — air-mass boundaries the route crosses (opt-in, #196).
 
 Grades the per-briefing Hewson front-detection artifact (``route_fronts.json``,
 produced by Part 1 / #195) into a route advisory. It reads
 :attr:`RouteContext.route_fronts`, which is populated *only* when the
-experimental ``auto_front_detection`` preference was on at generation time — so
+opt-in ``auto_front_detection`` preference was on at generation time — so
 the evaluator returns ``UNAVAILABLE`` (and the advisory disappears) whenever the
 feature is off. ``default_enabled=False`` keeps it out of the default catalog
 run; ``tasks/advise.py`` (``_front_context``) enables it *by default* whenever
 the artifact is present, but honors an explicit per-profile ``fronts: false``
 opt-out — two independent controls (issue #196, model B): ``auto_front_detection``
 is the master (data + overlays) and this advisory toggle independently gates the
-grade, so a pilot can keep the overlays without letting the experimental signal
+grade, so a pilot can keep the overlays without letting the front signal
 move the overall assessment.
 
 Grading is gated by the weather *on* the boundary, not the θe gradient alone —

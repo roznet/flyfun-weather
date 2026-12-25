@@ -1,4 +1,4 @@
-"""Tests for the experimental front advisory evaluator (#196)."""
+"""Tests for the opt-in front advisory evaluator (#196)."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def _ctx(manifest: RouteFrontsManifest | None) -> RouteContext:
 
 
 def test_no_artifact_is_unavailable():
-    """No route_fronts → experimental feature off → UNAVAILABLE."""
+    """No route_fronts → opt-in feature off → UNAVAILABLE."""
     result = FrontsEvaluator.evaluate(_ctx(None), _PARAMS)
     assert result.advisory_id == FRONTS_ADVISORY_ID
     assert result.aggregate_status == AdvisoryStatus.UNAVAILABLE

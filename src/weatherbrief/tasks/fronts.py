@@ -8,7 +8,7 @@ bands have data.
 
 Two surfaces, one core (mirrors ``run_advisories`` / ``run_advisories_from_pack``):
 
-* :func:`run_fronts` — called inline by the pipeline when the experimental
+* :func:`run_fronts` — called inline by the pipeline when the opt-in
   ``auto_front_detection`` preference is on. Takes the in-memory route-point
   analyses (which carry per-waypoint ETAs).
 * :func:`run_fronts_from_pack` — recompute twin that reads ``route_analyses.json``
@@ -824,7 +824,7 @@ def run_fronts_from_pack(
 ) -> RouteFrontsManifest | None:
     """Recompute fronts from a pack's persisted ``route_analyses.json``.
 
-    Lets the experimental preference be toggled on for an existing briefing
+    Lets the opt-in preference be toggled on for an existing briefing
     without re-fetching — the snapshot already holds the grid. Returns ``None``
     if the route analyses are missing or lack ETA-stamped waypoints.
     """

@@ -121,7 +121,7 @@ export class RouteMapRenderer {
     this.altitudeFt = altitudeFt;
   }
 
-  /** Toggle the experimental Hewson front overlay (#196). */
+  /** Toggle the opt-in Hewson front overlay (#196). */
   setShowFronts(show: boolean): void {
     this.showFronts = show;
   }
@@ -539,7 +539,7 @@ export class RouteMapRenderer {
     applyBaseTileTheme(this.map, this.tileLayer, this.currentTileTheme === 'dark', muted);
   }
 
-  /** Experimental Hewson front overlay (#196): the gated axes near the route,
+  /** Opt-in Hewson front overlay (#196): the gated axes near the route,
    *  a marker per on-track crossing (coloured by kind, sized by intensity) and
    *  an off-track marker for the nearest closing front. */
   private renderFronts(): void {

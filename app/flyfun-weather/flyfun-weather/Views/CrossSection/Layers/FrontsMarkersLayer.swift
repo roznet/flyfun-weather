@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Air-mass boundaries (experimental Hewson fronts, #196). Port of the web
+/// Air-mass boundaries (Hewson fronts, #196). Port of the web
 /// `fronts-markers` layer, chain rendering only.
 ///
 /// A front is a sloping surface, so a boundary the server linked across

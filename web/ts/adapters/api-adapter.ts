@@ -618,8 +618,8 @@ export async function fetchRouteAdvisories(
   );
 }
 
-/** Fetch the experimental front-detection artifact (route_fronts.json).
- *  404s (and is therefore expected to reject) whenever the experimental
+/** Fetch the opt-in front-detection artifact (route_fronts.json).
+ *  404s (and is therefore expected to reject) whenever the opt-in
  *  "Auto Front Detection" pref was off at generation time — callers fetch it
  *  non-blocking and treat rejection as "no fronts". */
 export async function fetchRouteFronts(

@@ -1,7 +1,7 @@
-/** TypeScript types for the experimental Hewson front-detection artifact (#196),
+/** TypeScript types for the opt-in Hewson front-detection artifact (#196),
  *  matching the Python Pydantic models in `weatherbrief/models/fronts.py`.
  *
- *  Present only when the "Experimental Auto Front Detection" preference was on
+ *  Present only when the "Auto Front Detection" preference was on
  *  at briefing generation time. Match each `RouteFrontAnalysis` by its
  *  `level_hPa` field, not by position. */
 

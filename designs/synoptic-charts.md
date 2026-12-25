@@ -38,7 +38,7 @@ Route overlay is out of scope (maps page is flight-independent), same as #164.
 
 There is **no per-user "prefer DWD vs Met Office" preference**. Layered gating:
 
-- **Synoptic tab visible** → user opted into the experimental front-detection
+- **Synoptic tab visible** → user has the front-detection
   optional service (existing gate, unchanged).
 - **DWD basemap** → available to anyone who can see the tab.
 - **Met Office basemap** → additionally requires `admin` OR

@@ -28,7 +28,7 @@ enum LayerGroup: String, CaseIterable {
     /// since #1139 (a focus shows only its own layers); the Observed focus turns
     /// the whole group on.
     case conditions
-    /// Air-mass boundaries (experimental Hewson fronts, #196). A toggle group
+    /// Air-mass boundaries (Hewson fronts, #196). A toggle group
     /// like `conditions`: no emulation names it, and every focus resets it
     /// (#1139, web `RESET_GROUPS`). Lives in the Stability family (web #945).
     case fronts

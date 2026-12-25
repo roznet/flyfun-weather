@@ -74,7 +74,7 @@ export interface VizSettings {
    *  shaded by how much of the corridor is cloudy ('graded'). Only offered
    *  when the briefing has corridor data. */
   cloudView?: CloudView;
-  /** Show the experimental Hewson front overlay on the route map (#196).
+  /** Show the opt-in Hewson front overlay on the route map (#196).
    *  Default off; only has effect when front data is present. */
   mapFrontsVisible?: boolean;
   /** Show the airport forecast overlay on the briefing route map (#424): the
@@ -213,7 +213,7 @@ export interface VizRouteData {
    */
   observed: VizObserved | null;
   /**
-   * Experimental Hewson front overlay (#196), already resolved to the rendered
+   * Opt-in Hewson front overlay (#196), already resolved to the rendered
    * model at its primary (nearest-cruise) level. `null` whenever the "Auto
    * Front Detection" pref was off or the rendered model carries no front data
    * (only ecmwf/gfs/icon do) — so the fronts layer/overlay grays out.

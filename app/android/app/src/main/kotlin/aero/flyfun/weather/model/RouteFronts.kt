@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * The experimental front-detection artifact (`route_fronts.json`, #196), as far
+ * The opt-in front-detection artifact (`route_fronts.json`, #196), as far
  * as the cross-section needs it: the vertically-linked front chains the server
  * builds per model. Present only when the "Auto Front Detection" preference was
  * on at briefing time; the endpoint 404s otherwise.

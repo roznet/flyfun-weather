@@ -101,7 +101,7 @@ Key exports: `build_run`, `build_step`, `encode_step`, `decode_step`, `decode_he
 → Full doc: atmos3d.md
 
 ### frontal-detection
-Zone-scale frontal presence detection from 850hPa gridded fields. Two-pass anomaly filtering, dual T850+θe gradient thresholding, 20 European zones, cross-front wind classification, clearance timing. Integrated-but-experimental: per-leg Hewson path wired into pipeline/scheduler (gated by `auto_front_detection`); zone-aggregation path is CLI-only. Hewson snapshots are precomputed from each model's GRIB (ECMWF a2, GFS S3, ICON-EU DWD; 0 Open-Meteo calls, #911) on the 99 × 183 grid.
+Zone-scale frontal presence detection from 850hPa gridded fields. Two-pass anomaly filtering, dual T850+θe gradient thresholding, 20 European zones, cross-front wind classification, clearance timing. Integrated, opt-in: per-leg Hewson path wired into pipeline/scheduler (gated by `auto_front_detection`); zone-aggregation path is CLI-only. Hewson snapshots are precomputed from each model's GRIB (ECMWF a2, GFS S3, ICON-EU DWD; 0 Open-Meteo calls, #911) on the 99 × 183 grid.
 Key exports: `compute_frontal_zones_dual`, `classify_front_type`, `build_zone_timeseries`, `find_fronts_in_regions`, `find_frontal_clearance_time`, `compute_timing_spread`, `hewson.grib_source.resolve_run`, `read_lattice_fields`, `prepare_level_fields`
 → Full doc: frontal-detection.md
 

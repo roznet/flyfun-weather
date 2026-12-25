@@ -39,7 +39,7 @@ class ProfileSettings(BaseModel):
     gramet_enabled: bool | None = None
     llm_digest_enabled: bool | None = None
     icing_severity_enhance: bool | None = None
-    auto_front_detection: bool | None = None  # experimental front detection (#196)
+    auto_front_detection: bool | None = None  # opt-in front detection (#196)
     compute_alternates: bool | None = None  # weather-based divert candidates, D-2 inward (#210)
     icing_method: str | None = None  # "ogimet_dd", "ogimet_nwp", or "sfip_nwp"
     cloud_source: Literal["dd", "nwp"] | None = None  # grading source (#410 — split from render style)

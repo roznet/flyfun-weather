@@ -1,4 +1,4 @@
-/** Shared styling for the experimental front overlays (#196): route-map symbols
+/** Shared styling for the opt-in front overlays (#196): route-map symbols
  *  and cross-section markers use the same kind→color / intensity→weight mapping
  *  so the two surfaces read consistently.
  *

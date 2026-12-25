@@ -23,7 +23,7 @@ export interface ExtractVizOptions {
   /** D-0 route SIGMETs from the snapshot, for the current-conditions
    *  overlay. `null`/absent on D-1+. */
   routeSigmets?: RouteSigmets | null;
-  /** Experimental Hewson front artifact (#196). `null`/absent unless the
+  /** Opt-in Hewson front artifact (#196). `null`/absent unless the
    *  "Auto Front Detection" pref was on. Resolved per-model below. */
   routeFronts?: RouteFrontsManifest | null;
   /** D-0 observed conditions from the snapshot (#574). `null`/absent on D-1+
@@ -885,7 +885,7 @@ export function getUnavailableLayers(data: VizRouteData): Set<string> {
   // returns null (never an empty object) in that case, so a null check suffices.
   if (!data.currentConditions) unavailable.add('current-conditions');
 
-  // Experimental front markers (#196): unavailable unless the rendered model
+  // Opt-in front markers (#196): unavailable unless the rendered model
   // carries on-track front crossings (only ecmwf/gfs/icon do, and only when
   // the "Auto Front Detection" pref was on).
   if (!data.fronts || data.fronts.crossings.length === 0) unavailable.add('fronts-markers');

@@ -253,7 +253,7 @@ data class VizRouteData(
     val waypoints: List<VizWaypointMarker> = emptyList(),
     val nightIntervals: List<VizNightInterval> = emptyList(),
     val fronts: List<VizFrontMarker> = emptyList(),
-    /** Air-mass boundaries (experimental Hewson fronts, #196) linked across
+    /** Air-mass boundaries (Hewson fronts, #196) linked across
      *  925/850/700 hPa by the server, for the rendered model. Empty when the
      *  pack has no front artifact, the model carries none, or the pack predates
      *  vertical linking — the layer then greys out. */

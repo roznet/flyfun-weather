@@ -64,7 +64,7 @@ interface BriefingRepository {
     suspend fun routeAnalyses(flightId: String, timestamp: String): RouteAnalysesResponse
     suspend fun elevation(flightId: String, timestamp: String): ElevationResponse
 
-    /** The experimental front-detection artifact (#196), or null when the pack
+    /** The opt-in front-detection artifact (#196), or null when the pack
      *  has none (the "Auto Front Detection" preference was off). */
     suspend fun routeFronts(flightId: String, timestamp: String): RouteFrontsResponse? = null
     suspend fun soundingProfile(

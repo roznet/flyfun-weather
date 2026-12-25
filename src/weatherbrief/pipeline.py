@@ -100,7 +100,7 @@ class BriefingOptions:
     advisory_params: dict[str, dict[str, float]] | None = None  # {advisory_id: {param: value}}
     cruise_speed_ias_kt: float | None = None  # resolved aircraft/profile cruise IAS for headwind TAS
     equipage: AircraftEquipage | None = None  # resolved aircraft equipage for the icing card (#827)
-    auto_front_detection: bool = False  # experimental: write route_fronts.json (#195)
+    auto_front_detection: bool = False  # opt-in: write route_fronts.json (#195)
     compute_alternates: bool = True  # default-on: weather-based divert candidates, D-2 inward (#210, graduated)
     historical_mode: bool = False  # Use archived NWP data for past departure times
     as_of_time: datetime | None = None  # For historical: the date "as of" which to fetch data
@@ -421,7 +421,7 @@ def _execute_briefing_stages(
     if rss is not None:
         rss_curve.append(("analyze", rss))
 
-    # === 2.5b Front detection (experimental, opt-in via auto_front_detection) ===
+    # === 2.5b Front detection (opt-in via auto_front_detection) ===
     # Runs *before* advisories so the front advisory evaluator can read the
     # written route_fronts.json. Reads precomputed Hewson snapshots from
     # ${DATA_DIR}/hewson — milliseconds, zero extra fetch. Skipped entirely

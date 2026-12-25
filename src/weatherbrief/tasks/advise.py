@@ -449,7 +449,7 @@ def _front_context(
     """Load the front artifact (if any) and decide whether its advisory runs.
 
     Returns ``(route_fronts, enabled_ids)``. Two independent per-profile
-    controls gate the experimental front feature (issue #196, model B):
+    controls gate the opt-in front feature (issue #196, model B):
 
     * ``auto_front_detection`` is the *master* — it generates ``route_fronts.json``
       and drives the map / cross-section overlays. Its artifact being on disk is
@@ -661,7 +661,7 @@ def run_advisories(
     try:
         from weatherbrief.analysis.advisories import RouteContext, evaluate_all, get_catalog
 
-        # Front artifact (experimental) — written before advisories in the
+        # Front artifact (opt-in) — written before advisories in the
         # pipeline, so it is on disk by the time we get here when the pref is on.
         route_fronts, enabled_ids = _front_context(pack_dir, enabled_ids, advisory_enabled)
 

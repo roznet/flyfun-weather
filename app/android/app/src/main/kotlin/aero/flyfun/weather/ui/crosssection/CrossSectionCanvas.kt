@@ -1973,7 +1973,7 @@ private fun frontIntensityWeight(intensity: String): Float = when (intensity) {
 }
 
 /**
- * Air-mass boundaries (experimental Hewson fronts, #196): one slanted line per
+ * Air-mass boundaries (Hewson fronts, #196): one slanted line per
  * chain the server linked across 925/850/700 hPa, tilting back over the cold
  * air with height. Colour = kind, weight = intensity, opacity = depth (a
  * single-level chain is a faint dashed vertical). Node dots per level, a

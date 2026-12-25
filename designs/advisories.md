@@ -48,7 +48,7 @@ Registry → evaluate_all(ctx, enabled_ids?, user_params?, aggregation?)
   ├── @register IFRFeasibilityEvaluator     # convective axis = ConvectiveEvaluator's grade (§22), icing axis = AircraftIcingEvaluator's (§56)
   ├── @register ApproachFeasibilityEvaluator  # arrival: approach vs wind vs ceiling
   ├── @register DepartureFeasibilityEvaluator # departure: any IFR procedure at the origin?
-  ├── @register FrontsEvaluator            # fronts (experimental, gated on artifact)
+  ├── @register FrontsEvaluator            # fronts (opt-in, gated on artifact)
   └── @register SunEvaluator               # sun (glare + night-proximity + seating note)
       ↓
 RouteAdvisoriesManifest (advisories + catalog + aggregation mode)

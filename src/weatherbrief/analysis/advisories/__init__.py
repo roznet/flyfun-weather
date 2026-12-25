@@ -57,10 +57,10 @@ class RouteContext:
     # as a cruise-TAS fallback (distance ÷ duration) when no aircraft/profile
     # speed is set, so the trip-time estimate is always available. 0.0 = unknown.
     flight_duration_hours: float = 0.0
-    # Experimental Hewson front-detection artifact (issue #196). Present only
+    # Opt-in Hewson front-detection artifact (issue #196). Present only
     # when the ``auto_front_detection`` preference was on at generation time —
     # the front advisory evaluator skips (UNAVAILABLE) when this is None, so the
-    # advisory surfaces *only* when the experimental feature is enabled.
+    # advisory surfaces *only* when the opt-in feature is enabled.
     route_fronts: RouteFrontsManifest | None = None
     # Precomputed solar analysis (issue #227): night intervals + sun-side note +
     # dep/arr glare. Read by SunEvaluator. None on old packs / when unavailable.

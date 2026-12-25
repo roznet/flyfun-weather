@@ -1,4 +1,4 @@
-"""Tests for ``_front_context`` — the two-control gating of the experimental
+"""Tests for ``_front_context`` — the two-control gating of the opt-in
 front advisory (issue #196, model B).
 
 ``auto_front_detection`` (master) generates the ``route_fronts.json`` artifact and
