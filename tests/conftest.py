@@ -15,6 +15,8 @@ import pytest
 # xdist, and never what CI (no .env) sees. Neutralised before anything imports
 # weatherbrief, so every `from dotenv import load_dotenv` binds the no-op.
 dotenv.load_dotenv = lambda *args, **kwargs: False
+# flyfun-common >= 0.6.20 refuses to guess it; tests of production set their own.
+os.environ.setdefault("ENVIRONMENT", "development")
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool

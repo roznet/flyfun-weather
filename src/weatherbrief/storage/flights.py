@@ -195,18 +195,24 @@ def _row_to_profile(row: FlightProfileRow) -> FlightProfile:
 
 
 def _pack_hmac_key() -> bytes:
-    """Derive HMAC key from JWT_SECRET for pack integrity checks.
+    """The key of new pack HMACs: its own, derived from JWT_SECRET.
 
-    Uses flyfun-common's ``get_jwt_secret`` rather than reading the env var
-    directly: it raises in production when the secret is missing, instead of
-    silently deriving a forgeable key from an empty string.
+    Like ``get_jwt_secret``, ``derive_secret`` raises in production when the
+    secret is missing, instead of deriving a forgeable key from an empty string.
     """
+    from flyfun_common.auth import derive_secret
+
+    return bytes.fromhex(derive_secret("weather-pack-integrity"))
+
+
+def _pack_hmac_key_before_derive_secret() -> bytes:
+    """The key of pack HMACs written up to December 2026; only to verify them."""
     from flyfun_common.auth import get_jwt_secret
 
     return hashlib.sha256(f"pack-integrity:{get_jwt_secret()}".encode()).digest()
 
 
-def _compute_pack_hmac(row: BriefingPackRow) -> str:
+def _compute_pack_hmac(row: BriefingPackRow, key: bytes | None = None) -> str:
     """Compute HMAC-SHA256 over key pack metadata fields."""
     # Normalize timestamp: strip tzinfo so MySQL (naive) and SQLite (aware)
     # produce the same HMAC string.
@@ -216,10 +222,10 @@ def _compute_pack_hmac(row: BriefingPackRow) -> str:
         f"{row.assessment}|{row.artifact_path}|"
         f"{row.model_init_times_json}|{row.grib_init_times_json}"
     )
-    return hmac.new(_pack_hmac_key(), msg.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(key or _pack_hmac_key(), msg.encode(), hashlib.sha256).hexdigest()
 
 
-def _compute_pack_hmac_legacy(row: BriefingPackRow) -> str:
+def _compute_pack_hmac_legacy(row: BriefingPackRow, key: bytes) -> str:
     """Compute HMAC using the original format (with UTC tzinfo in timestamp).
 
     HMACs written before the naive-timestamp normalization used aware
@@ -235,17 +241,21 @@ def _compute_pack_hmac_legacy(row: BriefingPackRow) -> str:
         f"{row.assessment}|{row.artifact_path}|"
         f"{row.model_init_times_json}|{row.grib_init_times_json}"
     )
-    return hmac.new(_pack_hmac_key(), msg.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(key, msg.encode(), hashlib.sha256).hexdigest()
 
 
 def _verify_pack_hmac(row: BriefingPackRow) -> bool:
     """Verify HMAC on a pack row. Returns True if valid or if no HMAC stored."""
     if not row.integrity_hmac:
         return True  # pre-existing rows without HMAC are trusted
-    # Try normalized format first, fall back to legacy (aware timestamp) format
     if hmac.compare_digest(row.integrity_hmac, _compute_pack_hmac(row)):
         return True
-    return hmac.compare_digest(row.integrity_hmac, _compute_pack_hmac_legacy(row))
+    # Older rows: the previous key, with the normalized timestamp or the aware one
+    old_key = _pack_hmac_key_before_derive_secret()
+    return any(
+        hmac.compare_digest(row.integrity_hmac, compute(row, old_key))
+        for compute in (_compute_pack_hmac, _compute_pack_hmac_legacy)
+    )
 
 
 def _apply_meta_to_row(row: BriefingPackRow, meta: BriefingPackMeta) -> None:
