@@ -209,15 +209,26 @@ def _pack_hmac_key() -> bytes:
     return bytes.fromhex(derive_secret(PACK_HMAC_KEY_PURPOSE))
 
 
-def _pack_hmac_key_before_derive_secret() -> bytes:
+def _pack_hmac_key_of(secret: str) -> bytes:
+    """``_pack_hmac_key`` for a given secret; only to verify.
+
+    ``derive_secret`` follows ``JWT_SECRET`` alone, so the key of a pack signed
+    before the secret was replaced has to be derived here.
+    """
+    from flyfun_common.auth.keys import _HKDF_SALT, hkdf_sha256
+
+    return hkdf_sha256(
+        secret.encode(), salt=_HKDF_SALT, info=PACK_HMAC_KEY_PURPOSE.encode()
+    )
+
+
+def _pack_hmac_key_before_derive_secret(secret: str) -> bytes:
     """The key of pack HMACs written up to December 2026; only to verify them.
 
     Needed for as long as such rows exist: packs aren't re-signed, so without it
     each read of an older pack would log an integrity failure.
     """
-    from flyfun_common.auth import get_jwt_secret
-
-    return hashlib.sha256(f"pack-integrity:{get_jwt_secret()}".encode()).digest()
+    return hashlib.sha256(f"pack-integrity:{secret}".encode()).digest()
 
 
 def _compute_pack_hmac(row: BriefingPackRow, key: bytes | None = None) -> str:
@@ -253,15 +264,29 @@ def _compute_pack_hmac_legacy(row: BriefingPackRow, key: bytes) -> str:
 
 
 def _verify_pack_hmac(row: BriefingPackRow) -> bool:
-    """Verify HMAC on a pack row. Returns True if valid or if no HMAC stored."""
+    """Verify HMAC on a pack row. Returns True if valid or if no HMAC stored.
+
+    Also accepts packs signed under ``JWT_SECRET_ACCEPTED``, for as long as it
+    is set. Packs aren't re-signed: once it is removed, those fail.
+    """
+    from flyfun_common.auth import get_jwt_secrets
+
     if not row.integrity_hmac:
         return True  # pre-existing rows without HMAC are trusted
     if hmac.compare_digest(row.integrity_hmac, _compute_pack_hmac(row)):
         return True
+    signing, *accepted = get_jwt_secrets()
+    if any(
+        hmac.compare_digest(row.integrity_hmac, _compute_pack_hmac(row, _pack_hmac_key_of(secret)))
+        for secret in accepted
+    ):
+        return True
     # Older rows: the previous key, with the normalized timestamp or the aware one
-    old_key = _pack_hmac_key_before_derive_secret()
     return any(
-        hmac.compare_digest(row.integrity_hmac, compute(row, old_key))
+        hmac.compare_digest(
+            row.integrity_hmac, compute(row, _pack_hmac_key_before_derive_secret(secret))
+        )
+        for secret in (signing, *accepted)
         for compute in (_compute_pack_hmac, _compute_pack_hmac_legacy)
     )
 

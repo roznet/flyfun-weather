@@ -19,6 +19,7 @@ SECRET = "a-test-secret-0123456789abcdef0123456789"
 def _secret(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("JWT_SECRET", SECRET)
+    monkeypatch.delenv("JWT_SECRET_ACCEPTED", raising=False)
 
 
 def _pack() -> BriefingPackRow:
@@ -51,6 +52,30 @@ def test_pack_hmac_new_and_older_rows_verify():
 def test_pack_hmac_refuses_a_changed_row(sign):
     row = _pack()
     row.integrity_hmac = sign(row)
+    row.assessment = "RED"
+    assert not flights._verify_pack_hmac(row)
+
+
+def test_pack_key_of_a_secret_is_the_derived_key():
+    """Fails if flyfun-common's derive_secret changes and the copy here doesn't."""
+    assert flights._pack_hmac_key_of(SECRET) == flights._pack_hmac_key()
+
+
+@pytest.mark.parametrize("sign", [
+    flights._compute_pack_hmac,
+    lambda r: _old_hmac(r, r.fetch_timestamp),
+    lambda r: _old_hmac(r, r.fetch_timestamp.replace(tzinfo=timezone.utc)),
+])
+def test_pack_hmac_after_the_secret_is_replaced(monkeypatch, sign):
+    row = _pack()
+    row.integrity_hmac = sign(row)
+    monkeypatch.setenv("JWT_SECRET", "the-new-" + SECRET)
+    assert not flights._verify_pack_hmac(row)
+
+    monkeypatch.setenv("JWT_SECRET_ACCEPTED", SECRET)
+    assert flights._verify_pack_hmac(row)
+    # New packs are signed with the new secret, never the accepted one
+    assert flights._compute_pack_hmac(row) != row.integrity_hmac
     row.assessment = "RED"
     assert not flights._verify_pack_hmac(row)
 
