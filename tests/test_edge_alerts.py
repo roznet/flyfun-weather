@@ -28,6 +28,7 @@ def alert_log(tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     monkeypatch.setenv("AUTOBAN_DIR", str(tmp_path / "autoban"))
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(edge_alerts, "_mailed_here", {})
     log = tmp_path / "autoban" / "alerts.jsonl"
     log.write_text("")
     return log
@@ -129,9 +130,39 @@ def test_stopped_checks_mailed_once_a_day(alert_log, sent):
     assert len(sent) == 1 and "stopped" in sent[0]["Subject"]
 
     state = edge_alerts.paths.data_dir() / edge_alerts._MAILED_FILE
+    edge_alerts._mailed_here.clear()  # a restart: the file is what counts
+    edge_alerts.mail_new_edge_alerts()
+    assert len(sent) == 1
+    edge_alerts._mailed_here.clear()
     state.write_text(json.dumps({edge_alerts._STOPPED_KEY: time.time() - 25 * 3600}))
     edge_alerts.mail_new_edge_alerts()
     assert len(sent) == 2
+
+
+def test_not_recorded_as_mailed_without_admins(alert_log, sent, monkeypatch):
+    _write(alert_log, _alert())
+    monkeypatch.setenv("ADMIN_EMAILS", "")
+    assert edge_alerts.mail_new_edge_alerts() == 0 and not sent
+    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
+    assert edge_alerts.mail_new_edge_alerts() == 1 and len(sent) == 1
+
+
+def test_mailed_once_when_the_state_cannot_be_written(alert_log, sent, monkeypatch):
+    def full(src, dst):
+        raise OSError("disk full")
+
+    _write(alert_log, _alert())
+    monkeypatch.setattr(edge_alerts.os, "replace", full)
+    assert edge_alerts.mail_new_edge_alerts() == 1
+    assert edge_alerts.mail_new_edge_alerts() == 0 and len(sent) == 1
+
+
+def test_alert_without_an_ip(alert_log, sent):
+    rec = _alert(kind="reload_failed", summary="Caddy refused the block list")
+    del rec["ip"]
+    _write(alert_log, rec)
+    assert edge_alerts.mail_new_edge_alerts() == 1
+    assert "Edge protection problem" in sent[0]["Subject"]
 
 
 def test_no_mail_in_dev(alert_log, sent, monkeypatch):

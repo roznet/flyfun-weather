@@ -496,6 +496,7 @@ def _warnings(data: AdminDigestData) -> list[str]:
     out = [a.summary for a in data.edge_alerts.alerts]
     if not data.edge_alerts.available:
         out.append("The attack checks on the server are not running")
+    # Both files come from autoban: when the checks are down, one line is enough.
     if data.edge_alerts.available and not data.edge_bans.available:
         out.append("The ban log is not available")
     out += [
