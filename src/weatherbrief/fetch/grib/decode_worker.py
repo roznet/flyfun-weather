@@ -184,7 +184,8 @@ def decode_ecmwf_pressure_corridor(
     """``decode_ecmwf_pressure`` plus the corridor cloud stats (#1131).
 
     Returns ``(pl_data, covered, stats)``; ``stats`` is a ``CorridorStats``
-    reduced here, so only one byte per value crosses back to the parent.
+    reduced here, so only one byte per value crosses back to the parent
+    (a few for the icing inputs kept per sample, #1137).
     """
     with _log_decode("decode_ecmwf_pressure_corridor", file_path):
         from weatherbrief.fetch.grib.decode import decode_ecmwf_pressure_per_point_corridor
@@ -197,17 +198,30 @@ def decode_ecmwf_pressure_corridor(
 
 
 def _reduce_corridor(corridor, samples_per_point: int):
-    """``(levels, cover)`` -> ``CorridorStats``; None on no data or a bad shape."""
+    """``(levels, fields)`` -> ``CorridorStats``; None on no data or a bad shape.
+
+    ``fields`` maps the sample field names to ``(n_samples, n_levels)``
+    arrays (a bare cover array is accepted too). The cover is reduced here;
+    the icing inputs (#1137) ride along packed to a few bytes per value.
+    """
     if corridor is None:
         return None
-    from weatherbrief.analysis.cloud_corridor import reduce_corridor
+    from weatherbrief.analysis.cloud_corridor import pack_samples, reduce_corridor
 
-    levels, cover = corridor
+    levels, fields = corridor
+    if not isinstance(fields, dict):
+        fields = {"cloud_area_fraction_pct": fields}
     try:
-        return reduce_corridor(cover, samples_per_point, levels)
-    except ValueError:
+        stats = reduce_corridor(fields["cloud_area_fraction_pct"], samples_per_point, levels)
+    except (ValueError, KeyError):
         logger.warning("corridor reduce failed", exc_info=True)
         return None
+    if len(fields) > 1:
+        try:
+            stats.samples = pack_samples(levels, fields)
+        except Exception:
+            logger.warning("corridor icing samples failed", exc_info=True)
+    return stats
 
 
 def decode_ecmwf_surface(

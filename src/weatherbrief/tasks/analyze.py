@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from weatherbrief.analysis.cloud_corridor import CorridorStore, load_corridor, point_corridor_layers
+from weatherbrief.analysis.corridor_icing import point_corridor_icing
 from weatherbrief.analysis.advisories._helpers import terrain_at_distance
 from weatherbrief.analysis.comparison import compare_models
 from weatherbrief.analysis.flight_path import flight_path_mode, route_flight_path
@@ -308,7 +309,8 @@ def analyze_all_route_points(
     """Analyze all route points across all models.
 
     ``corridor`` (#1131) is the pack's sampled corridor cloud: each point gets
-    its corridor layers per model (display only, nothing else reads them).
+    its corridor layers per model, and its corridor icing where the sidecar
+    has icing samples (#1137). Display only, nothing else reads them.
 
     ``flight_path`` (#1005) stamps each point with its planned altitude and
     phase; with ``path_times`` (``WB_FLIGHT_PATH=live``) the point times come
@@ -393,6 +395,13 @@ def analyze_all_route_points(
             phase=path_point.phase if path_point is not None else None,
             corridor_cloud_layers=(
                 point_corridor_layers(corridor, i, forecasts_by_model)
+                if corridor is not None else {}
+            ),
+            corridor_icing=(
+                point_corridor_icing(
+                    corridor, i, forecasts_by_model, soundings,
+                    icing_severity_enhance=icing_severity_enhance,
+                )
                 if corridor is not None else {}
             ),
         ))

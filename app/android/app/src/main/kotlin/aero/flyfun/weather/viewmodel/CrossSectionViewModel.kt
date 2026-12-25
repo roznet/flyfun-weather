@@ -83,6 +83,11 @@ class CrossSectionViewModel : ViewModel() {
     private val _cloudViewAvailable = MutableStateFlow(false)
     val cloudViewAvailable: StateFlow<Boolean> = _cloudViewAvailable.asStateFlow()
 
+    /** True when the loaded briefing also has corridor icing for the drawn model (#1137); the
+     *  picker then also drives Ogimet-NWP and SFIP. */
+    private val _icingViewAvailable = MutableStateFlow(false)
+    val icingViewAvailable: StateFlow<Boolean> = _icingViewAvailable.asStateFlow()
+
     /** Whether the advisory highlight scrim + ribbon draw. A visibility switch only:
      *  turning it off keeps the advisory selected, so the pilot can flick between the
      *  highlighted and unmasked chart (web parity, #373). */
@@ -402,6 +407,7 @@ class CrossSectionViewModel : ViewModel() {
 
         val corridorAvailable = VizDataExtractor.hasCorridorCloud(manifest, model)
         _cloudViewAvailable.value = corridorAvailable
+        _icingViewAvailable.value = corridorAvailable && VizDataExtractor.hasCorridorIcing(manifest, model)
         val data = VizDataExtractor.extractVizData(
             routeAnalyses = manifest,
             elevation = cachedElevation,

@@ -37,7 +37,7 @@ import { mountRibbon, stormDetailHtml } from './visualization/observed/ribbon-vi
 import { openFlexibilityExplainer } from './components/flexibility-explainer';
 import { CrossSectionRenderer } from './visualization/cross-section/renderer';
 import type { LayerGroup, VizRouteData } from './visualization/types';
-import { extractVizData, getUnavailableLayers, hasCorridorCloud } from './visualization/data-extract';
+import { extractVizData, getUnavailableLayers, hasCorridorCloud, hasCorridorIcing } from './visualization/data-extract';
 import { getAllLayers, getCompactLayerOverrides, getPreset, methodsFromPreset } from './visualization/cross-section/layer-registry';
 import {
   isAdvisoryPreset,
@@ -1791,6 +1791,8 @@ async function init(): Promise<void> {
     applyLayoutClass(layout);
 
     const cloudViewAvailable = hasCorridorCloud(state.routeAnalyses, state.selectedModel);
+    // Corridor icing (#1137): same picker; old briefings have cloud only.
+    const icingViewAvailable = hasCorridorIcing(state.routeAnalyses, state.selectedModel);
     // While a recorded tick is replayed (#1135) every observed input (METAR
     // columns, SIGMETs, radar heights) comes from that tick, so the
     // cross-section never mixes two times; the model layers stay on the pack.
@@ -1877,8 +1879,9 @@ async function init(): Promise<void> {
         if (compareModels[m] !== false) {
           datasets.push({
             model: m,
-            // Compare paints the route's own cloud: the corridor view (#1131)
-            // is a single-model display choice.
+            // Compare paints the route's own cloud and icing: the corridor
+            // view (#1131, #1137) is a single-model display choice, and the
+            // panel says so.
             data: extractVizData(state.routeAnalyses!, m, state.flight?.flight_ceiling_ft, state.elevationProfile, { ...extractOpts, cloudView: 'route' }),
           });
         }
@@ -2182,7 +2185,7 @@ async function init(): Promise<void> {
         onCloudStyleChange: (style) => store.getState().setCloudStyle(style),
         onCloudViewChange: (view) => store.getState().setCloudView(view),
         onLayersSet: (overrides) => store.getState().setVizLayers(overrides),
-      }, state.selectedModel, availableModels.length > 0 ? availableModels : undefined, state.displayMode, preferredMethods, unavailable, substitutedLayers, hiddenGroups, cloudViewAvailable);
+      }, state.selectedModel, availableModels.length > 0 ? availableModels : undefined, state.displayMode, preferredMethods, unavailable, substitutedLayers, hiddenGroups, cloudViewAvailable, icingViewAvailable);
 
       // Render route graph controls (below graph)
       if (routeGraphControlsContainer && showCrossSection) {

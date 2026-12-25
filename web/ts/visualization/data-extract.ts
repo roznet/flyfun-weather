@@ -1,6 +1,6 @@
 /** Extract visualization-ready data from a RouteAnalysesManifest for a given model. */
 
-import type { CorridorCloudLayer, ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedRadarProfile, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
+import type { CorridorCloudLayer, CorridorIcingBand, ElevationProfile, RouteAnalysesManifest, RoutePointAnalysis, SoundingAnalysis, RouteObservations, RouteSigmets, ObservedConditions, ObservedRadarProfile, ObservedAnnulus, ObservedTopsAnnulus, ObservedFlashAnnulus } from '../store/types';
 import type { RouteWindOverlay } from '../adapters/api-adapter';
 import type { TerrainPoint, VizRouteData, VizPoint, WaypointMarker, AltitudeLines, VizCloudLayer, VizIcingZone, VizSfipZone, VizSldZone, VizCATLayer, VizInversionLayer, VizCloudDiag, VizCurrentConditions, VizMetarColumn, VizSigmetZone, VizFronts, VizNightInterval, VizSunSide, VizSunAtPoint, VizObserved, VizObservedPoint, VizObservedReplay, VizObservedSource, VizObservedTopBin, VizRadarProfile, CloudView } from './types';
 import type { FrontCrossing, FrontProximity, RouteFrontsManifest } from '../types/fronts';
@@ -70,6 +70,30 @@ export function corridorVizLayers(
   }));
 }
 
+/** True when the manifest carries corridor icing for this model (#1137). */
+export function hasCorridorIcing(manifest: RouteAnalysesManifest | null | undefined, model: string): boolean {
+  if (!manifest?.cloud_corridor) return false;
+  return manifest.analyses.some((a) => a.corridor_icing?.[model] !== undefined);
+}
+
+/** Corridor icing bands (#1137) as viz zones. `graded` carries the server's
+ *  shade; `max` draws them at full strength. */
+export function corridorIcingZones(
+  bands: CorridorIcingBand[],
+  view: Exclude<CloudView, 'route'>,
+): VizIcingZone[] {
+  return bands.map((b) => ({
+    baseFt: b.base_ft,
+    topFt: b.top_ft,
+    risk: b.risk,
+    type: b.icing_type,
+    meanTemperatureC: b.mean_temperature_c ?? undefined,
+    corridorLightSharePct: b.light_share_pct ?? undefined,
+    corridorModerateSharePct: b.moderate_share_pct ?? undefined,
+    corridorShade: view === 'graded' ? b.shade : undefined,
+  }));
+}
+
 export function extractVizData(
   manifest: RouteAnalysesManifest,
   model: string,
@@ -120,6 +144,14 @@ export function extractVizData(
     const corridor = view !== 'route' ? rpa.corridor_cloud_layers?.[model] : undefined;
     if (corridor !== undefined && view !== 'route') {
       point.nwpCloudLayers = corridorVizLayers(corridor, view);
+    }
+    // Corridor icing (#1137): the same picker swaps the two NWP icing methods.
+    const icing = view !== 'route' ? rpa.corridor_icing?.[model] : undefined;
+    if (icing !== undefined && view !== 'route') {
+      point.icingOgimetNwpZones = corridorIcingZones(icing.ogimet_nwp, view);
+      point.sfipZones = corridorIcingZones(icing.sfip, view).map((z) => ({
+        ...z, meanSfip100: null, variant: 'corridor',
+      }));
     }
     points.push(point);
 

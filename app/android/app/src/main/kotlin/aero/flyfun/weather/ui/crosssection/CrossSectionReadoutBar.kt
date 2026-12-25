@@ -428,7 +428,8 @@ private fun summarizeIcing(
         if (worstSfip != null) {
             val riskLabel = shortRiskLabel(worstSfip.risk)
             return SummaryBadge(
-                "$riskLabel ${formatAltCompact(worstSfip.baseFt)}–${formatAltCompact(worstSfip.topFt)}",
+                "$riskLabel ${formatAltCompact(worstSfip.baseFt)}–${formatAltCompact(worstSfip.topFt)}" +
+                    corridorShareSuffix(worstSfip.risk, worstSfip.corridorLightSharePct, worstSfip.corridorModerateSharePct),
                 ColorScales.icingRiskColor(worstSfip.risk),
             )
         }
@@ -451,9 +452,17 @@ private fun summarizeIcing(
     }
     val riskShort = shortRiskLabel(worstZone.risk)
     return SummaryBadge(
-        "$riskShort ${formatAltCompact(worstZone.baseFt)}–${formatAltCompact(worstZone.topFt)}",
+        "$riskShort ${formatAltCompact(worstZone.baseFt)}–${formatAltCompact(worstZone.topFt)}" +
+            corridorShareSuffix(worstZone.risk, worstZone.corridorLightSharePct, worstZone.corridorModerateSharePct),
         ColorScales.icingRiskColor(worstZone.risk),
     )
+}
+
+/** Corridor icing (#1137): how much of the corridor has it, at the band's grade; empty on the route. */
+private fun corridorShareSuffix(risk: String, lightPct: Double?, moderatePct: Double?): String {
+    val moderate = riskRank(risk) >= riskRank("moderate")
+    val pct = (if (moderate) moderatePct else lightPct) ?: return ""
+    return " · ${Math.round(pct)}% ${if (moderate) "mod+" else "light+"}"
 }
 
 private fun summarizeCat(

@@ -88,7 +88,7 @@ export function corridorShade(cl: VizCloudLayer, matched: VizCloudLayer | null):
 }
 
 /** Multiply the alpha of an `rgba()` string; other strings pass through. */
-function scaleAlpha(color: string, factor: number): string {
+export function scaleAlpha(color: string, factor: number): string {
   if (factor >= 1) return color;
   const m = color.match(/rgba\(([^)]+)\)/);
   if (!m) return color;

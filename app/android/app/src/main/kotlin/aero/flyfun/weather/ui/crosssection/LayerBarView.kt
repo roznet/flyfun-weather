@@ -73,6 +73,7 @@ import aero.flyfun.weather.model.viz.CrossSectionLayerDef
 import aero.flyfun.weather.model.viz.CrossSectionPresets
 import aero.flyfun.weather.model.viz.CrossSectionThemes
 import aero.flyfun.weather.model.viz.LayerFamily
+import aero.flyfun.weather.model.viz.VizDataExtractor
 import aero.flyfun.weather.ui.briefing.shortModelName
 
 /**
@@ -121,6 +122,8 @@ fun LayerBarView(
     /** NWP cloud view (#1131); the picker shows only when [cloudViewAvailable]. */
     cloudView: CloudView = CloudView.ROUTE,
     cloudViewAvailable: Boolean = false,
+    /** Corridor icing (#1137): the same picker also drives Ogimet-NWP and SFIP. */
+    icingViewAvailable: Boolean = false,
     onSetCloudView: (CloudView) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -192,6 +195,7 @@ fun LayerBarView(
                             onToggleLayer = onToggleLayer,
                             cloudView = cloudView,
                             cloudViewAvailable = cloudViewAvailable,
+                            icingViewAvailable = icingViewAvailable,
                             onSetCloudView = onSetCloudView,
                             onShowAbout = { aboutFamily = family },
                             onClose = { onToggleExpandedFamily(family) },
@@ -668,6 +672,28 @@ private fun FamilyPillsFlowGrid(
     }
 }
 
+/** The corridor picker's chips (#1131, #1137), shown in the cloud and icing rows. */
+@Composable
+private fun CloudViewChips(cloudView: CloudView, onSetCloudView: (CloudView) -> Unit) {
+    CloudView.entries.forEach { view ->
+        MethodRadioChip(
+            label = view.label,
+            selected = cloudView == view,
+            enabled = true,
+            onClick = { onSetCloudView(view) },
+        )
+    }
+}
+
+@Composable
+private fun CloudViewHelp() {
+    Text(
+        text = "${CloudView.TITLE}: ${CloudView.HELP}",
+        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FamilyDetailRow(
@@ -682,6 +708,8 @@ private fun FamilyDetailRow(
     onToggleLayer: (String) -> Unit,
     cloudView: CloudView = CloudView.ROUTE,
     cloudViewAvailable: Boolean = false,
+    /** Corridor icing (#1137): the same picker also drives Ogimet-NWP and SFIP. */
+    icingViewAvailable: Boolean = false,
     onSetCloudView: (CloudView) -> Unit = {},
     onShowAbout: () -> Unit,
     onClose: () -> Unit,
@@ -794,22 +822,11 @@ private fun FamilyDetailRow(
 
                         // Corridor cloud (#1131): only with corridor data and NWP cloud drawn.
                         if (cloudViewAvailable && nwpOn) {
-                            CloudView.entries.forEach { view ->
-                                MethodRadioChip(
-                                    label = view.label,
-                                    selected = cloudView == view,
-                                    enabled = true,
-                                    onClick = { onSetCloudView(view) },
-                                )
-                            }
+                            CloudViewChips(cloudView, onSetCloudView)
                         }
                     }
                     if (cloudViewAvailable && isNwpCloudActive(effectiveLayers)) {
-                        Text(
-                            text = CloudView.HELP,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        CloudViewHelp()
                     }
                 }
 
@@ -893,6 +910,24 @@ private fun FamilyDetailRow(
                             enabled = true,
                             onClick = { onSelectFamilyMethod("off") },
                         )
+                        // Corridor icing (#1137): the cloud picker, repeated here; one setting.
+                        if (cloudViewAvailable && anyIcingOn) {
+                            CloudViewChips(cloudView, onSetCloudView)
+                        }
+                    }
+                    if (cloudViewAvailable && icingOptions.any {
+                            effectiveLayers[it.first] == true || effectiveLayers[it.second] == true
+                        }
+                    ) {
+                        val drawn = effectiveLayers.filterValues { it }.keys
+                        VizDataExtractor.corridorIcingNote(cloudView, true, icingViewAvailable, drawn)?.let { note ->
+                            Text(
+                                text = note,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        CloudViewHelp()
                     }
                 }
 

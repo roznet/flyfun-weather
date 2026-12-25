@@ -147,7 +147,7 @@ def test_collector_round_trip(tmp_path):
     assert ec.ovc_share_pct is not None and (ec.ovc_share_pct == MISSING).all()
     info = store.info()
     assert info.samples_per_point == 15 and info.models == {"ecmwf": "ecmwf", "icon": "icon-d2"}
-    assert store.version == cc.FORMAT_VERSION == 2 and info.version == 2
+    assert store.version == cc.FORMAT_VERSION == 3 and info.version == 3
 
 
 def test_ovc_share_round_trip(tmp_path):
@@ -324,7 +324,7 @@ def test_point_layers_per_model_and_hour(tmp_path):
 def _icon_store(levels, seed):
     """Fake per-variable decode: values depend on the point position only."""
     rng = np.random.default_rng(seed)
-    coef = {v: rng.uniform(-1, 1, 3) for v in ("p", "clc", "t", "qc", "qv")}
+    coef = {v: rng.uniform(-1, 1, 3) for v in ("p", "clc", "t", "qc", "qi", "qv", "w")}
 
     def field(var, lats, lons):
         a, b, c = coef[var]
@@ -339,6 +339,8 @@ def _icon_store(levels, seed):
                     col.append(max(0.0, 100 * x))
                 elif var == "t":
                     col.append(250.0 + 10 * x + k)
+                elif var == "w":
+                    col.append(0.3 * x)
                 else:
                     col.append(abs(x) * 1e-4)
             out[lev] = col
@@ -357,25 +359,35 @@ def test_icon_chunked_corridor_route_part_identical(monkeypatch, seed):
     g = corridor_geometry(route)
     lats = [rp.lat for rp in route]
     lons = [rp.lon for rp in route]
-    var_bytes = {v: v.encode() for v in ("p", "clc", "t", "qc", "qv")}
+    var_bytes = {v: v.encode() for v in ("p", "clc", "t", "qc", "qi", "qv", "w")}
 
     plain = dec.decode_icon_eu_per_point_chunked(dict(var_bytes), lats, lons)
     res, clc_layers, corr = dec.decode_icon_eu_per_point_chunked_corridor(
         dict(var_bytes), lats, lons, list(g.latitudes), list(g.longitudes),
     )
     assert (res, clc_layers) == plain
-    levels_hpa, cover = corr
-    assert cover.shape == (len(g.latitudes), len(levels_hpa))
-    # The middle sample of each point is the route point: same cover.
-    n = g.samples_per_point
-    for i, pt in enumerate(res):
-        for j, p in enumerate(levels_hpa):
-            route_v = pt.get(p, {}).get("cloud_area_fraction_pct")
-            got = cover[i * n + n // 2, j]
-            if route_v is None:
-                assert math.isnan(got)
-            else:
-                assert got == pytest.approx(route_v)
+    _assert_middle_sample_is_route(res, corr, g.samples_per_point, len(g.latitudes))
+
+
+def _assert_middle_sample_is_route(route_raw, corr, n, n_samples):
+    """The middle sample of each point reads the route point's own values,
+    after the route's own unit conversion (cover and icing inputs, #1137)."""
+    levels_hpa, fields = corr
+    assert set(fields) == set(cc.SAMPLE_FIELDS)
+    checked = 0
+    for name, arr in fields.items():
+        assert arr.shape == (n_samples, len(levels_hpa))
+        for i, pt in enumerate(route_raw):
+            for j, p in enumerate(levels_hpa):
+                raw = pt.get(p)
+                route_v = dec._convert_raw_sounding(raw, p).get(name) if raw else None
+                got = arr[i * n + n // 2, j]
+                if route_v is None:
+                    assert math.isnan(got), (name, i, p)
+                else:
+                    assert got == pytest.approx(route_v, rel=1e-9, abs=1e-12), (name, i, p)
+                    checked += 1
+    assert checked
 
 
 def test_icon_chunked_corridor_without_clc(monkeypatch):
@@ -433,17 +445,10 @@ def test_ecmwf_corridor_route_part_identical(tmp_path):
         path, lats, lons, list(g.latitudes), list(g.longitudes),
     )
     assert (pl, cov) == plain
-    levels, cover = corr
+    _assert_middle_sample_is_route(pl, corr, g.samples_per_point, len(g.latitudes))
+    levels, fields = corr
     n = g.samples_per_point
-    for i, pt in enumerate(pl):
-        for j, p in enumerate(levels):
-            route_v = pt.get(p, {}).get("cloud_area_fraction_pct")
-            got = cover[i * n + n // 2, j]
-            if route_v is None:
-                assert math.isnan(got)
-            else:
-                assert got == pytest.approx(route_v)
-    st = reduce_corridor(cover, n, levels)
+    st = reduce_corridor(fields["cloud_area_fraction_pct"], n, levels)
     assert (st.max_pct[-1] == MISSING).all()
     assert (st.max_pct[0] != MISSING).all()
 

@@ -38,6 +38,17 @@ struct FamilyPills: View {
                     }
                 }
                 ForEach(ids, id: \.self) { layerPill($0) }
+                // Corridor icing (#1137): the same picker as in the cloud row.
+                if group == .icing && csVM.cloudViewAvailable {
+                    cloudViewMenu
+                    if let note = csVM.corridorIcingNote {
+                        Text(note)
+                            .font(.caption2.italic())
+                            .foregroundStyle(Theme.textMuted)
+                            .padding(.vertical, 7)
+                            .accessibilityIdentifier("corridorIcingNote")
+                    }
+                }
             }
         }
     }
@@ -96,31 +107,37 @@ struct FamilyPills: View {
         // Corridor cloud (#1131): only when this briefing has it for the model
         // and NWP cloud is drawn.
         if csVM.cloudViewAvailable && csVM.isCloudSourceOn(.nwp) {
-            let view = csVM.cloudView
-            Menu {
-                Picker("Cloud at", selection: Binding(
-                    get: { csVM.cloudView },
-                    set: { csVM.setCloudView($0) }
-                )) {
-                    ForEach(CloudView.allCases) { Text($0.label).tag($0) }
-                }
-                Text(CloudView.help)
-            } label: {
-                HStack(spacing: 3) {
-                    Text(view.label)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                }
-                .font(.caption)
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Theme.bg, in: Capsule())
-                .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cloud at, \(view.label)")
-            .accessibilityIdentifier("cloudViewMenu")
+            cloudViewMenu
         }
+    }
+
+    /// Route only / 30 km worst case / 30 km graded (#1131). One setting drives
+    /// cloud and icing (#1137), so the cloud and icing rows show the same menu.
+    private var cloudViewMenu: some View {
+        let view = csVM.cloudView
+        return Menu {
+            Picker(CloudView.title, selection: Binding(
+                get: { csVM.cloudView },
+                set: { csVM.setCloudView($0) }
+            )) {
+                ForEach(CloudView.allCases) { Text($0.label).tag($0) }
+            }
+            Text(CloudView.help)
+        } label: {
+            HStack(spacing: 3) {
+                Text(view.label)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.bg, in: Capsule())
+            .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(CloudView.title), \(view.label)")
+        .accessibilityIdentifier("cloudViewMenu")
     }
 }
 

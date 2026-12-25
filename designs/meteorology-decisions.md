@@ -9258,3 +9258,33 @@ have" for a 40 dBZ echo 8 NM off the track while the aircraft saw light rain.
 half the track unseen); the 5 NM disc already sampled (wider than asked, and
 zero width midway between points); the peak's position in the 10 NM disc (one
 pixel: a secondary heavy echo on the track would be missed).
+
+## 106. Corridor icing is display only, worst per level from each sample's own column (#1137)
+
+**Date:** 2026-12-25 · **Status:** built.
+
+In the 30 km corridor views the cross-section's Ogimet-NWP and SFIP bands show
+the worst icing on the 15 samples across the track
+([cloud-corridor.md](./cloud-corridor.md#corridor-icing-1137)). Same rule as
+§104: a picture of the worst case nearby, for the pilot to judge.
+
+- **Nothing graded reads it**: the icing advisory, digest and soundings stay on
+  the route (`RoutePointAnalysis.corridor_icing`, outside `SoundingAnalysis`;
+  a test pins identical advisories with and without it).
+- **Each sample runs the route's own functions on its own column**, then the
+  worst per level is kept. Never a column of per-level maxima: max cover from
+  one sample with max cloud water from another invents icing nobody meets.
+- **Route CAPE** for every sample (convective scaling), since a per-sample
+  CAPE was not stored. Off-route samples get no band-cover diagnostics, so
+  Ogimet-NWP scales by the sample's own deck cover.
+- **Missing is unknown**: a level needs 8 of 15 known samples for a share;
+  corridor icing is never below the route's (the route zones are always in).
+- **Graded never hides moderate or severe**: opacity floor 0.6 (light 0.25),
+  so moderate in 1 of 15 samples stays clearly visible.
+- **Only within 2 h of the point's pass** are icing samples kept, to bound the
+  sidecar; other hours show route icing.
+
+**Rejected:** Ogimet-DD, IENG and SLD in the corridor (need the full sounding
+per sample, not stored; they stay on the route and the app says so); averaging
+the corridor (hides the worst case).
+

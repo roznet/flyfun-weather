@@ -1394,6 +1394,37 @@ data class RouteAnalysesResponse(
     val cloudCorridor: CloudCorridorInfo? = null,
 )
 
+/** Corridor icing of one model at one route point (#1137), per method. */
+@Serializable
+data class CorridorIcing(
+    @SerialName("ogimet_nwp")
+    val ogimetNwp: List<CorridorIcingBand> = emptyList(),
+    val sfip: List<CorridorIcingBand> = emptyList(),
+)
+
+/**
+ * One corridor icing band (#1137): the worst risk among the corridor's samples level by level,
+ * the shares of the corridor at light+ and moderate+ (null where fewer than half the samples are
+ * known), and the Graded view's opacity factor, all built on the server.
+ */
+@Serializable
+data class CorridorIcingBand(
+    @SerialName("base_ft")
+    val baseFt: Double = 0.0,
+    @SerialName("top_ft")
+    val topFt: Double = 0.0,
+    val risk: String = "none",
+    @SerialName("icing_type")
+    val icingType: String = "none",
+    @SerialName("mean_temperature_c")
+    val meanTemperatureC: Double? = null,
+    @SerialName("light_share_pct")
+    val lightSharePct: Double? = null,
+    @SerialName("moderate_share_pct")
+    val moderateSharePct: Double? = null,
+    val shade: Double? = null,
+)
+
 /** Corridor cloud sampling of a briefing (#1131): a line across the track at every route point. */
 @Serializable
 data class CloudCorridorInfo(
@@ -1463,6 +1494,12 @@ data class RoutePointAnalysis(
      */
     @SerialName("corridor_cloud_layers")
     val corridorCloudLayers: Map<String, List<EnhancedCloudLayer>>? = null,
+    /**
+     * Icing in the same corridor (#1137): model -> bands per method. A model missing here has
+     * no corridor icing at this point.
+     */
+    @SerialName("corridor_icing")
+    val corridorIcing: Map<String, CorridorIcing>? = null,
 ) {
     val id: Int
         get() = pointIndex

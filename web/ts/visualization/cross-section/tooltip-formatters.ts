@@ -81,6 +81,16 @@ export function fmtCorridor(cl: VizCloudLayer): string {
   return ` · ${t('viz.cloudView.tooltipShare', { pct: Math.round(cl.corridorSharePct) })}${bkn}`;
 }
 
+/** Corridor icing bands (#1137): how much of the corridor ices. The band is
+ *  the worst case nearby, so the shares say how much of it is really there. */
+export function fmtCorridorIcing(z: { corridorLightSharePct?: number; corridorModerateSharePct?: number }): string {
+  if (z.corridorLightSharePct == null) return '';
+  return ` · ${t('viz.cloudView.tooltipIcing', {
+    light: Math.round(z.corridorLightSharePct),
+    moderate: Math.round(z.corridorModerateSharePct ?? 0),
+  })}`;
+}
+
 /** Wrap a list of "key value" parts in parentheses, dropping empties. */
 function extras(parts: string[]): string {
   const filtered = parts.filter(Boolean);
@@ -133,7 +143,8 @@ const icingOgimetNWP: LayerTooltipDef = {
   formatLine: (z: VizIcingZone) => {
     return `${fmtFL(z.baseFt)}–${fmtFL(z.topFt)} ${z.risk} ${z.type}`
       + extras([fmtIdx(z.meanIcingIndex), fmtT(z.meanTemperatureC)])
-      + sldTag(z.sldRisk);
+      + sldTag(z.sldRisk)
+      + fmtCorridorIcing(z);
   },
   swatch: (z: VizIcingZone) => icingRiskColor(z.risk),
 };
@@ -142,11 +153,13 @@ const sfip: LayerTooltipDef = {
   id: 'sfip-bands',
   getZones: (p) => p.sfipZones.filter(z => z.risk !== 'none'),
   formatLine: (z: VizSfipZone) => {
-    const score = z.meanSfip100 !== null ? `SFIP ${Math.round(z.meanSfip100)}/100` : 'SFIP';
-    const proxy = z.variant !== 'full' ? ' [proxy]' : '';
+    const score = z.meanSfip100 !== null ? `SFIP ${Math.round(z.meanSfip100)}/100` : `SFIP ${z.risk}`;
+    // Corridor bands (#1137) carry no single variant or score: worst per level.
+    const proxy = z.variant !== 'full' && z.variant !== 'corridor' ? ' [proxy]' : '';
     return `${fmtFL(z.baseFt)}–${fmtFL(z.topFt)} ${score} ${z.type}`
       + extras([fmtT(z.meanTemperatureC)])
-      + proxy;
+      + proxy
+      + fmtCorridorIcing(z);
   },
   swatch: (z: VizSfipZone) => getActiveTheme().sfipIcing[z.risk] ?? 'transparent',
 };

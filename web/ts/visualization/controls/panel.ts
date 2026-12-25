@@ -60,6 +60,11 @@ export interface LayerTogglesOptions {
   cloudView?: CloudView;
   cloudViewAvailable?: boolean;
   onCloudViewChange?: (view: CloudView) => void;
+  /** Corridor icing (#1137): the briefing has it for the selected model. The
+   *  same picker then also shows in the icing family, and drives both. */
+  icingViewAvailable?: boolean;
+  /** Compare layout: always the route; the picker gives way to a note. */
+  compareMode?: boolean;
   /** Set several layers in one user edit (`None`, a compact family chip off).
    *  Without it each layer goes through `onToggle`, and on the briefing page
    *  every one of those re-renders the whole panel (#597). Callers must treat
@@ -124,6 +129,7 @@ function cloudCompoundHtml(
   substituted: Set<string> | undefined,
   cloudView?: CloudView,
   cloudViewAvailable?: boolean,
+  compareMode?: boolean,
 ): string {
   const { ddEnabled, nwpEnabled, style } = cloudState(enabledLayers, persistedStyle);
   // A source is "unavailable" iff its natural-style id (the canonical
@@ -163,8 +169,44 @@ function cloudCompoundHtml(
   html += `<option value="natural"${style === 'natural' ? ' selected' : ''}>${t('viz.cloudStyle.natural')}</option>`;
   html += `<option value="soft"${style === 'soft' ? ' selected' : ''}>${t('viz.cloudStyle.soft')}</option>`;
   html += `</select>`;
-  html += cloudViewHtml(cloudView, cloudViewAvailable && nwpEnabled && !nwpUnavail);
+  if (cloudViewAvailable && nwpEnabled && !nwpUnavail) {
+    html += compareMode ? corridorNoteHtml(t('viz.cloudView.compareRoute')) : cloudViewHtml(cloudView, true);
+  }
   return html;
+}
+
+/** Icing methods that keep drawing the route in a corridor view, and say so.
+ *  SLD stays on the route too; the picker's hint says it. */
+const ROUTE_ONLY_ICING_LAYERS: readonly string[] = ['icing-bands', 'ieng-icing-bands'];
+
+/** The picker in the icing family (#1137), with a note wherever what is drawn
+ *  is still the route: compare, a briefing without corridor icing, or an icing
+ *  method the corridor does not cover. Empty when the briefing has no
+ *  corridor data at all. */
+export function icingViewHtml(
+  enabledLayers: Record<string, boolean>,
+  icingLayerIds: string[],
+  view: CloudView | undefined,
+  cloudViewAvailable: boolean | undefined,
+  icingViewAvailable: boolean | undefined,
+  compareMode: boolean | undefined,
+): string {
+  if (!cloudViewAvailable) return '';
+  const current = view ?? 'route';
+  if (compareMode) return current === 'route' ? '' : corridorNoteHtml(t('viz.cloudView.compareRoute'));
+  let html = cloudViewHtml(current, true);
+  if (current !== 'route') {
+    if (!icingViewAvailable) {
+      html += corridorNoteHtml(t('viz.cloudView.icingNone'));
+    } else if (icingLayerIds.some((id) => enabledLayers[id] !== false && ROUTE_ONLY_ICING_LAYERS.includes(id))) {
+      html += corridorNoteHtml(t('viz.cloudView.icingMethods'));
+    }
+  }
+  return html;
+}
+
+function corridorNoteHtml(text: string): string {
+  return `<span class="viz-corridor-note">${escapeHtml(text)}</span>`;
 }
 
 /** The NWP cloud view picker (#1131): Route only / 30 km max / 30 km graded.
@@ -183,9 +225,11 @@ export function cloudViewHtml(view: CloudView | undefined, available: boolean | 
 }
 
 function wireCloudView(container: HTMLElement, onChange?: (view: CloudView) => void): void {
-  const sel = container.querySelector<HTMLSelectElement>('[data-cloud-view]');
-  if (!sel || !onChange) return;
-  sel.addEventListener('change', () => onChange(sel.value as CloudView));
+  if (!onChange) return;
+  // The cloud and icing families can both carry the picker (#1137).
+  container.querySelectorAll<HTMLSelectElement>('[data-cloud-view]').forEach((sel) => {
+    sel.addEventListener('change', () => onChange(sel.value as CloudView));
+  });
 }
 
 /** Fired on `window` after the layer bar replaces its own subtree (opening or
@@ -345,7 +389,7 @@ function familyDetailHtml(
       html += `<span class="viz-pills">`;
       html += cloudCompoundHtml(
         enabledLayers, unavailableLayers, cloudStyle, substitutedLayers,
-        opts.cloudView, opts.cloudViewAvailable,
+        opts.cloudView, opts.cloudViewAvailable, opts.compareMode,
       );
       html += `</span>`;
       layers = layers.filter((l) => !ALL_CLOUD_LAYER_IDS.includes(l.id));
@@ -362,6 +406,13 @@ function familyDetailHtml(
       html += layerPillHtml(layer, t('viz.layer.' + layer.id), enabledLayers, unavailableLayers, substitutedLayers);
     }
     html += `</span>`;
+    if (group.group === 'icing') {
+      const view = icingViewHtml(
+        enabledLayers, ids, opts.cloudView, opts.cloudViewAvailable,
+        opts.icingViewAvailable, opts.compareMode,
+      );
+      if (view) html += `<span class="viz-pills">${view}</span>`;
+    }
   }
 
   const famHintKey = `viz.familyHint.${info.family}`;
@@ -876,6 +927,7 @@ export function renderVizControls(
   substitutedLayers?: Set<string>,
   hiddenGroups?: Set<LayerGroup>,
   cloudViewAvailable?: boolean,
+  icingViewAvailable?: boolean,
 ): void {
   let html = '<div class="viz-toolbar">';
 
@@ -984,6 +1036,8 @@ export function renderVizControls(
     cloudView: settings.cloudView,
     cloudViewAvailable,
     onCloudViewChange: callbacks.onCloudViewChange,
+    icingViewAvailable,
+    compareMode: settings.layout === 'compare',
   };
   if (settings.layout !== 'map') {
     html += layerTogglesHtml(settings.enabledLayers, toggleOpts);

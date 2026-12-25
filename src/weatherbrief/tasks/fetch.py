@@ -208,7 +208,12 @@ def _save_corridor(collector, pack_dir: Path) -> None:
         logger.warning("Corridor cloud: save failed", exc_info=True)
 
 
-def _corridor_context(route_points, pack_dir: Path | None):
+def _corridor_context(
+    route_points,
+    pack_dir: Path | None,
+    departure_time: datetime | None = None,
+    duration_hours: float | None = None,
+):
     """Corridor sampling for this fetch (#1131), or a no-op context.
 
     Display data only, so it never puts the GRIB enrichment at risk: a
@@ -226,10 +231,31 @@ def _corridor_context(route_points, pack_dir: Path | None):
         )
 
         (pack_dir / SIDECAR_FILENAME).unlink(missing_ok=True)
-        return collecting(corridor_geometry(route_points))
+        return collecting(
+            corridor_geometry(route_points),
+            _corridor_point_times(route_points, departure_time, duration_hours),
+        )
     except Exception:
         logger.warning("Corridor cloud: not sampled for this fetch", exc_info=True)
         return nullcontext()
+
+
+def _corridor_point_times(route_points, departure_time, duration_hours):
+    """When the flight passes each point, linear in distance (#1137).
+
+    The corridor keeps its icing inputs only near these times. The analysis
+    may time points by the flight path instead; minutes apart, well inside
+    the kept window. None (keep every hour) without a departure time.
+    """
+    if departure_time is None or not route_points:
+        return None
+    from weatherbrief.tasks.analyze import compute_interpolated_time
+
+    total = route_points[-1].distance_from_origin_nm
+    return [
+        compute_interpolated_time(departure_time, duration_hours or 0.0, rp.distance_from_origin_nm, total)
+        for rp in route_points
+    ]
 
 
 def _model_label(model: str) -> str:
@@ -775,7 +801,9 @@ def run_fetch(
 
             # Corridor cloud (#1131): sampled during the decode, for a briefing
             # pack only (display data, saved beside the other artifacts).
-            corridor_ctx = _corridor_context(route_points, pack_dir)
+            corridor_ctx = _corridor_context(
+                route_points, pack_dir, departure_time, route.flight_duration_hours,
+            )
             with corridor_ctx as corridor_collector:
                 grib_init_times, grib_skip_reasons, grib_sources = enrich_forecasts(
                     cross_sections, all_forecasts, route_points,

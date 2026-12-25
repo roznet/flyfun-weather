@@ -4253,6 +4253,14 @@ html {
   font-size: 0.7rem;
 }
 
+/* Corridor view (#1137): what is still drawn on the route, said in place. */
+.viz-corridor-note {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-style: italic;
+}
+
 .viz-detail-group {
   display: inline-flex;
   align-items: center;

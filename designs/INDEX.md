@@ -113,8 +113,8 @@ Key exports: `CrossSectionRenderer`, `CompareSectionRenderer`, `build_compare_ag
 → Full doc: visualization.md
 
 ### cloud-corridor
-Corridor cloud on the cross-section (#1131): Route only / 30 km most cloud / 30 km graded views. Cloud cover sampled in the GRIB decode workers on a 30 km line across the track (15 samples, ICON P+CLC, ECMWF cc), reduced to max / share >= FEW / share >= BKN per point, level and hour, stored as `cloud_corridor.npz` in the pack; layers built at analysis on the route's heights into `RoutePointAnalysis.corridor_cloud_layers`. Display only (meteorology-decisions §104).
-Key exports: `corridor_geometry`, `collecting`, `reduce_corridor`, `load_corridor`, `point_corridor_layers`, `hasCorridorCloud`, `corridorVizLayers`
+Corridor cloud and icing on the cross-section (#1131, #1137): Route only / 30 km worst case / 30 km graded views. Icing (#1137): where icing is possible the raw samples (cover, T, RH, cloud water, ice, omega) are stored within 2 h of each point's pass (sidecar v3) and Ogimet-NWP + SFIP run per sample at analysis into `RoutePointAnalysis.corridor_icing` (worst per level + light+/moderate+ shares, meteorology-decisions §106). Cloud cover sampled in the GRIB decode workers on a 30 km line across the track (15 samples, ICON P+CLC, ECMWF cc), reduced to max / share >= FEW / share >= BKN per point, level and hour, stored as `cloud_corridor.npz` in the pack; layers built at analysis on the route's heights into `RoutePointAnalysis.corridor_cloud_layers`. Display only (meteorology-decisions §104).
+Key exports: `corridor_geometry`, `collecting`, `reduce_corridor`, `load_corridor`, `point_corridor_layers`, `hasCorridorCloud`, `corridorVizLayers`, `pack_samples`, `point_corridor_icing`, `build_corridor_icing`, `hasCorridorIcing`, `corridorIcingZones`
 → Full doc: cloud-corridor.md
 
 ### skewt-canvas

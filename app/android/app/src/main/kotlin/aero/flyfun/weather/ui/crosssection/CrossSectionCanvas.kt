@@ -59,6 +59,7 @@ import aero.flyfun.weather.model.viz.ObservedLayerRules
 import aero.flyfun.weather.model.viz.VizDataExtractor
 import aero.flyfun.weather.model.viz.VizObserved
 import aero.flyfun.weather.model.viz.VizTerrainPoint
+import aero.flyfun.weather.model.viz.corridorZoneShade
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -265,7 +266,7 @@ fun CrossSectionCanvas(
                         transform = transform,
                         points = vizData.points,
                         extractZones = { pt ->
-                            pt.icingOgimetNwpZones.map { BandZone(it.baseFt, it.topFt, it.risk) }
+                            pt.icingOgimetNwpZones.map { BandZone(it.baseFt, it.topFt, it.risk, it.corridorShade) }
                         },
                         colorForRisk = { risk -> ColorScales.icingRiskColor(risk, theme.id) },
                     )
@@ -285,7 +286,7 @@ fun CrossSectionCanvas(
                         transform = transform,
                         points = vizData.points,
                         extractZones = { pt ->
-                            pt.sfipZones.map { BandZone(it.baseFt, it.topFt, it.risk) }
+                            pt.sfipZones.map { BandZone(it.baseFt, it.topFt, it.risk, it.corridorShade) }
                         },
                         colorForRisk = { risk -> ColorScales.sfipRiskColor(risk, theme.id) },
                     )
@@ -808,7 +809,7 @@ private data class MatchedCloudBand(
     var shade: Double? = null,
 )
 
-/** Graded corridor view (#1131): fade a cloud fill by the server's shade. */
+/** Graded corridor view (#1131, #1137): fade a cloud or icing fill by the server's shade. */
 private fun Color.shaded(shade: Double?): Color =
     if (shade == null || shade >= 1.0) this else copy(alpha = (alpha * shade.toFloat()).coerceIn(0f, 1f))
 
@@ -1276,11 +1277,15 @@ private data class BandZone(
     val baseFt: Double,
     val topFt: Double,
     val risk: String,
+    /** Graded corridor icing (#1137): the server's opacity factor, null for full strength. */
+    val shade: Double? = null,
 )
 
 private data class MatchedHazardBand(
     val points: MutableList<Triple<Double, Double, Double>>,
     var risk: String,
+    /** Graded corridor icing (#1137): the most visible shade of the zones it matched. */
+    var shade: Double? = null,
 )
 
 private fun riskPriority(risk: String): Int = when (risk.lowercase(Locale.US)) {
@@ -1325,6 +1330,9 @@ private fun buildMatchedHazardBands(
                 if (riskPriority(z.risk) > riskPriority(band.risk)) {
                     band.risk = z.risk
                 }
+                if (band.shade != null || z.shade != null) {
+                    band.shade = corridorZoneShade(band.shade, z.shade)
+                }
                 nextActive.add(band)
             } else {
                 val midD = (prevD + d) * 0.5
@@ -1348,7 +1356,7 @@ private fun buildMatchedHazardBands(
                 val prevMid = if (i > 0) (prevD + d) * 0.5 else max(0.0, d - 2.0)
                 pts.add(0, Triple(prevMid, z.baseFt, z.topFt))
             }
-            nextActive.add(MatchedHazardBand(points = pts, risk = z.risk))
+            nextActive.add(MatchedHazardBand(points = pts, risk = z.risk, shade = z.shade))
         }
 
         active = nextActive
@@ -1376,7 +1384,7 @@ private fun DrawScope.drawHazardBands(
     val bands = buildMatchedHazardBands(points, extractZones)
     for (band in bands) {
         if (band.points.size < 2) continue
-        val fill = colorForRisk(band.risk)
+        val fill = colorForRisk(band.risk).shaded(band.shade)
         if (fill.alpha <= 0.01f) continue
 
         val stepCount = max(14, band.points.size * 5)
