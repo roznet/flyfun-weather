@@ -465,7 +465,6 @@ class CorridorCollector:
         tmp.replace(path)
         return path
 
-
     def _sample_arrays(self, data: _SlotData, times: list[datetime]) -> dict[str, np.ndarray]:
         """``(n_hours, n_points, n_samples, n_levels)`` icing inputs (#1137)."""
         with_samples = [data.hours[t].samples for t in times]

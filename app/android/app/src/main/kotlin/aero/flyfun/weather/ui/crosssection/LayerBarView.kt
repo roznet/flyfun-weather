@@ -868,17 +868,17 @@ private fun FamilyDetailRow(
                 }
 
                 LayerFamily.ICING -> {
+                    val icingOptions = listOf(
+                        Triple("icing-ogimet-nwp", "icing-ogimet-nwp-bands", "Ogimet-NWP"),
+                        Triple("icing", "icing-bands", "Ogimet-DD"),
+                        Triple("icing-sfip", "sfip-bands", "SFIP-NWP"),
+                        Triple("icing-ieng", "ieng-icing-bands", "IENG"),
+                        Triple("sld", "sld-bands", "SLD Warm-Nose"),
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        val icingOptions = listOf(
-                            Triple("icing-ogimet-nwp", "icing-ogimet-nwp-bands", "Ogimet-NWP"),
-                            Triple("icing", "icing-bands", "Ogimet-DD"),
-                            Triple("icing-sfip", "sfip-bands", "SFIP-NWP"),
-                            Triple("icing-ieng", "ieng-icing-bands", "IENG"),
-                            Triple("sld", "sld-bands", "SLD Warm-Nose"),
-                        )
                         icingOptions.forEach { (shortId, altId, label) ->
                             val isOn = effectiveLayers[shortId] == true || effectiveLayers[altId] == true
                             val isUnavail = shortId in unavailableLayers || altId in unavailableLayers
@@ -919,7 +919,11 @@ private fun FamilyDetailRow(
                             effectiveLayers[it.first] == true || effectiveLayers[it.second] == true
                         }
                     ) {
-                        val drawn = effectiveLayers.filterValues { it }.keys
+                        // Note rules use the band layer ids, whichever id switched the method on.
+                        val drawn = icingOptions
+                            .filter { effectiveLayers[it.first] == true || effectiveLayers[it.second] == true }
+                            .map { it.second }
+                            .toSet()
                         VizDataExtractor.corridorIcingNote(cloudView, true, icingViewAvailable, drawn)?.let { note ->
                             Text(
                                 text = note,

@@ -362,6 +362,13 @@ def point_corridor_icing(
                     hourly, route, slot.samples, t_i, point_index, k,
                     icing_severity_enhance=icing_severity_enhance,
                 ))
+            if all(r[0] is None and r[1] is None for r in results):
+                # No sample at this hour (e.g. outside the 2 h window around
+                # the pass the fetch saved): the bands are the route's own.
+                logger.info(
+                    "corridor icing: no samples at point %d (%s, %s), route icing only",
+                    point_index, model, hourly.time,
+                )
             out[model] = CorridorIcing(
                 ogimet_nwp=build_corridor_icing(
                     route.derived_levels, route.icing_ogimet_nwp_zones,
