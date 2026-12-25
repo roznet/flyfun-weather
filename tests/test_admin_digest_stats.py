@@ -272,6 +272,7 @@ def _write_bans(tmp_path, monkeypatch, records):
     (tmp_path / "bans.jsonl").write_text(
         "".join(_json.dumps(r) + "\n" for r in records) + "not json\n"
     )
+    (tmp_path / "alerts.jsonl").write_text("")  # the checks ran, nothing found
 
 
 def _ban(ip, hours_ago, hours=1, repeat=False, sites=None):
@@ -302,23 +303,16 @@ def test_edge_bans_last_24h_merged_per_ip(db_session, tmp_path, monkeypatch):
     assert "194.169.54.41" in _build_html(data)
 
 
-def test_edge_bans_subject_warns_from_threshold(db_session, tmp_path, monkeypatch):
-    from weatherbrief.notify.admin_digest_email import (
-        EDGE_BAN_SUBJECT_WARN_MIN,
-        _subject,
-    )
+def test_many_bans_are_routine(db_session, tmp_path, monkeypatch):
+    """Autoban doing its job is no reason to look: only alerts are."""
+    from weatherbrief.notify.admin_digest_email import _subject
 
     _mk_user(db_session)
-    n = EDGE_BAN_SUBJECT_WARN_MIN
-    _write_bans(tmp_path, monkeypatch,
-                [_ban(f"203.0.113.{i}", 2) for i in range(n - 1)])
+    _write_bans(tmp_path, monkeypatch, [_ban(f"203.0.113.{i}", 2) for i in range(30)])
     data = _window(db_session)
-    assert len(data.edge_bans.bans) == n - 1
+    assert len(data.edge_bans.bans) == 30
     assert "⚠️" not in _subject(data)
-
-    _write_bans(tmp_path, monkeypatch,
-                [_ban(f"203.0.113.{i}", 2) for i in range(n)])
-    assert "⚠️" in _subject(_window(db_session))
+    assert "TO CHECK" not in _build_plain(data)
 
 
 def test_edge_bans_none_and_unavailable(db_session, tmp_path, monkeypatch):
@@ -327,6 +321,7 @@ def test_edge_bans_none_and_unavailable(db_session, tmp_path, monkeypatch):
     _mk_user(db_session)
     monkeypatch.setenv("AUTOBAN_DIR", str(tmp_path))
     (tmp_path / "bans.jsonl").write_text("")  # autoban ran, nothing banned
+    (tmp_path / "alerts.jsonl").write_text("")
     data = _window(db_session)
     assert data.edge_bans.available and not data.edge_bans.bans
     assert "⚠️" not in _subject(data)
@@ -336,6 +331,7 @@ def test_edge_bans_none_and_unavailable(db_session, tmp_path, monkeypatch):
     data = _window(db_session)
     assert not data.edge_bans.available
     assert "Ban log not available." in _build_plain(data)
+    assert "⚠️" in _subject(data)
 
 # --- Signup watch (#1065) ----------------------------------------------------
 

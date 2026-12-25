@@ -505,6 +505,76 @@ def send_signup_refused_alert(refusal) -> None:
     logger.info("Signup-refused alert sent (%s)", refusal.reason)
 
 
+def send_edge_alerts(alerts, *, watch_stopped: bool = False) -> None:
+    """Tell the admins at once that an attacker got further than a scanner.
+
+    ``alerts`` are ``EdgeAlertInfo``; ``watch_stopped`` says the checks
+    themselves are not running. ``tasks.edge_alerts`` calls this once per alert.
+    In dev mode, or with no admins or SMTP, logs only. A failed send raises.
+    """
+    from flyfun_common.auth import is_dev_mode
+
+    summaries = [a.summary for a in alerts]
+    if watch_stopped:
+        summaries.append(
+            "The attack checks on the server are not running: autoban has not "
+            "updated alerts.jsonl for 30 minutes or more"
+        )
+    logger.warning("Edge alerts: %s", "; ".join(summaries))
+    admin_emails = get_admin_emails()
+    if is_dev_mode() or not admin_emails:
+        return
+    try:
+        smtp_config = SmtpConfig.from_env()
+    except ValueError:
+        logger.warning("SMTP not configured — cannot send edge alerts")
+        return
+
+    ips = list(dict.fromkeys(a.ip for a in alerts if a.ip))
+    if ips:
+        what = ", ".join(ips[:3]) + (f" and {len(ips) - 3} more" if len(ips) > 3 else "")
+        subject = f"[FlyFun] ⚠️ Possible attack: {what}"
+    elif alerts:
+        subject = "[FlyFun] ⚠️ Edge protection problem"
+    else:
+        subject = "[FlyFun] ⚠️ Attack checks stopped"
+
+    plain, cells = [], []
+    for a in alerts:
+        seen = f"{a.raised_at:%m-%d %H:%M} UTC" + (f", {', '.join(a.sites)}" if a.sites else "")
+        plain += [f"- {a.summary}", f"  {seen}", *(f"    {s}" for s in a.samples)]
+        cells.append(
+            f"<li><strong>{html.escape(a.summary)}</strong><br>"
+            f'<span style="color:#6c757d;">{html.escape(seen)}</span>'
+            + "".join(f"<br><code>{html.escape(s)}</code>" for s in a.samples)
+            + "</li>"
+        )
+    if watch_stopped:
+        plain.append(f"- {summaries[-1]}")
+        cells.append(f"<li><strong>{html.escape(summaries[-1])}</strong></li>")
+    hint = (
+        "The requests shown were chosen by the attacker: don't open them. "
+        "What to do: digitalocean repo, shared-infra/caddy/README.md, \"Edge alerts\"."
+    )
+    html_body = f"""\
+<html>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;color:#1a1a2e;">
+  <h2 style="margin:0 0 12px;">To check now</h2>
+  <ul style="padding-left:18px;">{"".join(cells)}</ul>
+  <p style="color:#6c757d;font-size:12px;">{html.escape(hint)}</p>
+</body>
+</html>"""
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = smtp_config.from_address
+    msg["To"] = ", ".join(admin_emails)
+    msg.attach(MIMEText("To check now\n\n" + "\n".join(plain) + f"\n\n{hint}\n", "plain"))
+    msg.attach(MIMEText(html_body, "html"))
+    send_message(msg, smtp_config)
+    logger.info("Edge alert mail sent (%d alerts)", len(alerts))
+
+
 def send_llm_budget_alert(spent_usd: float, budget_usd: float) -> None:
     """Tell the admins the service-wide daily LLM budget has been reached.
 

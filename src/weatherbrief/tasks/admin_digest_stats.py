@@ -10,7 +10,6 @@ import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -42,6 +41,7 @@ from weatherbrief.models.verification import (
     UsersSectionData,
 )
 from weatherbrief import paths
+from weatherbrief.tasks.edge_alerts import autoban_dir, read_edge_alerts
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +53,7 @@ _SERVICE = "flyfun-weather"
 _DAY = timedelta(hours=24)
 _WEEK = timedelta(days=7)
 
-# Caddy autoban state dir (shared-infra/caddy/autoban.py), mounted read-only
-# into the container; autoban appends one JSON line per ban to bans.jsonl.
-_AUTOBAN_DIR_DEFAULT = "/app/autoban"
+# In autoban_dir(); autoban appends one JSON line per ban.
 _BAN_LOG_NAME = "bans.jsonl"
 
 # Thumb-rating targets, in display order.
@@ -299,7 +297,7 @@ def _get_edge_bans_section(since: datetime, until: datetime) -> EdgeBansSectionD
     An IP banned twice (first offence, then the 24h repeat) is merged: earliest
     ban time, longest ban, the latest record's counts and sites.
     """
-    log = Path(os.environ.get("AUTOBAN_DIR", _AUTOBAN_DIR_DEFAULT).strip()) / _BAN_LOG_NAME
+    log = autoban_dir() / _BAN_LOG_NAME
     # autoban rewrites the file every 5 min, so a missing file means the
     # directory is not mounted (or autoban is not running), never "no bans".
     if not log.is_file():
@@ -404,7 +402,7 @@ def get_admin_digest_data(
     """Build complete admin digest payload.
 
     Users and flights/briefings always cover the last 24h and 7 days before
-    ``until``, edge bans the last 24h; the other sections cover
+    ``until``, edge bans and alerts the last 24h; the other sections cover
     ``since``..``until``.
     """
     day, week = until - _DAY, until - _WEEK
@@ -418,5 +416,6 @@ def get_admin_digest_data(
         performance=_get_performance_section(db, since, until),
         donations=_get_donations_section(db, since, until),
         edge_bans=_get_edge_bans_section(day, until),
+        edge_alerts=read_edge_alerts(day, until),
         debriefs=_get_debriefs_section(db, since, until),
     )

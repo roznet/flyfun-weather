@@ -356,6 +356,29 @@ class EdgeBansSectionData(BaseModel):
     bans: list[EdgeBanInfo] = Field(default_factory=list)
 
 
+class EdgeAlertInfo(BaseModel):
+    """An attacker who got further than a scanner (shared-infra edge_alerts.py)."""
+
+    kind: str  # secret_served | refused_writes | refused_paths | oauth_apps | reload_failed
+    ip: str = ""  # empty for reload_failed
+    raised_at: datetime
+    last_seen_at: datetime
+    summary: str
+    sites: list[str] = Field(default_factory=list)
+    samples: list[str] = Field(default_factory=list)  # attacker-chosen: escape in HTML
+
+
+class EdgeAlertsSectionData(BaseModel):
+    """Edge alerts active in the last 24h before the send.
+
+    ``available`` is False when the checks are not running (file missing or
+    stale); alerts already in a stale file are still listed.
+    """
+
+    available: bool = False
+    alerts: list[EdgeAlertInfo] = Field(default_factory=list)
+
+
 class DebriefInfo(BaseModel):
     """A single flight debrief filed during the digest period."""
 
@@ -404,4 +427,5 @@ class AdminDigestData(BaseModel):
     performance: PerformanceSectionData = Field(default_factory=PerformanceSectionData)
     donations: DonationsSectionData = Field(default_factory=DonationsSectionData)
     edge_bans: EdgeBansSectionData = Field(default_factory=EdgeBansSectionData)
+    edge_alerts: EdgeAlertsSectionData = Field(default_factory=EdgeAlertsSectionData)
     debriefs: DebriefsSectionData = Field(default_factory=DebriefsSectionData)

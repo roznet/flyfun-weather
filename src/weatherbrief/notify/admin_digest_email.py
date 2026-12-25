@@ -1,7 +1,8 @@
 """Unified admin daily digest email — HTML + plain text.
 
 A broad daily status email: users and flights & briefings over the last
-24h and 7 days, then donations, edge IP bans (last 24h), flight debriefs
+24h and 7 days, after anything to check (the ⚠️ in the subject),
+then donations, edge IP bans (last 24h), flight debriefs
 (with thumb ratings) and performance/resources over the period.
 """
 
@@ -168,6 +169,16 @@ def _build_html(data: AdminDigestData) -> str:
         f"FlyFun Admin Digest &mdash; {html.escape(label)}</h2>"
     )
 
+    # --- To check ---
+    if warnings := _warnings(data):
+        p.append(
+            '<div style="margin:0 0 16px; padding:8px 12px; background:#fef3c7; '
+            'border-radius:6px; color:#92400e;"><strong>&#9888;&#65039; To check</strong>'
+            '<ul style="margin:4px 0 0; padding-left:18px;">'
+        )
+        p += [f"<li>{html.escape(w)}</li>" for w in warnings]
+        p.append("</ul></div>")
+
     # --- Users ---
     p.append(f'<h3 style="{_STYLE_SECTION}">Users</h3>')
     p.append(_html_table(
@@ -238,9 +249,9 @@ def _build_html(data: AdminDigestData) -> str:
     p.append(f'<h3 style="{_STYLE_SECTION}">Edge Bans (last 24h)</h3>')
     if eb.bans:
         p.append(
-            '<p style="margin:0 0 8px; color:#b45309; font-weight:600;">'
-            f"&#9888;&#65039; {len(eb.bans)} IP{'s' if len(eb.bans) != 1 else ''} "
-            "banned at the edge for repeated failed requests.</p>"
+            '<p style="margin:0 0 8px; color:#555;">'
+            f"{len(eb.bans)} IP{'s' if len(eb.bans) != 1 else ''} "
+            "banned at the edge for scanning (routine).</p>"
         )
         p.append(_html_table(
             ["IP", "First ban (UTC)", "Ban", "Errors", "Sites"],
@@ -358,6 +369,12 @@ def _build_plain(data: AdminDigestData) -> str:
     lines.append("=" * 50)
     lines.append("")
 
+    # To check
+    if warnings := _warnings(data):
+        lines.append("TO CHECK")
+        lines.extend(f"  - {w}" for w in warnings)
+        lines.append("")
+
     # Users
     lines.append("USERS")
     lines.extend(_plain_table(
@@ -408,7 +425,7 @@ def _build_plain(data: AdminDigestData) -> str:
     eb = data.edge_bans
     lines.append("EDGE BANS (LAST 24H)")
     if eb.bans:
-        lines.append(f"  {len(eb.bans)} IP(s) banned at the edge for repeated failed requests:")
+        lines.append(f"  {len(eb.bans)} IP(s) banned at the edge for scanning (routine):")
         for b in eb.bans:
             lines.append(
                 f"  - {b.ip}{' (repeat)' if b.repeat else ''}: "
@@ -466,20 +483,35 @@ def _build_plain(data: AdminDigestData) -> str:
 # ---------------------------------------------------------------------------
 
 
-#: Distinct IPs banned at the edge in 24h before the subject gets a warning
-#: sign. Background scanners get 1-4 banned a day (12-10..12-12), so warning
-#: on any ban fired daily; 5+ suggests a distributed sweep. The body still
-#: lists every ban.
-EDGE_BAN_SUBJECT_WARN_MIN = 5
+#: New accounts, created or refused, from one IP in 24h that are worth a look.
+SIGNUPS_PER_IP_WARN_MIN = 3
+
+
+def _warnings(data: AdminDigestData) -> list[str]:
+    """What the admin should look at today: the reason for the ⚠️ in the subject.
+
+    Bans are not one: autoban blocking scanners is routine. These are the signs
+    that someone got further, or that nobody is watching.
+    """
+    out = [a.summary for a in data.edge_alerts.alerts]
+    if not data.edge_alerts.available:
+        out.append("The attack checks on the server are not running")
+    if data.edge_alerts.available and not data.edge_bans.available:
+        out.append("The ban log is not available")
+    out += [
+        f"{n} new accounts tried from {g.key}"
+        for g in data.signups.by_ip
+        if (n := len(g.created) + len(g.refused)) >= SIGNUPS_PER_IP_WARN_MIN
+    ]
+    return out
 
 
 def _subject(data: AdminDigestData) -> str:
     """Subject line; the app's donation heart flags a period with a donation,
-    a warning sign a day with at least EDGE_BAN_SUBJECT_WARN_MIN IPs banned
-    at the edge."""
+    a warning sign a day with something to check (``_warnings``)."""
     label = data.period_label or "Daily"
     heart = " 💙" if data.donations.count > 0 else ""
-    warn = " ⚠️" if len(data.edge_bans.bans) >= EDGE_BAN_SUBJECT_WARN_MIN else ""
+    warn = " ⚠️" if _warnings(data) else ""
     return f"[FlyFun] Admin Digest{warn}{heart} — {label}"
 
 

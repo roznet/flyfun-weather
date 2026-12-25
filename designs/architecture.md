@@ -98,7 +98,8 @@ src/weatherbrief/
 │   ├── fronts.py # Hewson front-crossing computation for the route
 │   ├── time_scan.py / time_scan_runner.py # Timing-flexibility scan (candidate departure times graded vs plan)
 │   ├── edr_calibration.py # EDR turbulence calibration task (inert, see project_edr_calibration_inert)
-│   └── admin_digest_stats.py # Admin digest/usage stats
+│   ├── admin_digest_stats.py # Admin digest/usage stats
+│   └── edge_alerts.py # Attackers found at the edge (host alerts.jsonl): digest ⚠️ + immediate admin mail
 ├── fetch/
 │   ├── variables.py   # Model endpoints, API parameters
 │   ├── open_meteo.py  # Open-Meteo client (single + multi-point)

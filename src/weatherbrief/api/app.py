@@ -280,6 +280,13 @@ async def lifespan(app: FastAPI):
 
         digest_task = asyncio.create_task(run_digest_loop(app.state))
 
+    # Production only: a dev machine has no Caddy, so no alert file.
+    edge_alert_task = None
+    if os.environ.get("DISABLE_EDGE_ALERTS") != "1" and not is_dev_mode():
+        from weatherbrief.scheduler import run_edge_alert_loop
+
+        edge_alert_task = asyncio.create_task(run_edge_alert_loop(app.state))
+
     metar_ingest_task = None
     if os.environ.get("DISABLE_METAR_INGEST", "").strip() not in ("1", "true"):
         from weatherbrief.scheduler import run_metar_ingest_loop
@@ -413,7 +420,7 @@ async def lifespan(app: FastAPI):
     for task in (scheduler_task, refresh_resume_task, trip_resume_task,
                  retention_task,
                  verification_task,
-                 digest_task, metar_ingest_task, forecast_fetch_task,
+                 digest_task, edge_alert_task, metar_ingest_task, forecast_fetch_task,
                  standalone_task, ecmwf_watcher_task,
                  hewson_precompute_task, atmos3d_ingest_task,
                  chart_collect_task,
