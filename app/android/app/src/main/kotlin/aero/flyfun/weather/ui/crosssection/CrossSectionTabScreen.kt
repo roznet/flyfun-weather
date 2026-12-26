@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,15 +137,15 @@ fun CrossSectionTabScreen(
             ),
         )
     }
-    // Cloud and icing view (#1152): restored here, during composition, so the first draw of a
-    // briefing already uses the saved pick; later picks are saved by the view model.
-    remember(context, crossSectionViewModel) {
-        crossSectionViewModel.attachCloudViewStore(
-            SharedPreferencesCompareStore(
-                context.getSharedPreferences(CrossSectionViewModel.PREFS_NAME, Context.MODE_PRIVATE),
-            ),
+    // Cloud and icing view (#1152): the saved pick is restored when the first composition is
+    // applied, before the briefing-data effect below loads the route, so the first draw already
+    // uses it; later picks are saved by the view model. Repeat calls are ignored.
+    val cloudViewStore = remember(context) {
+        SharedPreferencesCompareStore(
+            context.getSharedPreferences(CrossSectionViewModel.PREFS_NAME, Context.MODE_PRIVATE),
         )
     }
+    SideEffect { crossSectionViewModel.attachCloudViewStore(cloudViewStore) }
     val compareIsOn by compare.isOn.collectAsState()
     val compareLayerId by compare.layerId.collectAsState()
     val compareChoices by compare.modelChoices.collectAsState()
