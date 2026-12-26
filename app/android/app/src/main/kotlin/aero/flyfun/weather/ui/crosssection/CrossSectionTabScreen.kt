@@ -136,6 +136,15 @@ fun CrossSectionTabScreen(
             ),
         )
     }
+    // Cloud and icing view (#1152): restored here, during composition, so the first draw of a
+    // briefing already uses the saved pick; later picks are saved by the view model.
+    remember(context, crossSectionViewModel) {
+        crossSectionViewModel.attachCloudViewStore(
+            SharedPreferencesCompareStore(
+                context.getSharedPreferences(CrossSectionViewModel.PREFS_NAME, Context.MODE_PRIVATE),
+            ),
+        )
+    }
     val compareIsOn by compare.isOn.collectAsState()
     val compareLayerId by compare.layerId.collectAsState()
     val compareChoices by compare.modelChoices.collectAsState()

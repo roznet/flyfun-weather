@@ -79,6 +79,9 @@ class CrossSectionViewModel : ViewModel() {
     private val _cloudView = MutableStateFlow(CloudView.ROUTE)
     val cloudView: StateFlow<CloudView> = _cloudView.asStateFlow()
 
+    /** Where the cloud view pick is saved on the device (#1152); attached by the screen. */
+    private var cloudViewStore: CompareStore? = null
+
     /** True when the loaded briefing has corridor cloud for the drawn model, so the picker shows. */
     private val _cloudViewAvailable = MutableStateFlow(false)
     val cloudViewAvailable: StateFlow<Boolean> = _cloudViewAvailable.asStateFlow()
@@ -361,10 +364,29 @@ class CrossSectionViewModel : ViewModel() {
         _cloudStyle.value = style
     }
 
-    /** Switch the NWP cloud view (#1131) and redraw. A display choice: layers and lens stay. */
+    /**
+     * Restore the saved cloud view pick (#1152) and keep saving later picks to [store].
+     * Called by the screen during composition, so before the first briefing draw. Only the
+     * first call counts: a view model that outlives a recomposition or rotation already holds
+     * the current pick. A missing or unknown saved id means Route only.
+     */
+    fun attachCloudViewStore(store: CompareStore) {
+        if (cloudViewStore != null) return
+        cloudViewStore = store
+        val saved = CloudView.byId(store.getString(KEY_CLOUD_VIEW))
+        if (saved != _cloudView.value) {
+            _cloudView.value = saved
+            rebuildVizData()
+        }
+    }
+
+    /** Switch the NWP cloud view (#1131), save it on the device (#1152) and redraw. A display
+     *  choice: layers and lens stay. A briefing without corridor data draws the route but keeps
+     *  the pick, so the next briefing with corridor data opens on it. */
     fun setCloudView(view: CloudView) {
         if (_cloudView.value == view) return
         _cloudView.value = view
+        cloudViewStore?.putString(KEY_CLOUD_VIEW, view.id)
         rebuildVizData()
     }
 
@@ -453,5 +475,12 @@ class CrossSectionViewModel : ViewModel() {
         ) {
             applyAdvisoryPreset(CrossSectionPresets.BASIC)
         }
+    }
+
+    companion object {
+        /** SharedPreferences file and key for the cloud view pick (#1152). The key matches iOS
+         *  `crossSectionCloudView`; the value is `CloudView.id` (web `vizSettings.cloudView`). */
+        const val PREFS_NAME = "cross_section_view"
+        const val KEY_CLOUD_VIEW = "crossSectionCloudView"
     }
 }

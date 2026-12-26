@@ -131,9 +131,14 @@ corridor share.
   "n% of corridor cloudy, n% BKN+".
 - iOS: `CrossSectionViewModel.cloudView` (persisted, `crossSectionCloudView`),
   menu "Cloud and icing at" in `FamilyPills`; shade applied in natural and soft painters.
-- Android: `CrossSectionViewModel.cloudView` (not persisted, like the cloud
-  style), chips in the CLOUDS row of `LayerBarView`; `Color.shaded` in
-  `CrossSectionCanvas`.
+- Android: `CrossSectionViewModel.cloudView` (persisted since #1152 in
+  SharedPreferences `cross_section_view`, key `crossSectionCloudView`, value
+  `CloudView.id`; the screen passes a `CompareStore` to
+  `attachCloudViewStore` during composition so the first draw uses it; an
+  unknown id means Route only), chips in the CLOUDS row of `LayerBarView`;
+  `Color.shaded` in `CrossSectionCanvas`.
+- Android: a briefing without corridor data draws the route but
+  keeps the saved pick for the next briefing.
 - Phone inspector rows: corridor layers appear as "Corridor cloud" rows in
   every view (the inspector lists everything the point has).
 
