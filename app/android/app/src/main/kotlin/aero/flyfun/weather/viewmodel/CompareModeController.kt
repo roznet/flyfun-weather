@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Where compare mode keeps its three choices; a map in tests, SharedPreferences in the app. */
+/** Where compare mode keeps its three choices; a map in tests, SharedPreferences in the app.
+ *  The cross-section cloud view pick (#1152) uses it too, in its own preferences file. */
 interface CompareStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String?)
