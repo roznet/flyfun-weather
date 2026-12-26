@@ -90,6 +90,53 @@ def test_route_sample_is_exactly_route_icing(kw, enhance):
     assert [z.model_dump() for z in sf] == [z.model_dump() for z in route.sfip_zones]
 
 
+@pytest.mark.parametrize("enhance", [False, True])
+def test_columns_together_match_one_at_a_time(enhance):
+    """The wet bulb and RH of all samples go through MetPy in one call: each
+    column must come out as if analysed alone, whatever its neighbours."""
+    columns = [_column(**kw) for kw in COLUMNS]
+    columns.insert(2, columns[0][:2])  # too few levels: None, and no shift of the others
+    columns.append(columns[1][::2])  # another level count
+    route = analyze_sounding(columns[0], _hourly(columns[0]), model_key="ecmwf")
+    kw = dict(on_route=False, icing_severity_enhance=enhance)
+    together = ci.samples_icing(columns, _hourly(columns[0]), route, **kw)
+    alone = [ci.sample_icing(c, _hourly(columns[0]), route, **kw) for c in columns]
+    assert together == alone
+    assert together[2] is None
+    assert any(og and sf for og, sf in (t for t in together if t is not None))
+
+
+def test_batch_fills_what_the_full_pass_fills():
+    """RH and wet bulb equal the route's own ``compute_derived_levels_extended``."""
+    from weatherbrief.analysis.sounding.prepare import prepare_profile
+    from weatherbrief.analysis.sounding.thermodynamics import (
+        compute_derived_levels,
+        compute_derived_levels_core,
+        enrich_icing_levels_batch,
+    )
+
+    profiles = [prepare_profile(c, _hourly(c)) for c in (_column(**kw) for kw in COLUMNS)]
+    batch = [(p, compute_derived_levels_core(p)) for p in profiles]
+    enrich_icing_levels_batch(batch)
+    for p, levels in batch:
+        full = compute_derived_levels(p)
+        for field in ("wet_bulb_c", "relative_humidity_pct", "omega_pa_s"):
+            assert [getattr(lv, field) for lv in levels] == [getattr(lv, field) for lv in full]
+
+
+def test_icing_type_tie_goes_to_the_lowest_level():
+    levels = _column(cloud=(900, 875))
+    route = analyze_sounding(levels, _hourly(levels), model_key="ecmwf")
+
+    def zone(p, kind):
+        return SimpleNamespace(base_pressure_hpa=p, top_pressure_hpa=p, risk="light", icing_type=kind)
+
+    for low, high in (("mixed", "clear"), ("clear", "mixed"), ("rime", "clear")):
+        [band] = ci.build_corridor_icing(
+            route.derived_levels, [zone(900, low), zone(875, high)], [], 1)
+        assert band.icing_type.value == low
+
+
 @pytest.mark.parametrize("kw", COLUMNS)
 def test_route_only_bands_are_the_route_zones(kw):
     """With no sample known, the corridor bands are the route's zones."""

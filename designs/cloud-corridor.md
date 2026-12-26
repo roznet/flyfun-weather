@@ -99,13 +99,16 @@ SLD keep drawing the route and the row says so.
    (bands with base/top ft and hPa, risk, type, mean T, shares, shade);
    `cloud_corridor.icing_models` in the manifest.
 
-Cost (synthetic, see the PR): ~10 ms per off-route sample, worst case
-~130 ms per point and model (all levels cloudy and in range), MetPy wet bulb
-dominates. Sidecar size grows by the samples kept. Real refreshes, 2026-12-25
-(ECMWF + ICON, on the Mac): 65 points in widespread icing (Warsaw to Skopje,
-ICON-EU) 299 KB and 3.1 s over both models, worst point 68 ms (both models);
-near icing-free, 45 points with ICON-D2 149 KB and 85 points with ICON-EU
-256 KB, both under 0.2 s.
+Cost: all off-route samples of a point and model are analysed together
+(`samples_icing`), because MetPy's cost is mostly per call: RH and wet bulb go
+through it once for all of them (`thermodynamics.enrich_icing_levels_batch`),
+and theta-e and w in ft/min, which neither method reads, are not computed.
+Before that (one call per sample, 2026-12-25 to the change) it was most of a
+briefing's analysis: prod `analyze` median 1.4 s to 7.1 s, max 31 s. On the
+Mac, real refreshes with ECMWF + ICON, before and after: LESA to EDFC (84
+points, 1,506 samples run) 3.4 s to 0.85 s; Warsaw to Skopje (65 points,
+widespread icing) 1.9 s to 0.44 s. Sidecars: 299 KB for Warsaw to Skopje,
+149 to 256 KB near icing-free, 612 KB for LESA to EDFC.
 
 ## Clients
 

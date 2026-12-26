@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -41,9 +41,12 @@ from weatherbrief.analysis.cloud_corridor import MIN_VALID_SHARE, MISSING
 
 if TYPE_CHECKING:
     from weatherbrief.analysis.cloud_corridor import CorridorSampleStore, CorridorStore
+    from weatherbrief.analysis.sounding.prepare import PreparedProfile
     from weatherbrief.models.analysis import (
         CorridorIcing,
         CorridorIcingBand,
+        DerivedLevel,
+        EnhancedCloudLayer,
         HourlyForecast,
         PressureLevelData,
         SoundingAnalysis,
@@ -124,6 +127,33 @@ def sample_levels(
     return out, known
 
 
+class _Column(NamedTuple):
+    """One sample's sounding, ready for the icing methods."""
+
+    levels: list[PressureLevelData]
+    profile: PreparedProfile
+    derived: list[DerivedLevel]
+    dd_layers: list[EnhancedCloudLayer]
+
+
+def _start_column(
+    levels: list[PressureLevelData], hourly: HourlyForecast, route: SoundingAnalysis,
+) -> _Column | None:
+    """The steps before the wet bulb, or None when the column has too few levels."""
+    from weatherbrief.analysis.sounding.clouds import detect_cloud_layers
+    from weatherbrief.analysis.sounding.prepare import prepare_profile
+    from weatherbrief.analysis.sounding.thermodynamics import compute_derived_levels_core
+
+    profile = prepare_profile(levels, hourly)
+    if profile is None:
+        return None
+    derived = compute_derived_levels_core(profile)
+    dd_layers = detect_cloud_layers(
+        derived, lcl_altitude_ft=route.indices.lcl_altitude_ft if route.indices else None,
+    )
+    return _Column(levels, profile, derived, dd_layers)
+
+
 def sample_icing(
     levels: list[PressureLevelData],
     hourly: HourlyForecast,
@@ -142,10 +172,50 @@ def sample_icing(
     ``(ogimet_nwp_zones, sfip_zones)``, or None when the column cannot be
     analysed.
     """
+    return samples_icing(
+        [levels], hourly, route,
+        on_route=on_route, icing_severity_enhance=icing_severity_enhance,
+    )[0]
+
+
+def samples_icing(
+    columns: Sequence[list[PressureLevelData]],
+    hourly: HourlyForecast,
+    route: SoundingAnalysis,
+    *,
+    on_route: bool,
+    icing_severity_enhance: bool = False,
+) -> list:
+    """:func:`sample_icing` for several columns of one route point.
+
+    The wet bulb and RH of all columns go through MetPy in one call: its cost
+    is mostly per call, and one call per sample made this most of the
+    analysis time of a briefing.
+    """
+    from weatherbrief.analysis.sounding.thermodynamics import enrich_icing_levels_batch
+
+    started = [_start_column(levels, hourly, route) for levels in columns]
+    enrich_icing_levels_batch([(c.profile, c.derived) for c in started if c is not None])
+    return [
+        None if c is None else _finish_column(
+            c, hourly, route, on_route=on_route, icing_severity_enhance=icing_severity_enhance,
+        )
+        for c in started
+    ]
+
+
+def _finish_column(
+    column: _Column,
+    hourly: HourlyForecast,
+    route: SoundingAnalysis,
+    *,
+    on_route: bool,
+    icing_severity_enhance: bool,
+):
+    """``(ogimet_nwp_zones, sfip_zones)`` of a column with its wet bulb filled in."""
     from weatherbrief.analysis.sounding import _enrich_lwc
     from weatherbrief.analysis.sounding.clouds import (
         build_nwp_cloud_layers,
-        detect_cloud_layers,
         enrich_cloud_top_uncertainty,
     )
     from weatherbrief.analysis.sounding.convective import effective_cape
@@ -153,22 +223,11 @@ def sample_icing(
         SeverityEnhanceInputs,
         assess_icing_zones_ogimet_nwp,
     )
-    from weatherbrief.analysis.sounding.prepare import levels_above_ground, prepare_profile
+    from weatherbrief.analysis.sounding.prepare import levels_above_ground
     from weatherbrief.analysis.sounding.sfip import assess_sfip_zones
-    from weatherbrief.analysis.sounding.thermodynamics import (
-        compute_derived_levels_core,
-        compute_derived_levels_extended,
-    )
 
-    profile = prepare_profile(levels, hourly)
-    if profile is None:
-        return None
+    levels, _, derived, dd_layers = column
     indices = route.indices
-    derived = compute_derived_levels_core(profile)
-    dd_layers = detect_cloud_layers(
-        derived, lcl_altitude_ft=indices.lcl_altitude_ft if indices else None,
-    )
-    compute_derived_levels_extended(profile, derived)
     _enrich_lwc(derived, levels)
     eff_cape = effective_cape(indices) if indices else None
     if indices is not None:
@@ -286,7 +345,9 @@ def build_corridor_icing(
         group = range(i, j + 1)
         rank = max(rows[k][0] for k in group)
         types = [rows[k][1] for k in group if rows[k][1]]
-        icing_type = max(set(types), key=types.count) if types else None
+        # Ties go to the lowest level, as in the route's zones (a set here made
+        # the answer change from one process to the next).
+        icing_type = max(types, key=types.count) if types else None
         lights = [rows[k][2] for k in group if rows[k][2] is not None]
         mods = [rows[k][3] for k in group if rows[k][3] is not None]
         light = round(max(lights), 1) if lights else None
@@ -357,14 +418,11 @@ def point_corridor_icing(
         if t_i is None or slot.samples.cover_pct.shape[2] != n:
             continue
         try:
-            results = []
-            for k in range(n):
-                if k == middle:
-                    continue
-                results.append(_one_sample(
-                    hourly, route, slot.samples, t_i, point_index, k,
-                    icing_severity_enhance=icing_severity_enhance,
-                ))
+            results = _off_route_samples(
+                hourly, route, slot.samples, t_i, point_index,
+                [k for k in range(n) if k != middle],
+                icing_severity_enhance=icing_severity_enhance,
+            )
             if all(r[0] is None and r[1] is None for r in results):
                 # No sample at this hour (e.g. outside the 2 h window around
                 # the pass the fetch saved): the bands are the route's own.
@@ -406,21 +464,29 @@ def _icing_possible(samples, t_i: int, point_index: int, k: int) -> bool:
     return bool((in_range & wet).any())
 
 
-def _one_sample(hourly, route, samples, t_i, point_index, k, *, icing_severity_enhance):
-    """``(ogimet zones, sfip zones, known pressures)`` of one off-route sample.
+def _off_route_samples(
+    hourly, route, samples, t_i, point_index, sample_indices, *, icing_severity_enhance,
+) -> list[tuple[list | None, list | None, set[int]]]:
+    """``(ogimet zones, sfip zones, known pressures)`` of each off-route sample.
 
     A sample with no level where icing is possible gives no icing without
-    running the analysis (most of the corridor, most of the year).
+    running the analysis (most of the corridor, most of the year); the others
+    are analysed together.
     """
-    known_any = samples.cover_pct[t_i, point_index, k] != MISSING
-    if not known_any.any():
-        return None, None, set()
-    levels, known = sample_levels(hourly.pressure_levels, samples, t_i, point_index, k)
-    if not _icing_possible(samples, t_i, point_index, k):
-        return [], [], known
-    res = sample_icing(
-        levels, hourly, route, on_route=False, icing_severity_enhance=icing_severity_enhance,
+    out: list[tuple[list | None, list | None, set[int]]] = []
+    to_run: list[tuple[int, list[PressureLevelData], set[int]]] = []
+    for k in sample_indices:
+        if not (samples.cover_pct[t_i, point_index, k] != MISSING).any():
+            out.append((None, None, set()))
+            continue
+        levels, known = sample_levels(hourly.pressure_levels, samples, t_i, point_index, k)
+        if _icing_possible(samples, t_i, point_index, k):
+            to_run.append((len(out), levels, known))
+        out.append(([], [], known))
+    zones = samples_icing(
+        [levels for _, levels, _ in to_run], hourly, route,
+        on_route=False, icing_severity_enhance=icing_severity_enhance,
     )
-    if res is None:
-        return None, None, set()
-    return res[0], res[1], known
+    for (i, _, known), res in zip(to_run, zones):
+        out[i] = (None, None, set()) if res is None else (res[0], res[1], known)
+    return out

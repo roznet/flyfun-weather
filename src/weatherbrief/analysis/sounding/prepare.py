@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 MIN_LEVELS = 3
 
+_PA_PER_S = units.Unit("Pa/s")  # parsed once
+
 # Below-ground clipping (#807). Same plausibility window as §29's
 # ``vertical_motion._SURFACE_PRESSURE_{MIN,MAX}_HPA``: outside it the surface
 # pressure is a decode error, not terrain, and the column is left unclipped.
@@ -156,16 +158,18 @@ def prepare_profile(
     # Level 0 is the inserted surface observation when there is one; every
     # per-level array below is built from ``sfc + ...`` so they stay aligned.
     sfc = [surface_level] if surface_level is not None else []
-    pressure = np.array(
+    # Quantity(array, unit) rather than array * unit: same values, without a
+    # pint ufunc per array (this runs for every corridor sample, #1137).
+    pressure = units.Quantity(np.array(
         [s.pressure_hpa for s in sfc] + [lv.pressure_hpa for lv, _ in valid],
         dtype=float,
-    ) * units.hPa
-    temperature = np.array(
+    ), units.hPa)
+    temperature = units.Quantity(np.array(
         [s.temperature_c for s in sfc] + [lv.temperature_c for lv, _ in valid],
-    ) * units.degC
-    dewpoint = np.array(
+    ), units.degC)
+    dewpoint = units.Quantity(np.array(
         [s.dewpoint_c for s in sfc] + [dp for _, dp in valid],
-    ) * units.degC
+    ), units.degC)
 
     # Wind — per-level, NaN for missing levels (mirrors the omega branch below,
     # NOT all-or-nothing). A partial GRIB fetch can leave SOME levels without
@@ -186,14 +190,14 @@ def prepare_profile(
     wind_speed = None
     wind_direction = None
     if has_any_wind:
-        wind_speed = np.array([s.wind_speed_kt for s in sfc] + [
+        wind_speed = units.Quantity(np.array([s.wind_speed_kt for s in sfc] + [
             lv.wind_speed_kt if lv.wind_speed_kt is not None else np.nan
             for lv, _ in valid
-        ]) * units.knot
-        wind_direction = np.array([s.wind_direction_deg for s in sfc] + [
+        ]), units.knot)
+        wind_direction = units.Quantity(np.array([s.wind_direction_deg for s in sfc] + [
             lv.wind_direction_deg if lv.wind_direction_deg is not None else np.nan
             for lv, _ in valid
-        ]) * units.degree
+        ]), units.degree)
 
     # Height — only if all valid levels have geopotential
     has_height = all(lv.geopotential_height_m is not None for lv, _ in valid)
@@ -201,10 +205,10 @@ def prepare_profile(
     if has_height:
         # _surface_level only returns a level carrying a height when the column
         # has heights, so the surface entry is never None here.
-        height = np.array(
+        height = units.Quantity(np.array(
             [s.height_m for s in sfc]
             + [lv.geopotential_height_m for lv, _ in valid],
-        ) * units.meter
+        ), units.meter)
 
     # Omega — use NaN for missing levels (same per-level NaN-fill as wind above)
     has_any_omega = any(lv.vertical_velocity_pa_s is not None for lv, _ in valid)
@@ -214,7 +218,7 @@ def prepare_profile(
             lv.vertical_velocity_pa_s if lv.vertical_velocity_pa_s is not None else np.nan
             for lv, _ in valid
         ]
-        omega = np.array(omega_vals) * units("Pa/s")
+        omega = units.Quantity(np.array(omega_vals), _PA_PER_S)
 
     # Surface values from HourlyForecast
     sfc_pressure = None

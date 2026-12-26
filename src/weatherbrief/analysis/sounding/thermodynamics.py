@@ -598,6 +598,43 @@ def compute_derived_levels_extended(
             lv.relative_humidity_pct = None
 
 
+def enrich_icing_levels_batch(
+    columns: list[tuple[PreparedProfile, list[DerivedLevel]]],
+) -> None:
+    """RH and wet bulb for many columns in one MetPy call (mutates in-place).
+
+    The part of ``compute_derived_levels_extended`` the icing methods read,
+    for callers that analyse many columns at once (corridor icing, #1137).
+    Both quantities depend on their own level only, so joining the columns
+    end to end gives the same values as one call per column, without paying
+    the per-call MetPy / pint overhead each time. Theta-e and ``w_fpm`` stay
+    unset; omega (Pa/s) is already set by the core pass.
+    """
+    if not columns:
+        return
+    pressure = np.concatenate([p.pressure.to("hPa").magnitude for p, _ in columns]) * units.hPa
+    temperature = np.concatenate(
+        [p.temperature.to("degC").magnitude for p, _ in columns]) * units.degC
+    dewpoint = np.concatenate([p.dewpoint.to("degC").magnitude for p, _ in columns]) * units.degC
+
+    rh_vals = None
+    try:
+        rh_vals = mpcalc.relative_humidity_from_dewpoint(temperature, dewpoint).magnitude * 100
+    except Exception:
+        logger.debug("RH computation failed", exc_info=True)
+    wb_vals = None
+    try:
+        wb_vals = wet_bulb_degc(pressure, temperature, dewpoint)
+    except Exception:
+        logger.debug("Wet bulb computation failed", exc_info=True)
+
+    all_levels = [lv for _, levels in columns for lv in levels]
+    for i, lv in enumerate(all_levels):
+        if wb_vals is not None and not np.isnan(wb_vals[i]):
+            lv.wet_bulb_c = round(float(wb_vals[i]), 1)
+        lv.relative_humidity_pct = round(float(rh_vals[i]), 1) if rh_vals is not None else None
+
+
 def compute_derived_levels(profile: PreparedProfile) -> list[DerivedLevel]:
     """Compute all per-level derived values (core + extended)."""
     levels = compute_derived_levels_core(profile)
