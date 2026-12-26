@@ -1,8 +1,9 @@
 # Corridor cloud and icing on the cross-section (#1131, #1137)
 
 **Status:** cloud built 2026-12-22, icing built 2026-12-25 (server, web, iOS,
-Android). Display only. Still to come (#1137 step 3): a profile setting for the
-default view.
+Android). Display only. The view is a per-device choice, not a profile setting
+(considered in #1137 and dropped: no other cross-section display choice is in
+the profile).
 
 The cross-section can show, instead of the NWP cloud on the route line, the
 most cloud in a line across the track (15 km each side, 30 km in all). Three
