@@ -134,7 +134,8 @@ corridor share.
 - Android: `CrossSectionViewModel.cloudView` (persisted since #1152 in
   SharedPreferences `cross_section_view`, key `crossSectionCloudView`, value
   `CloudView.id`; the screen passes a `CompareStore` to
-  `attachCloudViewStore` during composition so the first draw uses it; an
+  `attachCloudViewStore` from a `SideEffect`, which runs before the
+  briefing-data `LaunchedEffect`, so the first draw uses it; an
   unknown id means Route only), chips in the CLOUDS row of `LayerBarView`;
   `Color.shaded` in `CrossSectionCanvas`.
 - Android: a briefing without corridor data draws the route but
