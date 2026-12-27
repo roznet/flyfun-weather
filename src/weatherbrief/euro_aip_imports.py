@@ -37,6 +37,7 @@ EURO_AIP_MODULES: tuple[str, ...] = (
     "euro_aip.briefing.sources.autorouter_gramet",
     "euro_aip.briefing.sources.avwx",
     "euro_aip.briefing.weather.analysis",
+    "euro_aip.briefing.weather.collection",
     "euro_aip.briefing.weather.models",
     "euro_aip.briefing.weather.parser",
     "euro_aip.briefing.weather.route_sigmet",
