@@ -9434,6 +9434,25 @@ against Ogimet-NWP. Owner decision 2026-12-27.
 The PIREPs test ECMWF over the US only; ICON and GFS rest on a replay of 152
 eval flights (April to October: 25 grades eased, none worsened; the 10 that
 turned green were mostly Ogimet cloud where the model has little or no liquid).
-GFS and ICON liquid water has not been checked against icing reports. The
-winter (Nov to Dec) prod replay was not run before this change. The 0 to
+GFS and ICON liquid water has not been checked against icing reports. The 0 to
 −3 °C band is SFIP's weak spot (M_T 0.2 at 0 °C above FL50, §93).
+
+### Winter replay (2026-12-27, after merge, before deploy)
+
+110 prod briefings, one per flight, 26 Nov to 27 Dec, re-run on main at
+`b39fbfe9`: explicit Ogimet-NWP (old default) vs the new default. Icing card:
+
+| Graded as | green / amber / red, old | new | eased | worsened |
+|---|---|---|---|---|
+| non-FIKI | 74 / 2 / 34 | 76 / 3 / 31 | 4 | 1 (green → amber) |
+| FIKI | 74 / 36 / 0 | 76 / 34 / 0 | 3 | 1 (same flight) |
+
+- **Winter does not get redder.** 24 AMBER FIKI cards have a model saying
+  "severe icing possible"; none is RED.
+- **UKV:** same grade as before on all 13 briefings that have it, all through
+  the Ogimet-NWP fallback.
+- **ICON sees less than before.** It is green while ECMWF flags icing in 10 of
+  100 briefings (5 before; non-FIKI); GFS in 7 of 107 (5 before). Partly ECMWF
+  flagging more. Which model is right is not known.
+- The three cards that turn green: twice ICON alone dropped out and ECMWF was
+  already green, once GFS alone and ECMWF stayed AMBER.
