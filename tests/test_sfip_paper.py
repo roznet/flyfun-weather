@@ -81,24 +81,29 @@ def test_paper_range_reaches_above_zero_and_below_minus_25():
 # ── the switch ───────────────────────────────────────────────────────
 
 
-def test_mode_defaults_to_legacy():
-    assert sfip_mode() == "legacy"
+def test_mode_defaults_to_paper(monkeypatch):
+    # #1154: paper is the code default, no .env needed.
+    monkeypatch.delenv(sfip.SFIP_MODE_ENV, raising=False)
+    assert sfip_mode() == "paper"
 
 
 def test_mode_reads_env(monkeypatch):
+    monkeypatch.setenv(sfip.SFIP_MODE_ENV, " Legacy ")
+    assert sfip_mode() == "legacy"
     monkeypatch.setenv(sfip.SFIP_MODE_ENV, " Paper ")
     assert sfip_mode() == "paper"
 
 
-def test_unknown_mode_warns_once_and_is_legacy(monkeypatch, caplog):
+def test_unknown_mode_warns_once_and_is_paper(monkeypatch, caplog):
     monkeypatch.setenv(sfip.SFIP_MODE_ENV, "bogus")
     with caplog.at_level(logging.WARNING):
-        assert sfip_mode() == "legacy"
-        assert sfip_mode() == "legacy"
+        assert sfip_mode() == "paper"
+        assert sfip_mode() == "paper"
     assert sum("bogus" in r.message for r in caplog.records) == 1
 
 
 def test_env_selects_formulation(monkeypatch):
+    monkeypatch.setenv(sfip.SFIP_MODE_ENV, "legacy")
     legacy = _level(None)
     monkeypatch.setenv(sfip.SFIP_MODE_ENV, "paper")
     paper = _level(None)
@@ -246,6 +251,7 @@ def test_zone_risk_follows_paper_mode(monkeypatch):
         ]
     clouds = [EnhancedCloudLayer(base_ft=7000, top_ft=11000, coverage="ovc")]
 
+    monkeypatch.setenv(sfip.SFIP_MODE_ENV, "legacy")
     legacy = assess_sfip_zones(levels(), nwp_cloud_layers=clouds)
     monkeypatch.setenv(sfip.SFIP_MODE_ENV, "paper")
     paper_levels = levels()

@@ -1,4 +1,8 @@
-"""Tests for SFIP icing index (sounding/sfip.py)."""
+"""Tests for SFIP icing index (sounding/sfip.py), legacy formulation.
+
+The paper formulation (the default since #1154) is tested in
+``test_sfip_paper.py``; this file pins ``WB_SFIP=legacy`` for every test.
+"""
 
 import pytest
 
@@ -14,6 +18,11 @@ from weatherbrief.analysis.sounding.sfip import (
     sfip_to_risk,
 )
 from weatherbrief.models import DerivedLevel, EnhancedCloudLayer, IcingRisk, IcingType
+
+
+@pytest.fixture(autouse=True)
+def _legacy_formulation(monkeypatch):
+    monkeypatch.setenv("WB_SFIP", "legacy")
 
 
 # ── membership_temperature ───────────────────────────────────────────

@@ -49,6 +49,7 @@ from weatherbrief.models import (
     PrecipitationAssessment,
     PrecipPhase,
     RoutePointAnalysis,
+    SfipZone,
     SoundingAnalysis,
     ThermodynamicIndices,
 )
@@ -174,10 +175,10 @@ class TestSparseProfileResolvesToConcreteMethod:
         )
         resolved = _resolve_analyses(_analyses([s]), None, None, None)
         eff = resolved[0].sounding["gfs"]
-        # Defaults: ogimet_nwp icing / square_nwp cloud / nwp convective (#403).
+        # Defaults: sfip_nwp icing (#1154) / nwp cloud / nwp convective (#403).
         # Concrete on every axis — never None, which is what sourcing from the
         # (empty) profile would have yielded for these users.
-        assert eff.icing_method_effective == "ogimet_nwp"
+        assert eff.icing_method_effective == "sfip_nwp"
         # "nwp" for model-native GRIB layers, "nwp_synthesized" for synthesized
         # ones — both concrete NWP, distinct from a DD fallback.
         assert eff.cloud_method_effective in ("nwp", "nwp_synthesized")
@@ -350,6 +351,7 @@ class TestIcingEvaluatorsBadgeEffective:
             indices=ThermodynamicIndices(freezing_level_ft=6000),
             nwp_cloud_layers=envelope,
             icing_ogimet_nwp_zones=[zone],
+            sfip_zones=[SfipZone(**zone.model_dump(include={"base_ft", "top_ft", "risk", "icing_type"}))],
         )
 
     def test_icing_escape_reports_effective_ogimet_nwp(self):
@@ -362,11 +364,11 @@ class TestIcingEvaluatorsBadgeEffective:
         assert rep.primary_method_id == "ogimet_nwp"
 
     def test_sparse_profile_still_reports_concrete_method(self):
-        """No engine keys (None methods) → resolves ogimet_nwp; never None on a flag."""
+        """No engine keys (None methods) → resolves sfip_nwp (#1154); never None on a flag."""
         ctx = _ctx([self._iced_no_escape() for _ in range(6)])  # all methods None
         result = IcingEscapeEvaluator.evaluate(ctx, _defaults(IcingEscapeEvaluator))
         assert _region_method_ids(result)
-        assert all(m == "ogimet_nwp" for m in _region_method_ids(result))
+        assert all(m == "sfip_nwp" for m in _region_method_ids(result))
         rep = next(m for m in result.per_model if m.model == result.representative_model)
         assert rep.primary_method_id is not None
 

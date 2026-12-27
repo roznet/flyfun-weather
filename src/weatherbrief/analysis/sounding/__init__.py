@@ -662,6 +662,11 @@ def _analyze_sounding_heavy(
     result.icing_ogimet_dd_zones = icing_zones
     result.icing_ogimet_nwp_zones = icing_ogimet_nwp_zones
     result.sfip_zones = sfip_zones
+    # #1154: did the model give cloud water anywhere in this column? The
+    # resolver reads it to send ``sfip_nwp`` to Ogimet-NWP when it did not.
+    result.model_cloud_water = any(
+        lv.cloud_liquid_water_g_kg is not None for lv in derived_levels
+    )
     result.iar_zones = iar_zones
     result.ieng_icing_zones = ieng_icing_zones
     result.sld_zones = sld_zones

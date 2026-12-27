@@ -29,8 +29,11 @@ from __future__ import annotations
 #: The engine grading-method defaults, keyed by the profile-settings field name.
 #: ``cloud_source`` is a bare ``"dd"`` / ``"nwp"`` grading choice; the render
 #: style is a frontend concern and no longer travels with it (#410).
+#: ``icing_method`` is SFIP (paper formulation) since #1154: it scored better
+#: than Ogimet-NWP on US PIREPs (meteorology-decisions §109). A sounding whose
+#: model gives no cloud water still grades on Ogimet-NWP (``tasks/advise``).
 ENGINE_METHOD_DEFAULTS: dict[str, str] = {
-    "icing_method": "ogimet_nwp",
+    "icing_method": "sfip_nwp",
     "cloud_source": "nwp",
     "convective_method": "nwp",
 }

@@ -8665,7 +8665,7 @@ unchanged.
 
 ## 93. SFIP realigned with Belo-Pereira (2015), behind `WB_SFIP` (#1049)
 
-**Date:** 2026-11-29 · **Issue:** #1049 · **Status:** `legacy` by default until the replay
+**Date:** 2026-11-29 · **Issue:** #1049 · **Status:** `paper` is the code default and SFIP the default icing method since #1154 (§109); `WB_SFIP=legacy` still selects the old form
 
 ### Context
 
@@ -9353,9 +9353,87 @@ temperature curve) does not tell moderate from light either.
 Ogimet-NWP catches 4 % of the reported icing, and that band holds 22 % of all
 icing reports. The stratiform index is zero below −14 °C by construction.
 The model's cloud there still separates icing from NEG (AUC 0.69 for its cloud
-fraction, the same as at −14 to −3 °C; 0.54 for the index). Not acted on yet.
+fraction, the same as at −14 to −3 °C; 0.54 for the index). **Addressed by
+§109 (#1154):** SFIP-paper, now the default, catches 30 % there (+11.1 skill).
 
 **Limits:** ECMWF over the US only, so nothing here is about ICON; the EKRK and
 winter-pack replays were not run. NEG reports are less systematic than icing
 reports: compare rows, don't read POD and false as true rates. The scoring
 script was not kept.
+
+## 109. SFIP-paper is the default icing method; SFIP SEVERE is shown but does not set the colour (#1154)
+
+**Date:** 2026-12-27 · **Issue:** #1154 · **Status:** implemented · **Updates:** §93 (default now `paper`), §108 (cold-end gap)
+
+### Context
+
+US PIREPs (#1003 collector, ECMWF, 16 Nov to 27 Dec 2026, known altitude,
+−20 to 0 °C, 11,078 icing / 3,136 NEG, 95 % ranges resampling whole days):
+SFIP-paper POD 47 % / false 27 % / skill 20.6 against Ogimet-NWP 41 / 23 / 17.6,
+**+3.0 [+1.7, +4.2]**. By model temperature: 0 to −3 °C −4.6 [−8.0, −1.1]
+(worse), −3 to −14 °C a tie, −14 to −20 °C +11.1 [+7.2, +15.2] (POD 30 % vs
+4 %: the Ogimet stratiform index is zero there, the gap §108 left open). Below
+10,000 ft the two tie. Moderate+ on the 40 SEV reports 62 % vs 38 %.
+
+But SFIP SEVERE is called too often to be RED on the card: 10 % of NEG, 22 %
+of LGT, 27 % of MOD, 38 % of SEV reports; 15 hits in 2,813 SEVERE calls.
+Saturated air (0.35) plus gentle lift (0.20, full at −0.5 Pa/s) already reach
+the 0.55 SEVERE threshold with almost no cloud water. The signal still rises
+with reported severity, so it stays visible.
+
+### Decision
+
+1. **Default** `ENGINE_METHOD_DEFAULTS["icing_method"] = "sfip_nwp"`, and
+   `WB_SFIP` defaults to `paper` in code (`legacy` still selectable). Profiles
+   that stored a method keep it; sparse profiles (§ profile-settings, #1059)
+   follow the new default.
+2. **Formula and displays unchanged.** SEVERE stays in the SFIP zones,
+   cross-section, Skew-T and 3D view.
+3. **Card** (`aircraft_icing.grade_stretch`): a stretch whose SEVERE comes only
+   from soundings graded on SFIP (`IcingPoint.method_id == "sfip_nwp"`) is
+   graded by the moderate rules (duration with `short_other_min`, escape);
+   the text says "severe icing possible" and where. One SEVERE point from any
+   other method (Ogimet, IENG, DD) makes the stretch RED as before. SLD stays
+   RED whatever the method.
+4. **Solver** (`icing_cell_cost`): SFIP SEVERE costs 6 for FIKI (moderate 3,
+   light 1), so it is crossed only when nothing cheaper exists; never a wall.
+   For non-FIKI it stays a wall, like moderate (non-FIKI is only ever priced
+   through light rime).
+5. **No cloud water → Ogimet-NWP**, in the resolver
+   (`tasks/advise._resolve_sounding`), not in the SFIP formula. The analysis
+   stores `SoundingAnalysis.model_cloud_water` (any derived level with cloud
+   liquid water, interpolated included); with `sfip_nwp` and `False`, the
+   sounding grades on `icing_ogimet_nwp_zones`, stamps
+   `icing_method_effective = "ogimet_nwp"` and `icing_sfip_fallback = True`.
+   Per sounding, never per level. Old packs (`None`) keep SFIP; so does a
+   sounding without the model's own cloud envelope (Ogimet-NWP cannot run).
+   Applies to profiles that chose SFIP explicitly too. Today only UKV (the
+   UKMO slot) has no cloud water. The card appends "graded with Ogimet-NWP"
+   to that model's detail; the SFIP layer keeps showing SFIP.
+6. **Digest:** the prompt prints SFIP SEVERE zones as `severe-possible`
+   (`prompt_builder._icing_risk_label`), and `briefer_v6`/`v7` carry a rule
+   that it never turns the briefing RED on its own. The digest resolves the
+   same way as the card (`resolve_waypoint_analyses`, #1013).
+
+### Why without cloud water Ogimet
+
+Same PIREPs, ECMWF columns with cloud water and ice removed: SFIP-paper skill
+−6.2 [−8.9, −3.5] below 10,000 ft and −9.4 [−16.0, −3.1] at 0 to −3 °C
+against Ogimet-NWP. Owner decision 2026-12-27.
+
+### Rejected / out of scope
+
+- Changing the SFIP formula (ω weight, a cloud-water floor for SEVERE: with
+  CLW ≥ 0.25 g/kg SEVERE would fall to 2 % of NEG but also 18 % of SEV).
+- SEVERE setting the colour again: revisit when the collector holds a few
+  hundred severe reports (about one usable a day now).
+- IAR as a severity source (#1051).
+
+### Limits
+
+The PIREPs test ECMWF over the US only; ICON and GFS rest on a replay of 152
+eval flights (April to October: 25 grades eased, none worsened; the 10 that
+turned green were mostly Ogimet cloud where the model has little or no liquid).
+GFS and ICON liquid water has not been checked against icing reports. The
+winter (Nov to Dec) prod replay was not run before this change. The 0 to
+−3 °C band is SFIP's weak spot (M_T 0.2 at 0 °C above FL50, §93).

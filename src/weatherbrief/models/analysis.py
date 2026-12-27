@@ -1280,6 +1280,13 @@ class SoundingAnalysis(BaseModel):
     icing_zones: list[IcingZone] = Field(default_factory=list)
     icing_ogimet_nwp_zones: list[IcingZone] = Field(default_factory=list)
     sfip_zones: list[SfipZone] = Field(default_factory=list)
+    # Whether the model gave cloud liquid water at this point (#1154): True when
+    # any derived level carried it (interpolated from neighbours included),
+    # False when none did, None on packs written before the flag. Stored
+    # because ``derived_levels`` is not serialized into the pack, so the
+    # resolver cannot work it out. With ``sfip_nwp`` requested, False sends
+    # the sounding to Ogimet-NWP (meteorology-decisions §109).
+    model_cloud_water: Optional[bool] = None
     iar_zones: list[IarZone] = Field(default_factory=list)
     ieng_icing_zones: list[IcingZone] = Field(default_factory=list)
     sld_zones: list[SldZone] = Field(default_factory=list)
@@ -1314,6 +1321,12 @@ class SoundingAnalysis(BaseModel):
     # that thermodynamic signal alone. Sibling of ``active_icing_available``
     # (#391) and ``convective_explicit_unavailable`` (#462).
     convective_nwp_fallback: bool = False
+    # SFIP-to-Ogimet fallback marker (#1154), the icing sibling of
+    # ``convective_nwp_fallback``. True when ``sfip_nwp`` was requested but the
+    # model gave no cloud water here, so the resolver graded Ogimet-NWP
+    # (``icing_method_effective == "ogimet_nwp"``). Set in ``_resolve_sounding``,
+    # the only place that knows the requested method; the icing card says so.
+    icing_sfip_fallback: bool = False
     precipitation: Optional[PrecipitationAssessment] = None
     vertical_motion: Optional[VerticalMotionAssessment] = None
     # Bulk Open-Meteo 3-level cloud-cover summary. NOT the native NWP cloud
