@@ -285,20 +285,24 @@ SIGMETs); each block has its own `*_updated_at`.
 
 **A failed METAR/TAF request is not "no reports".** aviationweather.gov requests
 fail without raising: `AvWxSource` logs and leaves the stations out, so only
-`fetch_weather_result` (euro_aip ≥ 0.26) names them. `run_route_weather` turns
-that into `RouteObservations.fetch_ok`, and `run_realtime_refresh` (tick, ↻,
-Start, post-refresh, flight-day brief) then commits `None` observations:
+`fetch_weather_result` (euro_aip ≥ 0.26) names them (`metar_failed` /
+`taf_failed`, carried on `RouteObservations`). On every live path (tick, ↻,
+Start, post-refresh, flight-day brief):
 
-- The **whole** previous METAR/TAF block stays, with its own time, for one failed
-  airport or a TAF-only failure. Merging per airport would put reports of two
-  ages under one `observations_updated_at`.
-- SIGMETs, radar, lightning and tops still refresh. The flight is not skipped.
-- The response carries the previous block and `observations_kept: true`. With no
-  previous block (layer or briefing) it carries the partial fetch, but the layer
-  stores nothing: a partial block would seed the baseline (`_seed_missing_baselines`)
-  and an airport missing from it could never show a change.
-- A tick that kept its block logs no METAR/TAF latency in `live_tick_timing`.
-- An airport fetched under two codes (LERJ/LELO) fails if either request did.
+- **Per airport and per report**: each airport gets its new METAR and TAF; one
+  whose request failed keeps the previous METAR or TAF, at its own time. Never
+  hold back the airports that did answer. The previous report is parsed again
+  from its stored text (`_add_previous_reports`), so TAF-at-ETA, runway winds
+  and proxies are worked out for the current ETA.
+- A previous report has no age limit: its own time shows how old it is.
+- `fetch_time` and `observations_updated_at` move unless **every** METAR request
+  failed (`metars_refreshed`), so the "METARs as of" stale marker still works in
+  an outage.
+- A partial fetch is shown but never seeds the baseline: an airport missing from
+  it could never show a change.
+- Kept reports are left out of the `live_tick_timing` latency.
+- An airport fetched under two codes (LERJ/LELO) fails if either request did; a
+  newer report that did arrive still wins.
 
 ### Fetch once (the tick)
 

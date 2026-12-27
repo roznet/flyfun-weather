@@ -366,7 +366,7 @@ def _run_tick(db, *, highlight=None, write_fails=False):
     def fake_refresh(pack_dir, db_path, *, trace=None, **kwargs):
         trace.committed_at = committed_at
         return SimpleNamespace(observations=_obs("VFR", committed_at - timedelta(minutes=9)),
-                               sigmets=None, observed=None, observations_kept=False)
+                               sigmets=None, observed=None)
 
     layer = SimpleNamespace(glance=SimpleNamespace(highlight=None))
     upstream = MagicMock()

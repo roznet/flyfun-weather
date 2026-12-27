@@ -19,8 +19,8 @@ a late take-off pushes it back, a recorded landing closes it.
 3. Every flight is then served from that shared cache; SIGMETs are fetched
    once per tick and shared the same way.
 
-An airport whose request failed is never served as "no reports": its flights
-keep their previous METAR/TAF block and still refresh the rest.
+An airport whose request failed is never served as "no reports": it is named as
+failed, and keeps its previous METAR or TAF on each flight.
 
 So a tick costs at most two METAR/TAF fetches and one SIGMET call, whatever
 the number of flights. Observed radar/lightning/tops are re-sampled from local
@@ -236,16 +236,20 @@ class _RecordingSource:
 class SharedReportSource:
     """Serves METAR/TAF reports from the tick's one shared fetch.
 
-    Names the airports the fetch did not cover as failed. A bare ``[]`` would
-    read as "no reports": the flight's METAR table would be blanked and the
-    classifier fed empty data on a transient upstream failure. Named, they make
-    ``run_realtime_refresh`` keep the flight's previous METAR/TAF block. METAR
-    and TAF are not told apart: either one keeps the block.
+    Names the airports whose request failed, and those the fetch did not cover
+    at all, as failed. A bare ``[]`` would read as "no reports" and blank the
+    airport on a transient upstream failure. Named, it keeps its previous
+    report (``run_route_weather``).
     """
 
-    def __init__(self, reports: dict[str, list], covered: set[str] | None = None) -> None:
+    def __init__(
+        self, reports: dict[str, list], covered: set[str] | None = None,
+        *, metar_failed: set[str] | None = None, taf_failed: set[str] | None = None,
+    ) -> None:
         self._reports = reports
         self._covered = covered
+        self._metar_failed = metar_failed or set()
+        self._taf_failed = taf_failed or set()
 
     def fetch_weather(self, icaos, metar_hours: float = 3) -> list:
         return self.fetch_weather_result(icaos, metar_hours).reports
@@ -253,9 +257,8 @@ class SharedReportSource:
     def fetch_weather_result(self, icaos, metar_hours: float = 3) -> WeatherFetch:
         from euro_aip.briefing.weather.models import WeatherFetch
 
-        missing: list[str] = []
-        if self._covered is not None:
-            missing = sorted({i.upper() for i in icaos} - self._covered)
+        asked = {i.upper() for i in icaos}
+        missing = asked - self._covered if self._covered is not None else set()
         out: list = []
         seen: set[int] = set()
         for icao in icaos:
@@ -263,7 +266,11 @@ class SharedReportSource:
                 if id(r) not in seen:
                     seen.add(id(r))
                     out.append(r)
-        return WeatherFetch(reports=out, metar_failed=missing, taf_failed=list(missing))
+        return WeatherFetch(
+            reports=out,
+            metar_failed=sorted(missing | (asked & self._metar_failed)),
+            taf_failed=sorted(missing | (asked & self._taf_failed)),
+        )
 
 
 class SharedSigmetSource:
@@ -341,6 +348,8 @@ class LiveTick:
     def __init__(self, *, upstream=None, sigmet_upstream=None) -> None:
         self._reports: dict[str, list] = {}
         self._covered: set[str] = set()
+        self._metar_failed: set[str] = set()
+        self._taf_failed: set[str] = set()
         # When each airport's reports reached us: verification's fetch or the
         # top-up (#751's fetch hop; the block's own fetch_time is later, when
         # the refresh assembled it from this cache).
@@ -371,14 +380,13 @@ class LiveTick:
                 logger.warning("Live tick METAR/TAF fetch failed for %d airport(s)", len(chunk), exc_info=True)
                 continue
             fetched_at = datetime.now(timezone.utc)
-            failed = set(fetch.metar_failed) | set(fetch.taf_failed)
             for r in fetch.reports:
-                if r.icao.upper() not in failed:
-                    self._reports.setdefault(r.icao.upper(), []).append(r)
-            answered = [icao for icao in chunk if icao not in failed]
-            for icao in answered:
+                self._reports.setdefault(r.icao.upper(), []).append(r)
+            for icao in chunk:
                 self._fetched_at.setdefault(icao, fetched_at)
-            self._covered.update(answered)
+            self._covered.update(chunk)
+            self._metar_failed.update(i.upper() for i in fetch.metar_failed)
+            self._taf_failed.update(i.upper() for i in fetch.taf_failed)
         return len(missing)
 
     def run(
@@ -440,7 +448,10 @@ class LiveTick:
         _note_radar_demand(routes)
 
         fetched = self._top_up(needed)
-        source = SharedReportSource(self._reports, covered=self._covered)
+        source = SharedReportSource(
+            self._reports, covered=self._covered,
+            metar_failed=self._metar_failed, taf_failed=self._taf_failed,
+        )
 
         updated = 0
         committed: list[tuple[FlightRow, Path]] = []
@@ -554,8 +565,7 @@ class LiveTick:
                 tick_started_at=tick_started_at,
                 flight_ms=flight_ms,
                 trace=trace,
-                # Kept reports were not fetched this tick: no latency to log.
-                observations=None if result.observations_kept else result.observations,
+                observations=result.observations,
                 sigmets=result.sigmets,
                 observed=result.observed,
                 fetched_at=self._fetched_at,

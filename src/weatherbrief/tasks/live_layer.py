@@ -56,7 +56,7 @@ from weatherbrief.models.live import (
     LiveRibbon,
     LiveStorms,
 )
-from weatherbrief.models.observations import RouteObservations, RouteSigmets
+from weatherbrief.models.observations import RouteObservations, RouteSigmets, as_utc
 from weatherbrief.models.observed import ObservedConditions
 from weatherbrief.observed.storms import CellFrames
 from weatherbrief.tasks.live_highlight import LIVE_HIGHLIGHT_LOG
@@ -572,7 +572,11 @@ def _seed_missing_baselines(
     ``baseline_at`` — so a SIGMET block seeding a tick earlier (the METAR fetch
     failed that tick) does not make "since live tracking began" too early.
     """
-    if base_obs is None and layer.seeded_observations is None and layer.route_observations is not None:
+    latest = layer.route_observations
+    # A complete fetch only: an airport missing from the baseline because its
+    # request failed could never show a change.
+    if base_obs is None and layer.seeded_observations is None and latest is not None \
+            and not latest.metar_failed and not latest.taf_failed:
         layer.seeded_observations = layer.route_observations.model_copy(deep=True)
         layer.seeded_at = now
     if base_sigmets is None and layer.seeded_sigmets is None and layer.route_sigmets is not None:
@@ -959,7 +963,10 @@ def commit_live_update(
             layer.push_state = stored.push_state.carried_over()
         if observations is not None:
             layer.route_observations = observations
-            layer.observations_updated_at = now
+            if observations.metars_refreshed:
+                layer.observations_updated_at = now
+            elif layer.observations_updated_at is None:
+                layer.observations_updated_at = as_utc(observations.fetch_time)
         if sigmets is not None:
             layer.route_sigmets = sigmets
             layer.sigmets_updated_at = now

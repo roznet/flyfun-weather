@@ -183,10 +183,11 @@ def build_tick_row(
     )
     if observations is not None:
         airports = list(observations.airports or [])
-        t, icao = _newest((a.metar_time, a.icao) for a in airports)
+        # A report kept from before (its request failed) was not fetched now.
+        t, icao = _newest((a.metar_time, a.icao) for a in airports if a.icao not in observations.metar_failed)
         row.metar_observed_at = t
         row.metar_fetched_at = (fetched_at.get((icao or "").upper()) or observations.fetch_time) if t else None
-        t, icao = _newest((a.taf_issue_time, a.icao) for a in airports)
+        t, icao = _newest((a.taf_issue_time, a.icao) for a in airports if a.icao not in observations.taf_failed)
         row.taf_issued_at = t
         row.taf_fetched_at = (fetched_at.get((icao or "").upper()) or observations.fetch_time) if t else None
     if sigmets is not None:

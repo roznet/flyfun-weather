@@ -257,42 +257,28 @@ def test_shared_source_names_uncovered_airports_as_failed():
     assert src.fetch_weather_result(["ZZAA"]) == WeatherFetch()
     fetch = src.fetch_weather_result(["ZZAA", "ZZBB"])
     assert (fetch.metar_failed, fetch.taf_failed) == (["ZZBB"], ["ZZBB"])
+    src = SharedReportSource({}, covered={"ZZAA", "ZZBB"}, metar_failed={"ZZBB"}, taf_failed={"ZZCC"})
+    fetch = src.fetch_weather_result(["ZZAA", "ZZBB"])
+    assert (fetch.metar_failed, fetch.taf_failed) == (["ZZBB"], [])
 
 
-@pytest.mark.parametrize("failure", [{"metar_failed": ["ZZBB"]}, {"taf_failed": ["ZZBB"]}])
-def test_top_up_leaves_a_failed_airport_uncovered(failure):
-    """The source reports a failed request, it does not raise."""
-    upstream = MagicMock()
-    upstream.fetch_weather_result.return_value = WeatherFetch(
-        [_report("ZZAA"), _report("ZZBB")], **failure)
-    tick = LiveTick(upstream=upstream)
-    tick._top_up({"ZZAA", "ZZBB"})
-    assert tick._covered == {"ZZAA"}
-    assert set(tick._reports) == set(tick._fetched_at) == {"ZZAA"}
-
-
-@pytest.mark.parametrize("raises", [False, True])
-def test_failed_top_up_keeps_the_previous_metars_and_refreshes_the_rest(
-    db_session, dev_user, tmp_path, raises,
+@pytest.mark.parametrize("fetched, expected", [
+    (WeatherFetch([SimpleNamespace(icao="ZZAA")], metar_failed=["ZZBB"]), (["ZZAA"], ["ZZBB"], [])),
+    (RuntimeError("aviationweather.gov down"), ([], ["ZZAA", "ZZBB"], ["ZZAA", "ZZBB"])),
+])
+def test_failed_top_up_reaches_the_flight_and_does_not_skip_it(
+    db_session, dev_user, tmp_path, fetched, expected,
 ):
-    """A failed METAR/TAF fetch commits ``None`` observations (the stored block
-    stays), and the flight still refreshes."""
+    """The source names a failed request, or raises: either way the flight
+    refreshes, and is told which airports failed."""
     pack_dir = _write_pack(tmp_path)
     _flight(db_session, dev_user, "zz-soon", NOW + timedelta(hours=1), artifact_path=str(pack_dir))
     upstream = MagicMock()
-    if raises:
-        upstream.fetch_weather_result.side_effect = RuntimeError("aviationweather.gov down")
-    else:
-        upstream.fetch_weather_result.return_value = WeatherFetch(metar_failed=["ZZAA", "ZZBB"])
-    tick = LiveTick(upstream=upstream, sigmet_upstream=MagicMock())
+    upstream.fetch_weather_result.side_effect = [fetched]
 
     def fake_route_weather(self, route_icaos, corridor_nm, model, metar_hours=3):
-        fetch = getattr(self._get_source(), "fetch_weather_result", None)
-        if fetch is None:  # the planning pass's recorder
-            self._get_source().fetch_weather([p.name for p in route_icaos])
-            return SimpleNamespace(airports=[])
-        got = fetch([p.name for p in route_icaos])
-        return SimpleNamespace(airports=[], metar_failed=got.metar_failed, taf_failed=got.taf_failed)
+        self._get_source().fetch_weather([p.name for p in route_icaos])
+        return SimpleNamespace(airports=[])
 
     with patch(
         "euro_aip.briefing.weather.route_weather.RouteWeatherService.fetch_route_weather",
@@ -300,13 +286,14 @@ def test_failed_top_up_keeps_the_previous_metars_and_refreshes_the_rest(
     ), patch(
         "weatherbrief.airports._load_airport_model", return_value=MagicMock(),
     ), patch(
-        "weatherbrief.tasks.live_layer.commit_live_update", return_value=None,
-    ) as mock_commit:
-        result = tick.run(db_session, "/fake/db", now=NOW)
+        "weatherbrief.tasks.route_weather.run_realtime_refresh",
+    ) as mock_refresh:
+        result = LiveTick(upstream=upstream, sigmet_upstream=MagicMock()).run(
+            db_session, "/fake/db", now=NOW)
 
     assert result["updated"] == 1
-    mock_commit.assert_called_once()
-    assert mock_commit.call_args.kwargs["observations"] is None
+    got = mock_refresh.call_args.kwargs["report_source"].fetch_weather_result(["ZZAA", "ZZBB"])
+    assert ([r.icao for r in got.reports], got.metar_failed, got.taf_failed) == expected
 
 
 def test_shared_sigmet_source_caches_failure():
