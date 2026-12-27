@@ -243,10 +243,10 @@ extension CrossSectionSharedStateTests {
         @Test func lateGradedMethodsReResolveAnIntactFlyFunLens() {
             let vm = CrossSectionViewModel()
             vm.applyEmulation(nil)
-            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)  // engine default: Ogimet-NWP
-            #expect(on(vm, in: .icing) == ["icing-ogimet-nwp-bands"])
-            vm.setGradedMethods([.clouds: "nwp", .icing: "sfip_nwp", .convection: "nwp"])
+            vm.applyAdvisoryPreset(CrossSectionPresets.advisory["icing"]!)  // engine default: SFIP
             #expect(on(vm, in: .icing) == ["sfip-bands"])
+            vm.setGradedMethods([.clouds: "nwp", .icing: "ogimet_nwp", .convection: "nwp"])
+            #expect(on(vm, in: .icing) == ["icing-ogimet-nwp-bands"])
             #expect(vm.activeAdvisoryPreset == "icing")
         }
 
