@@ -239,6 +239,12 @@ Structure your response as JSON with these exact fields:
   level in one clause where icing is discussed ("if ice builds, descending below
   4,000 ft gets you into above-freezing air"). When FIKI is not set,
   the card was graded as non-FIKI: do not speculate about the aircraft.
+- **"severe-possible" icing is not a RED on its own.** An icing zone printed
+  as `severe-possible` is the SFIP index's severe level, which this method
+  reaches too often to set a colour: the Icing advisory grades it like moderate
+  icing (exposure time and escape) and its colour is already right. Mention it
+  as possible severe icing where it sits, but never make the briefing RED, or
+  call the icing severe as a fact, on a `severe-possible` zone alone.
 - **Read PILOT CAPABILITY before choosing the colour.** With "VFR + IFR", a RED
   that only concerns VFR flight (VFR Feasibility, cloud below a VFR cruise)
   does not by itself make the flight RED — grade on whether the flight works

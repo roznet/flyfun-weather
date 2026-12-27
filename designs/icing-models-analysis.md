@@ -106,7 +106,7 @@ Per-level index stored in `icing_index_nwp` (separate from `icing_index` used by
 
 **Variant naming:** `full`, `full_no_vv`, `interp`, `interp_no_vv`, `proxy`, `proxy_no_vv`
 
-**Two formulations, `WB_SFIP` (#1049, meteorology-decisions §93).** The table above is `legacy`, the default. Its weights, CLW curve (0.3 at 0.01 g/kg, 1.0 at 0.2) and thresholds (15 / 30 / 55) are not the source paper's, and together they put nearly every saturated supercooled level at SEVERE. `WB_SFIP=paper` follows Belo-Pereira (2015):
+**Two formulations, `WB_SFIP` (#1049, meteorology-decisions §93).** The table above is `legacy`, selectable with `WB_SFIP=legacy`; `paper` is the code default since #1154 (§109). Its weights, CLW curve (0.3 at 0.01 g/kg, 1.0 at 0.2) and thresholds (15 / 30 / 55) are not the source paper's, and together they put nearly every saturated supercooled level at SEVERE. `WB_SFIP=paper` follows Belo-Pereira (2015):
 
 | Variant | Formula | LIGHT / MODERATE / SEVERE |
 |---|---|---|

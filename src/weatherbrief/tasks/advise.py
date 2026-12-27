@@ -181,6 +181,16 @@ def _swap_flags(
     return icing_method != "ogimet_dd", cloud_source == "nwp", convective_method != "thermo"
 
 
+def _sfip_falls_back(sounding) -> bool:
+    """Whether a ``sfip_nwp`` request grades this sounding on Ogimet-NWP (#1154).
+
+    Only when the analysis recorded that the model gave no cloud water
+    (``model_cloud_water is False``; old packs carry None and keep SFIP) and
+    the model has its own cloud envelope for Ogimet-NWP to run on.
+    """
+    return sounding.model_cloud_water is False and sounding.nwp_cloud_layers is not None
+
+
 def _resolve_sounding(
     sounding,
     icing_method: str,
@@ -247,6 +257,8 @@ def _resolve_sounding(
         updates["cloud_method_effective"] = "dd"
 
     # --- icing resolution ---
+    # Reset on every path so a stale marker never survives ``model_copy``.
+    updates["icing_sfip_fallback"] = False
     if swap_icing:
         if icing_method == "ogimet_nwp":
             updates["icing_zones"] = list(sounding.icing_ogimet_nwp_zones)
@@ -266,6 +278,15 @@ def _resolve_sounding(
                 updates["icing_method_effective"] = None
             else:
                 updates["icing_method_effective"] = "ogimet_nwp"
+        elif icing_method == "sfip_nwp" and _sfip_falls_back(sounding):
+            # #1154 (meteorology-decisions §109): without the model's cloud
+            # water SFIP is the worse method below 10,000 ft, so this sounding
+            # grades on Ogimet-NWP, whole column (never mixed per level), and
+            # says so. Needs the model's own cloud envelope, which
+            # ``_sfip_falls_back`` checks; without either, SFIP stays.
+            updates["icing_zones"] = list(sounding.icing_ogimet_nwp_zones)
+            updates["icing_method_effective"] = "ogimet_nwp"
+            updates["icing_sfip_fallback"] = True
         elif icing_method == "sfip_nwp":
             updates["icing_method_effective"] = "sfip_nwp"
             updates["icing_zones"] = [

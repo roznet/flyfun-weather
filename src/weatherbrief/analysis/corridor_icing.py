@@ -308,6 +308,7 @@ def build_corridor_icing(
     A band's shares are the highest of its levels, each taken on its own, so the
     light and moderate shares can come from different levels of the band.
     """
+    from weatherbrief.analysis.sounding.icing_common import cap_zone_at_freezing
     from weatherbrief.analysis.sounding.thin_layers import widen_thin_layer
     from weatherbrief.models.analysis import CorridorIcingBand, IcingRisk, IcingType
 
@@ -356,7 +357,7 @@ def build_corridor_icing(
         base_ft, top_ft = (
             round(v) for v in widen_thin_layer(round(levels[i].altitude_ft), round(levels[j].altitude_ft))
         )
-        bands.append(CorridorIcingBand(
+        band = CorridorIcingBand(
             base_ft=base_ft,
             top_ft=top_ft,
             base_pressure_hpa=levels[i].pressure_hpa,
@@ -367,7 +368,11 @@ def build_corridor_icing(
             light_share_pct=light,
             moderate_share_pct=moderate,
             shade=graded_icing_shade(rank, light, moderate),
-        ))
+        )
+        # Kept inside sub-freezing air like the route's zones (#1013): SFIP
+        # paper scores up to +0.8 °C, so a band's lowest level can sit just
+        # above 0 °C (#1154, paper became the default).
+        bands.append(cap_zone_at_freezing(band, levels[i], levels[j], levels))
         i = j + 1
     return bands
 

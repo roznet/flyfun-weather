@@ -17,7 +17,7 @@ export type { AdvisoryParameterDef, AdvisoryCatalogEntry, AdvisoryCategory, Advi
  *  response. Must mirror `ENGINE_METHOD_DEFAULTS` in the Python backend. */
 // SYNC: iOS mirrors this as `CrossSectionPresets.engineMethodDefaults` (#605).
 export const ENGINE_METHOD_DEFAULTS_FALLBACK: EngineMethodDefaults = {
-  icing_method: 'ogimet_nwp',
+  icing_method: 'sfip_nwp',
   cloud_source: 'nwp',
   convective_method: 'nwp',
 };

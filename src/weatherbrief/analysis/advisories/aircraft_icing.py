@@ -28,6 +28,14 @@ long, no escape                       RED       RED
 SEVERE or SLD anywhere in it          RED       RED
 ====================================  ========  ==========
 
+**SFIP SEVERE (#1154, §109)** is not in the last row: SFIP calls SEVERE too
+often to set the colour (saturated air plus gentle lift reach it with almost no
+cloud water), so a stretch whose SEVERE comes only from SFIP soundings is
+graded by the moderate rules above, and the text says "severe icing possible".
+SEVERE from Ogimet or IENG, and SLD, keep the last row. For the solver, SFIP
+SEVERE is priced above moderate for FIKI (never a wall) and is a wall for
+non-FIKI, as moderate is.
+
 *Short* depends on what the ice is: light rime up to ``short_light_rime_min``,
 anything else (light clear/mixed, moderate) up to ``short_other_min``. SEVERE
 and SLD are beyond certification and not tunable.
@@ -136,6 +144,11 @@ _RISK_ORDER = [IcingRisk.NONE, IcingRisk.LIGHT, IcingRisk.MODERATE, IcingRisk.SE
 # routed through anything a non-FIKI one could not also be offered.
 _LIGHT_COST = 1.0
 _MODERATE_COST = 3.0
+# SFIP SEVERE (#1154): above moderate, so a FIKI profile crosses it only when
+# nothing cheaper exists; never a wall.
+_SFIP_SEVERE_COST = 6.0
+# The method whose SEVERE does not set the colour (#1154).
+SFIP_METHOD = "sfip_nwp"
 
 # §84: how far the two-level SLD grade goes. Shadow until the amber-volume
 # replay on stored winter flights has run (decision 1 of 2026-11-15).
@@ -261,6 +274,9 @@ class IcingPoint:
     # the part's altitude band) and SLD zones.
     level_nm: float | None = None
     vertical: tuple[PathIcing, ...] = ()
+    # #1154: SFIP was asked but the model gave no cloud water here, so this
+    # point graded on Ogimet-NWP (``method_id`` says ``ogimet_nwp``).
+    method_fallback: bool = False
 
     @property
     def on_path(self) -> bool:
@@ -432,6 +448,7 @@ def icing_picture(
             down_block=down_block,
             escape_up_ft=up_ft, method_id=sounding.icing_method_effective,
             sld_cruise=sld_cruise, sld_column=sld_column,
+            method_fallback=sounding.icing_sfip_fallback,
         ))
     return points
 
@@ -503,6 +520,7 @@ def _path_icing_point(
         method_id=sounding.icing_method_effective,
         sld_cruise=sld_cruise, sld_column=sld_column,
         level_nm=cell.level_nm, vertical=vertical,
+        method_fallback=sounding.icing_sfip_fallback,
     )
 
 
@@ -515,7 +533,10 @@ def icing_cell_cost(
     Membership of a hazardous zone decides, with no freezing-level shortcut:
     the old ``icing_escape`` cost read 0 below the freezing level even under a
     warm nose. SEVERE and SLD are walls for every aircraft; non-FIKI may only be
-    priced through light rime (design decision 8 of the solver).
+    priced through light rime (design decision 8 of the solver). SEVERE from
+    SFIP (#1154) is the exception: priced above moderate for FIKI, so the
+    solver crosses it only when nothing cheaper exists, and a wall for non-FIKI
+    like moderate.
 
     With ``WB_SLD_ICING=live``, a confirmed SLD zone (§84) is a wall too, and
     an unconfirmed band aloft is priced like moderate icing: never a wall, but
@@ -541,7 +562,12 @@ def icing_cell_cost(
     for z in hazardous_icing_zones(sounding.icing_zones):
         if not (z.base_ft <= alt_ft <= z.top_ft):
             continue
-        if z.sld_risk or z.risk == IcingRisk.SEVERE:
+        if z.sld_risk:
+            return INF
+        if z.risk == IcingRisk.SEVERE:
+            if fiki and sounding.icing_method_effective == SFIP_METHOD:
+                worst = max(worst, _SFIP_SEVERE_COST)
+                continue
             return INF
         if fiki:
             worst = max(worst, _MODERATE_COST if z.risk == IcingRisk.MODERATE else _LIGHT_COST)
@@ -567,6 +593,10 @@ class _Stretch:
     # Where on the route each phase of the stretch is flown (path mode only,
     # #1005): phase -> [lo_nm, hi_nm].
     spans: dict[str, list[float]] = field(default_factory=dict)
+    # The icing methods (``IcingPoint.method_id``) behind the stretch's SEVERE
+    # zones (#1154). Empty with SEVERE zones (a stretch built by hand) reads as
+    # not SFIP: SEVERE sets the colour.
+    severe_methods: set = field(default_factory=set)
 
     def add(
         self, point: IcingPoint, zones, minutes: float, phase: str, fiki: bool,
@@ -576,6 +606,8 @@ class _Stretch:
         if all(p.index != point.index for p in self.points):
             self.points.append(point)
         self.zones.extend(z for z in zones if z not in self.zones)
+        if any(z.risk == IcingRisk.SEVERE for z in zones):
+            self.severe_methods.add(point.method_id)
         if phase not in self.phases:
             self.phases.append(phase)
         self.escape = self.escape and point.has_escape(fiki)
@@ -596,6 +628,18 @@ class _Stretch:
     @property
     def sld(self) -> bool:
         return any(z.sld_risk for z in self.zones)
+
+    @property
+    def severe_sets_colour(self) -> bool:
+        """SEVERE that makes the stretch RED: any not from SFIP (#1154)."""
+        if self.worst_risk != IcingRisk.SEVERE:
+            return False
+        return not self.severe_methods or any(m != SFIP_METHOD for m in self.severe_methods)
+
+    @property
+    def severe_possible(self) -> bool:
+        """SEVERE only from SFIP: graded by the moderate rules (#1154)."""
+        return self.worst_risk == IcingRisk.SEVERE and not self.severe_sets_colour
 
     @property
     def light_rime_only(self) -> bool:
@@ -723,8 +767,10 @@ def grade_stretch(
     """The grade table, for one stretch. Returns (status, reason_code)."""
     if stretch.sld:
         return AdvisoryStatus.RED, "sld"
-    if stretch.worst_risk == IcingRisk.SEVERE:
+    if stretch.severe_sets_colour:
         return AdvisoryStatus.RED, "severe_icing"
+    # SFIP SEVERE (#1154) falls through: graded like moderate (not light rime,
+    # so the short limit is ``short_other_min``).
     limit = (
         params.get("short_light_rime_min", 15) if stretch.light_rime_only
         else params.get("short_other_min", 5)
@@ -897,11 +943,17 @@ def _stretch_sentence(
     elif reason == "severe_icing":
         text = adv_t("aircraft_icing.severe", loc, phases=phases)
     else:
-        text = adv_t(
-            "aircraft_icing.exposure", loc,
-            risk=adv_t(f"aircraft_icing.risk.{stretch.worst_risk.value}", loc),
-            minutes=max(1, round(stretch.minutes)), phases=phases,
-        )
+        if stretch.severe_possible:
+            text = adv_t(
+                "aircraft_icing.exposure_severe_possible", loc,
+                minutes=max(1, round(stretch.minutes)), phases=phases,
+            )
+        else:
+            text = adv_t(
+                "aircraft_icing.exposure", loc,
+                risk=adv_t(f"aircraft_icing.risk.{stretch.worst_risk.value}", loc),
+                minutes=max(1, round(stretch.minutes)), phases=phases,
+            )
         down_all = all(p.escape_down_ft is not None for p in stretch.points)
         common = common_escape_down_ft(stretch)
         if stretch.escape and common is not None:
@@ -1048,6 +1100,13 @@ def grade_aircraft_icing_model(
             else:
                 detail = f"{detail}. {sentence[:1].upper()}{sentence[1:]}"
 
+    fell_back = [p.method_fallback for p in picture if p.assessed]
+    if status != AdvisoryStatus.UNAVAILABLE and any(fell_back):
+        # #1154: the SFIP layer keeps showing SFIP for this model, so the card
+        # says where it graded on Ogimet-NWP instead.
+        key = "method_fallback" if all(fell_back) else "method_fallback_some"
+        detail += adv_t(f"aircraft_icing.{key}", loc)
+
     return IcingModelGrade(
         status=status, detail=detail, samples=samples, region_cells=cells,
         assessed=assessed, stretches=stretches, worst=worst, worst_reason=worst_reason,
@@ -1159,7 +1218,9 @@ class AircraftIcingEvaluator:
                 "aircraft can reach: down below the freezing level or cloud "
                 "base and clear of terrain, or (FIKI only) up above the tops "
                 "within the aircraft ceiling. Severe icing and SLD are always "
-                "red. An aircraft not marked FIKI is graded as non-FIKI."
+                "red, except severe from SFIP, which is shown as possible and "
+                "graded like moderate. An aircraft not marked FIKI is graded "
+                "as non-FIKI."
             ),
             category="icing",
             timing_class="scan",

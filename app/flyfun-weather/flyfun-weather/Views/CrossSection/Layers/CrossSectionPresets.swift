@@ -260,7 +260,7 @@ enum CrossSectionPresets {
     /// The engine's declared methods, used until (or where) the manifest is
     /// silent. Mirrors web `ENGINE_METHOD_DEFAULTS_FALLBACK`.
     static let engineMethodDefaults: [LayerGroup: String] = [
-        .clouds: "nwp", .icing: "ogimet_nwp", .convection: "nwp",
+        .clouds: "nwp", .icing: "sfip_nwp", .convection: "nwp",
     ]
 
     /// Which method group an advisory's `primary_method_id` speaks for. Only the

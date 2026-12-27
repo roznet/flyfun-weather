@@ -11,6 +11,7 @@ from weatherbrief.analysis.advisories.altitude_table import (
 )
 from weatherbrief.analysis.advisories.aircraft_icing import ADVISORY_ID as AIRCRAFT_ICING_ID
 from weatherbrief.analysis.advisories.aircraft_icing import ESCAPE_MITIGATION
+from weatherbrief.analysis.advisories.aircraft_icing import SFIP_METHOD
 from weatherbrief.analysis.advisories.airport_wind import spell_out_runway_wind
 from weatherbrief.analysis.airport_conditions import format_wind_string
 from weatherbrief.analysis.sounding.convective import convective_cross_check
@@ -25,6 +26,7 @@ from weatherbrief.models import (
     AltitudeTableResult,
     ConvectiveRisk,
     ForecastSnapshot,
+    IcingRisk,
     MitigationKind,
     ModelDivergence,
     PrecipPhase,
@@ -654,8 +656,8 @@ def _format_sounding_context(soundings: dict[str, SoundingAnalysis]) -> list[str
             # one missing value must not take the whole digest down.
             tw = f" (Tw={zone.mean_wet_bulb_c:.0f}C)" if zone.mean_wet_bulb_c is not None else ""
             lines.append(
-                f"  Icing zone [{model_short_label(model)}]: {zone.risk.value} {zone.icing_type.value} "
-                f"{zone.base_ft:.0f}-{zone.top_ft:.0f}ft{tw}{sld}"
+                f"  Icing zone [{model_short_label(model)}]: {_icing_risk_label(sa, zone)} "
+                f"{zone.icing_type.value} {zone.base_ft:.0f}-{zone.top_ft:.0f}ft{tw}{sld}"
             )
 
         # Graded on the NWP envelope (resolved, #1013): the "NWP cloud" lines
@@ -1070,6 +1072,18 @@ def _level_plan_line(fp) -> str:
         "\nLEVEL PLAN: " + "; ".join(parts)
         + ". Advisories grade each segment at its own level."
     )
+
+
+def _icing_risk_label(sa, zone) -> str:
+    """The risk word of one resolved icing zone for the prompt.
+
+    SEVERE from SFIP (#1154, meteorology-decisions §109) does not set the
+    Icing card's colour, so it is printed as ``severe-possible`` and the
+    prompt's rule keeps it from turning the briefing RED on its own.
+    """
+    if zone.risk == IcingRisk.SEVERE and sa.icing_method_effective == SFIP_METHOD:
+        return "severe-possible"
+    return zone.risk.value
 
 
 def _format_icing_escape_context(manifest: RouteAdvisoriesManifest) -> str | None:

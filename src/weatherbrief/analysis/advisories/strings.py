@@ -509,6 +509,26 @@ _STRINGS: dict[str, dict[str, str]] = {
         "de": "{risk} Vereisung für etwa {minutes} min ({phases})",
         "es": "engelamiento {risk} durante unos {minutes} min ({phases})",
     },
+    # SFIP SEVERE (#1154): shown, graded by the moderate rules.
+    "aircraft_icing.exposure_severe_possible": {
+        "en": "severe icing possible for about {minutes} min ({phases})",
+        "fr": "givrage sévère possible pendant environ {minutes} min ({phases})",
+        "de": "schwere Vereisung möglich für etwa {minutes} min ({phases})",
+        "es": "posible engelamiento severo durante unos {minutes} min ({phases})",
+    },
+    # #1154: SFIP asked, model gives no cloud water, graded on Ogimet-NWP.
+    "aircraft_icing.method_fallback": {
+        "en": " (graded with Ogimet-NWP: this model gives no cloud water for SFIP)",
+        "fr": " (évalué avec Ogimet-NWP : ce modèle ne fournit pas d'eau nuageuse pour SFIP)",
+        "de": " (mit Ogimet-NWP bewertet: dieses Modell liefert kein Wolkenwasser für SFIP)",
+        "es": " (evaluado con Ogimet-NWP: este modelo no da agua de nube para SFIP)",
+    },
+    "aircraft_icing.method_fallback_some": {
+        "en": " (graded with Ogimet-NWP where this model gives no cloud water for SFIP)",
+        "fr": " (évalué avec Ogimet-NWP là où ce modèle ne fournit pas d'eau nuageuse pour SFIP)",
+        "de": " (mit Ogimet-NWP bewertet, wo dieses Modell kein Wolkenwasser für SFIP liefert)",
+        "es": " (evaluado con Ogimet-NWP donde este modelo no da agua de nube para SFIP)",
+    },
     "aircraft_icing.severe": {
         "en": "severe icing ({phases}), beyond certification",
         "fr": "givrage sévère ({phases}), hors certification",

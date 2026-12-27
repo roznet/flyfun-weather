@@ -13,11 +13,11 @@ References:
 
 Two formulations, picked by ``WB_SFIP`` (#1049, meteorology-decisions §93):
 
-- ``legacy`` (the default until the corpus and PIREP replay has run): the
+- ``legacy`` (the default until #1154; ``WB_SFIP=legacy`` still selects it): the
   additive form below, ``0.35·M_T + 0.15·M_RH + 0.35·M_CLW + 0.15·M_VV``. Its
   weights, CLW curve and thresholds are not the paper's and call nearly every
   saturated supercooled level SEVERE.
-- ``paper``: Belo-Pereira (2015) eq. 3, temperature multiplying the rest:
+- ``paper`` (the default since #1154): Belo-Pereira (2015) eq. 3, temperature multiplying the rest:
   SFIPO ``M_T × (0.35·M_RH + 0.20·M_ω + 0.45·M_CLW)`` (M_ω = 0 when the model
   has no omega), and SFIP2 ``M_T × M_RH`` (capped at MODERATE) when it has no
   cloud water. M_CLW and M_ω follow the paper's Figure 4, thresholds its
@@ -77,15 +77,15 @@ _warned_sfip_modes: set[str] = set()
 
 
 def sfip_mode() -> str:
-    """``paper`` or ``legacy`` (the default, and any other value)."""
+    """``legacy`` or ``paper`` (the default since #1154, and any other value)."""
     mode = os.environ.get(SFIP_MODE_ENV, "").strip().lower()
     if mode in SFIP_MODES:
         return mode
     if mode and mode not in _warned_sfip_modes:
         # Called per level: warn once per bad value, not per call.
         _warned_sfip_modes.add(mode)
-        logger.warning("%s=%r is not legacy or paper: using legacy", SFIP_MODE_ENV, mode)
-    return "legacy"
+        logger.warning("%s=%r is not legacy or paper: using paper", SFIP_MODE_ENV, mode)
+    return "paper"
 
 
 # --- Paper weights (Belo-Pereira 2015, Table 3), applied inside M_T × (...) ---

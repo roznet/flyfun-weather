@@ -23,6 +23,7 @@ from weatherbrief.models import (
     IcingType,
     IcingZone,
     RoutePointAnalysis,
+    SfipZone,
     SoundingAnalysis,
 )
 from weatherbrief.tasks.advise import _resolve_analyses
@@ -38,6 +39,8 @@ def _rpa_with_all_slots() -> RoutePointAnalysis:
         # icing: DD active zone vs NWP zone
         icing_zones=[IcingZone(base_ft=5000, top_ft=10000, risk=IcingRisk.MODERATE, icing_type=IcingType.MIXED)],
         icing_ogimet_nwp_zones=[IcingZone(base_ft=6000, top_ft=9000, risk=IcingRisk.LIGHT, icing_type=IcingType.RIME)],
+        # SFIP zone (the default icing method since #1154)
+        sfip_zones=[SfipZone(base_ft=7000, top_ft=8000, risk=IcingRisk.MODERATE, icing_type=IcingType.CLEAR)],
         # convective: thermo LOW vs NWP HIGH
         convective=ConvectiveAssessment(risk_level=ConvectiveRisk.LOW),
         convective_thermo=ConvectiveAssessment(risk_level=ConvectiveRisk.LOW),
@@ -59,9 +62,10 @@ def test_absent_methods_resolve_to_declared_nwp_defaults():
     # cloud → NWP layers (base 5000, OVC)
     assert s.cloud_layers[0].base_ft == 5000
     assert s.cloud_layers[0].coverage == CloudCoverage.OVC
-    # icing → Ogimet-NWP zones (LIGHT/RIME)
-    assert s.icing_zones[0].risk == IcingRisk.LIGHT
-    assert s.icing_zones[0].icing_type == IcingType.RIME
+    # icing → SFIP zones (MODERATE/CLEAR), the default since #1154
+    assert s.icing_zones[0].risk == IcingRisk.MODERATE
+    assert s.icing_zones[0].icing_type == IcingType.CLEAR
+    assert s.icing_method_effective == "sfip_nwp"
     # convective → NWP assessment (HIGH)
     assert s.convective.risk_level == ConvectiveRisk.HIGH
     # original untouched
@@ -94,7 +98,7 @@ def test_engine_method_defaults_constant_values():
     with the render style owned by the client.
     """
     assert ENGINE_METHOD_DEFAULTS == {
-        "icing_method": "ogimet_nwp",
+        "icing_method": "sfip_nwp",  # #1154
         "cloud_source": "nwp",
         "convective_method": "nwp",
     }
