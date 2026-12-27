@@ -706,12 +706,19 @@ final class AppState {
     }
 
     /// Unregister this device on the server (sign-out). Captures the live client
-    /// synchronously so it still fires after `logout()` clears `apiClient`.
+    /// and login synchronously: `logout()` clears both before the request is sent.
     func unregisterPushDevice() {
         guard let apiClient,
+              let bearer = tokenStore.token,
               let token = UserDefaults.standard.string(forKey: Self.apnsTokenKey) else { return }
         UserDefaults.standard.removeObject(forKey: Self.apnsTokenKey)
-        Task { try? await apiClient.requestVoid("/api/devices/\(token)", method: "DELETE") }
+        Task {
+            do {
+                try await apiClient.unregisterDevice(token, bearer: bearer)
+            } catch {
+                Self.logger.warning("Device unregister failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Authoritative badge reconcile: read the server-derived unseen count and set

@@ -73,14 +73,15 @@ actor APIClient {
     init(
         baseURL: URL,
         tokenStore: any BearerTokenStore,
-        rollingSession: RollingBearerSession
+        rollingSession: RollingBearerSession,
+        session: URLSession? = nil
     ) {
         self.baseURL = baseURL
         self.tokenStore = tokenStore
         self.rollingSession = rollingSession
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
-        self.session = URLSession(configuration: config)
+        self.session = session ?? URLSession(configuration: config)
     }
 
     // MARK: - Help catalog (ETag-cached)
@@ -295,6 +296,22 @@ actor APIClient {
     /// Perform a request that returns no body (e.g. DELETE).
     func requestVoid(_ path: String, method: String = "DELETE") async throws {
         _ = try await requestData(path, method: method)
+    }
+
+    /// Remove this device's push registration at sign-out, as the login `bearer`.
+    ///
+    /// `bearer` is passed in because the store is already cleared when this runs.
+    /// Not sent through `rollingSession`: that would store an `X-Renewed-Token`
+    /// (signing the user back in) and clear the store on a 401 (signing out
+    /// whoever has signed in since).
+    func unregisterDevice(_ deviceToken: String, bearer: String) async throws {
+        var request = URLRequest(url: baseURL.appendingPathComponent("/api/devices/\(deviceToken)"))
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.serverError((response as? HTTPURLResponse)?.statusCode ?? 0, nil)
+        }
     }
 
     /// Fetch raw data (for images, file downloads).
