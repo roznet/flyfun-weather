@@ -264,6 +264,7 @@ def run_route_weather(
     source=None,
     pinned_proxies: dict[str, tuple[str | None, str | None]] | None = None,
     eta=None,
+    previous: RouteObservations | None = None,
 ) -> RouteObservations:
     """Fetch METAR/TAF for airports along a route via euro_aip RouteWeatherService.
 
@@ -283,10 +284,12 @@ def run_route_weather(
             at the time the ribbon shows. Without it (or when it gives
             None), ``target_time`` plus the airport's share of the planned
             duration.
+        previous: The block before this fetch. An airport whose METAR (or
+            TAF) request failed gets its previous METAR (or TAF) from it.
 
     Returns:
-        RouteObservations with per-airport METAR/TAF data. ``fetch_ok`` False
-        when the METAR or TAF request failed for any of the airports.
+        RouteObservations with per-airport METAR/TAF data. ``metar_failed`` /
+        ``taf_failed`` name the airports whose request failed.
     """
     from euro_aip.briefing.weather.route_weather import RouteWeatherService
 
@@ -307,11 +310,12 @@ def run_route_weather(
     )
 
     # None (the source cannot tell) reads as answered, as before.
-    failed = set(result.metar_failed or ()) | set(result.taf_failed or ())
-    if failed:
+    metar_failed, taf_failed = list(result.metar_failed or ()), list(result.taf_failed or ())
+    if metar_failed or taf_failed:
         logger.warning(
-            "METAR/TAF fetch failed for %d of %d airport(s) on the route: %s",
-            len(failed), len(result.airports), ", ".join(sorted(failed)[:5]),
+            "METAR/TAF fetch failed on the route: METAR %d, TAF %d of %d airport(s): %s",
+            len(metar_failed), len(taf_failed), len(result.airports),
+            ", ".join(sorted({*metar_failed, *taf_failed})[:5]),
         )
 
     fetched_at = datetime.now(timezone.utc)
@@ -322,6 +326,11 @@ def run_route_weather(
     all_phenomena: list[str] = []
 
     for raw in result.airports:
+        before = previous.airport(raw.icao) if previous is not None else None
+        if before is not None:
+            _add_previous_reports(
+                raw, before, metar=raw.icao in metar_failed, taf=raw.icao in taf_failed,
+            )
         # euro_aip ≥ 0.23 projects the airport onto the route (#790); its
         # legacy enroute distance pushes off-track airports forward and puts
         # one behind the departure ahead of it.
@@ -376,6 +385,10 @@ def run_route_weather(
             obs.metar_qnh = metar.altimeter
             all_phenomena.extend(metar.weather_conditions)
             _apply_metar_history(obs, raw)
+            if before is not None and raw.icao in metar_failed and obs.metar_time == before.metar_time:
+                # Only the latest report was carried over, not the one before.
+                obs.metar_previous_flight_category = before.metar_previous_flight_category
+                obs.metar_previous_time = before.metar_previous_time
 
         taf = raw.latest_taf
         if taf is not None:
@@ -416,8 +429,12 @@ def run_route_weather(
         worst_metar_category=_worst_category(metar_categories),
         worst_taf_category=_worst_category(taf_categories),
         phenomena_along_route=unique_phenomena,
-        fetch_ok=not failed,
+        metar_failed=metar_failed,
+        taf_failed=taf_failed,
     )
+    if previous is not None and not route_obs.metars_refreshed:
+        # Every METAR is a previous one: so is the time shown for the table.
+        route_obs.fetch_time = previous.fetch_time
     _apply_terminal_proxies(
         route_obs, route, airports_db_path, dict(zip((a.icao for a in airports), etas)),
         pinned_proxies,
@@ -510,6 +527,28 @@ def _attach_runway_wind(obs: AirportObservation, runways, eta: datetime | None) 
         obs.runway_wind = picture_for_observation(obs, runways, eta)
     except Exception:
         logger.warning("Failed to build the runway wind picture for %s", obs.icao, exc_info=True)
+
+
+def _add_previous_reports(raw, before: AirportObservation, *, metar: bool, taf: bool) -> None:
+    """Give an airport whose request failed the METAR and/or TAF it had before.
+
+    Parsed again from the stored text and added to ``raw.reports``, so what is
+    derived from them (TAF at the current ETA, runway winds, proxies) is worked
+    out like for any other airport. The latest report still wins, so one that
+    did arrive (an airport fetched under two codes) is not replaced.
+    """
+    from euro_aip.briefing.weather.collection import WeatherCollection
+    from euro_aip.briefing.weather.parser import WeatherParser
+
+    kept = []
+    # The day of month in the text is resolved against the report's own time.
+    if metar and before.metar_raw:
+        kept.append(WeatherParser.parse_metar(before.metar_raw, reference=before.metar_time))
+    if taf and before.taf_raw:
+        kept.append(WeatherParser.parse_taf(before.taf_raw, reference=before.taf_issue_time))
+    kept = [r for r in kept if r is not None]
+    if kept:
+        raw.reports = WeatherCollection([*raw.reports.all(), *kept])
 
 
 def _apply_metar_history(obs: AirportObservation, raw) -> None:
@@ -1087,9 +1126,8 @@ def run_realtime_refresh(
     is committed to the per-flight live store; otherwise changes are computed
     against the baseline and returned but nothing is written.
 
-    When the METAR/TAF request failed for any airport on the route, the whole
-    previous METAR/TAF block is kept, with its own time; SIGMETs and observed
-    conditions still refresh (``observations_kept`` on the result).
+    An airport whose METAR (or TAF) request failed keeps its previous METAR (or
+    TAF), at its own time; every other airport gets the new one.
 
     ``report_source`` / ``sigmet_source`` let the live tick serve every flight
     from one shared fetch instead of one network call per flight. ``trace``
@@ -1145,17 +1183,11 @@ def run_realtime_refresh(
         airports_db_path=db_path,
         source=report_source,
         pinned_proxies=_previous_proxies(previous_obs),
+        previous=previous_obs,
         # The ribbon's own ETAs (#812): a fix's delay or speed moves them,
         # not only the departure.
         eta=progress_now.eta if progress_now is not None and progress_now.timed else None,
     )
-
-    # A missing report from a failed request is not "no report": keep the
-    # previous block whole rather than blanking those airports, or mixing
-    # reports of two ages under one time.
-    observations_kept = not new_obs.fetch_ok
-    if observations_kept and previous_obs is not None:
-        new_obs = previous_obs
 
     # Compare observations against the pack's *stored* forecasts.
     forecasts_data = load_forecasts(pack_dir)
@@ -1239,10 +1271,7 @@ def run_realtime_refresh(
         layer = commit_live_update(
             pack_dir,
             briefing_data=briefing_data,
-            # None keeps the stored block and its time. Also when nothing is
-            # stored: a partial fetch must not become the baseline that
-            # changes are measured from.
-            observations=None if observations_kept else new_obs,
+            observations=new_obs,
             sigmets=new_sigmets,
             observed=new_observed,
             started_at=started_at,
@@ -1290,7 +1319,6 @@ def run_realtime_refresh(
 
     return RealtimeRefreshResult(
         observations=new_obs,
-        observations_kept=observations_kept,
         sigmets=new_sigmets,
         delta=delta,
         observed=new_observed,

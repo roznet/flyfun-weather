@@ -568,78 +568,114 @@ class TestRunRealtimeRefresh:
         assert layer.route_sigmets.count == 1
         assert layer.route_sigmets.fetch_ok is True
 
-    @pytest.mark.parametrize("persist", [True, False])
-    def test_failed_metar_fetch_keeps_the_previous_block(self, tmp_path, two_wp_route, persist):
-        """METARs keep their own time; SIGMETs still refresh."""
-        from weatherbrief.tasks.live_layer import live_for_pack
+    def _refresh(self, pack_dir, reports, *, metar_failed=(), taf_failed=()):
+        """One ↻ with the real row building and commit, over a faked fetch."""
+        from euro_aip.briefing.weather.collection import WeatherCollection
+        from euro_aip.briefing.weather.parser import WeatherParser
+        from euro_aip.briefing.weather.route_weather import RouteAirportWeather, RouteWeatherResult
+
         from weatherbrief.tasks.route_weather import run_realtime_refresh
 
-        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
-        pack_dir.mkdir(parents=True)
-        self._write_pack(pack_dir, two_wp_route)
-        good = RouteObservations(
-            corridor_nm=30.0, fetch_time=datetime(2026, 5, 20, 9),
-            airports_found=2, airports_with_metar=2, airports_with_taf=0, airports=[],
-        )
-        failed = good.model_copy(update={
-            "fetch_time": datetime(2026, 5, 20, 9, 10), "airports_with_metar": 0, "fetch_ok": False,
-        })
-        results, layers = [], []
-        for obs, keep, hazard in ((good, True, "TURB"), (failed, persist, "ICE")):
-            sigmets = RouteSigmets(
-                corridor_nm=50.0, fetch_time=obs.fetch_time,
-                sigmets=[SigmetAlongRoute(fir_id="LFFF", hazard=hazard)],
-            )
-            with patch(
-                "weatherbrief.tasks.route_weather.run_route_weather", return_value=obs,
-            ), patch(
-                "weatherbrief.tasks.route_weather.run_route_sigmets", return_value=sigmets,
-            ), patch(
-                "weatherbrief.airports.get_runway_ends", return_value={},
-            ):
-                results.append(run_realtime_refresh(
-                    pack_dir, "/fake/db", persist=keep,
-                    flight_id="flight-1", pack_timestamp="2026-05-20T07:00:00+00:00",
-                ))
-            layers.append(live_for_pack(pack_dir))
-
-        assert [r.observations_kept for r in results] == [False, True]
-        # The ↻ response shows the kept block, not the partial one.
-        assert results[1].observations.airports_with_metar == 2
-        assert results[1].observations.fetch_time == results[0].observations.fetch_time
-        assert results[1].sigmets.sigmets[0].hazard == "ICE"
-        assert layers[1].route_observations.airports_with_metar == 2
-        assert layers[1].observations_updated_at == layers[0].observations_updated_at
-        assert layers[1].route_sigmets.sigmets[0].hazard == ("ICE" if persist else "TURB")
-
-    def test_failed_first_metar_fetch_is_returned_but_never_the_baseline(self, tmp_path, two_wp_route):
-        """Nothing to keep: the ↻ shows the partial fetch, the layer waits for
-        a complete one to measure changes from."""
-        from weatherbrief.tasks.live_layer import live_for_pack
-        from weatherbrief.tasks.route_weather import run_realtime_refresh
-
-        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
-        pack_dir.mkdir(parents=True)
-        self._write_pack(pack_dir, two_wp_route)
-        partial = RouteObservations(
-            corridor_nm=30.0, fetch_time=datetime(2026, 5, 20, 9), fetch_ok=False,
-            airports_found=2, airports_with_metar=1, airports_with_taf=0, airports=[],
+        airports = [
+            RouteAirportWeather(icao=icao, name=icao, distance_from_route_nm=0.0,
+                                enroute_distance_nm=along, along_track_nm=along,
+                                reports=WeatherCollection([
+                                    WeatherParser.parse_auto(r) for r in reports if icao in r]))
+            for icao, along in (("ZZAA", 0.0), ("ZZBB", 40.0))
+        ]
+        service = MagicMock()
+        service.fetch_route_weather.return_value = RouteWeatherResult(
+            route_icaos=[], corridor_nm=30.0, airports=airports,
+            metar_failed=list(metar_failed), taf_failed=list(taf_failed),
         )
         with patch(
-            "weatherbrief.tasks.route_weather.run_route_weather", return_value=partial,
+            "euro_aip.briefing.weather.route_weather.RouteWeatherService", return_value=service,
         ), patch(
-            "weatherbrief.tasks.route_weather.run_route_sigmets", return_value=None,
+            "weatherbrief.airports._load_airport_model", return_value=MagicMock(),
+        ), patch(
+            "weatherbrief.tasks.route_weather._airport_position", return_value=(None, None),
+        ), patch(
+            "weatherbrief.tasks.route_weather._airport_town", return_value=None,
+        ), patch(
+            "weatherbrief.airports.get_runways", return_value={},
         ), patch(
             "weatherbrief.airports.get_runway_ends", return_value={},
+        ), patch(
+            "weatherbrief.tasks.route_weather.run_route_sigmets", return_value=None,
         ):
-            result = run_realtime_refresh(
+            return run_realtime_refresh(
                 pack_dir, "/fake/db",
                 flight_id="flight-1", pack_timestamp="2026-05-20T07:00:00+00:00",
-            )
+            ).observations
 
-        assert result.observations.airports_with_metar == 1
+    @staticmethod
+    def _reports(minutes_ago, wind):
+        from datetime import timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        t = now - timedelta(minutes=minutes_ago)
+        start, end = t.replace(minute=0), t + timedelta(hours=9)
+        taf = f"{t:%d%H%M}Z {start:%d%H}/{end:%d%H} {wind}KT 9999 FEW040"
+        return {
+            (kind, icao): f"{kind} {icao} " + (f"{t:%d%H%M}Z {wind}KT 9999 FEW040 12/05 Q1013" if kind == "METAR" else taf)
+            for kind in ("METAR", "TAF") for icao in ("ZZAA", "ZZBB")
+        }
+
+    def test_failed_airport_keeps_its_previous_report_and_the_others_update(self, tmp_path, two_wp_route):
+        from weatherbrief.tasks.live_layer import live_for_pack
+
+        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
+        pack_dir.mkdir(parents=True)
+        self._write_pack(pack_dir, two_wp_route)
+        old, new = self._reports(40, "27010"), self._reports(10, "18015")
+        first = self._refresh(pack_dir, old.values())
+        updated_1 = live_for_pack(pack_dir).observations_updated_at
+
+        # ZZBB's METAR request failed; its TAF, and both of ZZAA's, arrived.
+        obs = self._refresh(
+            pack_dir, [v for k, v in new.items() if k != ("METAR", "ZZBB")], metar_failed=["ZZBB"])
+        a, b = obs.airport("ZZAA"), obs.airport("ZZBB")
+        assert (a.metar_wind_dir, a.taf_raw) == (180, new["TAF", "ZZAA"])
+        assert (b.metar_raw, b.metar_wind_dir) == (old["METAR", "ZZBB"], 270)
+        assert b.metar_time == first.airport("ZZBB").metar_time
+        assert b.taf_raw == new["TAF", "ZZBB"]
+        assert obs.airports_with_metar == 2
         layer = live_for_pack(pack_dir)
-        assert layer.route_observations is None and layer.seeded_observations is None
+        assert layer.route_observations.airport("ZZAA").metar_wind_dir == 180
+        assert layer.observations_updated_at > updated_1
+
+        # Now no METAR at all arrives, only TAFs: the table's time stays put.
+        newer = self._reports(2, "09020")
+        last = self._refresh(
+            pack_dir, [v for k, v in newer.items() if k[0] == "TAF"], metar_failed=["ZZAA", "ZZBB"])
+        assert [x.metar_wind_dir for x in last.airports] == [180, 270]
+        assert [x.taf_raw for x in last.airports] == [newer["TAF", "ZZAA"], newer["TAF", "ZZBB"]]
+        assert last.fetch_time == obs.fetch_time
+        assert live_for_pack(pack_dir).observations_updated_at == layer.observations_updated_at
+
+    def test_airport_without_a_report_is_blank_when_its_request_was_answered(self, tmp_path, two_wp_route):
+        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
+        pack_dir.mkdir(parents=True)
+        self._write_pack(pack_dir, two_wp_route)
+        self._refresh(pack_dir, self._reports(40, "27010").values())
+        obs = self._refresh(pack_dir, [self._reports(10, "18015")["METAR", "ZZAA"]])
+        assert [a.has_metar for a in obs.airports] == [True, False]
+        assert [a.has_taf for a in obs.airports] == [False, False]
+
+    def test_partial_fetch_is_never_the_baseline(self, tmp_path, two_wp_route):
+        """Shown at once, but changes are measured from the first complete one."""
+        from weatherbrief.tasks.live_layer import live_for_pack
+
+        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
+        pack_dir.mkdir(parents=True)
+        self._write_pack(pack_dir, two_wp_route)
+        reports = self._reports(10, "18015")
+        self._refresh(pack_dir, [reports["METAR", "ZZAA"]], metar_failed=["ZZBB"])
+        layer = live_for_pack(pack_dir)
+        assert layer.route_observations.airports_with_metar == 1
+        assert layer.seeded_observations is None
+        self._refresh(pack_dir, reports.values())
+        assert live_for_pack(pack_dir).seeded_observations.airports_with_metar == 2
 
     def test_persist_false_writes_nothing(self, tmp_path, two_wp_route):
         """Refreshing an older pack returns data but leaves the store alone."""
