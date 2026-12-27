@@ -902,7 +902,7 @@ class DerivedLevel(BaseModel):
     supercooled_rain: bool = False
     # The model's own 3D cloud fraction at this level (ECMWF cc, ICON clc),
     # 0–100. Not read by icing today: scaling by it under-called real icing
-    # (#1013, meteorology-decisions §88); kept for a gate-by-fraction rule.
+    # (#1013, meteorology-decisions §88), gating by it gained nothing (§108).
     # None for models without a per-level fraction (GFS, HRRR).
     cloud_area_fraction_pct: Optional[float] = None
     sfip_raw: Optional[float] = None  # SFIP index 0.0–1.0

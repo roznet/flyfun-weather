@@ -6400,7 +6400,8 @@ verification data if the band cover over-states icing.
 over-stating icing (ECMWF `lcc` 92 % from a 60 ft deck scored a 15 % level
 MODERATE), and US PIREPs showed the level's own fraction under-stating it
 (Ogimet-NWP POD 34 % → 24 %). Both are cover *multipliers*; the finding is
-that cover should gate, not scale. The max stays until #1017 is scored.
+that cover should gate, not scale. **Scored 2026-12-26 (§108, #1017):** the gate
+gains nothing over 41 days of PIREPs, so the max stays.
 
 ### Measured effect (sounding replay, old vs new code, identical inputs)
 
@@ -8459,8 +8460,8 @@ looked better because it is a bigger multiplier.
 
 The local fraction is a good *gate*: NEG reports sit at 0 % (70 % below 10 %).
 Gate at ≥ 10 % with no scaling scored POD 35 %, false 20 %, skill +0.15,
-moderate+ on MOD reports 28 %. That rule is the follow-up, **#1017**, to be scored
-on more PIREP data before it changes grades.
+moderate+ on MOD reports 28 %. That rule was the follow-up, **#1017**: scored on
+41 days of PIREPs it gained nothing and was not landed (§108).
 
 ### Measured effect
 
@@ -9308,3 +9309,53 @@ the digest's grade leave it out.
   front advisory used to count and no longer does.
 - **The digest sets the grade when there is one**, so the exclusion there is a
   prompt rule (`briefer_v6` / `v7`), not code.
+
+
+## 108. Icing cover: gating by the level's own cloud fraction gains nothing, §54 stays (#1017)
+
+**Date:** 2026-12-26 · **Status:** rejected, no code change · **Closes the question left by:** §54, §88
+
+§88 left one candidate: a level ices only if the model's own cloud fraction
+there is ≥ 10 %, and cover no longer scales the severity. Four days of US
+PIREPs liked it. Scored on 41 (16 Nov to 26 Dec 2026, #1003 collector, ECMWF,
+nearest column, 14,081 reports with a known altitude: 10,969 icing, 3,112 NEG;
+95 % ranges from resampling whole days):
+
+| Ogimet-NWP | POD | false | skill | change vs §54 | moderate+ on MOD / LGT / NEG |
+|---|---|---|---|---|---|
+| **§54 `max(band, deck)` scaling (kept)** | 41 % | 23 % | +17.6 | | 33 / 30 / 16 % |
+| unscaled, no extra gate | 43 % | 25 % | +17.9 | +0.2 [−0.3, +0.7] | 40 / 37 / 21 % |
+| unscaled, fraction ≥ 10 % (#1017) | 43 % | 25 % | +17.9 | +0.2 [−0.4, +0.8] | 40 / 37 / 21 % |
+| unscaled, ≥ 15 % | 41 % | 23 % | +17.5 | −0.1 [−0.9, +0.7] | 39 / 34 / 19 % |
+| unscaled, ≥ 20 % | 38 % | 22 % | +16.6 | −1.1 [−2.1, −0.1] | 36 / 32 / 17 % |
+| unscaled, ≥ 30 % | 34 % | 19 % | +15.1 | −2.5 [−3.8, −1.3] | 32 / 28 / 15 % |
+| unscaled, any cloud liquid | 41 % | 24 % | +17.5 | −0.2 [−1.0, +0.6] | 39 / 35 / 20 % |
+| scaled by the level's own fraction (§88) | 33 % | 18 % | +15.1 | −2.6 [−3.7, −1.5] | 20 / 18 / 9 % |
+
+**Why not land it**, although skill is no worse and moderate detection is higher:
+
+- **The gate is nearly redundant.** It changes 42 of 14,081 reports, because the
+  NWP cloud envelope already needs ≥ 12.5 % cover (`_MIN_COVER_PCT`).
+- **Dropping the scaling raises every grade, not the right ones.** Moderate+
+  goes up 6.7 points on MOD, 6.3 on LGT and 4.9 on NEG; MOD vs LGT separation
+  moves +0.4 [−0.7, +1.8]. More amber and red, no better information.
+- **It misses the flight that started it.** The EKRK level (§88) had a 15 %
+  fraction and passes. A 20 % gate blocks it, but on such reports (cover ≥ 70 %,
+  own fraction < 20 %) POD falls from 20 % to 11 %.
+
+IENG gives the same answer (unscaled + 10 % gate: −0.1 [−0.4, +0.1]).
+
+§88's reading, that cover is coverage and not intensity, still stands. Removing
+it from the severity does not help by itself, because what is left (the
+temperature curve) does not tell moderate from light either.
+
+**Where the misses are instead:** the cold end. Between −20 and −14 °C
+Ogimet-NWP catches 4 % of the reported icing, and that band holds 22 % of all
+icing reports. The stratiform index is zero below −14 °C by construction.
+The model's cloud there still separates icing from NEG (AUC 0.69 for its cloud
+fraction, the same as at −14 to −3 °C; 0.54 for the index). Not acted on yet.
+
+**Limits:** ECMWF over the US only, so nothing here is about ICON; the EKRK and
+winter-pack replays were not run. NEG reports are less systematic than icing
+reports: compare rows, don't read POD and false as true rates. The scoring
+script was not kept.
