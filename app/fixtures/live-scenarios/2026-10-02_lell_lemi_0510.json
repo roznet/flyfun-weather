@@ -3263,7 +3263,9 @@
   "corridor_nm": 30.0,
   "fetch_time": "2026-10-02T05:10:00Z",
   "has_conflicts": false,
+  "metar_failed": [],
   "phenomena_along_route": [],
+  "taf_failed": [],
   "worst_metar_category": null,
   "worst_taf_category": null
  },

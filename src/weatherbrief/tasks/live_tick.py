@@ -377,7 +377,7 @@ class LiveTick:
             try:
                 fetch = self._upstream.fetch_weather_result(chunk, metar_hours=3)
             except Exception:
-                logger.warning("Live tick METAR/TAF fetch failed for %d airport(s)", len(chunk), exc_info=True)
+                logger.warning("METAR/TAF fetch failed in the live tick for %d airport(s)", len(chunk), exc_info=True)
                 continue
             fetched_at = datetime.now(timezone.utc)
             for r in fetch.reports:
