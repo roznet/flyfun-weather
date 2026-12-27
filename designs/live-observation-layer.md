@@ -283,6 +283,23 @@ All go through `run_realtime_refresh(pack_dir, …, persist=…)` →
 `None` blocks keep the stored value (a SIGMET fetch failing must not blank the
 SIGMETs); each block has its own `*_updated_at`.
 
+**A failed METAR/TAF request is not "no reports".** aviationweather.gov requests
+fail without raising: `AvWxSource` logs and leaves the stations out, so only
+`fetch_weather_result` (euro_aip ≥ 0.26) names them. `run_route_weather` turns
+that into `RouteObservations.fetch_ok`, and `run_realtime_refresh` (tick, ↻,
+Start, post-refresh, flight-day brief) then commits `None` observations:
+
+- The **whole** previous METAR/TAF block stays, with its own time, for one failed
+  airport or a TAF-only failure. Merging per airport would put reports of two
+  ages under one `observations_updated_at`.
+- SIGMETs, radar, lightning and tops still refresh. The flight is not skipped.
+- The response carries the previous block and `observations_kept: true`. With no
+  previous block (layer or briefing) it carries the partial fetch, but the layer
+  stores nothing: a partial block would seed the baseline (`_seed_missing_baselines`)
+  and an airport missing from it could never show a change.
+- A tick that kept its block logs no METAR/TAF latency in `live_tick_timing`.
+- An airport fetched under two codes (LERJ/LELO) fails if either request did.
+
 ### Fetch once (the tick)
 
 The tick makes no per-flight network call. Verification's own METAR/TAF fetch
@@ -290,7 +307,9 @@ hands raw reports to `LiveTick.sink` (what verification stores is unchanged).
 The tick resolves each flight's corridor airports with euro_aip's own
 `fetch_route_weather` against a *recording* source (so aliases and route airports
 match the network path exactly), tops up only what verification did not cover in
-one batch, and serves every flight through `SharedReportSource`. SIGMETs: one
+one batch, and serves every flight through `SharedReportSource`. An airport whose
+request failed in verification is not passed to the sink, so the top-up asks for
+it once more; one still failing is named as failed to its flights. SIGMETs: one
 `fetch_isigmet` per tick (`SharedSigmetSource`, cached per argument set incl.
 `lookahead`); a failure is logged once and
 cached, and every flight then gets `SigmetSourceUnavailable`, which

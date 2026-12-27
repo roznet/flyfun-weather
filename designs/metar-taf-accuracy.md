@@ -760,7 +760,7 @@ Everything reaching observations *through* `verification_scores` or `flight_veri
 
 **Flight linkage is bounded by the flight's own window.** `fetch_observations_batch` is shared by the flight and standalone paths and returns every report in euro_aip's ~3 h window, so `store_observations` links a routine observation to a flight only when its time falls inside `[departure - 1h, departure + duration + 1h]` — the same bounds `find_verifiable_flights` and `finalize_completed_flights` use. Without it a flight's first collection cycle would link METARs from before its window opened, and two flights whose corridors share an airport would each pick up the other's earlier observations; `score_flight` scores one row per linked observation and applies no window filter of its own. Observations outside the window are still **stored** — they are ground truth for the standalone dataset and for offline analysis — just not attributed to a flight.
 
-Measured, the feed returns a mean of **1.4–1.9 reports per airport per fetch** (400 watchlist airports, 2026-08-20), not the six a 30-minute cadence over a 3 h window would suggest, so the exact-dedup lookup per stored observation grows by roughly half again rather than sixfold. Each is an indexed hit on `uq_verif_obs_icao_time`.
+(The figures here predate euro_aip 0.26 and were held down by aviationweather.gov cutting each answer at 400 reports; expect about 6 per airport since.) Measured, the feed returns a mean of **1.4–1.9 reports per airport per fetch** (400 watchlist airports, 2026-08-20), not the six a 30-minute cadence over a 3 h window would suggest, so the exact-dedup lookup per stored observation grows by roughly half again rather than sixfold. Each is an indexed hit on `uq_verif_obs_icao_time`.
 
 ### Scoring Window Limitations
 
@@ -1061,7 +1061,7 @@ Dashboard and digest breakdowns — per-model accuracy at lead time, TAF-vs-mode
 | Skip airports without METAR | Don't store empty rows — only airports with actual METAR data enter the database |
 | One observation per airport per hour | Avoids inflating dataset with near-duplicate METARs; keep the one closest to top of hour |
 | Cache airport resolution | Spatial query runs once per flight (status NULL→"collecting"); subsequent cycles read ICAOs from `flight_verification_map` |
-| Batch fetch with chunking | Chunk ICAOs into batches of 400 (aviationweather.gov limit) with ~1s delay between calls |
+| Batch fetch with chunking | Chunk ICAOs into calls of 400; `euro_aip` ≥ 0.26 splits them further, since aviationweather.gov cuts an answer at 400 *reports* with ~1s delay between calls |
 | Skip packs without forecasts.json | Log warning, don't error — shouldn't happen for active flights but safe for backfill |
 | CLI for backfill/export | Can run independently of web process, enables data science workflows |
 | Store all fields, not just deltas | Raw observations enable future metrics we haven't thought of yet |

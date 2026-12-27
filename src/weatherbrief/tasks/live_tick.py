@@ -14,12 +14,15 @@ a late take-off pushes it back, a recorded landing closes it.
 2. The tick works out which airports its live flights need — by running
    euro_aip's own corridor discovery against a recording source, so aliases
    and route airports are resolved exactly as on the network path — and
-   fetches only those the verification pass did not cover, in one batched
-   call (chunks of 400).
+   fetches only those the verification pass did not cover, or whose request
+   failed there, in one batched call (chunks of 400).
 3. Every flight is then served from that shared cache; SIGMETs are fetched
    once per tick and shared the same way.
 
-So a tick costs at most two METAR/TAF batches and one SIGMET call, whatever
+An airport whose request failed is never served as "no reports": its flights
+keep their previous METAR/TAF block and still refresh the rest.
+
+So a tick costs at most two METAR/TAF fetches and one SIGMET call, whatever
 the number of flights. Observed radar/lightning/tops are re-sampled from local
 frames as usual (no network).
 
@@ -68,11 +71,12 @@ from weatherbrief.db.models import BriefingPackRow, FlightRow
 from weatherbrief.tasks.route_weather import SigmetSourceUnavailable
 
 if TYPE_CHECKING:
+    from euro_aip.briefing.weather.models import WeatherFetch
     from euro_aip.briefing.weather.sigmet import IsigmetFetch
 
 logger = logging.getLogger(__name__)
 
-_BATCH_SIZE = 400  # aviationweather.gov limit per request
+_BATCH_SIZE = 400  # airports per euro_aip call; it batches the requests itself
 # Planning (local corridor discovery + a briefing.json read) and the cheap
 # refresh run per flight per tick. Fine for tens of flights; above this, warn
 # so a growing user base shows up in the logs before it shows up as a slow
@@ -229,30 +233,29 @@ class _RecordingSource:
         return []
 
 
-class UncoveredAirportsError(RuntimeError):
-    """The shared fetch did not cover some airports (it failed for them)."""
-
-
 class SharedReportSource:
     """Serves METAR/TAF reports from the tick's one shared fetch.
 
-    Raises for airports the fetch did not cover. Returning ``[]`` would read
-    as "no reports": the flight's METAR table would be blanked and the
-    classifier fed empty data on a transient upstream failure. Raising makes
-    the tick skip that flight, so its stored observations stay as they were.
+    Names the airports the fetch did not cover as failed. A bare ``[]`` would
+    read as "no reports": the flight's METAR table would be blanked and the
+    classifier fed empty data on a transient upstream failure. Named, they make
+    ``run_realtime_refresh`` keep the flight's previous METAR/TAF block. METAR
+    and TAF are not told apart: either one keeps the block.
     """
 
     def __init__(self, reports: dict[str, list], covered: set[str] | None = None) -> None:
         self._reports = reports
         self._covered = covered
 
-    def fetch_weather(self, icaos, metar_hours: float = 3):
+    def fetch_weather(self, icaos, metar_hours: float = 3) -> list:
+        return self.fetch_weather_result(icaos, metar_hours).reports
+
+    def fetch_weather_result(self, icaos, metar_hours: float = 3) -> WeatherFetch:
+        from euro_aip.briefing.weather.models import WeatherFetch
+
+        missing: list[str] = []
         if self._covered is not None:
             missing = sorted({i.upper() for i in icaos} - self._covered)
-            if missing:
-                raise UncoveredAirportsError(
-                    f"{len(missing)} airport(s) not fetched this tick: {', '.join(missing[:5])}"
-                )
         out: list = []
         seen: set[int] = set()
         for icao in icaos:
@@ -260,7 +263,7 @@ class SharedReportSource:
                 if id(r) not in seen:
                     seen.add(id(r))
                     out.append(r)
-        return out
+        return WeatherFetch(reports=out, metar_failed=missing, taf_failed=list(missing))
 
 
 class SharedSigmetSource:
@@ -363,16 +366,19 @@ class LiveTick:
         for i in range(0, len(missing), _BATCH_SIZE):
             chunk = missing[i : i + _BATCH_SIZE]
             try:
-                reports = self._upstream.fetch_weather(chunk, metar_hours=3)
+                fetch = self._upstream.fetch_weather_result(chunk, metar_hours=3)
             except Exception:
                 logger.warning("Live tick METAR/TAF fetch failed for %d airport(s)", len(chunk), exc_info=True)
                 continue
             fetched_at = datetime.now(timezone.utc)
-            for r in reports:
-                self._reports.setdefault(r.icao.upper(), []).append(r)
-            for icao in chunk:
+            failed = set(fetch.metar_failed) | set(fetch.taf_failed)
+            for r in fetch.reports:
+                if r.icao.upper() not in failed:
+                    self._reports.setdefault(r.icao.upper(), []).append(r)
+            answered = [icao for icao in chunk if icao not in failed]
+            for icao in answered:
                 self._fetched_at.setdefault(icao, fetched_at)
-            self._covered.update(chunk)
+            self._covered.update(answered)
         return len(missing)
 
     def run(
@@ -463,10 +469,6 @@ class LiveTick:
                     build_tick_row, flight, pack_timestamp, tick_started_at,
                     int((time.monotonic() - f0) * 1000), trace, result,
                 ))
-            except UncoveredAirportsError as exc:
-                # The shared fetch failed for this flight's airports: keep its
-                # stored observations rather than blanking them.
-                logger.warning("Live tick: skipped flight %s — %s", flight.id, exc)
             except Exception:
                 logger.warning("Live tick: refresh failed for flight %s", flight.id, exc_info=True)
 
@@ -552,7 +554,8 @@ class LiveTick:
                 tick_started_at=tick_started_at,
                 flight_ms=flight_ms,
                 trace=trace,
-                observations=result.observations,
+                # Kept reports were not fetched this tick: no latency to log.
+                observations=None if result.observations_kept else result.observations,
                 sigmets=result.sigmets,
                 observed=result.observed,
                 fetched_at=self._fetched_at,

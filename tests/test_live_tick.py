@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from euro_aip.briefing.weather.models import WeatherFetch
 
 from weatherbrief.db.models import BriefingPackRow, FlightRow
 from weatherbrief.tasks.live_tick import (
@@ -123,12 +124,12 @@ def test_shared_sigmet_source_forwards_the_lookahead_only_when_set():
 
 def test_top_up_fetches_only_airports_verification_did_not_cover():
     upstream = MagicMock()
-    upstream.fetch_weather.return_value = [_report("ZZCC")]
+    upstream.fetch_weather_result.return_value = WeatherFetch([_report("ZZCC")])
     tick = LiveTick(upstream=upstream)
     tick.sink("ZZAA", [_report("ZZAA")])
     tick.sink("ZZBB", [])  # covered, even with no report
     assert tick._top_up({"ZZAA", "ZZBB", "ZZCC"}) == 1
-    upstream.fetch_weather.assert_called_once_with(["ZZCC"], metar_hours=3)
+    upstream.fetch_weather_result.assert_called_once_with(["ZZCC"], metar_hours=3)
     # A second pass needs nothing more.
     assert tick._top_up({"ZZCC"}) == 0
 
@@ -150,6 +151,7 @@ def _write_pack(tmp_path):
         "route_observations": {"corridor_nm": 25.0, "fetch_time": NOW.isoformat(),
                                "airports_found": 0, "airports_with_metar": 0,
                                "airports_with_taf": 0},
+        "departure_time": (NOW + timedelta(hours=1)).isoformat(),
     }))
     return pack_dir
 
@@ -159,7 +161,7 @@ def test_run_refreshes_each_flight_from_one_shared_fetch(db_session, dev_user, t
     _flight(db_session, dev_user, "zz-soon", NOW + timedelta(hours=1), artifact_path=str(pack_dir))
 
     upstream = MagicMock()
-    upstream.fetch_weather.return_value = []
+    upstream.fetch_weather_result.return_value = WeatherFetch()
     tick = LiveTick(upstream=upstream, sigmet_upstream=MagicMock())
 
     def fake_route_weather(self, route_icaos, corridor_nm, model, metar_hours=3):
@@ -185,7 +187,7 @@ def test_run_refreshes_each_flight_from_one_shared_fetch(db_session, dev_user, t
     # highlight pass is off and the tick is otherwise unchanged.
     assert result == {"flights": 1, "updated": 1, "fetched": 3, "highlighted": 0, "pushed": 0}
     # One batched upstream fetch for every airport the corridor needs.
-    upstream.fetch_weather.assert_called_once_with(["ZZAA", "ZZBB", "ZZMID"], metar_hours=3)
+    upstream.fetch_weather_result.assert_called_once_with(["ZZAA", "ZZBB", "ZZMID"], metar_hours=3)
     kwargs = mock_refresh.call_args.kwargs
     assert kwargs["flight_id"] == "zz-soon"
     assert isinstance(kwargs["report_source"], SharedReportSource)
@@ -213,7 +215,7 @@ def test_run_leaves_a_frozen_flight_alone(db_session, dev_user, tmp_path):
 
     assert result["updated"] == 0
     mock_refresh.assert_not_called()
-    upstream.fetch_weather.assert_not_called()
+    upstream.fetch_weather_result.assert_not_called()
 
 
 def test_scheduler_runs_tick_even_when_verification_fails(monkeypatch):
@@ -250,26 +252,47 @@ def test_scheduler_skips_tick_when_disabled(monkeypatch):
     assert collect.call_args.kwargs["report_sink"] is None
 
 
-def test_shared_source_raises_for_uncovered_airports():
-    from weatherbrief.tasks.live_tick import UncoveredAirportsError
-
+def test_shared_source_names_uncovered_airports_as_failed():
     src = SharedReportSource({"ZZAA": []}, covered={"ZZAA"})
-    assert src.fetch_weather(["ZZAA"]) == []
-    with pytest.raises(UncoveredAirportsError):
-        src.fetch_weather(["ZZAA", "ZZBB"])
+    assert src.fetch_weather_result(["ZZAA"]) == WeatherFetch()
+    fetch = src.fetch_weather_result(["ZZAA", "ZZBB"])
+    assert (fetch.metar_failed, fetch.taf_failed) == (["ZZBB"], ["ZZBB"])
 
 
-def test_failed_top_up_skips_the_flight_instead_of_blanking_it(db_session, dev_user, tmp_path):
-    """A transient upstream failure must not commit empty observations."""
+@pytest.mark.parametrize("failure", [{"metar_failed": ["ZZBB"]}, {"taf_failed": ["ZZBB"]}])
+def test_top_up_leaves_a_failed_airport_uncovered(failure):
+    """The source reports a failed request, it does not raise."""
+    upstream = MagicMock()
+    upstream.fetch_weather_result.return_value = WeatherFetch(
+        [_report("ZZAA"), _report("ZZBB")], **failure)
+    tick = LiveTick(upstream=upstream)
+    tick._top_up({"ZZAA", "ZZBB"})
+    assert tick._covered == {"ZZAA"}
+    assert set(tick._reports) == set(tick._fetched_at) == {"ZZAA"}
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_failed_top_up_keeps_the_previous_metars_and_refreshes_the_rest(
+    db_session, dev_user, tmp_path, raises,
+):
+    """A failed METAR/TAF fetch commits ``None`` observations (the stored block
+    stays), and the flight still refreshes."""
     pack_dir = _write_pack(tmp_path)
     _flight(db_session, dev_user, "zz-soon", NOW + timedelta(hours=1), artifact_path=str(pack_dir))
     upstream = MagicMock()
-    upstream.fetch_weather.side_effect = RuntimeError("aviationweather.gov down")
+    if raises:
+        upstream.fetch_weather_result.side_effect = RuntimeError("aviationweather.gov down")
+    else:
+        upstream.fetch_weather_result.return_value = WeatherFetch(metar_failed=["ZZAA", "ZZBB"])
     tick = LiveTick(upstream=upstream, sigmet_upstream=MagicMock())
 
     def fake_route_weather(self, route_icaos, corridor_nm, model, metar_hours=3):
-        self._get_source().fetch_weather(route_icaos)
-        return SimpleNamespace(airports=[])
+        fetch = getattr(self._get_source(), "fetch_weather_result", None)
+        if fetch is None:  # the planning pass's recorder
+            self._get_source().fetch_weather([p.name for p in route_icaos])
+            return SimpleNamespace(airports=[])
+        got = fetch([p.name for p in route_icaos])
+        return SimpleNamespace(airports=[], metar_failed=got.metar_failed, taf_failed=got.taf_failed)
 
     with patch(
         "euro_aip.briefing.weather.route_weather.RouteWeatherService.fetch_route_weather",
@@ -277,12 +300,13 @@ def test_failed_top_up_skips_the_flight_instead_of_blanking_it(db_session, dev_u
     ), patch(
         "weatherbrief.airports._load_airport_model", return_value=MagicMock(),
     ), patch(
-        "weatherbrief.tasks.live_layer.commit_live_update",
+        "weatherbrief.tasks.live_layer.commit_live_update", return_value=None,
     ) as mock_commit:
         result = tick.run(db_session, "/fake/db", now=NOW)
 
-    assert result["updated"] == 0
-    mock_commit.assert_not_called()
+    assert result["updated"] == 1
+    mock_commit.assert_called_once()
+    assert mock_commit.call_args.kwargs["observations"] is None
 
 
 def test_shared_sigmet_source_caches_failure():

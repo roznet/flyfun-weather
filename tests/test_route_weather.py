@@ -568,6 +568,79 @@ class TestRunRealtimeRefresh:
         assert layer.route_sigmets.count == 1
         assert layer.route_sigmets.fetch_ok is True
 
+    @pytest.mark.parametrize("persist", [True, False])
+    def test_failed_metar_fetch_keeps_the_previous_block(self, tmp_path, two_wp_route, persist):
+        """METARs keep their own time; SIGMETs still refresh."""
+        from weatherbrief.tasks.live_layer import live_for_pack
+        from weatherbrief.tasks.route_weather import run_realtime_refresh
+
+        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
+        pack_dir.mkdir(parents=True)
+        self._write_pack(pack_dir, two_wp_route)
+        good = RouteObservations(
+            corridor_nm=30.0, fetch_time=datetime(2026, 5, 20, 9),
+            airports_found=2, airports_with_metar=2, airports_with_taf=0, airports=[],
+        )
+        failed = good.model_copy(update={
+            "fetch_time": datetime(2026, 5, 20, 9, 10), "airports_with_metar": 0, "fetch_ok": False,
+        })
+        results, layers = [], []
+        for obs, keep, hazard in ((good, True, "TURB"), (failed, persist, "ICE")):
+            sigmets = RouteSigmets(
+                corridor_nm=50.0, fetch_time=obs.fetch_time,
+                sigmets=[SigmetAlongRoute(fir_id="LFFF", hazard=hazard)],
+            )
+            with patch(
+                "weatherbrief.tasks.route_weather.run_route_weather", return_value=obs,
+            ), patch(
+                "weatherbrief.tasks.route_weather.run_route_sigmets", return_value=sigmets,
+            ), patch(
+                "weatherbrief.airports.get_runway_ends", return_value={},
+            ):
+                results.append(run_realtime_refresh(
+                    pack_dir, "/fake/db", persist=keep,
+                    flight_id="flight-1", pack_timestamp="2026-05-20T07:00:00+00:00",
+                ))
+            layers.append(live_for_pack(pack_dir))
+
+        assert [r.observations_kept for r in results] == [False, True]
+        # The ↻ response shows the kept block, not the partial one.
+        assert results[1].observations.airports_with_metar == 2
+        assert results[1].observations.fetch_time == results[0].observations.fetch_time
+        assert results[1].sigmets.sigmets[0].hazard == "ICE"
+        assert layers[1].route_observations.airports_with_metar == 2
+        assert layers[1].observations_updated_at == layers[0].observations_updated_at
+        assert layers[1].route_sigmets.sigmets[0].hazard == ("ICE" if persist else "TURB")
+
+    def test_failed_first_metar_fetch_is_returned_but_never_the_baseline(self, tmp_path, two_wp_route):
+        """Nothing to keep: the ↻ shows the partial fetch, the layer waits for
+        a complete one to measure changes from."""
+        from weatherbrief.tasks.live_layer import live_for_pack
+        from weatherbrief.tasks.route_weather import run_realtime_refresh
+
+        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
+        pack_dir.mkdir(parents=True)
+        self._write_pack(pack_dir, two_wp_route)
+        partial = RouteObservations(
+            corridor_nm=30.0, fetch_time=datetime(2026, 5, 20, 9), fetch_ok=False,
+            airports_found=2, airports_with_metar=1, airports_with_taf=0, airports=[],
+        )
+        with patch(
+            "weatherbrief.tasks.route_weather.run_route_weather", return_value=partial,
+        ), patch(
+            "weatherbrief.tasks.route_weather.run_route_sigmets", return_value=None,
+        ), patch(
+            "weatherbrief.airports.get_runway_ends", return_value={},
+        ):
+            result = run_realtime_refresh(
+                pack_dir, "/fake/db",
+                flight_id="flight-1", pack_timestamp="2026-05-20T07:00:00+00:00",
+            )
+
+        assert result.observations.airports_with_metar == 1
+        layer = live_for_pack(pack_dir)
+        assert layer.route_observations is None and layer.seeded_observations is None
+
     def test_persist_false_writes_nothing(self, tmp_path, two_wp_route):
         """Refreshing an older pack returns data but leaves the store alone."""
         from weatherbrief.tasks.route_weather import run_realtime_refresh
@@ -999,7 +1072,7 @@ def test_run_route_weather_passes_navaids_with_coordinates(navaid_route):
     from weatherbrief.tasks.route_weather import run_route_weather
 
     fake_service = MagicMock()
-    fake_service.fetch_route_weather.return_value = SimpleNamespace(airports=[])
+    fake_service.fetch_route_weather.return_value = SimpleNamespace(airports=[], metar_failed=[], taf_failed=[])
     with patch(
         "euro_aip.briefing.weather.route_weather.RouteWeatherService",
         return_value=fake_service,
