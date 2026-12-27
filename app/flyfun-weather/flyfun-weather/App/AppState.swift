@@ -291,6 +291,9 @@ final class AppState {
         Self.logger.info("Storing JWT after sign-in")
         applyToken(token)
         setupClient()
+        // Sign-out removed this device on the server, and the `.active` that
+        // re-registers it fires before the token is stored: do it here too.
+        Task { await refreshPushRegistrationIfAuthorized() }
     }
 
     /// Handle a deep-link auth callback.

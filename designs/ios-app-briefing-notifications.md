@@ -141,7 +141,7 @@ Register for remote notifications → `POST /api/devices` with `{ token, environ
 Re-register on token change; **unregister on sign-out** (`DELETE /api/devices/{token}`) so a
 signed-out device stops receiving another user's briefings. That request carries the login
 captured before the store is cleared and bypasses `RollingBearerSession`, which would save a
-renewed token (signing the user back in). Android instead deletes its FCM token, and the server
+renewed token (signing the user back in); `signIn` registers the device again. Android instead deletes its FCM token, and the server
 drops the row at the next send. On tap, read `flight_id` +
 `timestamp` from the payload and deep-link through the [App Intents](./ios-app-intents.md)
 `PendingNavigation` seam — so a push tap, `flyfunweather://`, a universal link and "open my
