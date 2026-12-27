@@ -13,8 +13,8 @@ WeatherBrief computes icing potential using four independent methods plus SLD de
 | Method | Module | Signal Source | Index Range |
 |--------|--------|--------------|-------------|
 | **Ogimet-DD** | `analysis/sounding/icing.py` | Dewpoint depression attenuation | 0–100 |
-| **Ogimet-NWP** (default) | `analysis/sounding/icing.py` | NWP cloud fraction × glaciation | 0–100 |
-| **SFIP** | `analysis/sounding/sfip.py` | Fuzzy-logic membership functions | 0–100 |
+| **Ogimet-NWP** (used when the model gives no cloud water) | `analysis/sounding/icing.py` | NWP cloud fraction × glaciation | 0–100 |
+| **SFIP** (default) | `analysis/sounding/sfip.py` | Fuzzy-logic membership functions | 0–100 |
 | **IENG** | `analysis/sounding/icing.py` | NWP cloud fraction (no glaciation) | 0–100 |
 | **IAR** (shadow) | `analysis/sounding/iar.py` | Ice accretion rate from model LWC | mm/h |
 | **SLD** | `analysis/sounding/sld.py` | Warm-nose freezing rain (all models) | moderate/severe |

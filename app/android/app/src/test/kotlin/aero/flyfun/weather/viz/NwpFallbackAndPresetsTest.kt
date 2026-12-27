@@ -132,7 +132,9 @@ class NwpFallbackAndPresetsTest {
         // #1139: the Icing focus draws the preferred cloud layer, as on web.
         assertTrue(icingLayers["clouds-nwp"] == true)
         assertFalse(icingLayers["clouds-icing-nwp"] == true)
-        assertTrue(icingLayers["icing-ogimet-nwp"] == true)
+        // #1154: SFIP is the engine's default icing method.
+        assertTrue(icingLayers["icing-sfip"] == true)
+        assertFalse(icingLayers["icing-ogimet-nwp"] == true)
         assertTrue(icingLayers["sld"] == true)
         assertTrue(icingLayers["freezing"] == true)
         assertTrue(icingLayers["minus-10"] == true)
@@ -168,6 +170,21 @@ class NwpFallbackAndPresetsTest {
         val effective = NwpFallback.applyNwpFallback(basic, unavailable)
         assertFalse(effective["convective-nwp"] == true)
         assertTrue(effective["convective"] == true)
+    }
+
+    @Test
+    fun `SFIP is the default icing layer and an Ogimet-NWP pick is kept`() {
+        val defaults = CrossSectionPresets.defaultEnabledLayers()
+        assertTrue(defaults["icing-sfip"] == true)
+        assertFalse(defaults["icing-ogimet-nwp"] == true)
+        assertEquals("sfip_nwp", CrossSectionPresets.deriveGradedMethods(defaults).icing)
+
+        val picked = defaults + mapOf("icing-sfip" to false, "icing-ogimet-nwp" to true)
+        val graded = CrossSectionPresets.deriveGradedMethods(picked)
+        assertEquals("ogimet_nwp", graded.icing)
+        val icing = CrossSectionPresets.resolveAdvisoryPreset("icing", graded)
+        assertTrue(icing["icing-ogimet-nwp"] == true)
+        assertFalse(icing["icing-sfip"] == true)
     }
 
     @Test

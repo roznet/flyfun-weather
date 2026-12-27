@@ -19,7 +19,9 @@ from weatherbrief.analysis.advisories import RouteContext
 from weatherbrief.analysis.advisories.aircraft_icing import (
     _MODERATE_COST,
     _SFIP_SEVERE_COST,
+    _Stretch,
     grade_aircraft_icing_model,
+    grade_stretch,
     icing_cell_cost,
     resolve_aircraft_icing_params,
 )
@@ -99,6 +101,13 @@ def _stretch(start, n, zones, **kw):
 
 
 # --- the card --------------------------------------------------------------
+
+
+def test_severe_of_unknown_method_sets_the_colour():
+    """SEVERE with no recorded method is never read as SFIP's: RED."""
+    stretch = _Stretch(minutes=1.0, zones=[_zone()])
+    assert stretch.severe_sets_colour and not stretch.severe_possible
+    assert grade_stretch(stretch, True, {}) == (AdvisoryStatus.RED, "severe_icing")
 
 
 @pytest.mark.parametrize("equipage", [FIKI, NON_FIKI])

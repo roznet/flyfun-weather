@@ -30,7 +30,8 @@ data class AdvisoryPreset(
 data class GradedMethods(
     val cloudExtent: String = "nwp",
     val cloudScale: String = "coverage",
-    val icing: String = "ogimet_nwp",
+    /** Mirrors `ENGINE_METHOD_DEFAULTS["icing_method"]` in the Python backend (#1154). */
+    val icing: String = "sfip_nwp",
     val convective: String = "nwp",
 )
 
@@ -63,8 +64,8 @@ object CrossSectionPresets {
         CrossSectionLayerDef("clouds-band-nwp", "NWP Cloud Bands (NWP)", "clouds", false, "Continuous NWP cloud band profile."),
         // 4. Icing (mutually exclusive except SLD)
         CrossSectionLayerDef("icing", "Icing (Ogimet-DD)", "icing", false, "Ogimet icing index using sounding dewpoint depression."),
-        CrossSectionLayerDef("icing-ogimet-nwp", "Icing (Ogimet-NWP)", "icing", true, "Ogimet icing index gated by NWP cloud fraction."),
-        CrossSectionLayerDef("icing-sfip", "Icing (SFIP)", "icing", false, "Simplified Forecast Icing Potential (SFIP)."),
+        CrossSectionLayerDef("icing-ogimet-nwp", "Icing (Ogimet-NWP)", "icing", false, "Ogimet icing index gated by NWP cloud fraction."),
+        CrossSectionLayerDef("icing-sfip", "Icing (SFIP)", "icing", true, "Simplified Forecast Icing Potential (SFIP)."),
         CrossSectionLayerDef("icing-ieng", "Icing (IENG)", "icing", false, "IENG icing index from sounding profile."),
         CrossSectionLayerDef("sld", "SLD Zones", "icing", false, "Supercooled Large Droplet warm-nose hazard zones."),
         // 5. Turbulence
@@ -177,7 +178,7 @@ object CrossSectionPresets {
 
     val PREFERRED_METHOD_LAYER: Map<String, String> = mapOf(
         "clouds" to "clouds-nwp",
-        "icing" to "icing-ogimet-nwp",
+        "icing" to "icing-sfip",
         "convection" to "convective-nwp",
         "turbulence" to "cat",
     )
@@ -198,9 +199,9 @@ object CrossSectionPresets {
         }
         val icing = when {
             enabledLayers["icing"] == true -> "ogimet_dd"
-            enabledLayers["icing-sfip"] == true -> "sfip_nwp"
+            enabledLayers["icing-ogimet-nwp"] == true -> "ogimet_nwp"
             enabledLayers["icing-ieng"] == true -> "ieng_nwp"
-            else -> "ogimet_nwp"
+            else -> "sfip_nwp"
         }
         val convective = if (enabledLayers["convective"] == true && enabledLayers["convective-nwp"] != true) "thermo" else "nwp"
         return GradedMethods(
@@ -253,9 +254,9 @@ object CrossSectionPresets {
                 if (!isFamilyActive) {
                     val target = when (preferredMethods.icing) {
                         "ogimet_dd" -> "icing"
-                        "sfip_nwp" -> "icing-sfip"
+                        "ogimet_nwp" -> "icing-ogimet-nwp"
                         "ieng_nwp" -> "icing-ieng"
-                        else -> "icing-ogimet-nwp"
+                        else -> "icing-sfip"
                     }
                     next[target] = true
                 }
@@ -561,9 +562,9 @@ object CrossSectionPresets {
                 "icing" -> {
                     val icingLayer = when (preferredMethods.icing) {
                         "ogimet_dd" -> "icing"
-                        "sfip_nwp" -> "icing-sfip"
+                        "ogimet_nwp" -> "icing-ogimet-nwp"
                         "ieng_nwp" -> "icing-ieng"
-                        else -> "icing-ogimet-nwp"
+                        else -> "icing-sfip"
                     }
                     layers[icingLayer] = true
                 }

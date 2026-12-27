@@ -17,11 +17,12 @@ Two formulations, picked by ``WB_SFIP`` (#1049, meteorology-decisions §93):
   additive form below, ``0.35·M_T + 0.15·M_RH + 0.35·M_CLW + 0.15·M_VV``. Its
   weights, CLW curve and thresholds are not the paper's and call nearly every
   saturated supercooled level SEVERE.
-- ``paper`` (the default since #1154): Belo-Pereira (2015) eq. 3, temperature multiplying the rest:
+- ``paper`` (the default since #1154): Belo-Pereira (2015) eq. 3, temperature
+  multiplying the rest:
   SFIPO ``M_T × (0.35·M_RH + 0.20·M_ω + 0.45·M_CLW)`` (M_ω = 0 when the model
   has no omega), and SFIP2 ``M_T × M_RH`` (capped at MODERATE) when it has no
-  cloud water. M_CLW and M_ω follow the paper's Figure 4, thresholds its
-  Table 7. M_T and M_RH stay ours. The paper's SFIP4 (0.55·RH + 0.45·CLW) is
+  cloud water. All four curves follow the paper's Figure 4, thresholds its
+  Table 7. The paper's SFIP4 (0.55·RH + 0.45·CLW) is
   not used for no-omega models: with its 0.50 severe threshold, saturated air
   alone (0.55) would be SEVERE, the over-call this switch exists to fix.
 """
