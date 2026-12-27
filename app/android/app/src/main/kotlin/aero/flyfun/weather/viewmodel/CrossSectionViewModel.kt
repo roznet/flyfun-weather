@@ -367,9 +367,9 @@ class CrossSectionViewModel : ViewModel() {
     /**
      * Restore the saved cloud view pick (#1152) and keep saving later picks to [store].
      * Called by the screen from a SideEffect, before its briefing-data effect runs, so before
-     * the first briefing draw. Only the
-     * first call counts: a view model that outlives a recomposition or rotation already holds
-     * the current pick. A missing or unknown saved id means Route only.
+     * the first briefing draw. Only the first call counts: a view model that outlives a
+     * recomposition or rotation already holds the current pick. A missing or unknown saved id
+     * means Route only.
      */
     fun attachCloudViewStore(store: CompareStore) {
         if (cloudViewStore != null) return
