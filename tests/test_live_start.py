@@ -201,7 +201,7 @@ def test_taf_at_eta_reads_the_flights_own_eta():
         latest_metar=None, latest_taf=SimpleNamespace(observation_time=DEP), reports=None,
     )
     service = MagicMock()
-    service.fetch_route_weather.return_value = SimpleNamespace(airports=[raw])
+    service.fetch_route_weather.return_value = SimpleNamespace(airports=[raw], metar_failed=[], taf_failed=[])
     route = RouteConfig(name="T", flight_duration_hours=1.0,
                         waypoints=[Waypoint(icao="ZZAA", name="A", lat=50.0, lon=0.0),
                                    Waypoint(icao="ZZBB", name="B", lat=50.0, lon=2.0)])

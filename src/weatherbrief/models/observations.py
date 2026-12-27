@@ -480,6 +480,9 @@ class RouteObservations(BaseModel):
     worst_taf_category: str | None = None
     has_conflicts: bool = False
     phenomena_along_route: list[str] = Field(default_factory=list)
+    # Every airport's METAR and TAF request was answered. False: a row without
+    # a report may be a failed request, not an airport that does not report.
+    fetch_ok: bool = True
 
     def airport(self, icao: str | None) -> AirportObservation | None:
         """The row filed under ``icao`` (case-insensitive), or None."""
@@ -775,6 +778,10 @@ class RealtimeRefreshResult(BaseModel):
     """
 
     observations: RouteObservations
+    # The METAR/TAF fetch failed for some airports, so ``observations`` is not
+    # this refresh's: the previous block (with its own ``fetch_time``), or the
+    # partial fetch when there was none.
+    observations_kept: bool = False
     sigmets: RouteSigmets | None = None
     delta: RefreshDelta | None = None
     observed: ObservedConditions | None = None

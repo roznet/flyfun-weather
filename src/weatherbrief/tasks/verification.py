@@ -31,7 +31,7 @@ from weatherbrief.models.verification import VerificationObservation
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CORRIDOR_NM = 15.0
-_BATCH_SIZE = 400  # aviationweather.gov limit per request
+_BATCH_SIZE = 400  # airports per euro_aip call; it batches the requests itself
 
 REPORT_TYPE_METAR = "METAR"
 REPORT_TYPE_SPECI = "SPECI"
@@ -393,7 +393,8 @@ def fetch_observations_batch(
 ) -> list[VerificationObservation]:
     """Fetch current METAR/TAF for a list of ICAOs.
 
-    Chunks into batches of 400 (aviationweather.gov limit).
+    Chunks into calls of 400 airports; ``euro_aip`` splits them further to stay
+    under aviationweather.gov's cap of 400 reports per answer.
     Returns parsed VerificationObservation objects for airports with METARs.
 
     Every report in the fetch window is returned, not just the most recent
@@ -409,6 +410,8 @@ def fetch_observations_batch(
     ``report_sink(icao, reports)`` (optional) receives every fetched airport's
     raw euro_aip reports, so the live-layer tick (#637) can reuse this fetch
     instead of making its own. It changes nothing about what is returned.
+    An airport whose METAR or TAF request failed is not passed to it, so the
+    tick asks for it again; reports we did get for it are still returned.
     """
     from euro_aip.briefing.weather.route_weather import RouteWeatherService
     from weatherbrief.airports import _load_airport_model
@@ -435,8 +438,9 @@ def fetch_observations_batch(
             )
             continue
 
+        failed = set(result.metar_failed or ()) | set(result.taf_failed or ())
         for raw in result.airports:
-            if report_sink is not None:
+            if report_sink is not None and raw.icao not in failed:
                 try:
                     report_sink(raw.icao, raw.reports.all())
                 except Exception:

@@ -225,7 +225,7 @@ def test_run_route_weather_attaches_the_picture_with_the_tables_runway():
         latest_metar=metar, latest_taf=None, reports=None,
     )
     service = MagicMock()
-    service.fetch_route_weather.return_value = SimpleNamespace(airports=[raw])
+    service.fetch_route_weather.return_value = SimpleNamespace(airports=[raw], metar_failed=[], taf_failed=[])
     route = RouteConfig(
         name="T",
         waypoints=[Waypoint(icao="ZZZZ", name="A", lat=50.0, lon=0.0),

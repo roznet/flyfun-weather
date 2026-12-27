@@ -368,7 +368,7 @@ sigmet_count: int = 0
 
 - **`datetime.now(timezone.utc)`** is used for `fetch_time` (aware UTC)
 - **First model forecast** is used as reference for comparison (`wp_forecasts[0]`) — this is typically `best_match` or the first model in the list
-- **aviationweather.gov** has a 400-ICAO batch limit — handled by `AvWxSource` internally
+- **aviationweather.gov** cuts an answer at 400 *reports* (not airports), without an error — `AvWxSource` batches for it (euro_aip ≥ 0.26; before, a METAR fetch of more than ~70 airports lost reports). A failed request is named by `fetch_weather_result`, see `live-observation-layer.md`
 - **Not all airports report METARs** — small GA fields found by spatial query may have no data; the summary notes coverage
 
 ## Route SIGMETs (issue #168)

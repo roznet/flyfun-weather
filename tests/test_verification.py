@@ -585,6 +585,27 @@ def _fake_metar(observation_time, report_type="METAR", raw_text=None):
     )
 
 
+@pytest.mark.parametrize("failure", [{"metar_failed": ["ZZBB"]}, {"taf_failed": ["ZZBB"]}])
+def test_report_sink_skips_an_airport_whose_request_failed(failure):
+    """So the live tick asks for it again; what we did get is still stored."""
+    from euro_aip.briefing.weather.route_weather import RouteWeatherResult
+
+    metar = _fake_metar(datetime.now(timezone.utc) - timedelta(minutes=20))
+    service = MagicMock()
+    service.fetch_route_weather.return_value = RouteWeatherResult(
+        route_icaos=[], corridor_nm=1,
+        airports=[_fake_airport("ZZAA", [metar]), _fake_airport("ZZBB", [metar])], **failure,
+    )
+    sunk = []
+    with patch(
+        "euro_aip.briefing.weather.route_weather.RouteWeatherService", return_value=service,
+    ), patch("weatherbrief.airports._load_airport_model", return_value=object()):
+        observations = fetch_observations_batch(
+            ["ZZAA", "ZZBB"], "unused.db", report_sink=lambda icao, _: sunk.append(icao))
+    assert sunk == ["ZZAA"]
+    assert [o.icao for o in observations] == ["ZZAA", "ZZBB"]
+
+
 class TestFetchObservationsBatchNormalisesParserTimes:
     """`fetch_observations_batch` is the parser boundary — nothing naive past it.
 
@@ -609,7 +630,7 @@ class TestFetchObservationsBatchNormalisesParserTimes:
 
         fake_service = MagicMock()
         fake_service.fetch_route_weather.return_value = SimpleNamespace(
-            airports=[airport],
+            airports=[airport], metar_failed=[], taf_failed=[],
         )
 
         with patch(
@@ -702,7 +723,7 @@ class TestSpeciPreservation:
         airport = _fake_airport("EGTK", metars, taf=taf)
         fake_service = MagicMock()
         fake_service.fetch_route_weather.return_value = SimpleNamespace(
-            airports=[airport],
+            airports=[airport], metar_failed=[], taf_failed=[],
         )
         with patch(
             "euro_aip.briefing.weather.route_weather.RouteWeatherService",

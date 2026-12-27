@@ -106,7 +106,7 @@ class TestIngest:
         reports.metars.return_value.chronological.return_value.all.return_value = [metar]
         airport = SimpleNamespace(icao="ZZAA", reports=reports, latest_taf=None)
         service = MagicMock()
-        service.fetch_route_weather.return_value = SimpleNamespace(airports=[airport])
+        service.fetch_route_weather.return_value = SimpleNamespace(airports=[airport], metar_failed=[], taf_failed=[])
 
         with patch(
             "euro_aip.briefing.weather.route_weather.RouteWeatherService",

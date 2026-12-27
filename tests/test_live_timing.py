@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from euro_aip.briefing.weather.models import WeatherFetch
 from sqlalchemy import select
 
 from weatherbrief.db.models import BriefingPackRow, FlightRow, LiveDeliveryRow, LiveTickTimingRow
@@ -365,11 +366,11 @@ def _run_tick(db, *, highlight=None, write_fails=False):
     def fake_refresh(pack_dir, db_path, *, trace=None, **kwargs):
         trace.committed_at = committed_at
         return SimpleNamespace(observations=_obs("VFR", committed_at - timedelta(minutes=9)),
-                               sigmets=None, observed=None)
+                               sigmets=None, observed=None, observations_kept=False)
 
     layer = SimpleNamespace(glance=SimpleNamespace(highlight=None))
     upstream = MagicMock()
-    upstream.fetch_weather.return_value = []
+    upstream.fetch_weather_result.return_value = WeatherFetch()
     tick = LiveTick(upstream=upstream, sigmet_upstream=MagicMock())
     patches = [
         patch("euro_aip.briefing.weather.route_weather.RouteWeatherService.fetch_route_weather",

@@ -272,7 +272,8 @@ def run_route_weather(
         target_time: Flight departure/target time (for TAF matching).
         corridor_nm: Corridor half-width for airport search.
         airports_db_path: Path to euro_aip SQLite database.
-        source: Optional euro_aip weather source (``fetch_weather``). The
+        source: Optional euro_aip weather source (``fetch_weather_result``,
+            or ``fetch_weather`` when it cannot tell a failed request). The
             live tick passes a cache-backed one so every flight is served from
             one shared fetch; default is aviationweather.gov.
         pinned_proxies: The previous observation-proxy pick per terminal
@@ -284,7 +285,8 @@ def run_route_weather(
             duration.
 
     Returns:
-        RouteObservations with per-airport METAR/TAF data.
+        RouteObservations with per-airport METAR/TAF data. ``fetch_ok`` False
+        when the METAR or TAF request failed for any of the airports.
     """
     from euro_aip.briefing.weather.route_weather import RouteWeatherService
 
@@ -303,6 +305,14 @@ def run_route_weather(
         corridor_nm=corridor_nm,
         model=model,
     )
+
+    # None (the source cannot tell) reads as answered, as before.
+    failed = set(result.metar_failed or ()) | set(result.taf_failed or ())
+    if failed:
+        logger.warning(
+            "METAR/TAF fetch failed for %d of %d airport(s) on the route: %s",
+            len(failed), len(result.airports), ", ".join(sorted(failed)[:5]),
+        )
 
     fetched_at = datetime.now(timezone.utc)
     airports: list[AirportObservation] = []
@@ -406,6 +416,7 @@ def run_route_weather(
         worst_metar_category=_worst_category(metar_categories),
         worst_taf_category=_worst_category(taf_categories),
         phenomena_along_route=unique_phenomena,
+        fetch_ok=not failed,
     )
     _apply_terminal_proxies(
         route_obs, route, airports_db_path, dict(zip((a.icao for a in airports), etas)),
@@ -1021,21 +1032,29 @@ def run_route_sigmets(
     )
 
 
-def _previous_proxies(pack_dir: Path, stored_obs: dict | None) -> dict:
-    """The observation-proxy pick to keep (#767): the live layer's newest,
-    else the briefing's. Never raises."""
-    from weatherbrief.analysis.obs_proxy import pins_from
-
+def _previous_observations(pack_dir: Path, stored_obs: dict | None) -> RouteObservations | None:
+    """The METAR/TAF block before this refresh: the live layer's newest, else
+    the briefing's, else None. Never raises."""
     try:
         from weatherbrief.tasks.live_layer import live_for_pack
 
         layer = live_for_pack(pack_dir)
         if layer is not None and layer.route_observations is not None:
-            return pins_from(layer.route_observations)
+            return layer.route_observations
     except Exception:
-        logger.debug("No live layer to pin observation proxies from", exc_info=True)
+        logger.debug("No live layer to read the previous observations from", exc_info=True)
     try:
-        return pins_from(RouteObservations.model_validate(stored_obs)) if stored_obs else {}
+        return RouteObservations.model_validate(stored_obs) if stored_obs else None
+    except Exception:
+        return None
+
+
+def _previous_proxies(previous: RouteObservations | None) -> dict:
+    """The observation-proxy pick to keep (#767). Never raises."""
+    from weatherbrief.analysis.obs_proxy import pins_from
+
+    try:
+        return pins_from(previous) if previous is not None else {}
     except Exception:
         return {}
 
@@ -1067,6 +1086,10 @@ def run_realtime_refresh(
     ``persist`` (the caller asserts the pack is the flight's latest) the result
     is committed to the per-flight live store; otherwise changes are computed
     against the baseline and returned but nothing is written.
+
+    When the METAR/TAF request failed for any airport on the route, the whole
+    previous METAR/TAF block is kept, with its own time; SIGMETs and observed
+    conditions still refresh (``observations_kept`` on the result).
 
     ``report_source`` / ``sigmet_source`` let the live tick serve every flight
     from one shared fetch instead of one network call per flight. ``trace``
@@ -1114,17 +1137,25 @@ def run_realtime_refresh(
     # pick, else the briefing's. ``target_time`` here only places the
     # airports' ETAs (TAF at ETA, the TAF wind sample): the effective
     # departure, so a late take-off moves them (#760).
+    previous_obs = _previous_observations(pack_dir, stored_obs)
     new_obs = run_route_weather(
         route=route,
         target_time=eta_departure,
         corridor_nm=corridor_nm,
         airports_db_path=db_path,
         source=report_source,
-        pinned_proxies=_previous_proxies(pack_dir, stored_obs),
+        pinned_proxies=_previous_proxies(previous_obs),
         # The ribbon's own ETAs (#812): a fix's delay or speed moves them,
         # not only the departure.
         eta=progress_now.eta if progress_now is not None and progress_now.timed else None,
     )
+
+    # A missing report from a failed request is not "no report": keep the
+    # previous block whole rather than blanking those airports, or mixing
+    # reports of two ages under one time.
+    observations_kept = not new_obs.fetch_ok
+    if observations_kept and previous_obs is not None:
+        new_obs = previous_obs
 
     # Compare observations against the pack's *stored* forecasts.
     forecasts_data = load_forecasts(pack_dir)
@@ -1208,7 +1239,10 @@ def run_realtime_refresh(
         layer = commit_live_update(
             pack_dir,
             briefing_data=briefing_data,
-            observations=new_obs,
+            # None keeps the stored block and its time. Also when nothing is
+            # stored: a partial fetch must not become the baseline that
+            # changes are measured from.
+            observations=None if observations_kept else new_obs,
             sigmets=new_sigmets,
             observed=new_observed,
             started_at=started_at,
@@ -1256,6 +1290,7 @@ def run_realtime_refresh(
 
     return RealtimeRefreshResult(
         observations=new_obs,
+        observations_kept=observations_kept,
         sigmets=new_sigmets,
         delta=delta,
         observed=new_observed,
