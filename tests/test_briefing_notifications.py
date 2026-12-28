@@ -680,6 +680,20 @@ def test_register_and_unregister_device(client, app_db):
     s.close()
 
 
+def test_register_device_losing_the_insert_race_updates_the_row(client, app_db, monkeypatch):
+    """Two simultaneous registrations: the lookup misses, then the insert is a duplicate."""
+    from weatherbrief.api import devices
+
+    assert client.post("/api/devices", json={"token": _TOK_A, "environment": "sandbox"}).status_code == 204
+    monkeypatch.setattr(devices, "_find_token", lambda db, token: None)
+    r = client.post("/api/devices", json={"token": _TOK_A, "environment": "production"})
+    assert r.status_code == 204
+    s = app_db()
+    rows = s.query(DeviceTokenRow).filter(DeviceTokenRow.token == _TOK_A).all()
+    assert [row.environment for row in rows] == ["production"]
+    s.close()
+
+
 def test_register_device_rejects_empty_token(client):
     r = client.post("/api/devices", json={"token": "", "environment": "sandbox"})
     assert r.status_code == 422

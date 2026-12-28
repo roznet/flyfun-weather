@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, field_validator, model_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from flyfun_common.db import current_user_id, get_db
@@ -66,6 +68,10 @@ class DeviceRegistration(BaseModel):
         return self
 
 
+def _find_token(db: Session, token: str) -> DeviceTokenRow | None:
+    return db.query(DeviceTokenRow).filter(DeviceTokenRow.token == token).first()
+
+
 @router.post("", status_code=204)
 def register_device(
     body: DeviceRegistration,
@@ -78,23 +84,38 @@ def register_device(
     rotation keeps the same value across launches) refreshes its owner,
     environment, platform, and ``updated_at``. A token that moves to a new user
     (device handed over, re-signed-in) is reassigned rather than duplicated.
+
+    The app can send the same new token twice at once (after a sign-in). The
+    request that loses the insert race updates the winner's row instead.
     """
-    row = db.query(DeviceTokenRow).filter(DeviceTokenRow.token == body.token).first()
+    row = _find_token(db, body.token)
     if row is None:
-        db.add(
-            DeviceTokenRow(
-                user_id=user_id,
-                token=body.token,
-                environment=body.environment,
-                platform=body.platform,
+        try:
+            with db.begin_nested():
+                db.add(
+                    DeviceTokenRow(
+                        user_id=user_id,
+                        token=body.token,
+                        environment=body.environment,
+                        platform=body.platform,
+                    )
+                )
+        except IntegrityError:
+            # FOR UPDATE reads the latest committed row. A plain SELECT would
+            # reuse this transaction's snapshot (MySQL REPEATABLE READ), taken
+            # before the other request committed, and still find nothing.
+            row = (
+                db.query(DeviceTokenRow)
+                .filter(DeviceTokenRow.token == body.token)
+                .with_for_update()
+                .first()
             )
-        )
-    else:
+            if row is None:
+                raise  # not a duplicate token, e.g. the user row is gone
+    if row is not None:
         row.user_id = user_id
         row.environment = body.environment
         row.platform = body.platform
-        from datetime import datetime, timezone
-
         row.updated_at = datetime.now(timezone.utc)
     # Over the per-user device cap: the oldest registrations make way for
     # this one (see ``limits.trim_push_devices``).
