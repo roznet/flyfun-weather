@@ -230,6 +230,9 @@ Structure your response as JSON with these exact fields:
   icing (exposure time and escape) and its colour is already right. Mention it
   as possible severe icing where it sits, but never make the briefing RED, or
   call the icing severe as a fact, on a `severe-possible` zone alone.
+  `severe-possible` is a data label, not a phrase for the pilot: write
+  "possible severe icing" (in the output language), never the label itself,
+  and do not explain how it is graded.
 - **Read PILOT CAPABILITY before choosing the colour.** With "VFR + IFR", a RED
   that only concerns VFR flight (VFR Feasibility, cloud below a VFR cruise)
   does not by itself make the flight RED — grade on whether the flight works
