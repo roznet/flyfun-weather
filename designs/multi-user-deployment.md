@@ -27,7 +27,7 @@ mcp.flyfun.aero     (Caddy) → localhost:8021 → weatherbrief-mcp  (same image
 Port 8020 chosen to avoid conflicts with existing services (8000=maps, 8010=boarding). Both
 services build from the same image; only the app reads `.env`/`.env.secrets`. `mcp-server` gets
 its four variables from `environment:` in the compose file (no `env_file`, so no secrets) and starts only once the app's healthcheck
-passes. The app container has a **6G memory limit** (raised 3G→4G→6G for GRIB-decode headroom — the
+passes. The app container has a **5G memory limit** (raised 3G→4G→6G for GRIB-decode headroom, trimmed to 5G to stop host swapping — the
 rationale is in `docker-compose.yml` comments, don't lower it) and logs to **journald** so logs
 survive a `--build` rebuild.
 
@@ -327,7 +327,7 @@ When the app can't answer, Caddy answers for it (`handle_errors` in `deploy/weat
 | File | Purpose |
 |------|---------|
 | `Dockerfile` | App image (node build stage → python:3.13-slim, non-root UID 2000) |
-| `docker-compose.yml` | `weatherbrief` (8020) + `weatherbrief-mcp` (8021), mounts, 6G limit, journald |
+| `docker-compose.yml` | `weatherbrief` (8020) + `weatherbrief-mcp` (8021), mounts, 5G limit, journald |
 | `deploy/weather.flyfun.aero.caddy`, `deploy/mcp.flyfun.aero-weather.caddy` | Reference Caddy sites (headers, CSP, `.well-known` responders) |
 | `deploy/weather-status/status.html`, `scripts/ops/maintenance.py` | Status page for outages and maintenance (see below) |
 | `deploy/03-create-weatherbrief-db.sql` | MySQL database + user creation template |

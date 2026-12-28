@@ -83,7 +83,7 @@ ssh <SERVER_SSH> "docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
   && echo --- && df -h / <DATA_VOLUME>"
 ```
 
-Check all containers are `(healthy)`, and read `weatherbrief` memory against the 6 GiB cgroup.
+Check all containers are `(healthy)`, and read `weatherbrief` memory against the 5 GiB cgroup.
 
 For `<mysql-container>`, read §L10 before concluding anything from RSS — a swapped-out buffer
 pool reads low while the config is still correct. Confirm the setting with the credential-safe
@@ -376,7 +376,7 @@ verdict: ok            ← or `warn` / `issue`
 prod healthy over the last <window>; <one-sentence headline of anything notable>
 
 droplet:    cpu peak X% avg Y%, mem peak Z%, load 1m peak L         (ok)
-container:  weatherbrief healthy <up Xh>, X.X GiB / 6 GiB            (ok)
+container:  weatherbrief healthy <up Xh>, X.X GiB / 5 GiB            (ok)
 refresh:    A active, Q queued, p95 elapsed Ns                       (ok|note|warn)
 pipeline:   N briefings in window, slowest Ns                        (ok|note)
 standalone: last cycle <time> ago, T min, peak_rss <N> MB            (ok|warn)

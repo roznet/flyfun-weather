@@ -24,7 +24,7 @@ These are deployment facts, not thresholds. A fork will have its own.
 | Constant | Value |
 |---|---|
 | Droplet | 4 vCPU / 7.8 GB, 8 GiB swap |
-| `weatherbrief` cgroup limit | 6 GiB |
+| `weatherbrief` cgroup limit | 5 GiB |
 | Data volume | 248 GB (DO volume 250 GB) |
 | App internal port | 8020 (HTTP, behind Caddy) |
 | Containers we own | `weatherbrief`, `weatherbrief-mcp` (others on the box are siblings) |
@@ -35,8 +35,8 @@ These are deployment facts, not thresholds. A fork will have its own.
 |---|---|---|---|
 | Memory peak_used % (24 h) | <80 % | >80 % | >90 % |
 | Load 1m peak (4 vCPU) | <4 | >4 outside a cycle window | sustained >8 |
-| `weatherbrief` container RSS | <4.5 GiB | >4.5 GiB | >5.5 GiB |
-| Standalone cycle `peak_rss` | <3.5 GiB | >4.5 GiB | >5.5 GiB |
+| `weatherbrief` container RSS | <4.2 GiB | >4.2 GiB | >4.6 GiB |
+| Standalone cycle `peak_rss` | <3.5 GiB | >4.2 GiB | >4.6 GiB |
 | Pipeline total | 30–90 s | >180 s | >300 s |
 | p95 queue wait | <30 s | >30 s | — |
 | Data volume used | 60–80 % | >85 % | >90 % |
@@ -106,12 +106,12 @@ alongside it in `Standalone cycle peaks: rss=<N>MB cgroup=<N>MB`.
 How to apply:
 
 - Assess risk against `peak_rss`, not `peak_cgroup`.
-- Healthy band for `peak_rss` during a forecast cycle: up to ~3.5 GiB. >4.5 GiB is a real warn.
+- Healthy band for `peak_rss` during a forecast cycle: up to ~3.5 GiB. >4.2 GiB is a real warn.
 - The app's `Standalone cycle memory anomaly` alert currently thresholds on `peak_cgroup`, so
   it fires routinely on cycles doing real GRIB work. **Don't treat it firing as automatically
   a problem** — drill into `peak_rss` to decide. (Re-thresholding the alert on RSS is a
   separate cleanup; until then this doc is the interpretation layer.)
-- Where it *does* matter: if `peak_rss` is also high (>4.5 GiB) and a user refresh lands
+- Where it *does* matter: if `peak_rss` is also high (>4.2 GiB) and a user refresh lands
   mid-cycle, the cgroup has no room left even after page-cache reclaim — that's the genuine
   OOM path.
 - Per-pid container swap (`VmSwap` in `Memory after ...` lines) is a better "is the cgroup
@@ -129,7 +129,7 @@ acceptable. A burst is the signal — correlate with droplet metrics and disk I/
 Peak RSS climbing ~1.8 → ~2.6 GB over 24 requests on a fixed cgroup is the **expected**
 high-water-mark random walk on Python heap fragmentation, not a leak. A leak signature is a
 monotonic climb of *baseline* (`start` checkpoint) values across many requests with no GC
-reclaims. Don't propose nightly restarts. Revisit only if peak crosses ~5.5 GiB on the 6 GiB
+reclaims. Don't propose nightly restarts. Revisit only if peak crosses ~4.6 GiB on the 5 GiB
 cgroup, or deploy frequency drops below once a week.
 
 ### §L5 — Don't suggest a droplet downgrade
@@ -355,7 +355,9 @@ Add a line when a band is re-baselined; don't narrate inside the bands themselve
   container restarted *without* the compose-file setting: re-run `docker compose up -d` in
   `<shared-infra-dir>`, or re-apply `SET GLOBAL innodb_buffer_pool_size`. See §L10 before
   concluding that from RSS alone.
-- **cgroup limit** — raised 3 → 4 → 6 GiB. Older notes citing 3 or 4 GiB are stale.
+- **cgroup limit** — raised 3 → 4 → 6 GiB, then trimmed to 5 GiB on 2026-09-10 to stop host
+  swapping (rationale in `docker-compose.yml`). Memory bands re-set for 5 GiB on 2026-12-28:
+  observed peak `anon` is ~4.1 GiB, so warn sits just above it. Older notes citing 6 GiB are stale.
 - **Heavy cycle moved off-box** — the droplet stopped running `standalone_forecast` locally
   and now imports the compute node's artifact (~72 s, twice daily). §L7 was rewritten for this.
 - **Disk band floor widened** 68 % → 62 % after observing a 10 GB single-day drop that was
