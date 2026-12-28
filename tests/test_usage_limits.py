@@ -194,6 +194,38 @@ class TestFlightIds:
         assert len(fid) <= FLIGHT_ID_ROUTE_MAX + 1 + 10 + 1 + 16
         assert client.get(f"/api/flights/{fid}").status_code == 200
 
+    def test_longest_valid_route_fits_the_column(self, client):
+        """32 DMS coordinates (2026-12-28: 17 of them failed on MySQL with a 500)."""
+        from weatherbrief.api.flights import MAX_ROUTE_WAYPOINTS, ROUTE_NAME_MAX
+        from weatherbrief.api.validation import is_valid_waypoint
+        from weatherbrief.db.models import FlightRow
+
+        coords = [f"47{i:02d}24N0094500E" for i in range(MAX_ROUTE_WAYPOINTS)]
+        assert all(is_valid_waypoint(c) for c in coords)
+        expected = "_".join(coords).lower()
+        # SQLite does not enforce the width, so compare with the declared one.
+        assert len(expected) <= ROUTE_NAME_MAX == FlightRow.route_name.type.length
+
+        body = _create_body()
+        del body["route_name"]
+        body["waypoints"] = coords
+        created = client.post("/api/flights", json=body)
+        assert created.status_code == 201, created.text
+        assert created.json()["route_name"] == expected
+        # Same route except one point near the end: a different flight, not a 409.
+        body["waypoints"] = [*coords[:-2], "480000N0100000E", coords[-1]]
+        assert client.post("/api/flights", json=body).status_code == 201
+
+    def test_overlong_derived_name_is_a_422(self):
+        """The backstop behind waypoint validation: a refusal, never a cut name."""
+        from fastapi import HTTPException
+
+        from weatherbrief.api.flights import _route_name_from_waypoints
+
+        with pytest.raises(HTTPException) as exc:
+            _route_name_from_waypoints(["X" * 300, "Y" * 300])
+        assert exc.value.status_code == 422
+
 
 # ---------------------------------------------------------------------------
 # Flights

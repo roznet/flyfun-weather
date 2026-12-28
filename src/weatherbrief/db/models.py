@@ -198,7 +198,9 @@ class FlightRow(Base):
         String(16), ForeignKey("flight_trips.id", ondelete="SET NULL"),
         nullable=True, index=True,
     )
-    route_name: Mapped[str] = mapped_column(String(256), default="")
+    # Wide enough for 32 waypoints (``MAX_ROUTE_WAYPOINTS``) that are all inline
+    # DMS coordinates: 32 * 15 characters + 31 separators = 511.
+    route_name: Mapped[str] = mapped_column(String(512), default="")
     # Free-text purpose / description the pilot gives the flight (#587).
     description: Mapped[str | None] = mapped_column(
         String(FLIGHT_DESCRIPTION_MAX_LEN), nullable=True

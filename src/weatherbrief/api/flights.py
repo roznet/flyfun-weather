@@ -92,6 +92,10 @@ if TYPE_CHECKING:
 # update request models so the two paths stay in lock-step.
 MAX_ROUTE_WAYPOINTS = 32
 
+# Width of ``flights.route_name``. A name derived from the waypoints always fits:
+# the longest one (32 inline DMS coordinates) is 511 characters.
+ROUTE_NAME_MAX = 512
+
 # Shape of a share code, kept in lock-step with the ``/s/{code}`` redirect route
 # in ``api/app.py``. Validated before any DB hit so scanner/injection-shaped
 # strings never reach the lookup.
@@ -103,7 +107,7 @@ class CreateFlightRequest(BaseModel):
     Fields default to None, meaning "use user preference" (or system default).
     """
 
-    route_name: str = Field("", max_length=256)  # optional preset name
+    route_name: str = Field("", max_length=ROUTE_NAME_MAX)  # optional preset name
     # Free-text purpose / description (#587). Blank collapses to NULL.
     description: str | None = Field(default=None, max_length=FLIGHT_DESCRIPTION_MAX_LEN)
     waypoints: list[str] = Field(default_factory=list, max_length=MAX_ROUTE_WAYPOINTS)  # ICAO codes, navaids, or fixes
@@ -353,6 +357,22 @@ FLIGHT_ID_ROUTE_MAX = 64
 
 #: Random bytes in a new flight ID's suffix (hex-encoded: twice as many chars).
 FLIGHT_ID_SUFFIX_BYTES = 8
+
+
+def _route_name_from_waypoints(waypoints: list[str]) -> str:
+    """The derived route name: every waypoint, lower case, joined by ``_``.
+
+    Never truncated: :func:`_find_same_flight` compares routes by this name, so
+    two long routes that differ near the end must keep different names. Valid
+    waypoints always fit the column; anything longer is a 422, not a DB error.
+    """
+    name = "_".join(w.strip().lower() for w in waypoints)
+    if len(name) > ROUTE_NAME_MAX:
+        raise HTTPException(
+            status_code=422,
+            detail="This route is too long to save. Remove some waypoints and try again.",
+        )
+    return name
 
 
 def _new_flight_id(*, waypoints: list[str], route_name: str, departure_time: datetime) -> str:
@@ -1103,7 +1123,7 @@ def create_flight(
         )
 
     # Derive route_name from waypoints if not provided
-    route_name = req.route_name or "_".join(w.lower() for w in req.waypoints)
+    route_name = req.route_name or _route_name_from_waypoints(req.waypoints)
     waypoints = [w.upper().strip() for w in req.waypoints] if req.waypoints else []
 
     # Validate waypoints exist in the airport database
@@ -1937,7 +1957,7 @@ def move_flight(
     # the source's stored name (which may be non-derived, e.g. set explicitly
     # at create time or imported from an FPL).
     new_route_name = (
-        "_".join(w.lower() for w in new_waypoints)
+        _route_name_from_waypoints(new_waypoints)
         if req.waypoints is not None
         else source.route_name
     )
@@ -2578,7 +2598,7 @@ def update_flight(
         if new_waypoints != original_flight.waypoints:
             row.waypoints_json = json.dumps(new_waypoints)
             # Update route_name to reflect new waypoints
-            row.route_name = "_".join(w.lower() for w in new_waypoints)
+            row.route_name = _route_name_from_waypoints(new_waypoints)
             route_changed = True
 
     # raw_route sync — independent of whether waypoints were in the body,
