@@ -385,6 +385,8 @@ class LiveTick:
             for icao in chunk:
                 self._fetched_at.setdefault(icao, fetched_at)
             self._covered.update(chunk)
+            # Only this fetch's failures: one that failed in verification and
+            # was answered here is no longer failed.
             self._metar_failed.update(i.upper() for i in fetch.metar_failed)
             self._taf_failed.update(i.upper() for i in fetch.taf_failed)
         return len(missing)

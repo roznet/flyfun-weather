@@ -535,18 +535,27 @@ def _add_previous_reports(raw, before: AirportObservation, *, metar: bool, taf: 
     Parsed again from the stored text and added to ``raw.reports``, so what is
     derived from them (TAF at the current ETA, runway winds, proxies) is worked
     out like for any other airport. The latest report still wins, so one that
-    did arrive (an airport fetched under two codes) is not replaced.
+    did arrive (an airport fetched under two codes) is not replaced. A stored
+    text that cannot be read costs this airport its report, never the route.
     """
     from euro_aip.briefing.weather.collection import WeatherCollection
     from euro_aip.briefing.weather.parser import WeatherParser
 
     kept = []
     # The day of month in the text is resolved against the report's own time.
-    if metar and before.metar_raw:
-        kept.append(WeatherParser.parse_metar(before.metar_raw, reference=before.metar_time))
-    if taf and before.taf_raw:
-        kept.append(WeatherParser.parse_taf(before.taf_raw, reference=before.taf_issue_time))
-    kept = [r for r in kept if r is not None]
+    for wanted, text, seen_at, parse in (
+        (metar, before.metar_raw, before.metar_time, WeatherParser.parse_metar),
+        (taf, before.taf_raw, before.taf_issue_time, WeatherParser.parse_taf),
+    ):
+        if not wanted or not text:
+            continue
+        try:
+            report = parse(text, reference=seen_at)
+        except Exception:
+            logger.warning("Previous report of %s could not be read: %s", before.icao, text[:80], exc_info=True)
+            continue
+        if report is not None:
+            kept.append(report)
     if kept:
         raw.reports = WeatherCollection([*raw.reports.all(), *kept])
 

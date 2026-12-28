@@ -653,6 +653,34 @@ class TestRunRealtimeRefresh:
         assert last.fetch_time == obs.fetch_time
         assert live_for_pack(pack_dir).observations_updated_at == layer.observations_updated_at
 
+    def test_unreadable_previous_report_costs_only_that_report(self, tmp_path, two_wp_route):
+        pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
+        pack_dir.mkdir(parents=True)
+        self._write_pack(pack_dir, two_wp_route)
+        old, new = self._reports(40, "27010"), self._reports(10, "18015")
+        self._refresh(pack_dir, old.values())
+        fetched = [new["METAR", "ZZAA"], new["TAF", "ZZAA"]]
+        with patch(
+            "euro_aip.briefing.weather.parser.WeatherParser.parse_metar",
+            side_effect=self._parse_all_but("ZZBB"),
+        ):
+            obs = self._refresh(pack_dir, fetched, metar_failed=["ZZBB"], taf_failed=["ZZBB"])
+        assert obs.airport("ZZAA").metar_wind_dir == 180
+        assert obs.airport("ZZBB").has_metar is False
+        assert obs.airport("ZZBB").taf_raw == old["TAF", "ZZBB"]
+
+    @staticmethod
+    def _parse_all_but(icao):
+        from euro_aip.briefing.weather.parser import WeatherParser
+
+        real = WeatherParser.parse_metar
+
+        def parse(text, *args, **kwargs):
+            if icao in text:
+                raise ValueError("unreadable")
+            return real(text, *args, **kwargs)
+        return parse
+
     def test_airport_without_a_report_is_blank_when_its_request_was_answered(self, tmp_path, two_wp_route):
         pack_dir = tmp_path / "flight-1" / "2026-05-20T07-00-00p00-00"
         pack_dir.mkdir(parents=True)
