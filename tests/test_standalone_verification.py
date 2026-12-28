@@ -1044,6 +1044,19 @@ class TestSnapshotInitTime:
         mock_select.assert_not_called()
 
 
+def test_committed_watchlist_is_well_formed():
+    """The file is edited by hand too: each airport once, under its own prefix."""
+    from weatherbrief.tasks.airport_watchlist import DEFAULT_PREFIXES, get_configs_dir
+
+    by_prefix = load_watchlist(get_configs_dir())
+    icaos = [i for codes in by_prefix.values() for i in codes]
+    assert set(by_prefix) <= set(DEFAULT_PREFIXES)
+    assert all(len(i) == 4 and i.startswith(p) for p, codes in by_prefix.items() for i in codes)
+    assert len(icaos) == len(set(icaos))
+    # Missed by the one-off discovery of 2026-04-05, added 2026-12-28.
+    assert {"LFQA", "LEZL", "LEBB", "EGSC"} <= set(icaos)
+
+
 class TestRunMetarIngestCycle:
 
     @patch("weatherbrief.tasks.standalone_verification._fetch_and_store_observations", return_value=7)

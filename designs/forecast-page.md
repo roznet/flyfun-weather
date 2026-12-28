@@ -4,7 +4,7 @@
 
 ## Intent
 
-Provide a spatial overview of current weather conditions across ~620 European airports (watchlist in `configs/airport_watchlist.json`). The page reuses data already collected by the standalone verification pipeline — no additional data fetching required.
+Provide a spatial overview of current weather conditions across ~690 European airports (watchlist in `configs/airport_watchlist.json`). The page reuses data already collected by the standalone verification pipeline — no additional data fetching required.
 
 **Removed in #154**: the Model Accuracy Map tab and its underlying `get_verification_map_data` query / `verif_map:*` cache keys / `GET /maps/verification` endpoint are gone. Per-airport accuracy is now surfaced via the optimistic-bias leaderboard (see ``metar-taf-accuracy.md``).
 

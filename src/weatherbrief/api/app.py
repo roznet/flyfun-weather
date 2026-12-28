@@ -789,7 +789,7 @@ def create_app() -> FastAPI:
             description=(
                 "Aviation weather briefing tools for GA flight planning in Europe: "
                 "multi-model forecasts, route advisories, AI weather digests, and "
-                "METAR/TAF observations for ~620 European airports. Briefing "
+                "METAR/TAF observations for ~690 European airports. Briefing "
                 "generation takes ~2 minutes; if a briefing is 'processing', tell "
                 "the user and check again shortly. When the user questions or "
                 "doubts an advisory, call getAdvisoryDetail (and getDigestContext "

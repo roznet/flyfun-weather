@@ -8,7 +8,7 @@ We already have NWP model forecasts stored in briefing packs (GFS, ECMWF, ICON, 
 
 This system has two verification tracks:
 1. **Flight-based**: Collects METAR/TAF observations during flight windows (1h before → flight end + 1h), scores against briefing pack forecasts
-2. **Standalone**: Monitors ~620 pan-European watchlist airports via three decoupled loops — METAR ingest (every 30 min), forecast fetch (07/19 UTC), and scoring (06/09/12/15/18 UTC) — covering GFS/ICON/ECMWF out to the forecast map's horizon (gfs 6d, icon 4d, ecmwf 6d — see `tasks/forecast_grid.py`)
+2. **Standalone**: Monitors ~690 pan-European watchlist airports via three decoupled loops — METAR ingest (every 30 min), forecast fetch (07/19 UTC), and scoring (06/09/12/15/18 UTC) — covering GFS/ICON/ECMWF out to the forecast map's horizon (gfs 6d, icon 4d, ecmwf 6d — see `tasks/forecast_grid.py`)
 3. **Scores** TAF accuracy against METARs (TAF is also a forecast — was it right?)
 4. **Archives** everything in a standalone, anonymized verification database
 5. **Reports** daily verification digest via email + admin web dashboard
@@ -303,7 +303,7 @@ The collection query `WHERE verification_status IS NULL OR verification_status N
 
 ### Intent
 
-Flight-based verification is limited to airports along active flight routes. Standalone verification monitors ~620 pan-European watchlist airports, building a broader accuracy dataset independent of user activity.
+Flight-based verification is limited to airports along active flight routes. Standalone verification monitors ~690 pan-European watchlist airports, building a broader accuracy dataset independent of user activity.
 
 ### How It Differs from Flight-Based
 
@@ -311,7 +311,7 @@ Flight-based verification is limited to airports along active flight routes. Sta
 |--------|-------------|-----------|
 | **Trigger** | Active flights in observation window | METAR ingest every 30 min; scoring at fixed hours (6, 9, 12, 15, 18 UTC); forecast fetch at 7/19 UTC |
 | **Polling** | Every 10 minutes | Sleep until next fire time (no polling) |
-| **Airports** | Flight corridor (15nm) | Watchlist (~620 pan-European airports) |
+| **Airports** | Flight corridor (15nm) | Watchlist (~690 pan-European airports) |
 | **Forecast source** | Briefing pack forecasts.json | Independent Open-Meteo fetch + GRIB + sounding (ECMWF prefers direct GRIB) |
 | **Models** | All models in briefing pack | GFS, ICON, ECMWF (3 models) |
 | **Horizon** | D-0 through D-7 (per pack) | Per-model, from `forecast_grid.MAP_FORECAST_DAYS`: gfs 6d, ecmwf 6d, icon 4d (ICON-EU's ceiling GRIB stops at 120h) |
@@ -336,7 +336,7 @@ Forecast cycles do Open-Meteo (+ECMWF GRIB) fetch, sounding enrichment, and GRIB
 
 `tasks/airport_watchlist.py` discovers METAR-reporting airports. `DEFAULT_PREFIXES` is now the full pan-European set (33 prefixes: Western Europe, Nordics, Southern Europe, Central/Eastern Europe, Balkans, Baltics — ET/German military excluded), not the original LF/ED/EG/EH/EB/LS/LO seven. Sources: euro_aip DB + aviationweather.gov METAR endpoint (batch queries with `@prefix`, `_AWC_BATCH_SIZE = 400`).
 
-The **committed `configs/airport_watchlist.json` is the operational source of truth**, not `DEFAULT_PREFIXES` — the loop reads the file, `discover` rewrites it. Currently ~620 ICAOs (an airport only lands in the file if aviationweather actually returned a METAR for it, so the file is much smaller than the prefix candidate set). Quote the file's count, not the prefix list, when reasoning about scale.
+The **committed `configs/airport_watchlist.json` is the operational source of truth**, not `DEFAULT_PREFIXES` — the loop reads the file, `discover` rewrites it. Currently 689 ICAOs (an airport only lands in the file if aviationweather actually returned a METAR for it, so the file is much smaller than the prefix candidate set). **Don't rerun `discover` over it as is**: it asks once, for the current moment, and rewrites the file, so it drops every airport closed at that time. The first list (Sunday 2026-04-05, 06:01Z) missed 110 reporting airports; on 2026-12-28 the 70 that answered in at least 8 of 15 past daytime samples (8-16 December, `date=` on the METAR endpoint) were added, leaving out 13 that rarely report and the ET codes. Quote the file's count, not the prefix list, when reasoning about scale.
 
 **An airport's METAR can be issued under a code it is no longer stored under.** nav.db stores airports under their current ICAO code and keeps a superseded one as `alt_ident` (euro_aip 0.16.0): Logroño is `LERJ` in the Spanish AIP but its METAR/TAF are still issued as `LELO`. `discover_airports` therefore asks aviationweather for both codes and counts a report under `alt_ident` as the airport reporting; `load_watchlist_with_coords` accepts either code and returns the current one, so an older watchlist entry keeps working; and euro_aip's `RouteWeatherService` does the same for the observation fetch. Verification rows for such an airport are keyed by the current code from then on — Logroño's earlier rows sit under `LELO`.
 

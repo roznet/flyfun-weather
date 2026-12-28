@@ -138,7 +138,7 @@ mcp = FastMCP(
     instructions=(
         "Aviation weather briefing tools for GA flight planning in Europe. "
         "Provides multi-model weather forecasts, route advisories, AI weather "
-        "digests, and METAR/TAF observations for ~620 European airports.\n\n"
+        "digests, and METAR/TAF observations for ~690 European airports.\n\n"
         "Typical workflow:\n"
         "1. list_flights — see the user's upcoming flights and briefing status\n"
         "2. create_flight — set up a new flight from a route string, as filed or as "
