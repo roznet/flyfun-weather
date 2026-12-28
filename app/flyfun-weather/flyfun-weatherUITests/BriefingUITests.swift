@@ -30,6 +30,36 @@ final class BriefingUITests: FlyfunUITestCase {
                       "per-model ECMWF row should be shown")
     }
 
+    /// The card's lightbulb opens the "Options to improve" sheet (#330, #1157),
+    /// and only an advisory that carries mitigations has one.
+    @MainActor
+    func testAdvisoryLightbulbOpensTips() throws {
+        let app = launchMockApp()
+        openFixture1Briefing(app)
+
+        let bulb = app.buttons["advisoryTips-icing"].firstMatch
+        XCTAssertTrue(bulb.waitForExistence(timeout: Self.uiTimeout),
+                      "the icing advisory carries a mitigation, so its card should offer the lightbulb")
+        XCTAssertFalse(app.buttons["advisoryTips-convective"].exists,
+                       "an advisory without mitigations should have no lightbulb")
+        // On iPhone the icing card starts under the floating tab bar.
+        tapAfterScrolling(app, bulb)
+
+        let tip = app.staticTexts["Cruise at 5,000 ft to stay below the icing layer."].firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: Self.uiTimeout), "the sheet should list the tip")
+        let sheet = XCTAttachment(screenshot: app.screenshot())
+        sheet.name = "advisory-lightbulb-sheet"
+        sheet.lifetime = .keepAlways
+        add(sheet)
+
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(tip.waitForNonExistence(timeout: Self.uiTimeout), "Done should close the sheet")
+        let card = XCTAttachment(screenshot: app.screenshot())
+        card.name = "advisory-lightbulb-card"
+        card.lifetime = .keepAlways
+        add(card)
+    }
+
     /// Journey 4 (#318) — cross-section renders. Open fixture-1, switch to the
     /// Cross-Section tab, and confirm the canvas (not the loading/error
     /// placeholder) renders from the fixture's route analyses. iPhone + iPad.

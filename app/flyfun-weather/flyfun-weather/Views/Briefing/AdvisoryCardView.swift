@@ -147,6 +147,9 @@ struct AdvisoryCardView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // The target overflows into the card's padding, so a card
+                    // with a bulb keeps the header height of one without.
+                    .padding(.vertical, -12)
                     .accessibilityLabel("Options to improve")
                     .accessibilityIdentifier("advisoryTips-\(advisory.advisoryId)")
                 }
@@ -235,7 +238,7 @@ struct AdvisoryCardView: View {
 
 /// Sheet opened by the advisory card's lightbulb (#330): the advisory name plus
 /// its "Options to improve". Same content as web's `renderMitigationPopup`, and
-/// the same neutral tip chrome as `AdvisoryDetailView.tip`. Advice only: a
+/// the same tip row as `AdvisoryDetailView`. Advice only: a
 /// mitigation never changes the grade.
 private struct MitigationTipsSheet: View {
     let name: String
@@ -250,19 +253,14 @@ private struct MitigationTipsSheet: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.textMuted)
                     ForEach(mitigations) { m in
-                        HStack(alignment: .top, spacing: Theme.spacingXS) {
-                            Image(systemName: "lightbulb").foregroundStyle(Theme.primary)
-                            Text(m.detail).font(.callout).foregroundStyle(Theme.textMuted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(Theme.spacingS)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.primary.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: Theme.spacingS))
+                        MitigationTipRow(text: m.detail, font: .callout)
                     }
                 }
                 .padding()
             }
+            // Solid, as in `AdvisoryDetailView`: at the medium detent the glass
+            // sheet lets the status colours of the cards behind show through.
+            .background(Theme.bg)
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

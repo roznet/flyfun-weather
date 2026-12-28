@@ -36,6 +36,15 @@
       "advisory_id": "icing",
       "aggregate_status": "amber",
       "aggregate_detail": "Light rime possible in coastal cloud between 6,000 and 9,000 ft.",
+      "aggregate_mitigations": [
+        {
+          "kind": "altitude",
+          "addresses": "cruise_icing",
+          "detail": "Cruise at 5,000 ft to stay below the icing layer.",
+          "mitigated_status": "green",
+          "altitude_ft": 5000
+        }
+      ],
       "parameters_used": {
         "freezing_level_ft": 9000.0
       },

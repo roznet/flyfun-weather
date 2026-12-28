@@ -164,7 +164,7 @@ struct AdvisoryDetailView: View {
         if !mitigations.isEmpty {
             section("Options to improve") {
                 ForEach(mitigations) { m in
-                    tip(m.detail)
+                    MitigationTipRow(text: m.detail)
                 }
             }
         }
@@ -254,19 +254,6 @@ struct AdvisoryDetailView: View {
         .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.spacingS))
     }
 
-    /// Tip variant of `explainer()` for advice-only mitigations (#330): identical
-    /// neutral blue chrome, lightbulb (idea/actionable) instead of the info-circle
-    /// (diagnostic). Never amber/red — a mitigation is advice, never a regrade.
-    private func tip(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: Theme.spacingXS) {
-            Image(systemName: "lightbulb").foregroundStyle(Theme.primary)
-            Text(text).font(.caption).foregroundStyle(Theme.textMuted)
-        }
-        .padding(Theme.spacingS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.spacingS))
-    }
-
     @ViewBuilder
     private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingS) {
@@ -288,5 +275,25 @@ struct AdvisoryDetailView: View {
     private func shortTime(_ iso: String) -> String {
         guard let date = Self.isoParser.date(from: iso) else { return iso }
         return "\(Self.hhmmUTC.string(from: date))Z"
+    }
+}
+
+/// Tip variant of `explainer()` for advice-only mitigations (#330): identical
+/// neutral blue chrome, lightbulb (idea/actionable) instead of the info-circle
+/// (diagnostic). Never amber/red — a mitigation is advice, never a regrade.
+/// Shared by the detail sheet and the card lightbulb's `MitigationTipsSheet`.
+struct MitigationTipRow: View {
+    let text: String
+    var font: Font = .caption
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.spacingXS) {
+            Image(systemName: "lightbulb").foregroundStyle(Theme.primary)
+            Text(text).font(font).foregroundStyle(Theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Theme.spacingS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.spacingS))
     }
 }
