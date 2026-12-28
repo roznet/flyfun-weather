@@ -141,6 +141,10 @@ struct AdvisoryCardView: View {
                         Image(systemName: "lightbulb")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            // 44 pt tap target: an icon-sized one is easy to miss,
+                            // which reads as the bulb doing nothing.
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Options to improve")
