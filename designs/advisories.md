@@ -700,8 +700,9 @@ strictly below planned cruise — climbing over convection is not a VFR answer.
     {alt} ft" (a fly-lower target, parallel to the GREEN "VMC available at {alt} ft").
 
 **Surfacing** (each consumer treats mitigations as a soft hook, never a verdict):
-- **Web / iOS**: a neutral "lightbulb" hook on the advisory card → tip detail
-  (neutral blue-gray, never green/red).
+- **Web / iOS**: a neutral "lightbulb" hook on the advisory card; tapping it opens
+  the "Options to improve" tips (web popup, iOS sheet; neutral blue-gray, never
+  green/red). **Android** lists the tips on the card itself, so its bulb is a marker only.
 - **Digest** (`prompt_builder.py`): consolidated into the deterministic
   `=== OPTIONS TO IMPROVE ===` block — `ALTITUDE` mitigations are dropped here
   (the altitude-options sub-block owns that axis and shows the cross-advisory
