@@ -2664,6 +2664,12 @@ def _store_snapshots(snapshots: list[dict], db, region: str = "eu") -> int:
 # Phase C: Fetch METAR + TAF
 # ---------------------------------------------------------------------------
 
+#: METAR history the ingest asks for. It runs every 30 min, so 2 h still covers
+#: a missed run or two; 3 h took a third more requests, for reports nearly all
+#: stored already.
+_METAR_INGEST_HOURS = 2
+
+
 def _fetch_and_store_observations(
     airports: list[WatchlistAirport],
     airports_db_path: str,
@@ -2676,7 +2682,9 @@ def _fetch_and_store_observations(
     from weatherbrief.tasks.verification import fetch_observations_batch, store_observations
 
     icaos = [a.icao for a in airports]
-    observations = fetch_observations_batch(icaos, airports_db_path)
+    observations = fetch_observations_batch(
+        icaos, airports_db_path, metar_hours=_METAR_INGEST_HOURS,
+    )
     return store_observations(observations, {}, db)
 
 

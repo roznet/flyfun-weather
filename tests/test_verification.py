@@ -592,7 +592,7 @@ def test_report_sink_skips_an_airport_whose_request_failed(failure):
 
     metar = _fake_metar(datetime.now(timezone.utc) - timedelta(minutes=20))
     service = MagicMock()
-    service.fetch_route_weather.return_value = RouteWeatherResult(
+    service.fetch_airports_weather_result.return_value = RouteWeatherResult(
         route_icaos=[], corridor_nm=1,
         airports=[_fake_airport("ZZAA", [metar]), _fake_airport("ZZBB", [metar])], **failure,
     )
@@ -604,6 +604,28 @@ def test_report_sink_skips_an_airport_whose_request_failed(failure):
             ["ZZAA", "ZZBB"], "unused.db", report_sink=lambda icao, _: sunk.append(icao))
     assert sunk == ["ZZAA"]
     assert [o.icao for o in observations] == ["ZZAA", "ZZBB"]
+
+
+def test_ingest_asks_for_the_watchlist_only_and_two_hours(db_session):
+    """Not a route: airports lying between two watchlist airports are not fetched."""
+    from euro_aip.briefing.weather.models import WeatherFetch
+    from euro_aip.models.airport import Airport
+    from euro_aip.models.euro_aip_model import EuroAipModel
+
+    from weatherbrief.tasks.airport_watchlist import WatchlistAirport
+    from weatherbrief.tasks.standalone_verification import _fetch_and_store_observations
+
+    model = EuroAipModel()
+    for ident, lat in (("ZZAA", 48.0), ("ZZMI", 49.0), ("ZZBB", 50.0)):
+        model.add_airport(Airport(ident=ident, name=ident, latitude_deg=lat, longitude_deg=2.0))
+    watchlist = [WatchlistAirport(icao="ZZAA", lat=48.0, lon=2.0),
+                 WatchlistAirport(icao="ZZBB", lat=50.0, lon=2.0)]
+    with patch(
+        "euro_aip.briefing.sources.avwx.AvWxSource.fetch_weather_result",
+        return_value=WeatherFetch(reports=[], metar_failed=[], taf_failed=[]),
+    ) as fetch, patch("weatherbrief.airports._load_airport_model", return_value=model):
+        assert _fetch_and_store_observations(watchlist, "unused.db", db_session) == 0
+    fetch.assert_called_once_with(["ZZAA", "ZZBB"], metar_hours=2)
 
 
 class TestFetchObservationsBatchNormalisesParserTimes:
@@ -629,7 +651,7 @@ class TestFetchObservationsBatchNormalisesParserTimes:
         airport = _fake_airport("EGTK", [metar], taf=taf)
 
         fake_service = MagicMock()
-        fake_service.fetch_route_weather.return_value = SimpleNamespace(
+        fake_service.fetch_airports_weather_result.return_value = SimpleNamespace(
             airports=[airport], metar_failed=[], taf_failed=[],
         )
 
@@ -722,7 +744,7 @@ class TestSpeciPreservation:
     def _fetch(self, metars, taf=None):
         airport = _fake_airport("EGTK", metars, taf=taf)
         fake_service = MagicMock()
-        fake_service.fetch_route_weather.return_value = SimpleNamespace(
+        fake_service.fetch_airports_weather_result.return_value = SimpleNamespace(
             airports=[airport], metar_failed=[], taf_failed=[],
         )
         with patch(

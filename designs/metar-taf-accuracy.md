@@ -346,7 +346,8 @@ Only the EU region is onboarded. `run_standalone_cycle(region=...)` accepts `eu|
 
 ```
 METAR ingest cycle (run_metar_ingest_cycle, every 30 min):
-  - Fetch METAR/TAF for watchlist airports → UPSERT verification_observations
+  - Fetch METAR/TAF for exactly the watchlist airports, last 2 h (_METAR_INGEST_HOURS)
+    → UPSERT verification_observations
     (source='metar_ingest' on the cycle row; observations are source-agnostic)
 
 Forecast cycle (fetch_forecasts=True, score=False):

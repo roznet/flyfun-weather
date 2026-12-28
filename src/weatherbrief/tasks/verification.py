@@ -31,7 +31,6 @@ from weatherbrief.models.verification import VerificationObservation
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CORRIDOR_NM = 15.0
-_BATCH_SIZE = 400  # airports per euro_aip call; it batches the requests itself
 
 REPORT_TYPE_METAR = "METAR"
 REPORT_TYPE_SPECI = "SPECI"
@@ -389,16 +388,18 @@ def fetch_observations_batch(
     icaos: list[str],
     airports_db_path: str,
     *,
+    metar_hours: float = 3,
     report_sink=None,
 ) -> list[VerificationObservation]:
-    """Fetch current METAR/TAF for a list of ICAOs.
+    """Fetch current METAR/TAF for exactly the ICAOs given.
 
-    Chunks into calls of 400 airports; ``euro_aip`` splits them further to stay
-    under aviationweather.gov's cap of 400 reports per answer.
+    ``euro_aip`` splits the requests to stay under aviationweather.gov's cap of
+    400 reports per answer, so the number of requests grows with the airports
+    and with ``metar_hours`` (METAR history). Any of them can stall for 5-15 s.
     Returns parsed VerificationObservation objects for airports with METARs.
 
     Every report in the fetch window is returned, not just the most recent
-    one. ``euro_aip`` already fetches three hours of history and already
+    one. ``euro_aip`` already fetches hours of history and already
     distinguishes SPECI from METAR; taking only ``latest_metar`` discarded
     roughly five reports in six, and with them every SPECI that a routine
     report happened to follow. SPECIs are issued *because* conditions changed
@@ -421,42 +422,35 @@ def fetch_observations_batch(
     now = datetime.now(timezone.utc)
     all_obs: list[VerificationObservation] = []
 
-    # Process in chunks
-    for i in range(0, len(icaos), _BATCH_SIZE):
-        chunk = icaos[i : i + _BATCH_SIZE]
+    try:
+        result = service.fetch_airports_weather_result(
+            icaos, model, metar_hours=metar_hours,
+        )
+    except Exception:
+        logger.warning(
+            "METAR/TAF fetch failed for %d airports", len(icaos), exc_info=True,
+        )
+        return all_obs
 
-        try:
-            result = service.fetch_route_weather(
-                route_icaos=chunk,
-                corridor_nm=1,  # minimal corridor — just enough to find the airports themselves
-                model=model,
-            )
-        except Exception:
-            logger.warning(
-                "METAR/TAF fetch failed for chunk %d-%d", i, i + len(chunk),
-                exc_info=True,
-            )
-            continue
+    failed = set(result.metar_failed or ()) | set(result.taf_failed or ())
+    for raw in result.airports:
+        if report_sink is not None and raw.icao not in failed:
+            try:
+                report_sink(raw.icao, raw.reports.all())
+            except Exception:
+                logger.warning("report_sink failed for %s", raw.icao, exc_info=True)
+        # `.metars()` is METAR *and* SPECI; chronological keeps the
+        # insertion order deterministic for the bucket filter downstream.
+        reports = raw.reports.metars().chronological().all()
+        if not reports:
+            continue  # Skip airports without METAR
 
-        failed = set(result.metar_failed or ()) | set(result.taf_failed or ())
-        for raw in result.airports:
-            if report_sink is not None and raw.icao not in failed:
-                try:
-                    report_sink(raw.icao, raw.reports.all())
-                except Exception:
-                    logger.warning("report_sink failed for %s", raw.icao, exc_info=True)
-            # `.metars()` is METAR *and* SPECI; chronological keeps the
-            # insertion order deterministic for the bucket filter downstream.
-            reports = raw.reports.metars().chronological().all()
-            if not reports:
-                continue  # Skip airports without METAR
+        taf = _resolve_taf(raw, now)
 
-            taf = _resolve_taf(raw, now)
-
-            for metar in reports:
-                obs = _build_observation(raw.icao, metar, taf, now)
-                if obs is not None:
-                    all_obs.append(obs)
+        for metar in reports:
+            obs = _build_observation(raw.icao, metar, taf, now)
+            if obs is not None:
+                all_obs.append(obs)
 
     return all_obs
 
