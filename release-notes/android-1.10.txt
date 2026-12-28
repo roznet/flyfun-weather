@@ -1,0 +1,4 @@
+- Cross-section: the 30 km corridor view now covers icing as well as cloud, showing the worst icing across your track.
+- Cross-section: the app remembers your cloud and icing view.
+- Icing: charts and advisories now use the SFIP method by default. You can still pick another one.
+- Fronts: weather fronts are now on by default, with an advisory for information that doesn't change the overall assessment.
