@@ -43,6 +43,7 @@ struct AdvisoryCardView: View {
     var externalExpanded: Binding<Bool>? = nil
     @State private var internalExpanded = false
     @State private var showingDetail = false
+    @State private var showingTips = false
     @Environment(AppState.self) private var appState
 
     private var isExpanded: Bool { externalExpanded?.wrappedValue ?? internalExpanded }
@@ -128,15 +129,22 @@ struct AdvisoryCardView: View {
                 if appState.helpCatalog.advisory(advisory.advisoryId) != nil {
                     HelpInfoButton(topic: .advisory(advisory.advisoryId))
                 }
-                // Mitigation presence hint (#330): a soft lightbulb shown only when
-                // this advisory carries mitigations. Presence cue only — the tip
-                // text lives in the detail sheet. Neutral tint, never a status
-                // colour; advice only, never a regrade.
+                // Mitigation hint (#330): a soft lightbulb shown only when this
+                // advisory carries mitigations. Tapping it opens the "Options to
+                // improve" sheet, mirroring web's lightbulb popup (the same tips
+                // also sit in the "Why it's ..." detail sheet, amber/red only).
+                // Neutral tint, never a status colour; advice only, never a regrade.
                 if !(advisory.aggregateMitigations ?? []).isEmpty {
-                    Image(systemName: "lightbulb")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("mitigation available")
+                    Button {
+                        showingTips = true
+                    } label: {
+                        Image(systemName: "lightbulb")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Options to improve")
+                    .accessibilityIdentifier("advisoryTips-\(advisory.advisoryId)")
                 }
                 Spacer()
                 Button {
@@ -214,6 +222,53 @@ struct AdvisoryCardView: View {
                                    mitigations: advisory.aggregateMitigations ?? [])
             }
         }
+        .sheet(isPresented: $showingTips) {
+            MitigationTipsSheet(name: catalogEntry?.name ?? advisory.advisoryId,
+                                mitigations: advisory.aggregateMitigations ?? [])
+        }
+    }
+}
+
+/// Sheet opened by the advisory card's lightbulb (#330): the advisory name plus
+/// its "Options to improve". Same content as web's `renderMitigationPopup`, and
+/// the same neutral tip chrome as `AdvisoryDetailView.tip`. Advice only: a
+/// mitigation never changes the grade.
+private struct MitigationTipsSheet: View {
+    let name: String
+    let mitigations: [Mitigation]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.spacingS) {
+                    Text("OPTIONS TO IMPROVE")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textMuted)
+                    ForEach(mitigations) { m in
+                        HStack(alignment: .top, spacing: Theme.spacingXS) {
+                            Image(systemName: "lightbulb").foregroundStyle(Theme.primary)
+                            Text(m.detail).font(.callout).foregroundStyle(Theme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(Theme.spacingS)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.primary.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: Theme.spacingS))
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("mitigationTipsSheet")
     }
 }
 
