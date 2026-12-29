@@ -10,7 +10,7 @@
 The debrief is the incentive for pilot feedback: the pilot gets "what happened vs what was
 forecast" for free, and the server asks only where its instruments are blind (icing, cloud at
 the flown level, turbulence, showers where radar had no coverage). Every answer is a labelled
-verification sample (#792, #411 step 5).
+verification sample (#792).
 
 Rules were settled on the phase 0 prototype (branch `claude/project-thread-9dvcd6`, reviewed by
 the owner on real flights 17-18 Nov 2026). Plan: https://claude.ai/artifact/MXa2nY3mXsz9LH2tgLCbRR
