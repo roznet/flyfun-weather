@@ -1013,8 +1013,11 @@ def review_flags(text: str, f: dict) -> list[str]:
     if invented:
         flags.append(f"figure not in facts: {', '.join(invented)}")
 
-    if _AS_BRIEFED_RE.search(text) and "as briefed" not in blob:
+    cells = f.get("cells_ahead")
+    vs_briefing = (cells.get("vs_briefing") if isinstance(cells, dict) else None) or ""
+    if _AS_BRIEFED_RE.search(text) and "as briefed" not in vs_briefing:
         # §110: "as briefed" is the facts' word, never the model's own reading.
+        # Only ``vs_briefing`` grants it, not the same words elsewhere.
         flags.append("says as briefed without it in the facts")
 
     along = _NM_ALONG_RE.findall(text)

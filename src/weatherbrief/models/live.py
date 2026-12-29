@@ -829,6 +829,12 @@ class LiveChange(BaseModel):
     # Only on ``LiveChanges.recently_cleared`` rows: when it left the screen.
     cleared_at: datetime | None = None
 
+    @property
+    def is_briefed_storm(self) -> bool:
+        """A storm row inside the briefing's convective forecast (§110): still
+        a ``worse`` row, but not worse than the briefing."""
+        return self.kind == "storm" and self.briefing_forecast is not None and bool(self.briefing_forecast.models)
+
 
 class LiveChanges(BaseModel):
     """Everything significant that moved since the briefing was built."""
@@ -861,6 +867,16 @@ class LiveChanges(BaseModel):
     @property
     def worsened_count(self) -> int:
         return sum(1 for c in self.changes if c.direction == "worse")
+
+    @property
+    def briefed_storms(self) -> list[LiveChange]:
+        """The ``worse`` rows the briefing forecast (§110). Empty from a
+        live-start baseline: there a storm is a change since tracking began,
+        forecast or not. In memory only, so ``worsened_count`` minus these is
+        the glance headline's "N worse" and the two cannot drift apart."""
+        if self.baseline_source != "briefing":
+            return []
+        return [c for c in self.changes if c.direction == "worse" and c.is_briefed_storm]
 
     @computed_field
     @property

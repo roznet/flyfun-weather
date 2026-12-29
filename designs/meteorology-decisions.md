@@ -9495,6 +9495,10 @@ question is "is this what I was briefed?".
   row reads "… · as briefed" too: intended, it is what the pilot wants to
   know about that cell. Rows are matched by key and value, never by message,
   so the suffix appearing or going does not make a new row or alert.
+- **Rows name the models, a headline over several rows may not.** When every
+  forecast row has the same minority wording the headline repeats it; when they
+  differ it says "as briefed by some models" (the highlight facts too), and the
+  rows below carry the names.
 - **Annotation only.** The row stays `worse`, tier and alerts unchanged (§41),
   `worsened_count` unchanged. Only the glance headline, the highlight facts
   and the agent block read it as briefed. No re-grading.

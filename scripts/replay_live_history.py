@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import statistics
 import sys
 from datetime import datetime, timedelta
@@ -81,7 +82,7 @@ def replay(root: Path, out_root: Path, observed_path: Path | None, cells_dir: Pa
 
     observed = json.loads(observed_path.read_text()) if observed_path else {}
     store = as_of_store(cells_dir) if cells_dir else None
-    for d, _ in histories(root):
+    for d, recs in histories(root):
         if only and not any(o in d.name for o in only):
             continue
         try:
@@ -89,12 +90,15 @@ def replay(root: Path, out_root: Path, observed_path: Path | None, cells_dir: Pa
             for s in inputs["sigmets"]:
                 s["issued_at"] = _header_issue_time(s["report"].get("raw_text"), s["report"].get("valid_from"), s["issued_at"])
             scenario = {"inputs": inputs, "derived": bls.build_derived(inputs, airports_db)}
-            real_dirs = sorted(p for p in d.iterdir() if (p / "briefing.json").exists())
+            # By the folder the history recorded, never by position: a flight
+            # also has the packs built before its live window opened.
+            real_dirs = {r["pack_timestamp"]: d / r["pack_dir_name"] for r in recs if r.get("type") == "pack"}
             packs = []
             for i, p in enumerate(inputs["packs"]):
                 # The real pack's own observed baseline (radar/lightning) — the
                 # METAR/SIGMET baselines are rebuilt with the current code.
-                real = json.loads(real_dirs[min(i, len(real_dirs) - 1)].joinpath("briefing.json").read_text())
+                real_dir = real_dirs[p["timestamp"]]
+                real = json.loads((real_dir / "briefing.json").read_text())
                 briefing = {k: real[k] for k in ("route", "departure_time", "days_out", "alternates") if k in real}
                 baseline = scenario["derived"]["baselines"][i]
                 if baseline is not None:
@@ -104,6 +108,12 @@ def replay(root: Path, out_root: Path, observed_path: Path | None, cells_dir: Pa
                 pack_dir = out_root / d.parent.name / d.name / p["timestamp"].replace(":", "-")
                 pack_dir.mkdir(parents=True, exist_ok=True)
                 (pack_dir / "briefing.json").write_text(json.dumps(briefing))
+                # The forecast the storms are compared with (§110); without it
+                # every storm reads "unknown", never "as briefed".
+                for name in ("forecast_lane.json", "route_advisories.json"):
+                    src = real_dir / name
+                    if src.exists():
+                        shutil.copyfile(src, pack_dir / name)
                 packs.append((datetime.fromisoformat(p["active_from"]), p["timestamp"], pack_dir, briefing))
             by_tick = observed.get(d.name, {})
             fed: set[int] = set()

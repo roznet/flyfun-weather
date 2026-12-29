@@ -1621,9 +1621,8 @@ def _briefed_suffix(bf: BriefingForecast | None) -> str:
 
 
 def briefed_storm_row(c: LiveChange) -> bool:
-    """A storm row inside the briefing's convective forecast (§110): still a
-    ``worse`` row, but not worse than the briefing."""
-    return c.kind == "storm" and c.briefing_forecast is not None and bool(c.briefing_forecast.models)
+    """``LiveChange.is_briefed_storm`` (§110)."""
+    return c.is_briefed_storm
 
 
 def _storm_row(

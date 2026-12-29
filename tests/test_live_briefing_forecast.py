@@ -148,6 +148,14 @@ def test_unbriefed_storm_and_airport_still_count_as_worse():
     assert comparison == "worse"
 
 
+def test_headline_count_is_the_pill_count_less_the_briefed_storms():
+    rows_ = [_row("storm:a", bf=AS_BRIEFED), _row("storm:b", bf=NOT), _row("metar:X", kind="metar_category")]
+    changes = LiveChanges(computed_at=NOW, changes=rows_)
+    assert (changes.worsened_count, changes.briefed_storms) == (3, [rows_[0]])
+    assert "2 worse since the briefing" in _headline(changes, NOW)[0]
+    assert "briefed_storms" not in changes.model_dump()
+
+
 def test_unknown_storm_is_worse_as_before():
     assert _head(_row("storm:a")) == ("Observed 12:10Z · 1 worse since the briefing (en route)", "worse")
 
@@ -191,6 +199,9 @@ def test_highlight_facts_say_whether_cells_were_briefed():
 def test_as_briefed_in_text_without_the_facts_is_flagged():
     facts = {"cells_ahead": _cells_facts(NOT)}
     assert "says as briefed without it in the facts" in lh.review_flags("Cells ahead, as briefed.", facts)
+    # The words elsewhere in the facts do not grant it.
+    elsewhere = {"cells_ahead": "none within 30 NM", "nutshell": "TAF as briefed"}
+    assert "says as briefed without it in the facts" in lh.review_flags("Cells ahead, as briefed.", elsewhere)
     ok = {"cells_ahead": _cells_facts(AS_BRIEFED)}
     assert not any("as briefed" in f for f in lh.review_flags("Cells ahead, as briefed.", ok))
 

@@ -59,7 +59,6 @@ from weatherbrief.models.live import (
 from weatherbrief.models.observations import AirportObservation, SigmetAlongRoute
 from weatherbrief.models.observed import ObservedConditions
 from weatherbrief.observed.intensity import classify_dbz, intensity_label
-from weatherbrief.tasks.live_significance import briefed_storm_row
 
 logger = logging.getLogger(__name__)
 
@@ -501,19 +500,16 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
     # than what radar showed at briefing time, but not worse than the briefing.
     briefed: list[str] = []
     briefed_words: set[str] = set()
-    n_worse = 0
+    briefed_rows = changes.briefed_storms
+    n_worse = changes.worsened_count - len(briefed_rows)
     reissued = updated = 0
     for c in changes.changes:
         phase = _PHASE_OF_ROLE.get(c.role, "enroute")
-        # Only against the briefing: from a live-start baseline a storm is
-        # a change since tracking began, forecast or not.
-        if c.direction == "worse" and changes.baseline_source == "briefing" and briefed_storm_row(c):
+        if any(c is b for b in briefed_rows):
             if phase not in briefed:
                 briefed.append(phase)
             briefed_words.add(c.briefing_forecast.words or "as briefed")
             continue
-        if c.direction == "worse":
-            n_worse += 1
         if c.direction == "worse" and phase not in worse:
             worse.append(phase)
         elif c.direction == "better" and phase not in better:
