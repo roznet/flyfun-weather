@@ -9460,3 +9460,39 @@ GFS and ICON liquid water has not been checked against icing reports. The 0 to
   flagging more. Which model is right is not known.
 - The three cards that turn green: twice ICON alone dropped out and ECMWF was
   already green, once GFS alone and ECMWF stayed AMBER.
+
+## 110. A radar storm the briefing forecast is not "worse than the briefing" (#792, from #791)
+
+**Date:** 2026-12-29 · **Status:** built · **Code:** `analysis/forecast_compare.py`,
+`live_significance.mark_briefing_forecast` / `_storm_row`, `live_glance._headline`,
+`live_highlight._vs_briefing` · **Design:** [live-observation-layer.md](./live-observation-layer.md)
+
+Every storm row was `worse` from a "none" baseline, so a flight briefed with
+scattered convection read "1 worse since the briefing" for the very cells it
+was briefed on (#791, example `edld_ehmz_egtf-2026-10-17-df08`). The pilot's
+question is "is this what I was briefed?".
+
+- **Forecast at a storm** = a model's Convective advisory ribbon is AMBER or
+  RED within ±10 NM along the route of the storm's current place (#791 option
+  B). The ribbon is already the per-point risk at or above `min_risk`, so no
+  new lane field. Convection the advisory set aside (tops below the cruise
+  clearance) reads green, so a storm there reads "not forecast".
+- **Any model counts**, and when the models that had it are not more than half
+  of those that graded the place, the words name them: "as briefed by GFS and
+  ICON" (owner, 2026-12-29). A cluster row is forecast only when each of its
+  storms was.
+- **Unknown is not "not forecast"**: no lane, or no model graded the place,
+  leaves the row as before.
+- **Annotation only.** The row stays `worse`, tier and alerts unchanged (§41),
+  `worsened_count` unchanged. Only the glance headline, the highlight facts
+  and the agent block read it as briefed. No re-grading.
+- **The highlight's contradiction check is a review flag**, not a rejection
+  ("as briefed" in the text without it in the facts): the owner's 2026-10-10
+  rule keeps rejection to the shape of the line.
+
+**Rejected:** a new `as_briefed` change direction (the apps decode the
+direction and would break); projecting the storm to the abeam time first (the
+±10 NM tolerance already covers the drift of a 20 kt storm in 30 min, and the
+projection is a logged estimate, never acted on, §41); dropping forecast storms
+from `worsened_count` (the Android pill would read "Stable" above a red storm row).
+

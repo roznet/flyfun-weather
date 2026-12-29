@@ -59,6 +59,7 @@ from weatherbrief.models.live import (
 from weatherbrief.models.observations import AirportObservation, SigmetAlongRoute
 from weatherbrief.models.observed import ObservedConditions
 from weatherbrief.observed.intensity import classify_dbz, intensity_label
+from weatherbrief.tasks.live_significance import briefed_storm_row
 
 logger = logging.getLogger(__name__)
 
@@ -485,6 +486,7 @@ _PHASE_OF_ROLE: dict[str, str] = {
     "departure": "departure", "destination": "arrival", "alternate": "arrival", "route": "enroute",
 }
 _PHASE_WORDS = {"departure": "departure", "enroute": "en route", "arrival": "arrival"}
+_CELL_PHASE_WORDS = {"departure": "near departure", "enroute": "en route", "arrival": "near arrival"}
 
 
 def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
@@ -495,9 +497,21 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
     since = "since the briefing" if changes.baseline_source == "briefing" else "since live tracking began"
     worse: list[str] = []
     better: list[str] = []
+    # Storm rows inside the briefing's convective forecast (#792, §110): worse
+    # than what radar showed at briefing time, but not worse than the briefing.
+    briefed: list[str] = []
+    briefed_words: set[str] = set()
+    n_worse = 0
     reissued = updated = 0
     for c in changes.changes:
         phase = _PHASE_OF_ROLE.get(c.role, "enroute")
+        if c.direction == "worse" and briefed_storm_row(c):
+            if phase not in briefed:
+                briefed.append(phase)
+            briefed_words.add(c.briefing_forecast.words or "as briefed")
+            continue
+        if c.direction == "worse":
+            n_worse += 1
         if c.direction == "worse" and phase not in worse:
             worse.append(phase)
         elif c.direction == "better" and phase not in better:
@@ -510,14 +524,25 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
     order = ("departure", "enroute", "arrival")
     worse.sort(key=order.index)
     better.sort(key=order.index)
+    briefed.sort(key=order.index)
     parts = []
     if worse:
-        n = changes.worsened_count
-        parts.append(f"{n} worse {since} ({', '.join(_PHASE_WORDS[p] for p in worse)})")
+        parts.append(f"{n_worse} worse {since} ({', '.join(_PHASE_WORDS[p] for p in worse)})")
+    elif briefed and changes.baseline_source == "briefing":
+        pass  # "cells en route as briefed" below says it
     elif not better:
         parts.append("as briefed" if changes.baseline_source == "briefing" else f"no significant change {since}")
     else:
         parts.append("as briefed" if changes.baseline_source == "briefing" else f"nothing worse {since}")
+    if briefed:
+        # One wording: the majority one when any row had a majority, the
+        # rows' own minority wording when they all name the same models.
+        words = (
+            "as briefed" if "as briefed" in briefed_words
+            else next(iter(briefed_words)) if len(briefed_words) == 1
+            else "as briefed by some models"
+        )
+        parts.append(f"cells {' and '.join(_CELL_PHASE_WORDS[p] for p in briefed)} {words}")
     if better:
         parts.append(f"{' and '.join(_PHASE_WORDS[p] for p in better)} improving")
     if reissued:

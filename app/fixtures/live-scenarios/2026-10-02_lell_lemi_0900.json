@@ -5,6 +5,7 @@
   "baseline_source": "briefing",
   "changes": [
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "worse",
     "enroute_distance_nm": 235.12697602257145,
@@ -36,6 +37,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "better",
     "enroute_distance_nm": 268.43,
@@ -93,6 +95,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "updated",
     "enroute_distance_nm": 0.0,
@@ -124,6 +127,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "better",
     "enroute_distance_nm": 169.93,

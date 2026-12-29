@@ -672,6 +672,20 @@ Rule in meteorology-decisions §41. Pieces:
   the DB cannot place has none). Only a storm with its own row
   (`_storm_has_row`) takes backing; `_station_convective` returns it and
   `classify_changes` attaches it to `LiveLayer.storms` in one place.
+- **Against the forecast** (#792, meteorology-decisions §110): each tick reads
+  the pack's `forecast_lane.json` (`live_recap.load_forecast_lane`) and sets
+  `LiveStorm.briefing_forecast` (`analysis/forecast_compare.forecast_at`: the
+  models whose `convective` ribbon is AMBER/RED within ±10 NM along). A row
+  takes its storms' combined answer (`forecast_compare.combine`: forecast only
+  when every member was) as `LiveChange.briefing_forecast`, and its message
+  ends " · as briefed" or " · as briefed by GFS" (a minority of the models that
+  graded there). Such a row **stays `worse`** with its tier and alerts, and
+  `worsened_count` still counts it (the Android "N worse" pill reads it): it is
+  worse than what radar showed at briefing time. What changes: the glance
+  headline leaves it out of "N worse since the briefing" and says "cells en
+  route as briefed", the highlight facts carry `cells_ahead.vs_briefing`, and the
+  agent block carries `briefing_forecast`. No lane (old pack) = unknown =
+  everything as before.
 - **History**: one `estimate` record per storm per cell frame (a ↻ on the same
   frame adds none; ≤ 25 per tick, ~300 B each): storm id and cell ids, frame
   time, position, motion, geometry and the estimate. `score-estimates`

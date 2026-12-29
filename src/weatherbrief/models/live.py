@@ -195,6 +195,18 @@ class StormTrackPoint(BaseModel):
     cross_nm: float
 
 
+class BriefingForecast(BaseModel):
+    """Whether the briefing forecast an observation (#792, §110): the models
+    whose convective ribbon had it, out of the models that graded the place.
+    Absent (None on the owner) = unknown: no forecast lane, or no model graded
+    there. Never read an absent one as "not forecast"."""
+
+    models: list[str] = Field(default_factory=list)
+    graded: list[str] = Field(default_factory=list)
+    # "as briefed" / "as briefed by GFS and ICON"; None when not forecast.
+    words: str | None = None
+
+
 class StormEstimate(BaseModel):
     """Closest approach to the planned 4-D track if the storm kept its current
     motion (#688 addendum). A projection, not an observation: logged every
@@ -320,6 +332,8 @@ class LiveStorm(BaseModel):
     # Where it is in pilot words (#790); also the hysteresis memory: the next
     # tick keeps this anchor while it is nearly as close as the nearest.
     place: RoutePlace | None = None
+    # Did the briefing forecast convection here (#792, §110)? None = unknown.
+    briefing_forecast: BriefingForecast | None = None
 
 
 class LiveStorms(BaseModel):
@@ -798,6 +812,12 @@ class LiveChange(BaseModel):
     # Storm rows only: (lo, hi) NM along the route of the alerting members, for
     # the per-stretch alert-once memory. Never dumped.
     storm_span: tuple[float, float] | None = Field(default=None, exclude=True)
+    # Storm rows only (#792, §110): whether the briefing forecast convection
+    # where the row's storms are. A forecast row stays ``worse`` (it is worse
+    # than what was observed at briefing time) and keeps its tier and alerts;
+    # the glance headline and the highlight no longer count it as worse than
+    # the briefing. None = unknown, or not a storm row.
+    briefing_forecast: BriefingForecast | None = None
     # Radar/lightning only: the route points that triggered the change.
     # Excluded from every dump (live.json, /live, snapshot overlay): only the
     # history writer reads it, off the in-memory change (#643).

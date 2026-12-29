@@ -49,7 +49,9 @@ from euro_aip.utils.geometry import (
 )
 
 from weatherbrief.analysis.route_locator import RouteLocator
+from weatherbrief.analysis.forecast_compare import ForecastAt, as_briefed_words, combine, forecast_at
 from weatherbrief.models.live import (
+    BriefingForecast,
     ChangeRole,
     LiveChange,
     LiveChanges,
@@ -1584,6 +1586,46 @@ def storm_clusters(storms: list[LiveStorm]) -> list[list[LiveStorm]]:
     return groups
 
 
+def _to_briefing_forecast(fa: ForecastAt | None) -> BriefingForecast | None:
+    if fa is None:
+        return None
+    return BriefingForecast(models=list(fa.models), graded=list(fa.graded), words=as_briefed_words(fa))
+
+
+def _from_briefing_forecast(bf: BriefingForecast | None) -> ForecastAt | None:
+    return None if bf is None else ForecastAt(models=tuple(bf.models), graded=tuple(bf.graded))
+
+
+def mark_briefing_forecast(storms: LiveStorms | None, lane: dict | None) -> None:
+    """Set each storm's ``briefing_forecast`` from the pack's forecast lane
+    (#792, §110): the models whose convective ribbon was AMBER/RED within
+    ±10 NM of the storm's place along the route. Unknown (None) without a
+    lane. In place; never raises."""
+    if storms is None:
+        return
+    for st in storms.storms:
+        try:
+            st.briefing_forecast = _to_briefing_forecast(forecast_at(lane, st.along_nm)) if lane else None
+        except Exception:
+            logger.warning("Briefing forecast lookup failed for storm %s", st.id, exc_info=True)
+            st.briefing_forecast = None
+
+
+def _group_forecast(group: list[LiveStorm]) -> BriefingForecast | None:
+    """The row's answer: forecast only when every storm in it was (§110)."""
+    return _to_briefing_forecast(combine([_from_briefing_forecast(s.briefing_forecast) for s in group]))
+
+
+def _briefed_suffix(bf: BriefingForecast | None) -> str:
+    return f" · {bf.words}" if bf is not None and bf.words else ""
+
+
+def briefed_storm_row(c: LiveChange) -> bool:
+    """A storm row inside the briefing's convective forecast (§110): still a
+    ``worse`` row, but not worse than the briefing."""
+    return c.kind == "storm" and c.briefing_forecast is not None and bool(c.briefing_forecast.models)
+
+
 def _storm_row(
     group: list[LiveStorm], storms: LiveStorms, departed: bool, locator: RouteLocator | None = None,
     *, progress_observed: bool = False,
@@ -1598,6 +1640,7 @@ def _storm_row(
     spanned = [s for s in group if s.id in alerting] or group
     heavy = any(s.peak_dbz >= RADAR_SIGNIFICANT_DBZ for s in group)
     role = min((_storm_role(s, storms.route_nm, departed) for s in group), key=lambda r: _ROLE_ORDER.get(r, 9))
+    forecast = _group_forecast(group)
     return LiveChange(
         key=f"storm:{anchor.id}", kind="storm", source="RADAR",
         direction="worse", tier="alert" if alerting else "highlight", role=role,
@@ -1606,9 +1649,11 @@ def _storm_row(
         from_value="none", to_value="heavy" if heavy else "lightning",
         observed_at=storms.frame_time, enroute_distance_nm=min(s.along_nm for s in group),
         place=min(group, key=lambda s: s.offtrack_nm).place,
-        message=storm_message(group[0]) if len(group) == 1 else cluster_message(group, locator),
+        message=(storm_message(group[0]) if len(group) == 1 else cluster_message(group, locator))
+        + _briefed_suffix(forecast),
         storm_ids=[s.id for s in group], alert_storm_ids=alerting,
         storm_span=(min(s.along_nm for s in spanned), max(s.along_nm for s in spanned)),
+        briefing_forecast=forecast,
     )
 
 
@@ -1643,6 +1688,7 @@ def _storm_changes(
             a, b = _hhmm(min(etas)), _hhmm(max(etas))
             when = f", reached ~{a}" if a == b else f", reached ~{a}–{b}"
         n = len(later)
+        forecast = _group_forecast(later)
         out.append(LiveChange(
             key="storms:later", kind="storm", source="RADAR",
             direction="worse", tier="highlight", role="route",
@@ -1652,7 +1698,9 @@ def _storm_changes(
             message=(
                 f"Convective activity {span}{when}: {n} heavy "
                 f"{'cell' if n == 1 else 'cells'}, peak {max(s.peak_dbz for s in later):.0f} dBZ"
+                + _briefed_suffix(forecast)
             ),
+            briefing_forecast=forecast,
         ))
     return out
 

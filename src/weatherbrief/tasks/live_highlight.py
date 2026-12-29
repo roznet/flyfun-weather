@@ -111,6 +111,7 @@ Rules:
 - Give each airport's flight category exactly as the facts give it, and keep "now" and "at ETA" apart: an airport MVFR now and LIFR at ETA is "MVFR now, LIFR at ETA", never "IFR or LIFR"; LIFR is never "IFR".
 - Airports along the route matter when they show something notable (non-VFR, showers, thunderstorms, a worse TAF at your time); don't list VFR ones.
 - "Cell" for a radar core; say "thunderstorm" only when the facts give lightning for it.
+- When cells_ahead has vs_briefing, it says whether the cells were in the briefing's convective forecast: say it in a few words ("as briefed", "as briefed by GFS", "not in the briefing"), never call cells new or worse than the briefing when it says as briefed.
 - Say how weather moves relative to the route when the facts give it (crossing it, moving away, closing).
 - Prefer the big picture over a list: one rain area crossing the route matters more than its parts.
 - When nothing notable is ahead, say so plainly in one short sentence (for example "Quiet route ahead: VFR at both ends, no cells near the track.").
@@ -530,7 +531,30 @@ def _cells_ahead(st: dict) -> str | dict:
     developing = [s for s in ahead if s.get("trend") == "developing" and off(s) <= 10]
     if developing:
         out["developing"] = _with_place("at least one cell within 10 NM", min(developing, key=off))
+    vs = _vs_briefing(ahead)
+    if vs is not None:
+        out["vs_briefing"] = vs
     return out
+
+
+def _vs_briefing(ahead: list[dict]) -> str | None:
+    """Whether the cells ahead were in the briefing's convective forecast
+    (#792, §110), as one coarse phrase the gate can follow. None when no cell
+    has a known answer (no forecast lane): the facts then say nothing."""
+    known = [s["briefing_forecast"] for s in ahead if s.get("briefing_forecast")]
+    if not known:
+        return None
+    inside = [b for b in known if b.get("models")]
+    if len(inside) == len(known) == len(ahead):
+        words = {b.get("words") or "as briefed" for b in inside}
+        if "as briefed" in words:
+            return "as briefed: all inside the briefing's convective forecast"
+        if len(words) == 1:
+            return f"{next(iter(words))} only: the other models did not forecast them"
+        return "as briefed by some models only"
+    if not inside:
+        return "not in the briefing's convective forecast"
+    return "some inside the briefing's convective forecast, some not"
 
 
 #: Change rows the facts carry. Radar storm / ring rows are left out: they
@@ -884,6 +908,7 @@ _NEGATED_TS_RE = re.compile(
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 #: "143 NM along (the route)": the system's coordinates, not the pilot's (#790).
 _NM_ALONG_RE = re.compile(r"\b\d+(?:\.\d+)?\s*NM along\b")
+_AS_BRIEFED_RE = re.compile(r"\bas (?:briefed|forecast)\b", re.IGNORECASE)
 
 
 def _icaos(text: str) -> set[str]:
@@ -985,6 +1010,10 @@ def review_flags(text: str, f: dict) -> list[str]:
     invented = sorted({n for n in _NUM_RE.findall(text) if n not in fact_numbers})
     if invented:
         flags.append(f"figure not in facts: {', '.join(invented)}")
+
+    if _AS_BRIEFED_RE.search(text) and "as briefed" not in blob:
+        # §110: "as briefed" is the facts' word, never the model's own reading.
+        flags.append("says as briefed without it in the facts")
 
     along = _NM_ALONG_RE.findall(text)
     if along:

@@ -452,6 +452,18 @@ def _build_storms(
         return LiveStorms(status="unavailable", corridor_nm=STORM_CORRIDOR_NM)
 
 
+def _mark_briefing_forecast(storms: LiveStorms | None, pack_dir: Path) -> None:
+    """Which storms the briefing forecast (#792, §110), from the pack's
+    forecast lane. Never raises: without a lane every storm reads unknown."""
+    from weatherbrief.tasks.live_recap import load_forecast_lane
+    from weatherbrief.tasks.live_significance import mark_briefing_forecast
+
+    try:
+        mark_briefing_forecast(storms, load_forecast_lane(pack_dir))
+    except Exception:
+        logger.warning("Briefing forecast lane unusable for %s", pack_dir, exc_info=True)
+
+
 def _build_locator(layer: LiveLayer, route: RouteConfig | None, progress: FlightProgress | None):
     """The route locator for this tick (#790): the route's waypoints, the
     ribbon's stations, the coast points. Never raises: without it every
@@ -997,6 +1009,7 @@ def commit_live_update(
         progress = flight_progress(route, departure, now, progress_events(history))
         layer.progress = progress_block(progress)
         layer.storms = _build_storms(cells, route, progress)
+        _mark_briefing_forecast(layer.storms, pack_dir)
         locator = _build_locator(layer, route, progress)
         _place_storms(layer.storms, locator, prior.storms if prior is not None else None)
         _place_observed(layer.observed_conditions, locator)
@@ -1451,6 +1464,9 @@ def summarize_live(layer: LiveLayer, briefing_data: dict, changes: LiveChanges |
             "message": c.message,
             "observed_at": _iso(c.observed_at),
             **({"times_today": c.trail.times_today} if c.trail is not None else {}),
+            # §110: a storm row the briefing forecast ("as briefed by GFS").
+            **({"briefing_forecast": c.briefing_forecast.words}
+               if c.briefing_forecast is not None and c.briefing_forecast.words else {}),
         }
         for c in items[:LIVE_SUMMARY_MAX_CHANGES]
     ]
