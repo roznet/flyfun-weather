@@ -848,6 +848,15 @@ _STRINGS: dict[str, dict[str, str]] = {
         "de": " Decke {ceiling}ft < {min}ft min",
         "es": " techo {ceiling}ft < {min}ft mín",
     },
+    # Departure IFR availability (#863): appended to "Dep ICAO CAT" when the
+    # departure_feasibility grade is AMBER. The short fact only; the advice
+    # (VFR departure and pick-up) stays on the Departure Feasibility card.
+    "ifr.dep_no_procedures": {
+        "en": " — no published IFR procedures",
+        "fr": " — aucune procédure IFR publiée",
+        "de": " — keine veröffentlichten IFR-Verfahren",
+        "es": " — sin procedimientos IFR publicados",
+    },
     "ifr.icing_over": {
         "en": "Icing over {extent}",
         "fr": "Givrage sur {extent}",

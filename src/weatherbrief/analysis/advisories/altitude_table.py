@@ -12,6 +12,7 @@ from weatherbrief.models import (
     AircraftEquipage,
     AdvisoryAggregation,
     AdvisoryStatus,
+    AirportApproaches,
     AirportConditions,
     AltitudeAdvisoryChange,
     AltitudeAdvisoryDelta,
@@ -118,6 +119,8 @@ def compute_altitude_table(
     equipage: AircraftEquipage | None = None,
     flight_duration_hours: float = 0.0,
     flight_path: FlightPath | None = None,
+    departure_approaches: AirportApproaches | None = None,
+    arrival_approaches: AirportApproaches | None = None,
 ) -> AltitudeTableResult:
     """Sweep altitude-dependent advisories across a range of altitudes.
 
@@ -139,6 +142,11 @@ def compute_altitude_table(
         enabled_ids: Advisory IDs the user has enabled (None = defaults).
         user_params: Per-advisory parameter overrides.
         aggregation: How per-model statuses combine.
+        departure_approaches / arrival_approaches: the same lookups the
+            briefing's context carries. Altitude independent, but
+            ``ifr_feasibility`` (altitude dependent) folds them into its
+            endpoint grade (#863), so a row without them would disagree with
+            the card at the filed level.
 
     Returns:
         AltitudeTableResult with rows sorted altitude-descending.
@@ -216,6 +224,8 @@ def compute_altitude_table(
             # is worth the per-row recompute.
             flight_path=row_path if path_live else None,
             flight_path_live=path_live,
+            departure_approaches=departure_approaches,
+            arrival_approaches=arrival_approaches,
         )
         results = evaluate_all(ctx, enabled_ids=alt_dep_ids, user_params=user_params, aggregation=aggregation)
 

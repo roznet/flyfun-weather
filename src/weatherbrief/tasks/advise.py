@@ -780,6 +780,8 @@ def run_advisories(
                     equipage=equipage,
                     flight_duration_hours=route.flight_duration_hours,
                     flight_path=flight_path,
+                    departure_approaches=ctx.departure_approaches,
+                    arrival_approaches=ctx.arrival_approaches,
                 )
                 if pack_dir and altitude_table is not None:
                     from weatherbrief.tasks.artifacts import save_altitude_table_artifacts
@@ -1011,11 +1013,15 @@ def run_altitude_table_from_pack(
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
     flight_duration_hours: float = 0.0,
+    airports_db_path: str | None = None,
+    declared_approach_icaos: list[str] | None = None,
 ) -> AltitudeTableResult:
     """Compute altitude advisory table from persisted pack artifacts.
 
     Loads analyses, cross-sections, and elevation once, then sweeps
     all altitude-dependent advisories across the altitude range.
+    ``airports_db_path`` / ``declared_approach_icaos`` feed the endpoint
+    approach lookups ``ifr_feasibility`` folds in (#863), as on recalc.
     """
     from weatherbrief.analysis.advisories.altitude_table import compute_altitude_table
     from weatherbrief.tasks.artifacts import (
@@ -1059,6 +1065,15 @@ def run_altitude_table_from_pack(
         cruise_speed_ias_kt=cruise_speed_ias_kt,
         equipage=equipage,
         flight_duration_hours=flight_duration_hours,
+        # Same ICAOs and lookup as the recalc path (#863).
+        departure_approaches=_collect_airport_approaches(
+            _departure_icao(None, airport_conds), airports_db_path,
+            declared_approach_icaos,
+        ),
+        arrival_approaches=_collect_airport_approaches(
+            _arrival_icao(None, airport_conds), airports_db_path,
+            declared_approach_icaos,
+        ),
     )
 
 

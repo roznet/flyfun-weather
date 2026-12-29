@@ -528,6 +528,43 @@ def _grade_mvfr(
     return AdvisoryStatus.AMBER, adv_t("approach_feasibility.mvfr_no_iap", loc)
 
 
+def grade_arrival_model(
+    cond: AirportModelCondition,
+    approaches: AirportApproaches,
+    params: dict[str, float],
+    loc: str | None,
+) -> tuple[AdvisoryStatus, str]:
+    """One model's grade and detail at the arrival, by flight category.
+
+    VFR is always GREEN; MVFR checks IAP presence only; IFR/LIFR run the full
+    logic. Public because ``ifr_feasibility`` folds this card's per-model
+    grade into its arrival endpoint (#863, the §22 pattern), so the two cards
+    grade the arrival with one function. Data gaps (``None`` /
+    ``lookup_failed`` approaches, no condition) are the caller's to handle.
+    """
+    if cond.flight_category == FlightCategory.VFR:
+        return AdvisoryStatus.GREEN, adv_t("approach_feasibility.vfr", loc)
+    if cond.flight_category in _FULL_LOGIC_CATEGORIES:
+        return _grade_full(cond, approaches, params, loc)
+    return _grade_mvfr(approaches, loc)
+
+
+def resolve_approach_params(ctx: RouteContext) -> dict[str, float]:
+    """This card's parameters as ``evaluate_all`` would hand them to it.
+
+    For ``ifr_feasibility``'s arrival axis (#863): the pilot's overrides when
+    the card is in play, catalog defaults otherwise. A switched-off card still
+    feeds the composite, exactly like the convective and icing axes (owner
+    decision on #863: the switch decides which cards show, not what the IFR
+    card knows).
+    """
+    defaults = {
+        p.key: p.default
+        for p in ApproachFeasibilityEvaluator.catalog_entry().parameters
+    }
+    return {**defaults, **ctx.advisory_params.get(ADVISORY_ID, {})}
+
+
 @register
 class ApproachFeasibilityEvaluator:
     """Is the instrument approach aligned with the runway the wind favours?"""
@@ -646,14 +683,7 @@ class ApproachFeasibilityEvaluator:
                 ))
                 continue
 
-            if cond.flight_category == FlightCategory.VFR:
-                status, detail = AdvisoryStatus.GREEN, adv_t(
-                    "approach_feasibility.vfr", loc,
-                )
-            elif cond.flight_category in _FULL_LOGIC_CATEGORIES:
-                status, detail = _grade_full(cond, approaches, params, loc)
-            else:
-                status, detail = _grade_mvfr(approaches, loc)
+            status, detail = grade_arrival_model(cond, approaches, params, loc)
 
             # The category is structured so the aggregate prints the
             # cross-model consensus rather than this model's (#823). The
