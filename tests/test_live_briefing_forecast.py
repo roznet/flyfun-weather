@@ -74,6 +74,9 @@ def test_a_cluster_is_forecast_only_when_every_storm_was():
     b = ForecastAt(("gfs",), ("gfs", "icon", "ecmwf"))
     assert combine([a, b]) == ForecastAt(("gfs",), ("ecmwf", "gfs", "icon"))
     assert combine([a, ForecastAt((), ("gfs",))]).forecast is False
+    # GFS had one storm, ICON the other: no model had the cluster.
+    split = combine([ForecastAt(("gfs",), ("gfs", "icon")), ForecastAt(("icon",), ("gfs", "icon"))])
+    assert split == ForecastAt((), ("gfs", "icon")) and not split.forecast
     assert combine([a, None]) is None
     assert combine([]) is None
 
@@ -158,7 +161,10 @@ def test_mixed_minority_wordings_say_some_models():
 
 def test_live_start_baseline_keeps_its_wording():
     text, _ = _head(_row("storm:a", bf=AS_BRIEFED), source="live_start")
-    assert text == "Observed 12:10Z · no significant change since live tracking began, cells en route as briefed"
+    assert text == ("Observed 12:10Z · no significant change since live tracking began, "
+                    "cells en route in the briefing's forecast")
+    text, _ = _head(_row("storm:a", bf=BY_GFS), source="live_start")
+    assert text.endswith("cells en route in the forecast of GFS")
 
 
 # --- Highlight facts ---------------------------------------------------------

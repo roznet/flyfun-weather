@@ -551,7 +551,7 @@ def _vs_briefing(ahead: list[dict]) -> str | None:
             return "as briefed: all inside the briefing's convective forecast"
         if len(words) == 1:
             return f"{next(iter(words))} only: the other models did not forecast them"
-        return "as briefed by some models only"
+        return "as briefed by some models"
     if not inside:
         return "not in the briefing's convective forecast"
     return "some inside the briefing's convective forecast, some not"

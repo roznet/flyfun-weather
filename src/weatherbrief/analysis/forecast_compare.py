@@ -101,22 +101,17 @@ def forecast_at(
 
 def combine(parts: list[ForecastAt | None]) -> ForecastAt | None:
     """One answer for several observations (a storm cluster): forecast only
-    when every part was; the models that had all of them. Unknown when any
+    by the models that had every part. A cluster no single model had whole
+    (GFS one storm, ICON the other) reads as not forecast: "as briefed by GFS
+    and ICON" would name a model that missed part of it. Unknown when any
     part is unknown or there is none."""
     if not parts or any(p is None for p in parts):
         return None
-    if not all(p.forecast for p in parts):  # type: ignore[union-attr]
-        graded = sorted(set().union(*(p.graded for p in parts)))  # type: ignore[union-attr]
-        return ForecastAt(models=(), graded=tuple(graded))
     models = set(parts[0].models)  # type: ignore[union-attr]
-    graded = set(parts[0].graded)  # type: ignore[union-attr]
-    for p in parts[1:]:
+    graded: set[str] = set()
+    for p in parts:
         models &= set(p.models)  # type: ignore[union-attr]
         graded |= set(p.graded)  # type: ignore[union-attr]
-    if not models:
-        # Each part had a model, never the same one: forecast, but by no one
-        # model throughout. Credit the models that had any part.
-        models = set().union(*(p.models for p in parts))  # type: ignore[union-attr]
     return ForecastAt(models=tuple(sorted(models)), graded=tuple(sorted(graded)))
 
 

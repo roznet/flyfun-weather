@@ -9483,6 +9483,14 @@ question is "is this what I was briefed?".
   storms was.
 - **Unknown is not "not forecast"**: no lane, or no model graded the place,
   leaves the row as before.
+- **One point per storm**: the storm's own along-track place (its centroid),
+  not the span of a long cell; the ±10 NM tolerance covers most of a cell.
+- **A cluster names only the models that had every storm in it**; GFS on one
+  storm and ICON on the other reads "not forecast".
+- **The row's message carries the words**, so an alert or push for a storm
+  row reads "… · as briefed" too: intended, it is what the pilot wants to
+  know about that cell. Rows are matched by key and value, never by message,
+  so the suffix appearing or going does not make a new row or alert.
 - **Annotation only.** The row stays `worse`, tier and alerts unchanged (§41),
   `worsened_count` unchanged. Only the glance headline, the highlight facts
   and the agent block read it as briefed. No re-grading.
