@@ -5191,10 +5191,10 @@ def altitude_table(
     if not ra_path.exists():
         raise HTTPException(status_code=404, detail="Route analyses not available")
 
-    # ``_declared_approaches`` unused on purpose: the altitude table sweeps only
-    # the altitude-dependent advisories, and approach_feasibility is not one —
-    # it grades a fixed point in space, the destination.
-    enabled_ids, _enabled_map, user_params, aggregation, adv_models, icing_method, cloud_source, convective_method, recompute_conds, locale, _auto_front_detection, _declared_approaches = \
+    # The altitude table sweeps only altitude-dependent advisories, but
+    # ifr_feasibility (one of them) folds in both ends' IFR availability (#863),
+    # so the nav.db path and the declared approaches go down as on recalc.
+    enabled_ids, _enabled_map, user_params, aggregation, adv_models, icing_method, cloud_source, convective_method, recompute_conds, locale, _auto_front_detection, declared_approaches = \
         _load_advisory_profile(db, flight, user_id, request, pack_dir)
 
     result = run_altitude_table_from_pack(
@@ -5214,6 +5214,8 @@ def altitude_table(
         cruise_speed_ias_kt=_resolve_cruise_ias_kt(db, flight),
         equipage=_resolve_equipage(db, flight),
         flight_duration_hours=flight.flight_duration_hours,
+        airports_db_path=getattr(request.app.state, "db_path", ""),
+        declared_approach_icaos=declared_approaches,
     )
 
     return result.model_dump()

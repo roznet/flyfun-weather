@@ -9512,3 +9512,39 @@ direction and would break); projecting the storm to the abeam time first (the
 projection is a logged estimate, never acted on, §41); dropping forecast storms
 from `worsened_count` (the Android pill would read "Stable" above a red storm row).
 
+## 111. The IFR card folds in IFR availability at both ends (#863)
+
+**Date:** 2026-12-29 · **Issue:** #863 · **Status:** implemented · **Updates:** §22 (same pattern, a third axis)
+
+### Context
+
+`ifr_feasibility` graded only the weather at each end. At LSZF (no IFR
+procedures, MVFR departure) it said GREEN beside a `departure_feasibility`
+AMBER, and the digest followed the GREEN. Same gap at the arrival when
+`approach_feasibility` was RED.
+
+### Decision (owner, 2026-11-04 and 2026-12-29)
+
+1. Per end, `worst(weather, availability)`, **no cap**: the departure side can
+   only reach AMBER because its card never goes RED; the arrival side can reach
+   RED (no IAP at IFR, below best-case minima, out-of-limits tailwind with no
+   circling ceiling).
+2. Availability is the sibling card's own per-model function, never re-derived:
+   `grade_departure_model`, `grade_arrival_model`.
+3. The IFR card prints its own short clause on that end, inside its
+   `AirportClause` (#823 consensus still works).
+4. A data gap (`None`, `lookup_failed`, `coverage_gap`) changes nothing: the end
+   keeps its weather grade, no text (#391). Zero procedure rows in a surveyed
+   country is not a gap (`AirportApproaches`).
+5. GB departure exemption carries over (departure only).
+6. A switched-off Departure or Approach Feasibility card still feeds the IFR
+   card, with catalog defaults: the profile switch decides which cards show,
+   not what the composite knows (same as convection and icing).
+
+### Consequences
+
+A GREEN IFR card now also means "IFR is available at both ends, as far as the
+procedure data says". The altitude table passes the lookups so its IFR row
+matches the card. `eval_workbench/rerun.py` still passes no `airports_db_path`,
+so a corpus replay there shows no change: replay with the nav.db path.
+

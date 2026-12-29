@@ -1,7 +1,9 @@
 """IFR feasibility advisory — overall IFR flight viability assessment.
 
-Composite advisory combining airport conditions, en-route icing exposure,
-and convective activity into a single go/no-go style assessment for IFR flights.
+Composite advisory combining airport conditions, IFR availability at both ends
+(#863), en-route icing exposure and convective activity into one grade for IFR
+flights. Every axis but the airport weather is read from the card that owns it
+(meteorology-decisions §22, §56, §111), never re-derived here.
 """
 
 from __future__ import annotations
@@ -19,6 +21,13 @@ from weatherbrief.analysis.advisories._helpers import (
     route_extent,
     ribbon_peak,
     worst_severity,
+)
+from weatherbrief.analysis.advisories.approach_feasibility import (
+    grade_arrival_model,
+    resolve_approach_params,
+)
+from weatherbrief.analysis.advisories.departure_feasibility import (
+    grade_departure_model,
 )
 from weatherbrief.analysis.advisories.aircraft_icing import (
     IcingModelGrade,
@@ -47,7 +56,11 @@ from weatherbrief.models import (
     ModelAdvisoryResult,
     RouteAdvisoryResult,
 )
-from weatherbrief.models.airport_conditions import FlightCategory
+from weatherbrief.models.airport_conditions import (
+    AirportApproaches,
+    AirportModelCondition,
+    FlightCategory,
+)
 
 # Parameters this composite used to grade its own icing axis with, before it
 # took the ``aircraft_icing`` card's grade (#827). Stored profiles may still
@@ -62,16 +75,55 @@ def _worst_status(*statuses: AdvisoryStatus) -> AdvisoryStatus:
     return AdvisoryStatus.worst(list(statuses))
 
 
+def _availability(
+    ctx: RouteContext,
+    end: str,
+    cond: AirportModelCondition,
+    approach_params: dict[str, float],
+) -> tuple[AdvisoryStatus, str]:
+    """IFR availability at one end, as the sibling card grades it (#863).
+
+    Departure is ``departure_feasibility``'s per-model grade, arrival
+    ``approach_feasibility``'s: the same functions, so the IFR card can never
+    call an end GREEN that its sibling calls AMBER or RED. Returns the status
+    and the clause text to append when it is not GREEN.
+
+    A data gap (no lookup, ``lookup_failed``) is UNAVAILABLE with no text: it
+    then drops out of ``worst`` and the end keeps its weather grade (owner
+    decision on #863, the #391 rule). The GB departure exemption carries over
+    by construction (``grade_departure_model`` returns GREEN for it).
+    """
+    approaches: AirportApproaches | None = (
+        ctx.departure_approaches if end == "dep" else ctx.arrival_approaches
+    )
+    if approaches is None or approaches.lookup_failed:
+        return AdvisoryStatus.UNAVAILABLE, ""
+    loc = ctx.locale
+    if end == "dep":
+        status, _detail = grade_departure_model(cond.flight_category, approaches, loc)
+        # The departure card's AMBER sentence is a paragraph of advice; the
+        # composite prints the short fact and leaves the advice to that card.
+        return status, (
+            adv_t("ifr.dep_no_procedures", loc)
+            if status != AdvisoryStatus.GREEN else ""
+        )
+    status, detail = grade_arrival_model(cond, approaches, approach_params, loc)
+    return status, (f" — {detail}" if status != AdvisoryStatus.GREEN else "")
+
+
 def _check_airport_ifr(
     ctx: RouteContext,
     model: str,
     min_dep_ceiling_ft: float,
     min_arr_ceiling_ft: float,
+    approach_params: dict[str, float] | None = None,
 ) -> tuple[AdvisoryStatus, str, AdvisoryStatus, AdvisoryStatus, list[AirportClause]]:
     """Check departure and arrival airport conditions for IFR feasibility.
 
     IFR flights accept IFR conditions, but LIFR triggers amber and
-    ceilings below configurable minimums trigger red.
+    ceilings below configurable minimums trigger red. Each end is then the
+    ``worst`` of that weather grade and the end's IFR availability (#863,
+    owner decision: no cap), see ``_availability``.
 
     Returns (status, detail_fragment, dep_status, arr_status, clauses). The
     per-airport statuses colour the endpoint ribbon segments of the highlight
@@ -119,6 +171,14 @@ def _check_airport_ifr(
                 )
             else:
                 status = AdvisoryStatus.AMBER
+        avail_status, avail_suffix = _availability(
+            ctx, end, cond,
+            approach_params if approach_params is not None
+            else resolve_approach_params(ctx),
+        )
+        if avail_status in (AdvisoryStatus.AMBER, AdvisoryStatus.RED):
+            suffix += avail_suffix
+        status = _worst_status(status, avail_status)
         clause = AirportClause(
             end=end, category=cond.flight_category,
             printed=status != AdvisoryStatus.GREEN,
@@ -220,8 +280,13 @@ class IFRFeasibilityEvaluator:
             description=(
                 "Composite assessment of IFR flight feasibility. Checks airport "
                 "conditions (LIFR triggers amber, below-minimums triggers red), "
-                "en-route icing and convective activity. IFR or better at "
-                "airports is GREEN. The icing axis is the Icing advisory's own "
+                "whether IFR is available at each end, en-route icing and "
+                "convective activity. IFR or better at airports is GREEN, "
+                "unless the Departure Feasibility or Approach Feasibility "
+                "advisory grades that end worse: a departure field with no "
+                "published IFR procedure below VFR, or no usable instrument "
+                "approach at the arrival, carries over here even if you have "
+                "switched those advisories off. The icing axis is the Icing advisory's own "
                 "grade for your aircraft, and the convective axis the "
                 "Convective Activity advisory's: tune them there, this "
                 "composite never grades either differently."
@@ -271,6 +336,9 @@ class IFRFeasibilityEvaluator:
         # Character is read (not re-derived) for the EMBEDDED escalation below,
         # through the character advisory's own parameters, same §22 rule.
         char_params = resolve_character_params(ctx)
+        # The arrival availability axis grades with the approach card's own
+        # parameters, the same rule (#863).
+        approach_params = resolve_approach_params(ctx)
 
         per_model: list[ModelAdvisoryResult] = []
 
@@ -278,7 +346,8 @@ class IFRFeasibilityEvaluator:
             # 1. Airport conditions
             airport_status, airport_detail, dep_status, arr_status, airport_clauses = (
                 _check_airport_ifr(
-                    ctx, model, min_dep_ceiling_ft, min_arr_ceiling_ft
+                    ctx, model, min_dep_ceiling_ft, min_arr_ceiling_ft,
+                    approach_params,
                 )
             )
 

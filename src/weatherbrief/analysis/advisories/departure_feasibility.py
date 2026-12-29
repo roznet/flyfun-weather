@@ -66,10 +66,16 @@ ADVISORY_ID = "departure_feasibility"
 EXEMPT_COUNTRIES: frozenset[str] = frozenset({"GB"})
 
 
-def _grade(
+def grade_departure_model(
     category: FlightCategory, approaches: AirportApproaches, loc: str | None,
 ) -> tuple[AdvisoryStatus, str]:
-    """One model's grade and detail (the text after "Dep ICAO: CAT — ")."""
+    """One model's grade and detail (the text after "Dep ICAO: CAT — ").
+
+    Public because ``ifr_feasibility`` folds this card's per-model grade into
+    its departure endpoint (#863, the §22 pattern): one function, two cards,
+    so they cannot disagree. The caller handles the data gaps (``None`` /
+    ``lookup_failed`` approaches, no condition) itself, as ``evaluate`` does.
+    """
     published = approaches.published
     if published:
         return AdvisoryStatus.GREEN, adv_t(
@@ -144,7 +150,7 @@ class DepartureFeasibilityEvaluator:
                 ))
                 continue
 
-            status, detail = _grade(cond.flight_category, approaches, loc)
+            status, detail = grade_departure_model(cond.flight_category, approaches, loc)
             # The category is the clause head, so the aggregate prints the
             # cross-model consensus rather than this model's (#823).
             clause = AirportClause(
