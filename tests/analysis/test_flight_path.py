@@ -156,9 +156,58 @@ def test_slice_splits_a_cell_into_its_parts():
     ("MET", 220, False, "twin_turboprop"),
     ("JET", 260, False, "light_jet"),
     (None, None, False, "hp_piston"),
+    # Unknown category, turbine speeds (#1161): no piston cruises above 200 KIAS.
+    (None, 150, False, "hp_piston"),
+    (None, 200, False, "hp_piston"),
+    (None, 210, False, "single_turboprop"),
+    (None, 250, False, "light_jet"),
+    (None, 450, False, "light_jet"),
+    (None, 300, True, "turbo_piston"),
+    # A listed piston keeps its piston preset however fast it is typed.
+    ("SEP", 220, False, "hp_piston"),
 ])
 def test_preset_from_icao_category(category, ias, turbo, expected):
     assert preset_for(category, ias, turbo) == expected
+
+
+@pytest.mark.parametrize(("icao", "category"), [
+    ("A320", "JET"), ("A20N", "JET"), ("B738", "JET"), ("B38M", "JET"), ("E190", "JET"),
+    ("CRJ9", "JET"), ("BCS3", "JET"), ("AT76", "MET"), ("DH8D", "MET"),
+])
+def test_airliners_and_regionals_are_in_the_type_table(icao, category):
+    from weatherbrief.storage.aircraft_types import get_aircraft_type
+
+    assert get_aircraft_type(icao)["category"] == category
+
+
+def test_type_table_codes_are_unique_and_categorised():
+    from weatherbrief.storage.aircraft_types import load_aircraft_types
+
+    types = load_aircraft_types()
+    codes = [t["icao"] for t in types]
+    assert len(codes) == len(set(codes))
+    assert {t["category"] for t in types} <= {"SEP", "MEP", "SET", "MET", "JET", None}
+
+
+@pytest.mark.parametrize("icao", ["A320", "B738"])
+def test_airliner_reaches_its_cruise_level(icao):
+    # #1161: an A320 at FL310 over a Geneva-London length leg (~410 nm) used to
+    # get the piston climb and never reach cruise (peak ~26,300 ft).
+    from weatherbrief.storage.aircraft_types import get_aircraft_type
+
+    perf = resolve_performance(
+        category=get_aircraft_type(icao)["category"], cruise_ias_kt=280, ceiling_ft=39000,
+    )
+    assert perf.preset == "light_jet" and perf.source == "category"
+    path = compute_flight_path([0.0, 205.0, 410.0], 31000, perf, cruise_ias_kt=280)
+    assert path.cruise_reached and path.peak_ft == pytest.approx(31000)
+    assert path.toc_nm < 150
+    # What it got before: the piston preset, climb and descent meet short of cruise.
+    piston = compute_flight_path(
+        [0.0, 205.0, 410.0], 31000, PRESETS["hp_piston"].model_copy(update={"ceiling_ft": 34000.0}),
+        cruise_ias_kt=280,
+    )
+    assert not piston.cruise_reached and piston.peak_ft == pytest.approx(26300, abs=200)
 
 
 def test_sr22t_climbs_at_120_kias():

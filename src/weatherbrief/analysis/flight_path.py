@@ -64,6 +64,14 @@ ICED_RATE_FACTOR = 0.7
 #: Cruise IAS below which an SEP aircraft gets the trainer preset.
 TRAINER_MAX_CRUISE_IAS_KT = 120.0
 
+#: Cruise IAS above which an aircraft of unknown category is taken for a
+#: turbine (#1161): no piston in the type table cruises this fast, so an
+#: unlisted airliner or turboprop no longer gets the piston climb.
+TURBINE_MIN_CRUISE_IAS_KT = 200.0
+#: Cruise IAS from which that turbine is a jet; between the two it is a
+#: single turboprop, the slowest-climbing turbine preset.
+JET_MIN_CRUISE_IAS_KT = 250.0
+
 HeadwindFn = Callable[[float, float], float]
 
 
@@ -138,9 +146,13 @@ _CATEGORY_PRESET = {
 def preset_for(category: str | None, cruise_ias_kt: float | None, turbo: bool = False) -> str:
     """Class preset id for an ICAO category (SEP / MEP / SET / MET / JET).
 
-    SEP (and an unknown category, the unknown-aircraft default): turbo piston
-    with the turbo flag, trainer below ``TRAINER_MAX_CRUISE_IAS_KT`` cruise
-    IAS, high-performance piston otherwise.
+    SEP: turbo piston with the turbo flag, trainer below
+    ``TRAINER_MAX_CRUISE_IAS_KT`` cruise IAS, high-performance piston
+    otherwise. An unknown category (an unlisted type, "Other", the
+    unknown-aircraft default) does the same, except that a cruise IAS above
+    ``TURBINE_MIN_CRUISE_IAS_KT`` gives a turbine (#1161): light jet from
+    ``JET_MIN_CRUISE_IAS_KT``, single turboprop below. The turbo flag is a
+    piston setting, so it still wins.
     """
     cat = (category or "").upper()
     if cat in _CATEGORY_PRESET:
@@ -149,6 +161,8 @@ def preset_for(category: str | None, cruise_ias_kt: float | None, turbo: bool = 
         return "turbo_piston"
     if cruise_ias_kt is not None and 0 < cruise_ias_kt < TRAINER_MAX_CRUISE_IAS_KT:
         return "trainer_piston"
+    if cat != "SEP" and cruise_ias_kt is not None and cruise_ias_kt > TURBINE_MIN_CRUISE_IAS_KT:
+        return "light_jet" if cruise_ias_kt >= JET_MIN_CRUISE_IAS_KT else "single_turboprop"
     return "hp_piston"
 
 
