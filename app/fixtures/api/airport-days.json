@@ -2743,7 +2743,7 @@
     "majority": {
      "slots": [
       {
-       "alt_required": false,
+       "alt_required": true,
        "ceiling_ft": 1800,
        "convective_risk": "none",
        "crosswind_kt": 8,
@@ -2777,7 +2777,7 @@
       }
      ],
      "summary": {
-      "alt_required": false,
+      "alt_required": true,
       "convective": null,
       "lowest_ceiling_ft": 1800,
       "lowest_ceiling_hour": 6,

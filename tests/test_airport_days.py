@@ -233,3 +233,18 @@ def test_valid_times_cover_the_grid_once():
     grid = ad.day_grid()
     assert [d for d, _ in grid] == sorted({d for d, _ in grid})
     assert all(hs == sorted(hs) for _, hs in grid)
+
+
+def test_alternate_flag_follows_the_map_marker_rule():
+    """Worst = any model; majority = modal per regime with the worse value
+    breaking a tie (web aggAltRequired), so Days and the map agree."""
+    from weatherbrief.tasks.airport_days import _alt_consensus
+
+    yes, no = {"faa": True, "easa": False}, {"faa": False, "easa": False}
+    # Two-model day split 1-1: the tie goes to "required", as on the map.
+    assert _alt_consensus([yes, no], "majority") is True
+    # FAA in one model, EASA in another: neither regime has a majority.
+    assert _alt_consensus([yes, {"faa": False, "easa": True}, no], "majority") is False
+    assert _alt_consensus([yes, {"faa": False, "easa": True}, no], "worst") is True
+    assert _alt_consensus([no, no, yes], "majority") is False
+    assert _alt_consensus([], "worst") is None

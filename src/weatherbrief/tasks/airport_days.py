@@ -36,12 +36,14 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from weatherbrief.analysis.airport_consensus import _ordinal_consensus
+
 MODELS = ("gfs", "icon", "ecmwf")
 CONSENSUS_MODES = ("worst", "majority")
 MODES = CONSENSUS_MODES + MODELS
 
 # Bump when ``project_days_slot`` changes shape: it keys the slot LRU.
-PROJECTION_VERSION = "v1"
+PROJECTION_VERSION = "v2"
 PROJECT_ID = f"airport_days:{PROJECTION_VERSION}"
 
 # Tuple layout of one source (a model or a consensus block) in the projection.
@@ -84,8 +86,26 @@ def _reduce(vals: list[int | None], mode: str) -> int | None:
     return int(round(max(vals) if mode == "worst" else statistics.median(vals)))
 
 
-def _consensus_pack(block: dict[str, Any] | None, models: dict[str, tuple], mode: str) -> tuple | None:
-    """A baked consensus block, plus the fields it lacks, reduced from the models."""
+def _alt_consensus(raw: list[Any], mode: str) -> bool | None:
+    """Alternate-required under a consensus mode, the map marker's rule (web
+    ``aggAltRequired``): FAA and EASA reduced separately (worst = any model,
+    majority = modal with the worse value breaking a tie), required if either is."""
+    flags = [f for f in raw if isinstance(f, dict)]
+    if not flags:
+        return None
+    def reg(key: str) -> bool:
+        votes = ["yes" if f.get(key) else "no" for f in flags]
+        return _ordinal_consensus(votes, ("no", "yes"), mode) == "yes"
+    return reg("faa") or reg("easa")
+
+
+def _consensus_pack(
+    block: dict[str, Any] | None, models: dict[str, tuple], mode: str, raw_alt: list[Any] | None = None,
+) -> tuple | None:
+    """A baked consensus block, plus the fields it lacks, reduced from the models.
+
+    The baked block is only written when the airport has model data, so an
+    empty ``models`` means no block either."""
     if not block or not models:
         return None
     packed = list(_pack(block))
@@ -95,10 +115,7 @@ def _consensus_pack(block: dict[str, Any] | None, models: dict[str, tuple], mode
     packed[_IDX["temperature_c"]] = (
         None if not temps else min(temps) if mode == "worst" else int(round(statistics.median(temps)))
     )
-    flags = [v[_IDX["alt_required"]] for v in vals if v[_IDX["alt_required"]] is not None]
-    packed[_IDX["alt_required"]] = (
-        None if not flags else any(flags) if mode == "worst" else sum(flags) * 2 > len(flags)
-    )
+    packed[_IDX["alt_required"]] = _alt_consensus(raw_alt or [], mode)
     return tuple(packed)
 
 
@@ -114,8 +131,9 @@ def project_days_slot(data: dict[str, Any]) -> dict[str, Any]:
             continue
         models = {m: _pack(v) for m, v in (a.get("models") or {}).items() if m in MODELS and v}
         sources: dict[str, tuple] = dict(models)
+        raw_alt = [v.get("alt_required") for m, v in (a.get("models") or {}).items() if m in MODELS and v]
         for mode, key in (("worst", "consensus"), ("majority", "consensus_majority")):
-            p = _consensus_pack(a.get(key), models, mode)
+            p = _consensus_pack(a.get(key), models, mode, raw_alt)
             if p is not None:
                 sources[mode] = p
         agr = ((a.get("consensus") or {}).get("agreement") or {}).get("flight_category")

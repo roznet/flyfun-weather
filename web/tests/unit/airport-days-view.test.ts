@@ -80,4 +80,16 @@ describe('airport days view', () => {
   it('never grades a day', () => {
     expect(html({ open: new Set(data().days.map((d) => d.date)) })).not.toMatch(/\b(go|no-go|verdict|best window)\b/i);
   });
+
+  it('places the gust tick against the drawn fill, even for a calm wind with a gust', () => {
+    const d = data();
+    const day = d.days[2];
+    const v = day.modes.majority!.slots[0]!;
+    v.wind_speed_kt = 0;
+    v.wind_gust_kt = 12;
+    const out = html({ data: d, open: new Set(d.days.map((x) => x.date)) });
+    expect(out).not.toMatch(/NaN|Infinity/);
+    // 12 kt on a 40 kt scale = 30 %, the fill is clamped to 4 %: the tick sits past it.
+    expect(out).toContain('left:750.0%');
+  });
 });
