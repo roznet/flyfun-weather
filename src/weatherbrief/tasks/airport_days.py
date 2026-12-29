@@ -59,6 +59,10 @@ _RISK_ORDER = {"none": 0, "marginal": 1, "low": 2, "moderate": 3, "high": 4, "ex
 _AGR_ORDER = {"consistent": 0, "mixed": 1, "divergent": 2}
 
 
+class AirportNotOnMapError(LookupError):
+    """The map has slots, but this airport is in none of them."""
+
+
 def _num(v: Any) -> int | None:
     return None if v is None else int(round(float(v)))
 
@@ -282,7 +286,11 @@ def day_grid() -> list[tuple[int, list[int]]]:
 
 
 def build_airport_days(db: Any, icao: str, airports_db_path: str, now: datetime | None = None) -> dict[str, Any]:
-    """Load every slot of the grid (bounded, cached) and assemble one airport."""
+    """Load every slot of the grid (bounded, cached) and assemble one airport.
+
+    Raises :class:`AirportNotOnMapError` when the map has data but not for this
+    airport. With no map data at all, the payload comes back with ``lat`` None.
+    """
     from weatherbrief.tasks.area_outlook import sun_phase
     from weatherbrief.tasks.forecast_grid import forecast_hour_for
     from weatherbrief.tasks.map_queries import load_forecast_slots
@@ -293,4 +301,7 @@ def build_airport_days(db: Any, icao: str, airports_db_path: str, now: datetime 
     slot_data, status = load_forecast_slots(
         db, valid_times, airports_db_path, project=project_days_slot, project_id=PROJECT_ID,
     )
+    slots = [s["airports"] for s in slot_data.values()]
+    if any(slots) and not any(icao in airports for airports in slots):
+        raise AirportNotOnMapError(icao)
     return compute_airport_days(icao, grid, valid_times, slot_data, status, now, sun_phase)

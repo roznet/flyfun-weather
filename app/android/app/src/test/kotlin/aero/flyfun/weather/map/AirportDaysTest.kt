@@ -61,6 +61,8 @@ class AirportDaysTest {
         assertEquals("Thu 31", AirportDaysFormat.dayLabel("2026-12-31"))
         assertEquals("none", AirportDaysFormat.ceilingText(null))
         assertEquals("CAVOK", AirportDaysFormat.ceilingText(12000.0))
+        assertEquals("CAVOK", AirportDaysFormat.ceilingWithUnit(12000.0))
+        assertEquals("450 ft", AirportDaysFormat.ceilingWithUnit(450.0))
     }
 
     @Test

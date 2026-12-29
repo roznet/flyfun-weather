@@ -48,10 +48,13 @@ object AirportDaysFormat {
         else -> ft.roundToInt().toString()
     }
 
+    /** Ceiling with its unit: "450 ft", or "CAVOK" alone (it is not a height). */
+    fun ceilingWithUnit(ft: Double): String = if (ft >= 10000) ceilingText(ft) else "${ceilingText(ft)} ft"
+
     /** The folded row's numbers: "450 ft 15Z · 22G36 kt". */
     fun summaryText(s: AirportDaysSummary?): String {
         s ?: return ""
-        val ceil = s.lowestCeilingFt?.let { "${ceilingText(it)} ft ${hh(s.lowestCeilingHour ?: 0)}Z" } ?: "no ceiling"
+        val ceil = s.lowestCeilingFt?.let { "${ceilingWithUnit(it)} ${hh(s.lowestCeilingHour ?: 0)}Z" } ?: "no ceiling"
         val wind = s.maxWind?.let { MapWindFormat.component(it.speedKt, it.gustKt) } ?: return ceil
         return "$ceil · $wind kt"
     }

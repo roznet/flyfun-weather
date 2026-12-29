@@ -261,9 +261,9 @@ extension BriefingRepository {
         throw APIError.notFound
     }
 
-    /// The 3D Synoptic files (#1088) are only served online; fixtures and test fakes say so.
     /// The airport Days view (#1158) is only served online.
     func airportDays(icao: String) async throws -> AirportDaysResponse { throw APIError.notFound }
+    /// The 3D Synoptic files (#1088) are only served online; fixtures and test fakes say so.
     func atmos3dManifest(model: String) async throws -> Atmos3DManifest { throw APIError.notFound }
     func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data { throw APIError.notFound }
     func atmos3dBasemap() async throws -> Data { throw APIError.notFound }

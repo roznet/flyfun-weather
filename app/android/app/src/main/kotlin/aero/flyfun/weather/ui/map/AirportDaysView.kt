@@ -394,7 +394,7 @@ private fun ModelStrips(day: AirportDaysDay, grid: List<Int>, mode: String, cata
                 val note = when {
                     block == null -> "no data"
                     block.summary?.lowestCeilingFt == null -> "no ceiling"
-                    else -> "${AirportDaysFormat.ceilingText(block.summary?.lowestCeilingFt)} ft"
+                    else -> AirportDaysFormat.ceilingWithUnit(block.summary.lowestCeilingFt)
                 }
                 Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 Strip(day, grid, m, labels = false, selected = null, catalog = catalog)

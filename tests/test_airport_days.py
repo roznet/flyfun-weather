@@ -202,8 +202,22 @@ def test_endpoint(api):
     assert r.json()["requested_icao"] == "ZZXX" and r.json()["icao"] == "ZZBA"
 
     assert api.get("/api/maps/airport-days", params={"icao": "KJFK"}).status_code == 400
-    # Monitored but absent from every slot (cache rebuilding): 503, not an empty view.
-    assert api.get("/api/maps/airport-days", params={"icao": "ZZNO"}).status_code == 503
+    # The map has data, but not for this airport: 404, not "being rebuilt".
+    r = api.get("/api/maps/airport-days", params={"icao": "ZZNO"})
+    assert r.status_code == 404 and "not on the forecast map" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("slots", ["none", "empty"])
+def test_endpoint_without_map_data(api, monkeypatch, slots):
+    """No slot, or slots without airports (cache rebuilding): 503, not an empty view."""
+    from weatherbrief.tasks import map_queries
+
+    def loader(db, targets, airports_db, *, project, project_id, max_live=1):
+        data = {} if slots == "none" else {k: project({"airports": []}) for k in targets}
+        return data, {"stale": [], "live": [], "missing": []}
+
+    monkeypatch.setattr(map_queries, "load_forecast_slots", loader)
+    assert api.get("/api/maps/airport-days", params={"icao": "ZZBA"}).status_code == 503
 
 
 def test_fixture_matches_the_server():

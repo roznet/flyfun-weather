@@ -140,8 +140,9 @@ struct AirportDaysView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .contentShape(Rectangle())
+        // The shape goes outside the height, so the whole 32 pt row takes the tap.
         .frame(minHeight: 32)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
@@ -235,10 +236,10 @@ struct AirportDaysView: View {
             .padding(.vertical, 2)
             .background(selected ? Theme.primary.opacity(0.12) : .clear)
             .opacity(meta?.past == true ? 0.5 : 1)
+            .frame(minHeight: 30)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(minHeight: 30)
         .accessibilityLabel("\(AirportDaysFormat.dayLabel(day.date)) \(AirportDaysFormat.hh(hour))Z, \(v.flightCategory ?? "no data"), ceiling \(AirportDaysFormat.ceilingText(v.ceilingFt)), wind \(wind) knots")
         .accessibilityHint("Shows this hour on the map")
     }
@@ -288,7 +289,7 @@ struct AirportDaysView: View {
     private static func modelNote(_ day: AirportDaysDay, mode: String) -> String {
         guard let block = day.modes[mode] else { return "no data" }
         guard let ft = block.summary?.lowestCeilingFt else { return "no ceiling" }
-        return "\(AirportDaysFormat.ceilingText(ft)) ft"
+        return AirportDaysFormat.ceilingWithUnit(ft)
     }
 
     /// Same wording as the card's visibility cell (web `formatVisibility`, metric).

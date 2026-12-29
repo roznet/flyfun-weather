@@ -429,13 +429,18 @@ def get_airport_days(
     non-monitored airport resolves to the nearest monitored one, as
     ``/maps/airport-weather`` does. See designs/forecast-page.md § Days view.
     """
-    from weatherbrief.tasks.airport_days import build_airport_days
+    from weatherbrief.tasks.airport_days import AirportNotOnMapError, build_airport_days
 
     resolved, _ = _resolve_airports([icao], airports_db)
     if not resolved:
         raise HTTPException(status_code=400, detail=f"{icao.upper()} is not a supported European airport")
     target = resolved[0]
-    out = build_airport_days(db, target["icao"], airports_db)
+    try:
+        out = build_airport_days(db, target["icao"], airports_db)
+    except AirportNotOnMapError as e:
+        raise HTTPException(
+            status_code=404, detail=f"{target['icao']} is not on the forecast map",
+        ) from e
     if out["lat"] is None:
         raise HTTPException(
             status_code=503,

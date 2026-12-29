@@ -204,12 +204,17 @@ nonisolated enum AirportDaysFormat {
         return ft >= 10000 ? "CAVOK" : "\(Int(ft.rounded()))"
     }
 
+    /// Ceiling with its unit: "450 ft", or "CAVOK" alone (it is not a height).
+    static func ceilingWithUnit(_ ft: Double) -> String {
+        ft >= 10000 ? ceilingText(ft) : "\(ceilingText(ft)) ft"
+    }
+
     /// The folded row's numbers: "450 ft 15Z · 22G36 kt".
     static func summaryText(_ s: AirportDaysSummary?) -> String {
         guard let s else { return "" }
         let ceil: String
         if let ft = s.lowestCeilingFt {
-            ceil = "\(ceilingText(ft)) ft \(hh(s.lowestCeilingHour ?? 0))Z"
+            ceil = "\(ceilingWithUnit(ft)) \(hh(s.lowestCeilingHour ?? 0))Z"
         } else {
             ceil = "no ceiling"
         }

@@ -77,6 +77,16 @@ describe('airport days view', () => {
     })).toBe('450 ft 15Z · 22G36 kt');
   });
 
+  it('writes CAVOK without a unit', () => {
+    const d = data();
+    const s = { ...d.days[2].modes.majority!.summary!, lowest_ceiling_ft: 12000, lowest_ceiling_hour: 9 };
+    expect(summaryText(s)).toBe('CAVOK 09Z · 22G36 kt');
+    d.days[2].modes.gfs!.summary!.lowest_ceiling_ft = 12000;
+    const out = html({ data: d, open: new Set(d.days.map((x) => x.date)) });
+    expect(out).toContain('CAVOK');
+    expect(out).not.toContain('CAVOK ft');
+  });
+
   it('never grades a day', () => {
     expect(html({ open: new Set(data().days.map((d) => d.date)) })).not.toMatch(/\b(go|no-go|verdict|best window)\b/i);
   });

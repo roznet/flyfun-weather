@@ -64,12 +64,17 @@ export function ceilingText(ft: number | null | undefined): string {
   return ft >= 10000 ? 'CAVOK' : String(Math.round(ft));
 }
 
+/** Ceiling with its unit: "450 ft", or "CAVOK" alone (it is not a height). */
+export function ceilingWithUnit(ft: number): string {
+  return ft >= 10000 ? ceilingText(ft) : `${ceilingText(ft)} ft`;
+}
+
 /** The folded row's numbers: "450 ft 15Z · 22G36 kt". */
 export function summaryText(s: AirportDaysSummary | null | undefined): string {
   if (!s) return '';
   const ceil = s.lowest_ceiling_ft == null
     ? 'no ceiling'
-    : `${ceilingText(s.lowest_ceiling_ft)} ft ${hh(s.lowest_ceiling_hour ?? 0)}Z`;
+    : `${ceilingWithUnit(s.lowest_ceiling_ft)} ${hh(s.lowest_ceiling_hour ?? 0)}Z`;
   const w = s.max_wind;
   const wind = w ? `${formatWindComponent(w.speed_kt, w.gust_kt)} kt` : '';
   return wind ? `${ceil} · ${wind}` : ceil;
@@ -160,7 +165,7 @@ function modelStripsHtml(day: AirportDaysDay, gridHours: readonly number[], mode
       c == null ? '<span class="ad-gap"></span>' : asSpan(cellHtml(day, c.index, c.cat, null, false)),
     ).join('');
     const s = day.modes[m]?.summary;
-    const note = day.modes[m] ? (s?.lowest_ceiling_ft != null ? `${ceilingText(s.lowest_ceiling_ft)} ft` : 'no ceiling') : 'no data';
+    const note = day.modes[m] ? (s?.lowest_ceiling_ft != null ? ceilingWithUnit(s.lowest_ceiling_ft) : 'no ceiling') : 'no data';
     return `<div class="ad-ms${m === consensus ? ' is-cons' : ''}"><span>${MODE_LABEL[m]}</span>`
       + `<div class="ad-strip">${strip}</div><span class="ad-msn">${esc(note)}</span></div>`;
   }).join('');

@@ -44,6 +44,8 @@ struct AirportDaysTests {
         #expect(AirportDaysFormat.dayLabel("2026-12-31") == "Thu 31")
         #expect(AirportDaysFormat.ceilingText(nil) == "none")
         #expect(AirportDaysFormat.ceilingText(12000) == "CAVOK")
+        #expect(AirportDaysFormat.ceilingWithUnit(12000) == "CAVOK")
+        #expect(AirportDaysFormat.ceilingWithUnit(450) == "450 ft")
         #expect(AirportDaysFormat.ceilingText(450) == "450")
     }
 

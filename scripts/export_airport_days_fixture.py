@@ -7,7 +7,7 @@ per-model values (the weather is made up; the coordinates are a real airport's
 so day and night fall at real hours) go through ``classify_flight_category``,
 ``enrich_wind`` and the map's ``consensus``, into the forecast-map airport
 shape, then ``project_days_slot`` and ``compute_airport_days``, exactly as the
-endpoint does. tests/test_airport_days_fixture.py fails when the file drifts:
+endpoint does. tests/test_airport_days.py fails when the file drifts:
 rerun this script then.
 
 Usage:

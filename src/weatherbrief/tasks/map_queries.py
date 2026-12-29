@@ -445,6 +445,10 @@ def load_forecast_slot(
 # always valid. Sized to the whole map grid so a full-horizon call never
 # evicts its own slots; shared across the endpoint threadpool, hence the
 # lock. Entries are shared between callers and must be treated read-only.
+# One grid of room per projection that reads the LRU: area outlook
+# (``area_outlook:*``) and the airport Days view (``airport_days:*``, #1158).
+# Raise the count when adding a projection, or full-horizon calls evict each other.
+_SLOT_PROJECTIONS = 2
 _SLOT_LRU: OrderedDict[tuple[str, str, str], dict[str, Any]] = OrderedDict()
 _SLOT_LRU_LOCK = threading.Lock()
 
@@ -452,13 +456,12 @@ _SLOT_LRU_LOCK = threading.Lock()
 def _slot_lru_max() -> int:
     """Room for one full grid per projection that reads it.
 
-    Two projections share the LRU: area outlook (``area_outlook:*``) and the
-    airport Days view (``airport_days:*``, #1158). Sized to one grid each so a
-    full-horizon call of either never evicts its own slots, nor the other's.
+    A full-horizon call then never evicts its own slots, nor another
+    projection's (``_SLOT_PROJECTIONS``).
     """
     from weatherbrief.tasks.forecast_grid import day_hour_pairs
 
-    return 2 * len(day_hour_pairs())
+    return _SLOT_PROJECTIONS * len(day_hour_pairs())
 
 
 def _lru_get(key: tuple[str, str, str]) -> dict[str, Any] | None:
