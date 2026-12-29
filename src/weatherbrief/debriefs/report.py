@@ -1101,6 +1101,12 @@ def with_answers(report: dict, answers: dict) -> dict:
 
 def report_for_flight(db, flight_id: str, *, now: datetime | None = None) -> dict:
     """Everything the report needs, read from the DB and the flight dir."""
+    return report_and_lane(db, flight_id, now=now)[0]
+
+
+def report_and_lane(db, flight_id: str, *, now: datetime | None = None) -> tuple[dict, dict | None]:
+    """:func:`report_for_flight`, with the forecast lane it compared against
+    (the window-close job writes the #792 records from both)."""
     from weatherbrief.analysis.route_locator import for_route
     from weatherbrief.tasks.artifacts import load_briefing
     from weatherbrief.tasks.live_layer import load_live_history
@@ -1152,7 +1158,7 @@ def report_for_flight(db, flight_id: str, *, now: datetime | None = None) -> dic
         asked = {q["id"] for q in json.loads(stored.questions_json or "[]")}
         report["questions"] = [q for q in report.get("questions") or [] if q["id"] in asked]
         report = with_answers(report, answers)
-    return report
+    return report, lane
 
 
 def load_proxies(flight_dir: Path | None) -> dict[str, tuple[str | None, str | None]]:

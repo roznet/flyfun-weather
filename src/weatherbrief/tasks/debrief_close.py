@@ -169,9 +169,9 @@ def build_payload(flight: FlightRow, body: str) -> dict:
 def close_flight(db: Session, flight: FlightRow, progress, now: datetime) -> FlightDebriefReportRow:
     """Build, store and (maybe) push one flight's report. The row is
     committed before the push, so a failed send is never retried."""
-    from weatherbrief.debriefs.report import REPORT_VERSION, push_text, report_for_flight
+    from weatherbrief.debriefs.report import REPORT_VERSION, push_text, report_and_lane
 
-    report = report_for_flight(db, flight.id, now=now)
+    report, lane = report_and_lane(db, flight.id, now=now)
     summary = report.get("summary") or {}
     interest = report.get("interest") or {}
     questions = report.get("questions") or []
@@ -200,6 +200,18 @@ def close_flight(db: Session, flight: FlightRow, progress, now: datetime) -> Fli
 
     safe_update_flight_facts(db, flight.id, now=now, freeze=True)
     db.commit()
+    # Forecast vs observed records for calibration (#792), from the same
+    # report. Never fails the close: a lost record set is logged, the
+    # report row and the push go on.
+    from weatherbrief.storage.forecast_records import write_records
+
+    try:
+        n = write_records(db, flight.id, report, lane, now)
+        db.commit()
+        logger.info("DEBRIEF_RECORDS flight=%s rows=%d", flight.id, n)
+    except Exception:
+        db.rollback()
+        logger.warning("Forecast records failed for flight %s", flight.id, exc_info=True)
     if reason is not None:
         logger.info("DEBRIEF_PUSH_SKIPPED flight=%s user=%s reason=%s", flight.id, flight.user_id, reason)
         return row

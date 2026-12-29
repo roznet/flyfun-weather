@@ -365,6 +365,51 @@ class FlightDebriefReportRow(Base):
     pushed_at: Mapped[datetime | None] = mapped_column(TZDateTime(), nullable=True)
 
 
+class FlightForecastRecordRow(Base):
+    """Forecast vs observed along one flight, for calibration (#792).
+
+    One row per route bin (or airport) × domain × model, written once at
+    window close from the debrief report (``tasks/debrief_close.py``,
+    ``analysis/forecast_compare.records_from_report``). Every flight with a
+    report gets rows, cancelled and no-Start ones too (owner, 2026-12-29,
+    "for now"): ``time_base`` and ``cancelled`` say which, and the pilot's
+    later decision is joined from ``flight_debriefs`` at query time. Kept
+    forever (not touched by retention), so it outlives the T1 strip and the
+    90-day ``live_snapshots``; cascade-deletes with the flight (the owner's
+    data). ``raw_json`` holds the raw values a later ``rules_version`` can
+    re-score from. Read by ``verify debrief-score``.
+    """
+
+    __tablename__ = "flight_forecast_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    flight_id: Mapped[str] = mapped_column(
+        String(256), ForeignKey("flights.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    built_at: Mapped[datetime] = mapped_column(TZDateTime(), nullable=False)
+    rules_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    # convection | airport_category
+    domain: Mapped[str] = mapped_column(String(24), nullable=False)
+    # a model slot key, "any" (the briefing as a whole) or "taf"
+    model: Mapped[str] = mapped_column(String(16), nullable=False)
+    from_nm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    to_nm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The airport of an airport row.
+    place: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # When the aircraft was there (on ``time_base``).
+    at: Mapped[datetime | None] = mapped_column(TZDateTime(), nullable=True)
+    pack_timestamp: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    lead_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # observed | partial | planned (the recap's time base)
+    time_base: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    cancelled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    forecast: Mapped[str] = mapped_column(String(32), nullable=False)
+    observed: Mapped[str] = mapped_column(String(32), nullable=False)
+    # as_forecast | not_forecast | better | worse | unverifiable
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    raw_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class FlightFactsRow(Base):
     """Small durable per-flight record for the past-flights finder (#1031).
 
