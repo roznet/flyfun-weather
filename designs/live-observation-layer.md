@@ -685,7 +685,7 @@ Rule in meteorology-decisions §41. Pieces:
   headline leaves it out of "N worse since the briefing" and says "cells en
   route as briefed", the highlight facts carry `cells_ahead.vs_briefing`, and the
   agent block carries `briefing_forecast`. No lane (old pack) = unknown =
-  everything as before.
+  everything as before; a live-start baseline keeps the old headline too.
 - **History**: one `estimate` record per storm per cell frame (a ↻ on the same
   frame adds none; ≤ 25 per tick, ~300 B each): storm id and cell ids, frame
   time, position, motion, geometry and the estimate. `score-estimates`

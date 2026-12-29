@@ -9479,6 +9479,10 @@ question is "is this what I was briefed?".
   storms was.
 - **Unknown is not "not forecast"**: no lane, or no model graded the place,
   leaves the row as before.
+- **Only against the briefing.** From a live-start baseline (a D-1 pack with
+  no observations) a storm is a change since tracking began, forecast or not,
+  and the headline is as before. The highlight says nothing about a cell set
+  with any unknown cell in it.
 - **One point per storm**: the storm's own along-track place (its centroid),
   not the span of a long cell; the ±10 NM tolerance covers most of a cell.
 - **A cluster names only the models that had every storm in it**; GFS on one

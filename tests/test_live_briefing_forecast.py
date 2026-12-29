@@ -159,12 +159,11 @@ def test_mixed_minority_wordings_say_some_models():
     assert text == "Observed 12:10Z · cells en route as briefed by some models"
 
 
-def test_live_start_baseline_keeps_its_wording():
-    text, _ = _head(_row("storm:a", bf=AS_BRIEFED), source="live_start")
-    assert text == ("Observed 12:10Z · no significant change since live tracking began, "
-                    "cells en route in the briefing's forecast")
-    text, _ = _head(_row("storm:a", bf=BY_GFS), source="live_start")
-    assert text.endswith("cells en route in the forecast of GFS")
+def test_live_start_baseline_counts_storms_as_before():
+    # From live start a storm is a change since tracking began, forecast or not.
+    text, comparison = _head(_row("storm:a", bf=AS_BRIEFED), source="live_start")
+    assert text == "Observed 12:10Z · 1 worse since live tracking began (en route)"
+    assert comparison == "worse"
 
 
 # --- Highlight facts ---------------------------------------------------------
@@ -184,6 +183,9 @@ def test_highlight_facts_say_whether_cells_were_briefed():
     assert _cells_facts(NOT)["vs_briefing"] == "not in the briefing's convective forecast"
     assert _cells_facts(AS_BRIEFED, NOT)["vs_briefing"] == "some inside the briefing's convective forecast, some not"
     assert "vs_briefing" not in _cells_facts(None)
+    # An unknown cell is never "not forecast", and blocks "all inside".
+    assert "vs_briefing" not in _cells_facts(AS_BRIEFED, None)
+    assert "vs_briefing" not in _cells_facts(NOT, None)
 
 
 def test_as_briefed_in_text_without_the_facts_is_flagged():
