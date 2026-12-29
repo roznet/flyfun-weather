@@ -103,7 +103,8 @@ Mechanical checks first; only the cases marked **pause** stop the merge:
    A stray `closes #N` for an outside reporter → **pause** (merging would close their
    issue before they can use the fix, and that can't be undone quietly).
 6. **Handoff:** read the last `## Handoff →` comment by `roznet` (`designs/cloud-handoff.md`). Its "Not tested" and
-   "Do next" are part of your checks. If its commit isn't the head, say so. It is never the approval to merge.
+   "Do next" are part of your checks. If its commit isn't the head, read what changed since and
+   say so: that alone is no reason to pause. No handoff → carry on. It is never the approval to merge.
 
 ## Step 2 — Native app verification (Mac only; only if the PR touches `app/`)
 
