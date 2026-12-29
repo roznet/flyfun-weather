@@ -66,7 +66,10 @@ TRAINER_MAX_CRUISE_IAS_KT = 120.0
 
 #: Cruise IAS above which an aircraft of unknown category is taken for a
 #: turbine (#1161): no piston in the type table cruises this fast, so an
-#: unlisted airliner or turboprop no longer gets the piston climb.
+#: unlisted airliner or turboprop no longer gets the piston climb. The speed
+#: is the aircraft's cruise speed as the pilot typed it (the form's
+#: ``/presets`` call sends the same one): meant as IAS, but a book TAS typed
+#: there can cross either threshold.
 TURBINE_MIN_CRUISE_IAS_KT = 200.0
 #: Cruise IAS from which that turbine is a jet; between the two it is a
 #: single turboprop, the slowest-climbing turbine preset.
@@ -161,6 +164,7 @@ def preset_for(category: str | None, cruise_ias_kt: float | None, turbo: bool = 
         return "turbo_piston"
     if cruise_ias_kt is not None and 0 < cruise_ias_kt < TRAINER_MAX_CRUISE_IAS_KT:
         return "trainer_piston"
+    # Only SEP or an unknown category gets here: the others returned above.
     if cat != "SEP" and cruise_ias_kt is not None and cruise_ias_kt > TURBINE_MIN_CRUISE_IAS_KT:
         return "light_jet" if cruise_ias_kt >= JET_MIN_CRUISE_IAS_KT else "single_turboprop"
     return "hp_piston"
@@ -182,8 +186,9 @@ def resolve_performance(
     """The aircraft's performance: its overrides, over its class preset.
 
     ``known=False`` (no aircraft, or the placeholder) gives the unknown-aircraft
-    default, same pattern as ``AircraftEquipage``: high-performance piston, or
-    trainer when the cruise IAS is below 120 kt.
+    default, same pattern as ``AircraftEquipage``: ``preset_for`` without a
+    category, so high-performance piston, trainer at a low cruise IAS, or a
+    turbine above ``TURBINE_MIN_CRUISE_IAS_KT``.
 
     ``preset`` is the one the pilot picked in the form (``source="preset"``);
     then ``turbo`` is a value like the others: different from the preset's own
