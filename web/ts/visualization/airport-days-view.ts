@@ -114,7 +114,12 @@ function asSpan(html: string): string {
 
 function bar(pct: number, color: string, text: string, tickPct?: number | null): string {
   const w = Math.max(4, Math.min(100, pct));
-  const tick = tickPct != null ? `<b style="left:${Math.min(100, (tickPct / pct) * 100)}%"></b>` : '';
+  // The tick is a child of the fill, so its left is relative to the clamped
+  // fill width `w`; it may sit past the fill's end (gust > wind). Never divides
+  // by the raw pct (0 for a calm wind with a gust).
+  const tick = tickPct != null
+    ? `<b style="left:${((Math.max(0, Math.min(100, tickPct)) / w) * 100).toFixed(1)}%"></b>`
+    : '';
   return `<span class="ad-bar"><i style="width:${(w * 0.55).toFixed(1)}%;background:${color}">${tick}</i>${esc(text)}</span>`;
 }
 
