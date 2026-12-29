@@ -132,6 +132,8 @@ protocol BriefingRepository: Sendable {
     func forecastMap(day: Int, hour: Int) async throws -> ForecastMapResponse
     /// The ragged day/hour/model grid the pickers are drawn from. Never hardcode it.
     func forecastDays() async throws -> ForecastDaysResponse
+    /// One airport over every forecast day, all modes (#1158): the Days view of the airport card.
+    func airportDays(icao: String) async throws -> AirportDaysResponse
     // 3D Synoptic (#1088) — online-only, the same files the web scene reads.
     /// The 3D runs and steps of one model (`ecmwf` / `icon`).
     func atmos3dManifest(model: String) async throws -> Atmos3DManifest
@@ -260,6 +262,8 @@ extension BriefingRepository {
     }
 
     /// The 3D Synoptic files (#1088) are only served online; fixtures and test fakes say so.
+    /// The airport Days view (#1158) is only served online.
+    func airportDays(icao: String) async throws -> AirportDaysResponse { throw APIError.notFound }
     func atmos3dManifest(model: String) async throws -> Atmos3DManifest { throw APIError.notFound }
     func atmos3dStep(model: String, initTime: String, hour: Int) async throws -> Data { throw APIError.notFound }
     func atmos3dBasemap() async throws -> Data { throw APIError.notFound }
@@ -510,6 +514,15 @@ final class OnlineBriefingRepository: BriefingRepository {
 
     func forecastDays() async throws -> ForecastDaysResponse {
         try await client.request("/api/maps/forecast/days")
+    }
+
+    func airportDays(icao: String) async throws -> AirportDaysResponse {
+        let data = try await client.requestDataURL("/api/maps/airport-days?icao=\(Self.queryValueEncoded(icao))")
+        do {
+            return try AirportDaysResponse.decode(from: data)
+        } catch {
+            throw APIError.decodingError(error)
+        }
     }
 
     func atmos3dManifest(model: String) async throws -> Atmos3DManifest {

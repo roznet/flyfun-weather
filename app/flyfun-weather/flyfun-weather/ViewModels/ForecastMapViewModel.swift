@@ -45,6 +45,21 @@ final class ForecastMapViewModel {
     var mode: ForecastModelMode = .worst
     private(set) var selectedIcao: String?
 
+    /// The airport card's view (#1158): one hour (the model matrix) or every day.
+    enum AirportCardView: String, Sendable { case hour, days }
+    /// Kept across airports and slot changes, like the web panel's view (`fc.apView`).
+    var airportCardView: AirportCardView = .hour
+    /// The Days view's own Worst / Majority / model switch (a mode token). nil =
+    /// the default: the map's model when it shows one, else Majority. It never
+    /// changes the map.
+    var daysModeOverride: String?
+    /// Opened days (ISO dates). Every day starts folded.
+    var openDays: Set<String> = []
+    /// The Days payload of the selected airport (nil while loading or failed).
+    private(set) var airportDays: AirportDaysResponse?
+    private(set) var airportDaysLoading = false
+    private(set) var airportDaysError: String?
+
     /// Current slot's payload (nil until first load).
     private(set) var payload: ForecastMapResponse?
     /// Bumped on every payload assignment. The map rebuilds its annotations when
@@ -94,6 +109,9 @@ final class ForecastMapViewModel {
     /// The grid is `fallbackDays()` (the days request failed), so it says
     /// nothing about which days really exist.
     private var gridIsFallback = false
+    /// Days payloads by ICAO with their fetch time (15 min, as the web panel).
+    private var daysCache: [String: (resp: AirportDaysResponse, at: Date)] = [:]
+    private static let daysMaxAge: TimeInterval = 15 * 60
 
     /// `deepLink` is the parsed `/maps.html?fc.*` share state (`MapDeepLink`), or
     /// nil for a plain "open the map" (toolbar button). It's applied once at init;
@@ -109,6 +127,7 @@ final class ForecastMapViewModel {
             if let m = deepLink.model { mode = ForecastModelMode(token: m) }
             if let mt = deepLink.metric { metric = mt }
             pendingOpenIcao = deepLink.airport
+            if deepLink.airportView == "days" { airportCardView = .days }
             if let v = deepLink.view { initialRegion = Self.region(for: v) }
         }
     }
@@ -269,6 +288,69 @@ final class ForecastMapViewModel {
     }
 
     func deselect() { selectedIcao = nil }
+
+    // MARK: - Airport Days view (#1158)
+
+    /// The mode the Days view shows (see `daysModeOverride`).
+    var daysMode: String {
+        let wanted = daysModeOverride ?? AirportDaysFormat.defaultMode(mapMode: mode)
+        guard let airportDays else { return wanted }
+        return AirportDaysFormat.resolveMode(airportDays, wanted: wanted)
+    }
+
+    func toggleDay(_ date: String) {
+        if openDays.contains(date) { openDays.remove(date) } else { openDays.insert(date) }
+    }
+
+    /// Load the selected airport's Days payload (cached 15 min per airport).
+    /// A late answer for an airport no longer selected is dropped.
+    func loadAirportDays(icao: String) async {
+        if let hit = daysCache[icao], Date().timeIntervalSince(hit.at) < Self.daysMaxAge {
+            airportDays = hit.resp
+            airportDaysError = nil
+            return
+        }
+        if airportDays?.icao != icao { airportDays = nil }
+        airportDaysLoading = true
+        airportDaysError = nil
+        defer { if selectedIcao == icao { airportDaysLoading = false } }
+        do {
+            let resp = try await repository.airportDays(icao: icao)
+            daysCache[icao] = (resp, Date())
+            if daysCache.count > 20, let oldest = daysCache.min(by: { $0.value.at < $1.value.at })?.key {
+                daysCache.removeValue(forKey: oldest)
+            }
+            guard selectedIcao == icao else { return }
+            airportDays = resp
+        } catch let error as APIError where error.isCancellation {
+            // benign
+        } catch {
+            Self.logger.warning("airport days \(icao) failed: \(error.localizedDescription)")
+            guard selectedIcao == icao else { return }
+            airportDaysError = error.localizedDescription
+        }
+    }
+
+    /// Move the map to a slot picked in the Days view (relative day + hour),
+    /// staying in the Days view.
+    func selectSlot(day: Int, hour: Int) {
+        guard day != selectedDay || hour != selectedHour else { return }
+        if day != selectedDay {
+            selectedDay = day
+            linkedDateNotice = nil
+            snapModeIntoDay()
+        }
+        selectedHour = Self.snapHour(hour, into: hours(forDay: day))
+        Task { await loadSlot(day: selectedDay, hour: selectedHour, moveCamera: false) }
+    }
+
+    /// The Windy meteogram for the selected airport at the map's slot and model.
+    var windyURL: URL? {
+        guard let apt = selectedAirport, let iso = payload?.forecastTime,
+              let time = ISO8601DateFormatter().date(from: iso) else { return nil }
+        let model: String? = if case .model(let m) = mode { m } else { nil }
+        return WindyLink.meteogramURL(lat: apt.lat, lon: apt.lon, time: time, model: model)
+    }
 
     var selectedAirport: ForecastAirport? {
         guard let selectedIcao else { return nil }

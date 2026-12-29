@@ -249,6 +249,22 @@ nonisolated extension ForecastMapCatalog {
         }
     }
 
+    // MARK: - Bare values (airport Days view, #1158)
+
+    /// Colour of a bare value on a metric's band scale (web `metricValueColor`):
+    /// the Days view's bars, which hold a value and no model cell.
+    func valueColor(metric: String, value: Double?) -> UIColor {
+        guard let spec = metrics[metric], spec.color.kind == "band", let key = spec.color.scale,
+              let band = scales.bands[key] else { return Self.muted }
+        return bandColor(band: band, raw: value, fallbackNumber: spec.color.fallbackNumber)
+    }
+
+    /// Colour of a flight category (VFR / MVFR / IFR / LIFR), the map's own table.
+    func categoryColor(_ category: String?) -> UIColor {
+        guard let category, let hex = scales.categorical["flight_category"]?[category] else { return Self.muted }
+        return UIColor.parse(hex) ?? Self.muted
+    }
+
     // MARK: - Labels, legends, agreement
 
     func label(metric: String) -> String { metrics[metric]?.label ?? metric }
