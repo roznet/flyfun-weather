@@ -46,6 +46,8 @@ sealed interface NavigationTarget {
         val view: MapViewport? = null,
         /** A Synoptic link in 3D mode (`syn.mode=3d`, #1088): the forecast map opens the 3D view. */
         val synoptic3d: aero.flyfun.weather.model.atmos3d.Atmos3DLink? = null,
+        /** `fc.apView` (#1158): `days` opens the airport card on its Days view; other values the hour card. */
+        val airportView: String? = null,
     ) : NavigationTarget
 
     /** The historical map's `hist.*` share state (iOS `HistoricalMapDeepLink`). */

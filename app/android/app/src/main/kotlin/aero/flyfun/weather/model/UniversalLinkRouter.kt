@@ -106,6 +106,7 @@ object UniversalLinkRouter {
                         grametInitKey = value("fc.gramet_init"),
                         view = tabViewKey?.let { MapViewport.parse(value(it)) } ?: MapViewport.parse(value("fc.view")),
                         synoptic3d = if (tab == "synoptic") Atmos3DLink.fromQuery(::value) else null,
+                        airportView = value("fc.apView"),
                     )
                 }
             }
