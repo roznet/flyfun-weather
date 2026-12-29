@@ -149,12 +149,22 @@ level, otherwise the entered altitude flies to the first change; `BILGO/N0120F15
 | id | for | climb IAS | rate low → ceiling | ceiling | descent |
 |---|---|---|---|---|---|
 | `trainer_piston` | SEP, cruise IAS < 120 | 75 | 700 → 100 | 13,000 | 500 fpm |
-| `hp_piston` | SEP, unknown aircraft | 110 | 1,000 → 100 | 17,500 | 500 fpm |
+| `hp_piston` | SEP, unknown aircraft (cruise IAS 120 to 200) | 110 | 1,000 → 100 | 17,500 | 500 fpm |
 | `turbo_piston` | SEP + turbo | 120 | 1,000 flat to 18,000 → 300 | 25,000 | 700 fpm |
 | `twin_piston` | MEP | 120 | 1,300 → 100 | 20,000 | 700 fpm |
 | `single_turboprop` | SET | 150 | 2,000 → 500 | 31,000 | 3°, cap 2,500 |
 | `twin_turboprop` | MET | 160 | 2,500 → 500 | 35,000 | 3°, cap 3,000 |
 | `light_jet` | JET (not advertised) | 250 / 260 / M0.70 | 3,500 → 500 | 45,000 | 3°, cap 4,000 |
+
+**Unknown category** (a type not in `configs/icao_aircraft_types.json`,
+"Other" `XXXX`, the placeholder aircraft): the SEP rule, except that a cruise
+IAS above 200 kt (`TURBINE_MIN_CRUISE_IAS_KT`) is taken for a turbine:
+`light_jet` from 250 kt (`JET_MIN_CRUISE_IAS_KT`), `single_turboprop` below
+(the slowest-climbing turbine, so the cautious one). Turbo ticked still gives
+`turbo_piston`. A listed SEP stays a piston however fast it is typed. The type
+table carries the common airliners (A32x/neo, A220, B737 family, E-Jets, CRJ)
+as JET and the ATR and Dash 8 as MET (#1161): before that an A320 flew the
+piston climb and never reached FL310 on a 410 nm leg.
 
 Overrides: climb IAS, climb rate (replaces the sea-level rate; the
 near-ceiling rate keeps the preset's proportion), descent rate or angle (angle
