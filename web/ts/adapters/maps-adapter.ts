@@ -213,3 +213,78 @@ export async function fetchNowAirportCard(icao: string): Promise<AirportObservat
   if (!resp.ok) throw new Error(`Now airport card: ${resp.status}`);
   return resp.json();
 }
+
+// --- Airport Days view (#1158) ---
+// One airport over every slot of the forecast grid. Every mode is computed on
+// the server (tasks/airport_days.py); the client only draws.
+
+export type AirportDaysMode = 'worst' | 'majority' | 'gfs' | 'icon' | 'ecmwf';
+
+export interface AirportDaysSlotValues {
+  flight_category: string | null;
+  ceiling_ft: number | null;
+  visibility_m: number | null;
+  wind_dir_deg: number | null;
+  wind_speed_kt: number | null;
+  wind_gust_kt: number | null;
+  crosswind_kt: number | null;
+  convective_risk: string;
+  alt_required: boolean | null;
+}
+
+export interface AirportDaysSummary {
+  lowest_ceiling_ft: number | null;
+  lowest_ceiling_hour: number | null;
+  lowest_visibility_m: number | null;
+  max_wind: { dir_deg: number | null; speed_kt: number; hour: number; gust_kt: number | null } | null;
+  max_crosswind_kt: number | null;
+  convective: { risk: string; hour: number } | null;
+  alt_required: boolean | null;
+  temp_min_c: number | null;
+  temp_max_c: number | null;
+  lowest_freezing_level_ft: number | null;
+  worst_category: string | null;
+}
+
+export interface AirportDaysSlotMeta {
+  hour: number;
+  valid_time: string;
+  phase: 'day' | 'twilight' | 'night' | null;
+  past: boolean;
+  agreement: string | null;
+  stale: boolean;
+}
+
+export interface AirportDaysDay {
+  day: number;
+  date: string;
+  hours: number[];
+  models: string[];
+  agreement: string | null;
+  split_hours: number;
+  slots: AirportDaysSlotMeta[];
+  modes: Partial<Record<AirportDaysMode, {
+    slots: (AirportDaysSlotValues | null)[];
+    summary: AirportDaysSummary | null;
+  }>>;
+}
+
+export interface AirportDaysResponse {
+  icao: string;
+  lat: number | null;
+  lon: number | null;
+  generated_at: string;
+  hours: number[];
+  modes: AirportDaysMode[];
+  model_init_times: Record<string, string>;
+  days: AirportDaysDay[];
+  missing_slots?: string[];
+  requested_icao?: string;
+  resolution_distance_nm?: number;
+}
+
+export async function fetchAirportDays(icao: string): Promise<AirportDaysResponse> {
+  const resp = await fetch(`${apiBase}/maps/airport-days?icao=${encodeURIComponent(icao)}`, { credentials: 'include' });
+  if (!resp.ok) throw new Error(`Airport days: ${resp.status}`);
+  return resp.json();
+}

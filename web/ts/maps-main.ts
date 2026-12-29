@@ -3,7 +3,7 @@
 import { fetchCurrentUser } from './adapters/auth-adapter';
 import {
   fetchForecastMap, fetchAvailableDays, FORECAST_INDIVIDUAL_MODELS,
-  type ForecastMapResponse, type DayAvailability, type ForecastAirport,
+  type ForecastMapResponse, type DayAvailability, type ForecastAirport, type AirportDaysMode,
 } from './adapters/maps-adapter';
 import { isConsensusMode, type ConsensusMode } from './visualization/weather-map-consensus';
 import {
@@ -589,6 +589,10 @@ function openAirportPanel(icao: string, opts: { initialModel?: string; initialVi
       onModelChange: () => syncUrl(),
       onMetricSelect: (metric) => setMetric(metric),
       onViewChange: (v) => { airportPanelView = v; syncUrl(); },
+      onSlotSelect: (sel) => selectForecastSlot(sel.date, sel.hour),
+      // Days opens on the map's model when one is picked; on a consensus map
+      // it opens on Majority, not Worst (#1158).
+      daysDefaultMode: () => (FORECAST_INDIVIDUAL_MODELS.includes(fcModel) ? fcModel : 'majority') as AirportDaysMode,
     });
   } else if (opts.initialModel) {
     airportPanel.setModel(opts.initialModel);
@@ -605,6 +609,22 @@ function openAirportPanel(icao: string, opts: { initialModel?: string; initialVi
   syncUrl();
   // The map width changed — let Leaflet re-layout.
   setTimeout(() => forecastMap?.invalidateSize(), 50);
+}
+
+/** Move the forecast map to a slot picked in the airport panel's Days view:
+ *  same path as the time control (URL, model availability, reload, which
+ *  refreshes the open panel). */
+function selectForecastSlot(date: string, hour: number): void {
+  const day = forecastDayOf(date, fcAxisNow);
+  if (!dayInfo(day)?.hours.includes(hour)) return;
+  if (day === fcDay && hour === fcHour) return;
+  if (day !== fcDay) setLinkedDateNotice(null);
+  fcDay = day;
+  fcHour = hour;
+  fcStepper?.setValue(forecastSlotAt());
+  applyModelAvailability();
+  syncUrl();
+  loadForecast();
 }
 
 function closeAirportPanel(): void {

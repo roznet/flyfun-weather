@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 
 /** `YYYY-MM-DD` of the UTC date `offset` days from today: the date dropdown's value for `fc.day`. */
@@ -350,6 +352,50 @@ test.describe('Maps page', () => {
     await page.click('#model-picker .btn-toggle[data-model="gfs"]');
     await expect(page.locator('#model-picker .btn-toggle[data-model="gfs"]')).toHaveClass(/active/);
     await expect(page.locator('#model-picker .btn-toggle[data-model="worst"]')).not.toHaveClass(/active/);
+  });
+
+  // The Days view (#1158) draws the shared fixture, its dates moved onto
+  // today's grid so a picked day maps back to the right relative day.
+  const daysFixture = () => {
+    const d = JSON.parse(readFileSync(resolve(__dirname, '../../app/fixtures/api/airport-days.json'), 'utf8'));
+    for (const day of d.days) {
+      const iso = fcIso(day.day);
+      day.date = iso;
+      for (const s of day.slots) s.valid_time = `${iso}T${String(s.hour).padStart(2, '0')}:00:00+00:00`;
+    }
+    return d;
+  };
+
+  test('the Days view lists every forecast day and moves the map to a picked hour', async ({ page }) => {
+    await page.route('**/api/maps/airport-days*', (route) => route.fulfill({ json: daysFixture() }));
+    await page.goto('/maps.html?fc.day=1&fc.hour=12');
+    await page.click('#map-container .leaflet-interactive');
+    await page.click('.ap-view-group [data-view="days"]');
+
+    await expect(page.locator('.ad-day')).toHaveCount(7);
+    await expect(page).toHaveURL(/fc\.apView=days/);
+    // All folded; the map's slot (D+1 12Z) is outlined on its strip.
+    await expect(page.locator('.ad-open')).toHaveCount(0);
+    await expect(page.locator('.ad-dr .ad-cell.is-sel')).toHaveCount(1);
+    // The panel's model picker belongs to the card / cross-section, not Days.
+    await expect(page.locator('.ap-model-sel')).toBeHidden();
+    // Opens on Majority while the map is on Worst.
+    await expect(page.locator('.ad-modes [data-mode="majority"]')).toHaveClass(/active/);
+
+    // Open D+2 and pick its 15Z hour: the map reloads that slot.
+    await page.click(`[data-toggle="${fcIso(2)}"]`);
+    await expect(page.locator('.ad-open .ad-hr')).toHaveCount(5);
+    const req = page.waitForRequest((r) => r.url().includes('/api/maps/forecast?day=2&hour=15'));
+    await page.click(`.ad-hr[data-date="${fcIso(2)}"][data-hour="15"]`);
+    await req;
+    await expect(page.locator('#fc-time')).toHaveValue(/15/);
+  });
+
+  test('a link with fc.apView=days opens the panel on Days', async ({ page }) => {
+    await page.route('**/api/maps/airport-days*', (route) => route.fulfill({ json: daysFixture() }));
+    await page.goto('/maps.html?fc.apt=LFPG&fc.apView=days');
+    await expect(page.locator('.ap-view-group [data-view="days"]')).toHaveClass(/active/);
+    await expect(page.locator('.ad-day')).toHaveCount(7);
   });
 
   test('nav shows Maps as current page', async ({ page }) => {
