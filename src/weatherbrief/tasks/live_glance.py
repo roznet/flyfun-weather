@@ -542,6 +542,11 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
             else next(iter(briefed_words)) if len(briefed_words) == 1
             else "as briefed by some models"
         )
+        if changes.baseline_source != "briefing":
+            # Measured from live start, not the briefing: say what the
+            # forecast had without "as briefed" next to a live-start baseline.
+            words = "in the briefing's forecast" if words == "as briefed" else words.replace(
+                "as briefed by", "in the forecast of")
         parts.append(f"cells {' and '.join(_CELL_PHASE_WORDS[p] for p in briefed)} {words}")
     if better:
         parts.append(f"{' and '.join(_PHASE_WORDS[p] for p in better)} improving")
