@@ -1,0 +1,2906 @@
+{
+ "days": [
+  {
+   "agreement": "mixed",
+   "date": "2026-12-29",
+   "day": 0,
+   "hours": [
+    6,
+    9,
+    12,
+    15,
+    18
+   ],
+   "models": [
+    "gfs",
+    "icon",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 400,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "LIFR",
+       "visibility_m": 1800,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "IFR",
+       "visibility_m": 4000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1600,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": 18,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2800,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 9
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 400,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3500,
+      "lowest_visibility_m": 1800,
+      "max_crosswind_kt": 1,
+      "max_wind": {
+       "dir_deg": 240,
+       "gust_kt": 18,
+       "hour": 12,
+       "speed_kt": 12
+      },
+      "temp_max_c": 6,
+      "temp_min_c": 2,
+      "worst_category": "LIFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 600,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 5000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2200,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": 20,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 600,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3500,
+      "lowest_visibility_m": 2500,
+      "max_crosswind_kt": 2,
+      "max_wind": {
+       "dir_deg": 240,
+       "gust_kt": 20,
+       "hour": 12,
+       "speed_kt": 14
+      },
+      "temp_max_c": 6,
+      "temp_min_c": 2,
+      "worst_category": "IFR"
+     }
+    },
+    "icon": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 300,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "LIFR",
+       "visibility_m": 1200,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 500,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "IFR",
+       "visibility_m": 3000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 9
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": 17,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2600,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 300,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3500,
+      "lowest_visibility_m": 1200,
+      "max_crosswind_kt": 1,
+      "max_wind": {
+       "dir_deg": 240,
+       "gust_kt": 17,
+       "hour": 12,
+       "speed_kt": 11
+      },
+      "temp_max_c": 6,
+      "temp_min_c": 2,
+      "worst_category": "LIFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 350,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "LIFR",
+       "visibility_m": 1500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "IFR",
+       "visibility_m": 4000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1600,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": 18,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2700,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 14500,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 9
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 350,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3500,
+      "lowest_visibility_m": 1500,
+      "max_crosswind_kt": 1,
+      "max_wind": {
+       "dir_deg": 240,
+       "gust_kt": 18,
+       "hour": 12,
+       "speed_kt": 12
+      },
+      "temp_max_c": 6,
+      "temp_min_c": 2,
+      "worst_category": "LIFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 300,
+       "convective_risk": "none",
+       "crosswind_kt": 1,
+       "flight_category": "LIFR",
+       "visibility_m": 1200,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 500,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 3000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": 20,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2600,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 300,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3500,
+      "lowest_visibility_m": 1200,
+      "max_crosswind_kt": 2,
+      "max_wind": {
+       "dir_deg": 240,
+       "gust_kt": 20,
+       "hour": 12,
+       "speed_kt": 14
+      },
+      "temp_max_c": 6,
+      "temp_min_c": 2,
+      "worst_category": "LIFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "mixed",
+     "hour": 6,
+     "past": true,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2026-12-29T06:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 9,
+     "past": true,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-29T09:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-29T12:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 15,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-29T15:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2026-12-29T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 2
+  },
+  {
+   "agreement": "mixed",
+   "date": "2026-12-30",
+   "day": 1,
+   "hours": [
+    6,
+    9,
+    12,
+    15,
+    18
+   ],
+   "models": [
+    "gfs",
+    "icon",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 9
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": 20,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3600,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3200,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 3200,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 4200,
+      "lowest_visibility_m": 20000,
+      "max_crosswind_kt": 5,
+      "max_wind": {
+       "dir_deg": 260,
+       "gust_kt": 20,
+       "hour": 12,
+       "speed_kt": 13
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 4,
+      "worst_category": "VFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 4800,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4200,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": 22,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3400,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2800,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 2800,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 4200,
+      "lowest_visibility_m": 9000,
+      "max_crosswind_kt": 6,
+      "max_wind": {
+       "dir_deg": 260,
+       "gust_kt": 22,
+       "hour": 12,
+       "speed_kt": 15
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 4,
+      "worst_category": "MVFR"
+     }
+    },
+    "icon": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": null,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4200,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": 19,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 3500,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 4200,
+      "lowest_visibility_m": 20000,
+      "max_crosswind_kt": 4,
+      "max_wind": {
+       "dir_deg": 260,
+       "gust_kt": 19,
+       "hour": 12,
+       "speed_kt": 12
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 4,
+      "worst_category": "VFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 4900,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 9
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": 20,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3600,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3350,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 3350,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 4200,
+      "lowest_visibility_m": 20000,
+      "max_crosswind_kt": 5,
+      "max_wind": {
+       "dir_deg": 260,
+       "gust_kt": 20,
+       "hour": 12,
+       "speed_kt": 13
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 4,
+      "worst_category": "VFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 4800,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4200,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 260,
+       "wind_gust_kt": 22,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3400,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 250,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2800,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 240,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 2800,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 4200,
+      "lowest_visibility_m": 9000,
+      "max_crosswind_kt": 6,
+      "max_wind": {
+       "dir_deg": 260,
+       "gust_kt": 22,
+       "hour": 12,
+       "speed_kt": 15
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 4,
+      "worst_category": "MVFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "consistent",
+     "hour": 6,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2026-12-30T06:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 9,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-30T09:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-30T12:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 15,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-30T15:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2026-12-30T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 1
+  },
+  {
+   "agreement": "divergent",
+   "date": "2026-12-31",
+   "day": 2,
+   "hours": [
+    6,
+    9,
+    12,
+    15,
+    18
+   ],
+   "models": [
+    "gfs",
+    "icon",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2600,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 190,
+       "wind_gust_kt": 24,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": 30,
+       "wind_speed_kt": 18
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1100,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "IFR",
+       "visibility_m": 4000,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 36,
+       "wind_speed_kt": 22
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 800,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "IFR",
+       "visibility_m": 3000,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": 32,
+       "wind_speed_kt": 20
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 3500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 15
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 700,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 5500,
+      "lowest_visibility_m": 3000,
+      "max_crosswind_kt": 11,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 36,
+       "hour": 12,
+       "speed_kt": 22
+      },
+      "temp_max_c": 11,
+      "temp_min_c": 7,
+      "worst_category": "IFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 3200,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 190,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 16
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2400,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": 32,
+       "wind_speed_kt": 20
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1500,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 38,
+       "wind_speed_kt": 24
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1100,
+       "convective_risk": "none",
+       "crosswind_kt": 7,
+       "flight_category": "MVFR",
+       "visibility_m": 5000,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": 34,
+       "wind_speed_kt": 22
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 4500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": 28,
+       "wind_speed_kt": 17
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 900,
+      "lowest_ceiling_hour": 18,
+      "lowest_freezing_level_ft": 5500,
+      "lowest_visibility_m": 4500,
+      "max_crosswind_kt": 12,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 38,
+       "hour": 12,
+       "speed_kt": 24
+      },
+      "temp_max_c": 11,
+      "temp_min_c": 7,
+      "worst_category": "IFR"
+     }
+    },
+    "icon": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2000,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 190,
+       "wind_gust_kt": 23,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "IFR",
+       "visibility_m": 4000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": 29,
+       "wind_speed_kt": 17
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 35,
+       "wind_speed_kt": 21
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 450,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "LIFR",
+       "visibility_m": 1500,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": 31,
+       "wind_speed_kt": 19
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 600,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": 25,
+       "wind_speed_kt": 14
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 450,
+      "lowest_ceiling_hour": 15,
+      "lowest_freezing_level_ft": 5500,
+      "lowest_visibility_m": 1500,
+      "max_crosswind_kt": 10,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 35,
+       "hour": 12,
+       "speed_kt": 21
+      },
+      "temp_max_c": 11,
+      "temp_min_c": 7,
+      "worst_category": "LIFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2300,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 190,
+       "wind_gust_kt": 24,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 2100,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": 30,
+       "wind_speed_kt": 19
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "IFR",
+       "visibility_m": 3250,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 36,
+       "wind_speed_kt": 22
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 450,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "LIFR",
+       "visibility_m": 1500,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": 32,
+       "wind_speed_kt": 19
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 3500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 15
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 450,
+      "lowest_ceiling_hour": 15,
+      "lowest_freezing_level_ft": 5500,
+      "lowest_visibility_m": 1500,
+      "max_crosswind_kt": 12,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 36,
+       "hour": 12,
+       "speed_kt": 22
+      },
+      "temp_max_c": 11,
+      "temp_min_c": 7,
+      "worst_category": "LIFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2000,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 190,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 16
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "IFR",
+       "visibility_m": 4000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": 32,
+       "wind_speed_kt": 20
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 38,
+       "wind_speed_kt": 24
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 450,
+       "convective_risk": "none",
+       "crosswind_kt": 7,
+       "flight_category": "LIFR",
+       "visibility_m": 1500,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": 34,
+       "wind_speed_kt": 22
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 600,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 230,
+       "wind_gust_kt": 28,
+       "wind_speed_kt": 17
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 450,
+      "lowest_ceiling_hour": 15,
+      "lowest_freezing_level_ft": 5500,
+      "lowest_visibility_m": 1500,
+      "max_crosswind_kt": 12,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 38,
+       "hour": 12,
+       "speed_kt": 24
+      },
+      "temp_max_c": 11,
+      "temp_min_c": 7,
+      "worst_category": "LIFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "mixed",
+     "hour": 6,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2026-12-31T06:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 9,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-31T09:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-31T12:00:00+00:00"
+    },
+    {
+     "agreement": "divergent",
+     "hour": 15,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2026-12-31T15:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2026-12-31T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 4
+  },
+  {
+   "agreement": "mixed",
+   "date": "2027-01-01",
+   "day": 3,
+   "hours": [
+    6,
+    9,
+    12,
+    15,
+    18
+   ],
+   "models": [
+    "gfs",
+    "icon",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 1500,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 280,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2400,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 25,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3500,
+       "convective_risk": "marginal",
+       "crosswind_kt": 10,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 22,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4200,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 7,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": {
+       "hour": 12,
+       "risk": "marginal"
+      },
+      "lowest_ceiling_ft": 1500,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3000,
+      "lowest_visibility_m": 6000,
+      "max_crosswind_kt": 11,
+      "max_wind": {
+       "dir_deg": 280,
+       "gust_kt": 26,
+       "hour": 6,
+       "speed_kt": 15
+      },
+      "temp_max_c": 7,
+      "temp_min_c": 3,
+      "worst_category": "MVFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "IFR",
+       "visibility_m": 5000,
+       "wind_dir_deg": 280,
+       "wind_gust_kt": 28,
+       "wind_speed_kt": 17
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 13,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 27,
+       "wind_speed_kt": 16
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3200,
+       "convective_risk": "low",
+       "crosswind_kt": 12,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 24,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4400,
+       "convective_risk": "none",
+       "crosswind_kt": 9,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": {
+       "hour": 12,
+       "risk": "low"
+      },
+      "lowest_ceiling_ft": 900,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3000,
+      "lowest_visibility_m": 5000,
+      "max_crosswind_kt": 13,
+      "max_wind": {
+       "dir_deg": 280,
+       "gust_kt": 28,
+       "hour": 6,
+       "speed_kt": 17
+      },
+      "temp_max_c": 7,
+      "temp_min_c": 3,
+      "worst_category": "IFR"
+     }
+    },
+    "icon": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 9,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 280,
+       "wind_gust_kt": 25,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2800,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "MVFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 24,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3600,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 21,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 9,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4600,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 1800,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3000,
+      "lowest_visibility_m": 8000,
+      "max_crosswind_kt": 10,
+      "max_wind": {
+       "dir_deg": 280,
+       "gust_kt": 25,
+       "hour": 6,
+       "speed_kt": 14
+      },
+      "temp_max_c": 7,
+      "temp_min_c": 3,
+      "worst_category": "MVFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 1650,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 280,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2400,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 25,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3500,
+       "convective_risk": "low",
+       "crosswind_kt": 10,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 22,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 10,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 7,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": {
+       "hour": 12,
+       "risk": "low"
+      },
+      "lowest_ceiling_ft": 1650,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3000,
+      "lowest_visibility_m": 7000,
+      "max_crosswind_kt": 11,
+      "max_wind": {
+       "dir_deg": 280,
+       "gust_kt": 26,
+       "hour": 6,
+       "speed_kt": 14
+      },
+      "temp_max_c": 7,
+      "temp_min_c": 3,
+      "worst_category": "MVFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 11,
+       "flight_category": "IFR",
+       "visibility_m": 5000,
+       "wind_dir_deg": 280,
+       "wind_gust_kt": 28,
+       "wind_speed_kt": 17
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 13,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 27,
+       "wind_speed_kt": 16
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3200,
+       "convective_risk": "low",
+       "crosswind_kt": 12,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 290,
+       "wind_gust_kt": 24,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3800,
+       "convective_risk": "none",
+       "crosswind_kt": 12,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4400,
+       "convective_risk": "none",
+       "crosswind_kt": 9,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 300,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": {
+       "hour": 12,
+       "risk": "low"
+      },
+      "lowest_ceiling_ft": 900,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 3000,
+      "lowest_visibility_m": 5000,
+      "max_crosswind_kt": 13,
+      "max_wind": {
+       "dir_deg": 280,
+       "gust_kt": 28,
+       "hour": 6,
+       "speed_kt": 17
+      },
+      "temp_max_c": 7,
+      "temp_min_c": 3,
+      "worst_category": "IFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "mixed",
+     "hour": 6,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-01T06:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 9,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-01T09:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-01T12:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 15,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-01T15:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-01T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 1
+  },
+  {
+   "agreement": "mixed",
+   "date": "2027-01-02",
+   "day": 4,
+   "hours": [
+    6,
+    9,
+    12,
+    15,
+    18
+   ],
+   "models": [
+    "gfs",
+    "icon",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 600,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "LIFR",
+       "visibility_m": 800,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 4
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 500,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "LIFR",
+       "visibility_m": 1200,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 5
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "IFR",
+       "visibility_m": 3000,
+       "wind_dir_deg": 110,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1400,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "MVFR",
+       "visibility_m": 5000,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "IFR",
+       "visibility_m": 4000,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 5
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 500,
+      "lowest_ceiling_hour": 9,
+      "lowest_freezing_level_ft": 1500,
+      "lowest_visibility_m": 800,
+      "max_crosswind_kt": 5,
+      "max_wind": {
+       "dir_deg": 110,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 6
+      },
+      "temp_max_c": 2,
+      "temp_min_c": -2,
+      "worst_category": "LIFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 400,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "LIFR",
+       "visibility_m": 600,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 400,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "LIFR",
+       "visibility_m": 1000,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 110,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "IFR",
+       "visibility_m": 4500,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1000,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "IFR",
+       "visibility_m": 3500,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 400,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 1500,
+      "lowest_visibility_m": 600,
+      "max_crosswind_kt": 6,
+      "max_wind": {
+       "dir_deg": 110,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 8
+      },
+      "temp_max_c": 2,
+      "temp_min_c": -2,
+      "worst_category": "LIFR"
+     }
+    },
+    "icon": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 900,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "IFR",
+       "visibility_m": 2000,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 3
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 800,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "IFR",
+       "visibility_m": 3000,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 4
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1500,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 110,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 5
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2200,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 5
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "MVFR",
+       "visibility_m": 6000,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 4
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 800,
+      "lowest_ceiling_hour": 9,
+      "lowest_freezing_level_ft": 1500,
+      "lowest_visibility_m": 2000,
+      "max_crosswind_kt": 4,
+      "max_wind": {
+       "dir_deg": 110,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 5
+      },
+      "temp_max_c": 2,
+      "temp_min_c": -2,
+      "worst_category": "IFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 500,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "LIFR",
+       "visibility_m": 700,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 5
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 450,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "LIFR",
+       "visibility_m": 1100,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 800,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "IFR",
+       "visibility_m": 2750,
+       "wind_dir_deg": 110,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "MVFR",
+       "visibility_m": 6500,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1100,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "IFR",
+       "visibility_m": 3750,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 450,
+      "lowest_ceiling_hour": 9,
+      "lowest_freezing_level_ft": 1500,
+      "lowest_visibility_m": 700,
+      "max_crosswind_kt": 6,
+      "max_wind": {
+       "dir_deg": 110,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 7
+      },
+      "temp_max_c": 2,
+      "temp_min_c": -2,
+      "worst_category": "LIFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 400,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "LIFR",
+       "visibility_m": 600,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 6
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 400,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "LIFR",
+       "visibility_m": 1000,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 700,
+       "convective_risk": "none",
+       "crosswind_kt": 6,
+       "flight_category": "IFR",
+       "visibility_m": 2500,
+       "wind_dir_deg": 110,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1200,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "IFR",
+       "visibility_m": 4500,
+       "wind_dir_deg": 100,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 8
+      },
+      {
+       "alt_required": true,
+       "ceiling_ft": 1000,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "IFR",
+       "visibility_m": 3500,
+       "wind_dir_deg": 90,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 7
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 400,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 1500,
+      "lowest_visibility_m": 600,
+      "max_crosswind_kt": 6,
+      "max_wind": {
+       "dir_deg": 110,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 8
+      },
+      "temp_max_c": 2,
+      "temp_min_c": -2,
+      "worst_category": "LIFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "mixed",
+     "hour": 6,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-02T06:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 9,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-02T09:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-02T12:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 15,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-02T15:00:00+00:00"
+    },
+    {
+     "agreement": "mixed",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-02T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 5
+  },
+  {
+   "agreement": "divergent",
+   "date": "2027-01-03",
+   "day": 5,
+   "hours": [
+    6,
+    9,
+    12,
+    15,
+    18
+   ],
+   "models": [
+    "gfs",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 3500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": null,
+       "convective_risk": "none",
+       "crosswind_kt": 2,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 9
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 3500,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 2500,
+      "lowest_visibility_m": 20000,
+      "max_crosswind_kt": 3,
+      "max_wind": {
+       "dir_deg": 70,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 13
+      },
+      "temp_max_c": 4,
+      "temp_min_c": 0,
+      "worst_category": "VFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3200,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 2500,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 2500,
+      "lowest_visibility_m": 9000,
+      "max_crosswind_kt": 3,
+      "max_wind": {
+       "dir_deg": 70,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 15
+      },
+      "temp_max_c": 4,
+      "temp_min_c": 0,
+      "worst_category": "MVFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3600,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4750,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4250,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 10
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 2500,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 2500,
+      "lowest_visibility_m": 9000,
+      "max_crosswind_kt": 3,
+      "max_wind": {
+       "dir_deg": 70,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 14
+      },
+      "temp_max_c": 4,
+      "temp_min_c": 0,
+      "worst_category": "MVFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2500,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3200,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4500,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 15
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 5000,
+       "convective_risk": "none",
+       "crosswind_kt": 3,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 70,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 4000,
+       "convective_risk": "none",
+       "crosswind_kt": 0,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 60,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 11
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 2500,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 2500,
+      "lowest_visibility_m": 9000,
+      "max_crosswind_kt": 3,
+      "max_wind": {
+       "dir_deg": 70,
+       "gust_kt": null,
+       "hour": 12,
+       "speed_kt": 15
+      },
+      "temp_max_c": 4,
+      "temp_min_c": 0,
+      "worst_category": "MVFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "divergent",
+     "hour": 6,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-03T06:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 9,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-03T09:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-03T12:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 15,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-03T15:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-03T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 1
+  },
+  {
+   "agreement": "divergent",
+   "date": "2027-01-04",
+   "day": 6,
+   "hours": [
+    6,
+    12,
+    18
+   ],
+   "models": [
+    "gfs",
+    "ecmwf"
+   ],
+   "modes": {
+    "ecmwf": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 2200,
+       "convective_risk": "none",
+       "crosswind_kt": 7,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 12
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2800,
+       "convective_risk": "none",
+       "crosswind_kt": 8,
+       "flight_category": "MVFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 26,
+       "wind_speed_kt": 16
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 3000,
+       "convective_risk": "none",
+       "crosswind_kt": 4,
+       "flight_category": "VFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 2200,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 4000,
+      "lowest_visibility_m": 9000,
+      "max_crosswind_kt": 8,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 26,
+       "hour": 12,
+       "speed_kt": 16
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 6,
+      "worst_category": "MVFR"
+     }
+    },
+    "gfs": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 1400,
+       "convective_risk": "none",
+       "crosswind_kt": 9,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2000,
+       "convective_risk": "none",
+       "crosswind_kt": 8,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 28,
+       "wind_speed_kt": 18
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2600,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "MVFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 16
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 1400,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 4000,
+      "lowest_visibility_m": 7000,
+      "max_crosswind_kt": 9,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 28,
+       "hour": 12,
+       "speed_kt": 18
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 6,
+      "worst_category": "MVFR"
+     }
+    },
+    "majority": {
+     "slots": [
+      {
+       "alt_required": false,
+       "ceiling_ft": 1800,
+       "convective_risk": "none",
+       "crosswind_kt": 8,
+       "flight_category": "MVFR",
+       "visibility_m": 8000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 13
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2400,
+       "convective_risk": "none",
+       "crosswind_kt": 8,
+       "flight_category": "MVFR",
+       "visibility_m": 14500,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 27,
+       "wind_speed_kt": 17
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2600,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "MVFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 16
+      }
+     ],
+     "summary": {
+      "alt_required": false,
+      "convective": null,
+      "lowest_ceiling_ft": 1800,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 4000,
+      "lowest_visibility_m": 8000,
+      "max_crosswind_kt": 8,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 27,
+       "hour": 12,
+       "speed_kt": 17
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 6,
+      "worst_category": "MVFR"
+     }
+    },
+    "worst": {
+     "slots": [
+      {
+       "alt_required": true,
+       "ceiling_ft": 1400,
+       "convective_risk": "none",
+       "crosswind_kt": 9,
+       "flight_category": "MVFR",
+       "visibility_m": 7000,
+       "wind_dir_deg": 200,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 14
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2000,
+       "convective_risk": "none",
+       "crosswind_kt": 8,
+       "flight_category": "MVFR",
+       "visibility_m": 9000,
+       "wind_dir_deg": 210,
+       "wind_gust_kt": 28,
+       "wind_speed_kt": 18
+      },
+      {
+       "alt_required": false,
+       "ceiling_ft": 2600,
+       "convective_risk": "none",
+       "crosswind_kt": 5,
+       "flight_category": "MVFR",
+       "visibility_m": 20000,
+       "wind_dir_deg": 220,
+       "wind_gust_kt": null,
+       "wind_speed_kt": 16
+      }
+     ],
+     "summary": {
+      "alt_required": true,
+      "convective": null,
+      "lowest_ceiling_ft": 1400,
+      "lowest_ceiling_hour": 6,
+      "lowest_freezing_level_ft": 4000,
+      "lowest_visibility_m": 7000,
+      "max_crosswind_kt": 9,
+      "max_wind": {
+       "dir_deg": 210,
+       "gust_kt": 28,
+       "hour": 12,
+       "speed_kt": 18
+      },
+      "temp_max_c": 8,
+      "temp_min_c": 6,
+      "worst_category": "MVFR"
+     }
+    }
+   },
+   "slots": [
+    {
+     "agreement": "consistent",
+     "hour": 6,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-04T06:00:00+00:00"
+    },
+    {
+     "agreement": "consistent",
+     "hour": 12,
+     "past": false,
+     "phase": "day",
+     "stale": false,
+     "valid_time": "2027-01-04T12:00:00+00:00"
+    },
+    {
+     "agreement": "divergent",
+     "hour": 18,
+     "past": false,
+     "phase": "night",
+     "stale": false,
+     "valid_time": "2027-01-04T18:00:00+00:00"
+    }
+   ],
+   "split_hours": 1
+  }
+ ],
+ "generated_at": "2026-12-29T10:15:00+00:00",
+ "hours": [
+  6,
+  9,
+  12,
+  15,
+  18
+ ],
+ "icao": "EGTF",
+ "lat": 51.348,
+ "lon": -0.559,
+ "model_init_times": {
+  "ecmwf": "2026-12-29T00:00:00+00:00",
+  "gfs": "2026-12-29T00:00:00+00:00",
+  "icon": "2026-12-29T00:00:00+00:00"
+ },
+ "modes": [
+  "worst",
+  "majority",
+  "gfs",
+  "icon",
+  "ecmwf"
+ ]
+}

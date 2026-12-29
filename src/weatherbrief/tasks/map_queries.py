@@ -450,9 +450,15 @@ _SLOT_LRU_LOCK = threading.Lock()
 
 
 def _slot_lru_max() -> int:
+    """Room for one full grid per projection that reads it.
+
+    Two projections share the LRU: area outlook (``area_outlook:*``) and the
+    airport Days view (``airport_days:*``, #1158). Sized to one grid each so a
+    full-horizon call of either never evicts its own slots, nor the other's.
+    """
     from weatherbrief.tasks.forecast_grid import day_hour_pairs
 
-    return len(day_hour_pairs())
+    return 2 * len(day_hour_pairs())
 
 
 def _lru_get(key: tuple[str, str, str]) -> dict[str, Any] | None:
