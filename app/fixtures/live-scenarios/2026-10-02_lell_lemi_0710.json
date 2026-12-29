@@ -5,6 +5,7 @@
   "baseline_source": "briefing",
   "changes": [
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "worse",
     "enroute_distance_nm": 169.93,
@@ -40,6 +41,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "better",
     "enroute_distance_nm": 268.43,
@@ -77,6 +79,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": null,
     "direction": "better",
     "enroute_distance_nm": 121.47,
@@ -119,6 +122,7 @@
   "new_sigmets": [],
   "recently_cleared": [
    {
+    "briefing_forecast": null,
     "cleared_at": "2026-10-02T06:30:00Z",
     "direction": "worse",
     "enroute_distance_nm": 275.56,
@@ -166,6 +170,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": "2026-10-02T06:30:00Z",
     "direction": "worse",
     "enroute_distance_nm": 240.34,
@@ -197,6 +202,7 @@
     }
    },
    {
+    "briefing_forecast": null,
     "cleared_at": "2026-10-02T06:20:00Z",
     "direction": "worse",
     "enroute_distance_nm": 169.93,
