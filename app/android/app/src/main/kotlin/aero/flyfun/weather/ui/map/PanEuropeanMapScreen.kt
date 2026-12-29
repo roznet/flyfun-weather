@@ -409,100 +409,135 @@ private fun ForecastAirportCard(
     val modeLabel = if (consensusMode == ForecastModelMode.Majority) "Majority" else "Worst"
     val presentModels = listOf("gfs", "icon", "ecmwf").filter { airport.models[it] != null }
 
+    val cardView by viewModel.airportCardView.collectAsState()
+
     AirportCardFrame(onDismiss = viewModel::deselect, modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CategoryBadge(
-                text = consensus.flightCategory ?: "—",
-                color = AirportMapCatalog.color(catalog, "flight_category", airport, consensusMode),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(airport.icao, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    validTimeLabel(payload?.forecastTime),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Hour | Days (#1158): the matrix of one slot, or every forecast day of this airport
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth(0.85f).testTag("airportCardViewSwitch")) {
+            ForecastMapViewModel.AirportCardView.entries.forEachIndexed { idx, v ->
+                SegmentedButton(
+                    selected = cardView == v,
+                    onClick = { viewModel.setAirportCardView(v) },
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = ForecastMapViewModel.AirportCardView.entries.size),
+                ) {
+                    Text(if (v == ForecastMapViewModel.AirportCardView.Hour) "Hour" else "Days", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        if (cardView == ForecastMapViewModel.AirportCardView.Days) {
+            Text(airport.icao, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            AirportDaysView(viewModel = viewModel, icao = airport.icao, catalog = catalog)
+            WindyLinkButton(viewModel)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CategoryBadge(
+                    text = consensus.flightCategory ?: "—",
+                    color = AirportMapCatalog.color(catalog, "flight_category", airport, consensusMode),
                 )
-                agreementChip(consensus.agreement(forMetric = "flight_category"))?.let { (text, label) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .background(AirportMapCatalog.agreementColor(catalog, label), CircleShape),
-                        )
-                        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(airport.icao, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        validTimeLabel(payload?.forecastTime),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    agreementChip(consensus.agreement(forMetric = "flight_category"))?.let { (text, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .background(AirportMapCatalog.agreementColor(catalog, label), CircleShape),
+                            )
+                            Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
-            }
-            StepperCapsule(
-                label = String.format(Locale.US, "%02dZ", selectedHour),
-                canBack = viewModel.canStepHour(-1),
-                canForward = viewModel.canStepHour(1),
-                onBack = { viewModel.stepHour(-1) },
-                onForward = { viewModel.stepHour(1) },
-            )
-        }
-
-        // Alternate required, under the card's consensus mode
-        val alt = airport.aggregatedAltRequired(consensusMode)
-        val required = alt?.faa == true || alt?.easa == true
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Alternate required", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(
-                AirportMapCatalog.altLabel(alt),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (required) Color(0xFFEF4444) else Color(0xFF22C55E),
-            )
-            Spacer(Modifier.width(6.dp))
-            ModeTag(modeLabel)
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        // Metric × model matrix
-        MatrixHeader(columns = presentModels.map { it.uppercase(Locale.US) to false } + (modeLabel to false))
-        FORECAST_MATRIX_ROWS.forEach { row ->
-            val diverging = consensus.agreement(forMetric = row.metric) == "divergent"
-            MatrixRow(
-                label = rowLabel(row, presentModels.mapNotNull { airport.models[it]?.bestRunwayId }.firstOrNull()),
-                isActive = metric == row.metric,
-                diverging = diverging,
-                onClick = { viewModel.selectMetric(row.metric) },
-            ) {
-                presentModels.forEach { m ->
-                    val cell = airport.models[m]
-                    MatrixCell(
-                        text = AirportMapCatalog.compactCell(cell, row.metric),
-                        color = AirportMapCatalog.color(catalog, row.metric, cell, airport, ForecastModelMode.Model(m)),
-                    )
-                }
-                MatrixCell(
-                    text = AirportMapCatalog.compactCell(consensus, row.metric),
-                    color = AirportMapCatalog.color(catalog, row.metric, consensus, airport, consensusMode),
+                StepperCapsule(
+                    label = String.format(Locale.US, "%02dZ", selectedHour),
+                    canBack = viewModel.canStepHour(-1),
+                    canForward = viewModel.canStepHour(1),
+                    onBack = { viewModel.stepHour(-1) },
+                    onForward = { viewModel.stepHour(1) },
                 )
             }
-        }
-        // Temp / Dew: plain per-model values, not a colour metric. One row so the
-        // spread reads at a glance (#948).
-        val tempDew = presentModels.map { AirportMapCatalog.tempDewCell(airport.models[it]) }
-        if (tempDew.any { it != "—" }) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-                Text("Temp / Dew", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                tempDew.forEach { cell ->
-                    Text(
-                        // Wide pairs (e.g. "-12° / -15°") wrap rather than clip.
-                        cell,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.width(MATRIX_CELL_WIDTH),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+
+            // Alternate required, under the card's consensus mode
+            val alt = airport.aggregatedAltRequired(consensusMode)
+            val required = alt?.faa == true || alt?.easa == true
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Alternate required", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    AirportMapCatalog.altLabel(alt),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (required) Color(0xFFEF4444) else Color(0xFF22C55E),
+                )
+                Spacer(Modifier.width(6.dp))
+                ModeTag(modeLabel)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Metric × model matrix
+            MatrixHeader(columns = presentModels.map { it.uppercase(Locale.US) to false } + (modeLabel to false))
+            FORECAST_MATRIX_ROWS.forEach { row ->
+                val diverging = consensus.agreement(forMetric = row.metric) == "divergent"
+                MatrixRow(
+                    label = rowLabel(row, presentModels.mapNotNull { airport.models[it]?.bestRunwayId }.firstOrNull()),
+                    isActive = metric == row.metric,
+                    diverging = diverging,
+                    onClick = { viewModel.selectMetric(row.metric) },
+                ) {
+                    presentModels.forEach { m ->
+                        val cell = airport.models[m]
+                        MatrixCell(
+                            text = AirportMapCatalog.compactCell(cell, row.metric),
+                            color = AirportMapCatalog.color(catalog, row.metric, cell, airport, ForecastModelMode.Model(m)),
+                        )
+                    }
+                    MatrixCell(
+                        text = AirportMapCatalog.compactCell(consensus, row.metric),
+                        color = AirportMapCatalog.color(catalog, row.metric, consensus, airport, consensusMode),
                     )
                 }
-                Text("—", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(MATRIX_CELL_WIDTH), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
+            // Temp / Dew: plain per-model values, not a colour metric. One row so the
+            // spread reads at a glance (#948).
+            val tempDew = presentModels.map { AirportMapCatalog.tempDewCell(airport.models[it]) }
+            if (tempDew.any { it != "—" }) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                    Text("Temp / Dew", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    tempDew.forEach { cell ->
+                        Text(
+                            // Wide pairs (e.g. "-12° / -15°") wrap rather than clip.
+                            cell,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.width(MATRIX_CELL_WIDTH),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                    Text("—", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(MATRIX_CELL_WIDTH), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+            initTimesLabel(payload, presentModels)?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            WindyLinkButton(viewModel)
         }
-        initTimesLabel(payload, presentModels)?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    }
+}
+
+/** "Open in Windy": the Windy meteogram at the airport and the map's slot and model, as on the web panel. */
+@Composable
+private fun WindyLinkButton(viewModel: ForecastMapViewModel) {
+    // Re-read when the slot or model changes
+    val payload by viewModel.payload.collectAsState()
+    val mode by viewModel.mode.collectAsState()
+    val icao by viewModel.selectedIcao.collectAsState()
+    val url = remember(payload, mode, icao) { viewModel.windyUrl() } ?: return
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    TextButton(onClick = { uriHandler.openUri(url) }, modifier = Modifier.testTag("openInWindy")) {
+        Text("Open in Windy", style = MaterialTheme.typography.labelMedium)
     }
 }
 

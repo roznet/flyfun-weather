@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import aero.flyfun.weather.data.MapsApi
 import aero.flyfun.weather.model.atmos3d.Atmos3DLink
+import aero.flyfun.weather.model.AirportDaysResponse
+import aero.flyfun.weather.ui.map.AirportDaysFormat
+import aero.flyfun.weather.ui.map.WindyLink
 import aero.flyfun.weather.model.ForecastDayEntry
 import aero.flyfun.weather.model.ForecastLinkedDate
 import aero.flyfun.weather.model.ForecastMapAirport
@@ -112,6 +115,34 @@ class ForecastMapViewModel(
     val pending3D: StateFlow<Atmos3DLink?> = _pending3D.asStateFlow()
 
     fun consumePending3D() { _pending3D.value = null }
+
+    /** The airport card's view (#1158): one hour (the model matrix) or every day. */
+    enum class AirportCardView { Hour, Days }
+
+    /** Kept across airports and slot changes, like the web panel's view (`fc.apView`). */
+    private val _airportCardView = MutableStateFlow(AirportCardView.Hour)
+    val airportCardView: StateFlow<AirportCardView> = _airportCardView.asStateFlow()
+
+    /**
+     * The Days view's own Worst / Majority / model switch (a mode token). Null = the default: the
+     * map's model when it shows one, else Majority. It never changes the map.
+     */
+    private val _daysModeOverride = MutableStateFlow<String?>(null)
+    val daysModeOverride: StateFlow<String?> = _daysModeOverride.asStateFlow()
+
+    /** Opened days (ISO dates). Every day starts folded. */
+    private val _openDays = MutableStateFlow<Set<String>>(emptySet())
+    val openDays: StateFlow<Set<String>> = _openDays.asStateFlow()
+
+    /** The Days payload of the selected airport (null while loading or failed). */
+    private val _airportDays = MutableStateFlow<AirportDaysResponse?>(null)
+    val airportDays: StateFlow<AirportDaysResponse?> = _airportDays.asStateFlow()
+
+    private val _airportDaysError = MutableStateFlow<String?>(null)
+    val airportDaysError: StateFlow<String?> = _airportDaysError.asStateFlow()
+
+    /** Days payloads by ICAO with their fetch time (15 min, as the web panel). */
+    private val daysCache = LinkedHashMap<String, Pair<AirportDaysResponse, Instant>>()
 
     /** The selected slot's payload (null until the first load). */
     private val _payload = MutableStateFlow<ForecastMapResponse?>(null)
@@ -290,6 +321,86 @@ class ForecastMapViewModel(
         _selectedIcao.value = null
     }
 
+    // -------------------------------------------------------------------------
+    // Airport Days view (#1158)
+    // -------------------------------------------------------------------------
+
+    fun setAirportCardView(view: AirportCardView) {
+        _airportCardView.value = view
+    }
+
+    fun setDaysMode(mode: String) {
+        _daysModeOverride.value = mode
+    }
+
+    /** The mode the Days view shows (see [daysModeOverride]). */
+    fun daysMode(): String {
+        val wanted = _daysModeOverride.value ?: AirportDaysFormat.defaultMode(_mode.value)
+        val data = _airportDays.value ?: return wanted
+        return AirportDaysFormat.resolveMode(data, wanted)
+    }
+
+    fun toggleDay(date: String) {
+        _openDays.value = if (date in _openDays.value) _openDays.value - date else _openDays.value + date
+    }
+
+    /**
+     * Load the selected airport's Days payload (cached 15 min per airport). A late answer for an
+     * airport no longer selected is dropped.
+     */
+    fun loadAirportDays(icao: String) {
+        daysCache[icao]?.let { (resp, at) ->
+            if (Duration.between(at, clock()) < DAYS_MAX_AGE) {
+                _airportDays.value = resp
+                _airportDaysError.value = null
+                return
+            }
+        }
+        if (_airportDays.value?.icao != icao) _airportDays.value = null
+        _airportDaysError.value = null
+        val client = api
+        if (client == null || isMockModeProvider()) {
+            _airportDaysError.value = MAPS_DEMO_UNAVAILABLE
+            return
+        }
+        scope.launch {
+            try {
+                val resp = client.getAirportDays(icao)
+                daysCache[icao] = resp to clock()
+                while (daysCache.size > 20) daysCache.remove(daysCache.keys.first())
+                if (_selectedIcao.value == icao) _airportDays.value = resp
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_selectedIcao.value == icao) _airportDaysError.value = e.message ?: "unavailable"
+            }
+        }
+    }
+
+    /** Move the map to a slot picked in the Days view (relative day + hour), staying in Days. */
+    fun selectSlot(day: Int, hour: Int) {
+        if (day == _selectedDay.value && hour == _selectedHour.value) return
+        if (day != _selectedDay.value) {
+            pendingLink = null
+            _linkedDateNotice.value = null
+            _selectedDay.value = day
+            syncHoursToSelectedDay()
+            snapModeIntoDay()
+        }
+        val snapped = snapHour(hour, hoursFor(day, _days.value))
+        _selectedHour.value = snapped
+        loadSlotAsync(day, snapped)
+    }
+
+    /** The Windy meteogram for the selected airport at the map's slot and model (web "Open in Windy"). */
+    fun windyUrl(): String? {
+        val apt = selectedAirport() ?: return null
+        val time = _payload.value?.forecastTime?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+            ?: return null
+        val model = (_mode.value as? ForecastModelMode.Model)?.name
+        return WindyLink.meteogramUrl(apt.lat, apt.lon, time, model)
+    }
+
     fun selectedAirport(): ForecastMapAirport? {
         val icao = _selectedIcao.value ?: return null
         return _payload.value?.airports?.firstOrNull { it.icao == icao }
@@ -323,6 +434,7 @@ class ForecastMapViewModel(
             hourFromLink = true
         }
         target.airport?.let { pendingOpenIcao = it }
+        if (target.airportView == "days") _airportCardView.value = AirportCardView.Days
         target.view?.let {
             hasExplicitLocation = true
             _focusRequest.value = MapFocusRequest.at(it)
@@ -510,6 +622,7 @@ class ForecastMapViewModel(
 
     companion object {
         private const val LRU_CAPACITY = 8
+        private val DAYS_MAX_AGE: Duration = Duration.ofMinutes(15)
 
         /** Sample hours for a day from the grid; the fine set when the grid doesn't say. */
         fun hoursFor(day: Int, days: List<ForecastDayEntry>): List<Int> =

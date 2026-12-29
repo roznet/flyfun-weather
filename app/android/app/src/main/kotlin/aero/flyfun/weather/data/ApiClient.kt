@@ -842,6 +842,9 @@ class ApiClient(
     override suspend fun getForecastMap(day: Int, hourUtc: Int): ForecastMapResponse =
         get("/api/maps/forecast", listOf("day" to day.toString(), "hour" to hourUtc.toString()))
 
+    override suspend fun getAirportDays(icao: String): AirportDaysResponse =
+        get("/api/maps/airport-days", listOf("icao" to icao))
+
     suspend fun getForecastGramet(
         icao: String,
         day: Int,

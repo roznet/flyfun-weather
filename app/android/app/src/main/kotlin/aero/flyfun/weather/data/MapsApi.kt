@@ -1,5 +1,6 @@
 package aero.flyfun.weather.data
 
+import aero.flyfun.weather.model.AirportDaysResponse
 import aero.flyfun.weather.model.AirportObservation
 import aero.flyfun.weather.model.ForecastDaysResponse
 import aero.flyfun.weather.model.ForecastMapResponse
@@ -17,6 +18,10 @@ interface MapsApi {
     suspend fun getForecastDays(): ForecastDaysResponse
 
     suspend fun getForecastMap(day: Int, hourUtc: Int): ForecastMapResponse
+
+    /** One airport over every forecast day, all modes (`/maps/airport-days`, #1158): the card's Days view. */
+    suspend fun getAirportDays(icao: String): AirportDaysResponse =
+        throw UnsupportedOperationException("The airport Days view is online only")
 
     suspend fun getFrequentAirports(): FrequentAirportsResponse
 
