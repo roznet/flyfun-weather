@@ -52,7 +52,7 @@ Match on the text, not the markdown decoration: the shape is pinned in `.claude/
 ## Product rules (owner decisions)
 
 - **Nothing is computed on the phone.** The server derives every distance, count, grade and grouping; web, iOS and Android only draw and word it. If a client needs a value the server lacks, add it to the server.
-- **Never "go/no-go" or "verdict"** in the apps, copy or briefings. The briefing says what to expect and which hazards to consider; the pilot decides.
+- **Never "go/no-go" or "verdict"** in user-visible text: the apps, copy and briefings (internal identifiers stay). The briefing says what to expect and which hazards to consider; the pilot decides.
 - **The profile's card switches alone decide which cards show.** Flight rules never override them. Settings store only what the pilot changed; untouched values follow the defaults.
 - **No donate or support screen in the apps.** Donations stay on the web (store rules and the store cut, decided 2026-11-26).
 - **Model display names:** show AROME and UKV, keep the internal keys `meteofrance` and `ukmo`.

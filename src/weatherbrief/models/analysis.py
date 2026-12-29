@@ -572,7 +572,7 @@ class HourlyForecast(BaseModel):
     # Recorded, not graded: whether it includes freezing drizzle is unchecked.
     freezing_rain_mm: Optional[float] = None
     # GFS categorical freezing rain / ice pellets (CFRZR / CICEP) at the step
-    # (#411 step 3, §83). Recorded, not graded, until the winter experiment.
+    # (#411 step 3, §83). Recorded, not graded (step 7 parked, §83).
     cat_freezing_rain: Optional[bool] = None
     cat_ice_pellets: Optional[bool] = None
 
@@ -1178,8 +1178,8 @@ class PrecipitationAssessment(BaseModel):
     # ``surface_phase`` against that enum.
     model_freezing_type: Optional[str] = None
     freezing_rain_mm: Optional[float] = None
-    # GFS categorical flags at this hour (#411 step 3), carried for the
-    # winter experiment. Never graded here.
+    # GFS categorical flags at this hour (#411 step 3, §83), recorded for
+    # later scoring. Never graded here.
     cat_freezing_rain: Optional[bool] = None
     cat_ice_pellets: Optional[bool] = None
 
