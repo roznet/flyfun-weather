@@ -425,7 +425,7 @@ GFS_SURFACE_FIELDS: tuple[tuple[str, str], ...] = (
     ("CPOFP", "surface"),
     ("CSNOW", "surface"),
     # Categorical freezing rain / ice pellets (0/1) at the step (#411 step 3):
-    # recorded, not graded, until the winter experiment scores them.
+    # recorded, not graded (§83).
     ("CFRZR", "surface"),
     ("CICEP", "surface"),
     ("APCP", "surface"),

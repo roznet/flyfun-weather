@@ -313,7 +313,7 @@ class FlightDebriefAnswerRow(Base):
     time, flown level and its source) with the forecast it was asked about
     (``forecast_json``: per-model severity, base and top at the stretch), so a
     later change of the rules (``rules_version``) cannot reinterpret it. These
-    rows feed verification (#792, #411 step 5). Cascade-deletes with the flight.
+    rows feed verification (#792). Cascade-deletes with the flight.
     """
 
     __tablename__ = "flight_debrief_answers"
