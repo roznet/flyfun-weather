@@ -9545,6 +9545,7 @@ AMBER, and the digest followed the GREEN. Same gap at the arrival when
 
 A GREEN IFR card now also means "IFR is available at both ends, as far as the
 procedure data says". The altitude table passes the lookups so its IFR row
-matches the card. `eval_workbench/rerun.py` still passes no `airports_db_path`,
-so a corpus replay there shows no change: replay with the nav.db path.
+matches the card. `eval_workbench/rerun.py` now passes `AIRPORTS_DB` as
+`airports_db_path`, so a corpus replay sees the procedures; where that variable
+is unset (cloud) the axis is a gap and the replay shows no change.
 
