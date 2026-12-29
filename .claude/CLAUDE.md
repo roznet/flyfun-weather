@@ -49,6 +49,14 @@ The bot posts an ordinary **comment on the PR's conversation tab** — not a Git
 
 Match on the text, not the markdown decoration: the shape is pinned in `.claude/commands/code-review.md` as `## Code Review`, but it has drifted to `**Code Review**` before, and a matcher keyed off `##` silently finds nothing when it does.
 
+## Product rules (owner decisions)
+
+- **Nothing is computed on the phone.** The server derives every distance, count, grade and grouping; web, iOS and Android only draw and word it. If a client needs a value the server lacks, add it to the server.
+- **Never "go/no-go" or "verdict"** in the apps, copy or briefings. The briefing says what to expect and which hazards to consider; the pilot decides.
+- **The profile's card switches alone decide which cards show.** Flight rules never override them. Settings store only what the pilot changed; untouched values follow the defaults.
+- **No donate or support screen in the apps.** Donations stay on the web (store rules and the store cut, decided 2026-11-26).
+- **Model display names:** show AROME and UKV, keep the internal keys `meteofrance` and `ukmo`.
+
 ## Code Design Principles
 
 - When adding logic around a library call, first consider enhancing the library instead of wrapping it in client code.
