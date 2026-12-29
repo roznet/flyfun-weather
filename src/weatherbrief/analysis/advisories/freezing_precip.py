@@ -15,7 +15,8 @@ Two tiers per route point per model:
 - **Model type** (AMBER, #411 step 2, §82): the model's own precipitation
   type (ECMWF ``ptype``) says freezing rain, freezing drizzle or ice pellets
   with at least 0.01 mm/h falling. AMBER at any point (no coverage threshold,
-  like the active tier) until the winter experiment supports RED. It is the
+  like the active tier), never RED on its own (§82; the winter experiment
+  that could have supported RED was dropped on 2026-12-29). It is the
   only signal that sees freezing drizzle, which has no warm nose.
 - **Primed** (AMBER): the profile has the freezing-rain shape (sub-zero
   surface wet-bulb under a warm nose, via ``detect_warm_nose``) but no
@@ -268,7 +269,7 @@ class FreezingPrecipEvaluator:
                     )
             elif ptype_pts > 0:
                 # Graded AMBER at any point, no coverage threshold (#411,
-                # §82): RED only after the winter experiment supports it.
+                # §82): never RED on its own.
                 status = AdvisoryStatus.AMBER
                 detail = _ptype_sentence(ptype_kinds, ptype_ext, loc)
                 if primed_pts:

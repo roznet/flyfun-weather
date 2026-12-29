@@ -8094,7 +8094,10 @@ experiment supports it.
 
 ### Measured
 
-Not yet on our pipeline. To be scored in the winter experiment (step 5).
+Not on our pipeline. The winter experiment (step 5) was dropped by the owner on
+2026-12-29: a decision by 31 January would rest on a few weeks of data, and
+the hindcast's 46% verified flags already argue against RED. `ptype` stays
+AMBER at most; a later RED needs a scored archive winter first.
 
 ## 83. GFS and HRRR rain, snow and graupel water fetched; CFRZR / CICEP recorded, not graded (#411, step 3)
 
@@ -8123,8 +8126,9 @@ holds on GFS as it does on ICON-D2. HRRR has the same species.
   Same treatment ICON-D2 and AROME already get.
 - **`CFRZR` / `CICEP`:** read at the step (not the window average), recorded on
   `HourlyForecast` / `PrecipitationAssessment` as `cat_freezing_rain` /
-  `cat_ice_pellets`. Not graded until the winter experiment (step 5) and
-  step 7.
+  `cat_ice_pellets`. Not graded. Step 7 (grade the surface signals) depended on
+  the winter experiment, which was dropped on 2026-12-29 (§82), so it is parked
+  until a scored archive winter supports it.
 - **`qr / (qr + qs)`:** no threshold, no gate. The raw species are on every
   level, which is what the experiment needs to score it.
 - Cache key `GFS_SOUNDING_V2` so a blob cached without the species never
