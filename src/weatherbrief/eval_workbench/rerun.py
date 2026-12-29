@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 
 from weatherbrief.models import AdvisoryAggregation, RouteAdvisoriesManifest
@@ -33,9 +34,12 @@ logger = logging.getLogger(__name__)
 # here; flagged so a diff consumer can discount them.
 #
 # ``approach_feasibility`` (#509) and ``departure_feasibility`` (#829) belong
-# here for a second reason: they also need ``airports_db_path`` (nav.db
-# procedures), which this module never passes to ``run_advisories_from_pack``,
-# so their re-run is always UNAVAILABLE.
+# here for a second reason: they also need nav.db procedures. ``rerun_manifest``
+# passes ``AIRPORTS_DB`` (the same variable the API reads) when it is set, so on
+# a machine with nav.db they re-run for real, and so does the IFR card's
+# availability axis (#863); without it all three see a data gap (UNAVAILABLE
+# axis), never a fake "no approach". Declared approaches (#510) live in the
+# user DB, not the pack, so a declared field re-runs as undeclared.
 #
 # NB ``airport_conditions`` matches no registered advisory id — the airport
 # category is flight_category / airport_wind / density_altitude / llws — so the
@@ -85,6 +89,11 @@ def pack_profile_kwargs(pack_dir: Path) -> dict:
     }
 
 
+def _airports_db_path() -> str | None:
+    """nav.db for the endpoint approach lookups, as the API reads it (#863)."""
+    return os.environ.get("AIRPORTS_DB") or None
+
+
 def rerun_manifest(
     pack_dir: Path, baseline: RouteAdvisoriesManifest | None
 ) -> RouteAdvisoriesManifest:
@@ -128,6 +137,7 @@ def rerun_manifest(
             # for (#827). Pre-#827 baselines carry none: unknown, non-FIKI.
             equipage=baseline.aircraft if baseline else None,
             persist=False,
+            airports_db_path=_airports_db_path(),
             **pack_profile_kwargs(pack_dir),
         )
     except Exception as exc:  # noqa: BLE001 — any failure becomes a clean 422
@@ -237,6 +247,7 @@ def rerun_manifest_deep(
             # for (#827). Pre-#827 baselines carry none: unknown, non-FIKI.
             equipage=baseline.aircraft if baseline else None,
             persist=False,
+            airports_db_path=_airports_db_path(),
             **pack_profile_kwargs(pack_dir),
         )
     finally:

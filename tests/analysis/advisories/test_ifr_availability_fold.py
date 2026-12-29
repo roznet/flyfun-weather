@@ -217,3 +217,30 @@ class TestAltitudeTable:
             assert row.statuses["ifr_feasibility"] == AdvisoryStatus.AMBER
         for row in without.rows:
             assert row.statuses["ifr_feasibility"] != AdvisoryStatus.AMBER
+
+
+class TestRerunPassesNavDb:
+    """The corpus replay must see procedures, or #863 replays as no change."""
+
+    def test_rerun_manifest_passes_airports_db(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+
+        from weatherbrief.eval_workbench import rerun
+        import weatherbrief.tasks.advise as advise
+
+        (tmp_path / "route_analyses.json").write_text("{}")
+        (tmp_path / "cross_section.json").write_text("[]")
+        seen = {}
+
+        def fake(pack_dir, **kwargs):
+            seen.update(kwargs)
+            return SimpleNamespace(manifest=object(), error=None)
+
+        monkeypatch.setattr(advise, "run_advisories_from_pack", fake)
+        monkeypatch.setenv("AIRPORTS_DB", "/zz/nav.db")
+        rerun.rerun_manifest(tmp_path, None)
+        assert seen["airports_db_path"] == "/zz/nav.db"
+
+        monkeypatch.delenv("AIRPORTS_DB")
+        rerun.rerun_manifest(tmp_path, None)
+        assert seen["airports_db_path"] is None
