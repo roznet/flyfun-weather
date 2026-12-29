@@ -16,6 +16,8 @@ export interface ProfileSettings {
   icing_method: string | null;
   cloud_source: 'dd' | 'nwp' | null;
   convective_method: string | null;
+  /** Also grade en-route cloud and icing within 15 km of track (#1138). */
+  corridor_grading?: boolean | null;
   flight_rules: string | null;
   digest_guidance: string | null;
   advisories: AdvisoryPreferences | null;

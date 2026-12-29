@@ -804,6 +804,7 @@ export async function previewAdvisories(
     icing_method?: string | null;
     cloud_source?: 'dd' | 'nwp' | null;
     convective_method?: string | null;
+    corridor_grading?: boolean;  // #1138
   },
   cruiseAltitudeFt?: number,
 ): Promise<RecalculateAdvisoriesResult> {

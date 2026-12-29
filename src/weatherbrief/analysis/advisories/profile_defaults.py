@@ -62,6 +62,8 @@ _SCALAR_DEFAULTS: dict[str, Any] = {
     "auto_front_detection": True,
     "compute_alternates": True,
     "digest_guidance": "balanced",
+    # Grade en-route cloud and icing on the 30 km corridor (#1138). Opt-in.
+    "corridor_grading": False,
     **ENGINE_METHOD_DEFAULTS,
 }
 

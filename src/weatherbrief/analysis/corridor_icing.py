@@ -377,6 +377,88 @@ def build_corridor_icing(
     return bands
 
 
+#: Share of the known samples a risk needs at a level to count in corridor
+#: grading (#1138), the same "at least half" as the cloud rule.
+GRADED_SHARE = 0.5
+
+
+def build_corridor_icing_graded(
+    route_levels,
+    route_zones,
+    sample_results: Sequence[tuple[list | None, set[int]]],
+    n_samples: int,
+) -> list[CorridorIcingBand]:
+    """Where the corridor raises the route's icing, for corridor grading (#1138).
+
+    At each level the corridor's risk is the highest one that at least half
+    the known samples (the route included) reach or exceed; a level with fewer
+    than ``MIN_VALID_SHARE`` known samples counts as the route alone (missing
+    is unknown, never icing nor clear). Returned: bands of the consecutive
+    levels where that risk is above the route's own, each at its highest such
+    risk. The route's zones always count and are graded as they are; these
+    bands are added to them, so nothing the route says is ever dropped.
+    """
+    from weatherbrief.analysis.sounding.icing_common import cap_zone_at_freezing
+    from weatherbrief.analysis.sounding.thin_layers import widen_thin_layer
+    from weatherbrief.models.analysis import CorridorIcingBand, IcingRisk, IcingType
+
+    levels = [lv for lv in route_levels if lv.altitude_ft is not None]
+    levels.sort(key=lambda lv: lv.altitude_ft)
+    route_r = _level_risks(route_zones, levels)
+    per_sample = [
+        (_level_risks(zones, levels), known) for zones, known in sample_results if zones is not None
+    ]
+    need = max(1, math.ceil(n_samples * MIN_VALID_SHARE))
+
+    rows: list[tuple[int, str | None]] = []  # per level: (raised rank or 0, type)
+    for i, lv in enumerate(levels):
+        ranks = [route_r[i]]
+        for risks, known in per_sample:
+            if int(lv.pressure_hpa) in known:
+                ranks.append(risks[i])
+        graded = 0
+        if len(ranks) >= need:
+            for r in (3, 2, 1):
+                if sum(1 for k, _ in ranks if k >= r) >= GRADED_SHARE * len(ranks):
+                    graded = r
+                    break
+        if graded <= route_r[i][0]:
+            rows.append((0, None))
+            continue
+        types = [t for k, t in ranks if k >= graded and t]
+        rows.append((graded, max(types, key=types.count) if types else None))
+
+    bands: list[CorridorIcingBand] = []
+    i = 0
+    while i < len(levels):
+        if rows[i][0] < 1:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(levels) and rows[j + 1][0] >= 1:
+            j += 1
+        group = range(i, j + 1)
+        rank = max(rows[k][0] for k in group)
+        types = [rows[k][1] for k in group if rows[k][1]]
+        icing_type = max(types, key=types.count) if types else None
+        temps = [levels[k].temperature_c for k in group if levels[k].temperature_c is not None]
+        base_ft, top_ft = (
+            round(v) for v in widen_thin_layer(round(levels[i].altitude_ft), round(levels[j].altitude_ft))
+        )
+        band = CorridorIcingBand(
+            base_ft=base_ft,
+            top_ft=top_ft,
+            base_pressure_hpa=levels[i].pressure_hpa,
+            top_pressure_hpa=levels[j].pressure_hpa,
+            risk=IcingRisk(_RISK_ORDER[rank]),
+            icing_type=IcingType(icing_type) if icing_type else IcingType.NONE,
+            mean_temperature_c=round(sum(temps) / len(temps), 1) if temps else None,
+        )
+        bands.append(cap_zone_at_freezing(band, levels[i], levels[j], levels))
+        i = j + 1
+    return bands
+
+
 def graded_icing_shade(rank: int, light_share_pct: float | None, moderate_share_pct: float | None) -> float:
     """Opacity factor of a band in the Graded view.
 
@@ -428,8 +510,13 @@ def point_corridor_icing(
                 [k for k in range(n) if k != middle],
                 icing_severity_enhance=icing_severity_enhance,
             )
-            if all(r[0] is None and r[1] is None for r in results):
-                # No sample at this hour (e.g. outside the 2 h window around
+            recorded = slot.samples.was_sampled(t_i, point_index)
+            sampled = (
+                recorded if recorded is not None
+                else not all(r[0] is None and r[1] is None for r in results)
+            )
+            if not sampled:
+                # No sample at this hour (e.g. outside the 3 h window around
                 # the pass the fetch saved): the bands are the route's own.
                 logger.info(
                     "corridor icing: no samples at point %d (%s, %s), route icing only",
@@ -444,6 +531,15 @@ def point_corridor_icing(
                     route.derived_levels, route.sfip_zones,
                     [(r[1], r[2]) for r in results], n,
                 ),
+                graded_ogimet_nwp=build_corridor_icing_graded(
+                    route.derived_levels, route.icing_ogimet_nwp_zones,
+                    [(r[0], r[2]) for r in results], n,
+                ),
+                graded_sfip=build_corridor_icing_graded(
+                    route.derived_levels, route.sfip_zones,
+                    [(r[1], r[2]) for r in results], n,
+                ),
+                graded=sampled,
             )
         except Exception:
             logger.warning("corridor icing failed at point %d (%s)", point_index, model, exc_info=True)

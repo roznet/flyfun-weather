@@ -18,6 +18,7 @@ import math
 from collections.abc import Sequence
 from typing import NamedTuple
 
+from weatherbrief.models.analysis import route_cloud_layers
 from weatherbrief.analysis.advisories import RouteContext
 from weatherbrief.analysis.advisories._helpers import (
     RouteExtent,
@@ -187,7 +188,7 @@ def _point_embedded(
     """
     containing = [
         cl
-        for cl in sounding.cloud_layers
+        for cl in route_cloud_layers(sounding)
         if cl.coverage in (CloudCoverage.BKN, CloudCoverage.OVC)
         and cl.base_ft - buffer_ft <= cruise_ft <= cl.top_ft + buffer_ft
     ]
@@ -243,7 +244,7 @@ def _vmc_below_base(
     """
     if base_ft is None or base_ft <= cruise_ft:
         return False
-    for cl in sounding.cloud_layers:
+    for cl in route_cloud_layers(sounding):
         if (
             cl.coverage in (CloudCoverage.BKN, CloudCoverage.OVC)
             and cl.base_ft < base_ft

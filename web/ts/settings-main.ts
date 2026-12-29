@@ -246,6 +246,8 @@ function populateProfileForm(profile: ProfileResponse): void {
   if (autoFrontToggle) autoFrontToggle.checked = s.auto_front_detection ?? true;
   const computeAlternatesToggle = document.getElementById('toggle-compute-alternates') as HTMLInputElement;
   if (computeAlternatesToggle) computeAlternatesToggle.checked = s.compute_alternates ?? true;  // default-on (graduated)
+  const corridorToggle = document.getElementById('toggle-corridor-grading') as HTMLInputElement | null;
+  if (corridorToggle) corridorToggle.checked = s.corridor_grading ?? false;  // #1138, opt-in
 
   // Icing method selector. Absent → the declared backend default (#403), so the
   // form shows the method absence actually grades on, not a hardcoded guess.
@@ -694,7 +696,7 @@ async function init(): Promise<void> {
   // are not covered by the delegated listeners above.
   for (const id of ['input-icing-method', 'input-cloud-source',
                     'input-convective-method', 'advisory-model-checkboxes',
-                    'toggle-advisory-models']) {
+                    'toggle-advisory-models', 'toggle-corridor-grading']) {
     document.getElementById(id)?.addEventListener('change', () => scheduleAdvisoryPreview());
   }
   document.getElementById('toggle-advisory-models')
@@ -1506,6 +1508,7 @@ function collectEngineDraft(): {
   icing_method: string | null;
   cloud_source: 'dd' | 'nwp' | null;
   convective_method: string | null;
+  corridor_grading: boolean;
 } {
   const advisoryModels: string[] = [];
   const advContainer = document.getElementById('advisory-model-checkboxes');
@@ -1536,6 +1539,9 @@ function collectEngineDraft(): {
     icing_method: pruneEngineMethod(icing, engineDefaults.icing_method),
     cloud_source: pruneEngineMethod(cloudSource, engineDefaults.cloud_source) as 'dd' | 'nwp' | null,
     convective_method: pruneEngineMethod(convective, engineDefaults.convective_method),
+    // #1138: always sent; the server prunes it when it equals the default (off).
+    corridor_grading:
+      (document.getElementById('toggle-corridor-grading') as HTMLInputElement | null)?.checked ?? false,
   };
 }
 

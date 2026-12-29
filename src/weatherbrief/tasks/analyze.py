@@ -14,7 +14,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
-from weatherbrief.analysis.cloud_corridor import CorridorStore, load_corridor, point_corridor_layers
+from weatherbrief.analysis.cloud_corridor import (
+    CorridorStore,
+    load_corridor_for,
+    point_corridor_graded_cloud,
+    point_corridor_layers,
+)
 from weatherbrief.analysis.corridor_icing import point_corridor_icing
 from weatherbrief.analysis.advisories._helpers import terrain_at_distance
 from weatherbrief.analysis.comparison import compare_models
@@ -310,7 +315,8 @@ def analyze_all_route_points(
 
     ``corridor`` (#1131) is the pack's sampled corridor cloud: each point gets
     its corridor layers per model, and its corridor icing where the sidecar
-    has icing samples (#1137). Display only, nothing else reads them.
+    has icing samples (#1137), and the graded corridor cloud and icing that a
+    profile grading on the corridor reads (#1138, `tasks/advise._apply_corridor`).
 
     ``flight_path`` (#1005) stamps each point with its planned altitude and
     phase; with ``path_times`` (``WB_FLIGHT_PATH=live``) the point times come
@@ -402,6 +408,10 @@ def analyze_all_route_points(
                     corridor, i, forecasts_by_model, soundings,
                     icing_severity_enhance=icing_severity_enhance,
                 )
+                if corridor is not None else {}
+            ),
+            corridor_cloud_graded=(
+                point_corridor_graded_cloud(corridor, i, forecasts_by_model, soundings)
                 if corridor is not None else {}
             ),
         ))
@@ -524,13 +534,7 @@ def run_analysis(
                 cross_sections=cross_sections, departure_time=target_dt,
                 level_changes=getattr(route, "level_changes", None),
             )
-            corridor = load_corridor(pack_dir)
-            if corridor is not None and corridor.n_points != len(route_points):
-                logger.warning(
-                    "Corridor cloud: %d points stored, route has %d; not used",
-                    corridor.n_points, len(route_points),
-                )
-                corridor = None
+            corridor = load_corridor_for(pack_dir, len(route_points))
             rp_analyses = analyze_all_route_points(
                 cross_sections, route_points, target_dt,
                 route.flight_duration_hours, route.cruise_altitude_ft,
