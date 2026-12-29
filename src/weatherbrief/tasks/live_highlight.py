@@ -542,10 +542,12 @@ def _vs_briefing(ahead: list[dict]) -> str | None:
     (#792, §110), as one coarse phrase the gate can follow. None when no cell
     has a known answer (no forecast lane): the facts then say nothing."""
     known = [s["briefing_forecast"] for s in ahead if s.get("briefing_forecast")]
-    if not known:
+    if not known or len(known) < len(ahead):
+        # §110: an unknown cell is never "not forecast", and "all inside"
+        # cannot be claimed past it either. Say nothing.
         return None
     inside = [b for b in known if b.get("models")]
-    if len(inside) == len(known) == len(ahead):
+    if len(inside) == len(known):
         words = {b.get("words") or "as briefed" for b in inside}
         if "as briefed" in words:
             return "as briefed: all inside the briefing's convective forecast"
@@ -908,7 +910,7 @@ _NEGATED_TS_RE = re.compile(
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 #: "143 NM along (the route)": the system's coordinates, not the pilot's (#790).
 _NM_ALONG_RE = re.compile(r"\b\d+(?:\.\d+)?\s*NM along\b")
-_AS_BRIEFED_RE = re.compile(r"\bas (?:briefed|forecast)\b", re.IGNORECASE)
+_AS_BRIEFED_RE = re.compile(r"\bas briefed\b", re.IGNORECASE)
 
 
 def _icaos(text: str) -> set[str]:

@@ -48,8 +48,8 @@ from euro_aip.utils.geometry import (
     point_in_multipolygon,
 )
 
-from weatherbrief.analysis.route_locator import RouteLocator
 from weatherbrief.analysis.forecast_compare import ForecastAt, as_briefed_words, combine, forecast_at
+from weatherbrief.analysis.route_locator import RouteLocator
 from weatherbrief.models.live import (
     BriefingForecast,
     ChangeRole,

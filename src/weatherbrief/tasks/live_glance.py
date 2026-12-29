@@ -505,7 +505,9 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
     reissued = updated = 0
     for c in changes.changes:
         phase = _PHASE_OF_ROLE.get(c.role, "enroute")
-        if c.direction == "worse" and briefed_storm_row(c):
+        # Only against the briefing: from a live-start baseline a storm is
+        # a change since tracking began, forecast or not.
+        if c.direction == "worse" and changes.baseline_source == "briefing" and briefed_storm_row(c):
             if phase not in briefed:
                 briefed.append(phase)
             briefed_words.add(c.briefing_forecast.words or "as briefed")
@@ -528,7 +530,7 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
     parts = []
     if worse:
         parts.append(f"{n_worse} worse {since} ({', '.join(_PHASE_WORDS[p] for p in worse)})")
-    elif briefed and changes.baseline_source == "briefing":
+    elif briefed:
         pass  # "cells en route as briefed" below says it
     elif not better:
         parts.append("as briefed" if changes.baseline_source == "briefing" else f"no significant change {since}")
@@ -542,11 +544,6 @@ def _headline(changes: LiveChanges | None, as_of: datetime) -> tuple[str, str]:
             else next(iter(briefed_words)) if len(briefed_words) == 1
             else "as briefed by some models"
         )
-        if changes.baseline_source != "briefing":
-            # Measured from live start, not the briefing: say what the
-            # forecast had without "as briefed" next to a live-start baseline.
-            words = "in the briefing's forecast" if words == "as briefed" else words.replace(
-                "as briefed by", "in the forecast of")
         parts.append(f"cells {' and '.join(_CELL_PHASE_WORDS[p] for p in briefed)} {words}")
     if better:
         parts.append(f"{' and '.join(_PHASE_WORDS[p] for p in better)} improving")
