@@ -84,7 +84,8 @@ flight_forecast_records         one row per bin (or airport) x domain x model; c
 (`analysis/forecast_compare.records_from_report`), so the records and the
 pilot's report never disagree on what was seen:
 
-- **convection**, one row per strip bin (10 NM) and per model that graded it,
+- **convection**, one row per strip bin (10 NM; a route above 300 NM has 30
+  wider bins, 27 NM on 816 NM) and per model that graded it,
   plus an `any` row (the briefing as a whole). Forecast = the model's
   Convective ribbon AMBER/RED within ±10 NM (§110, the live rule). Observed
   event = the strip's `heavy` (41 dBZ or lightning in the 10 NM disc, #791
@@ -97,19 +98,21 @@ pilot's report never disagree on what was seen:
   tagged by `cancelled` and `time_base`; the pilot's later decision is joined
   from `flight_debriefs` when scoring (owner, 2026-12-29, "for now": look at
   the size and the mix before keeping it). Size: one row per graded model plus
-  one `any` row per 10 NM bin, e.g. ~100 rows of ~300 B for a 200 NM flight
-  with 4 models (~30 KB).
+  one `any` row per bin. On 41 real flights (3 models): 42 rows at 100 NM, at
+  most 122 (30 bins), ~120 B of `raw_json` per row.
   Never touched by retention; a deleted flight takes its rows.
 - `raw_json` keeps the raw values (dBZ, on-track class, lightning, models
   graded and forecasting; METAR/TAF strings) for re-scoring under a new
   `forecast_compare.RULES_VERSION`. No re-score job yet.
-- Write failure is logged and never fails the close; a rewrite replaces.
+- Write failure is logged (`DEBRIEF_RECORDS_FAILED`; success is `DEBRIEF_RECORDS`)
+  and never fails the close or the push; a rewrite replaces.
 
 **Reading them:** `python -m weatherbrief.verify debrief-score [--since D]
 [--until D] [--flown-only] [--time-base observed|partial|planned] [--json]`
 (`tasks/debrief_score.py`): convection hit / miss / false alarm / correct
 negative / unverifiable with POD and FAR per model, the airport tally, and the
-pilots' answers against each model's severity (`flight_debrief_answers`). Bins
+pilots' answers against each model's severity (`flight_debrief_answers`; under any
+filter, those of the flights counted, whenever answered). Bins
 of one flight are not independent: read the flight count next to each rate.
 An admin page waits for about 50 flights.
 

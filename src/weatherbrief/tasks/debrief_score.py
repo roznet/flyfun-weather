@@ -21,16 +21,12 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from weatherbrief.db.models import FlightDebriefAnswerRow, FlightDebriefRow, FlightForecastRecordRow
-
-
-def _aware(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
 def _rate(num: int, den: int) -> float | None:
@@ -87,16 +83,13 @@ def score(db: Session, *, since: datetime | None = None, until: datetime | None 
         }
 
     answers: dict[str, dict] = {}
-    # Answers follow the same flight set as the records when a flight filter
-    # is set (--flown-only, --time-base): a flight with no records under
-    # those flags has no answers either.
-    filtered = not include_cancelled or time_base is not None
+    # Under any filter the answers are those of the flights counted above, so
+    # both tables describe the same flights (an answer given days later stays
+    # with its flight). With no filter every answer counts, also those of
+    # flights closed before the records existed.
+    filtered = since is not None or until is not None or not include_cancelled or time_base is not None
     for row in db.execute(select(FlightDebriefAnswerRow)).scalars().all():
         if filtered and row.flight_id not in flights:
-            continue
-        if since is not None and row.answered_at is not None and _aware(row.answered_at) < _aware(since):
-            continue
-        if until is not None and row.answered_at is not None and _aware(row.answered_at) >= _aware(until):
             continue
         a = answers.setdefault(row.kind, {"answers": Counter(), "by_model": defaultdict(Counter)})
         a["answers"][row.answer] += 1
@@ -126,7 +119,7 @@ def format_score(s: dict) -> str:
     lines = [f"{s['flights']} flight(s), {s['rows']} record row(s) (max {s['rows_per_flight_max']} on one flight)",
              "Decisions: " + (", ".join(f"{k} {v}" for k, v in sorted(s["decisions"].items())) or "none"), ""]
     lines.append("Convection (41 dBZ or lightning within 10 NM; forecast = AMBER/RED within 10 NM)")
-    lines.append("Counts are 10 NM bins pooled over flights: read the flights column beside every rate.")
+    lines.append("Counts are route bins (10 NM, wider above 300 NM) pooled over flights: read the flights column beside every rate.")
     lines.append(f"{'model':<8}{'flights':>8}{'hit':>6}{'miss':>6}{'f.al':>6}{'c.neg':>7}{'unver':>7}{'POD':>7}{'FAR':>7}")
     for m, c in s["convection"].items():
         pod = "-" if c["pod"] is None else f"{c['pod']:.2f}"

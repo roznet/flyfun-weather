@@ -146,7 +146,9 @@ def as_briefed_words(fa: ForecastAt | None) -> str | None:
 #: record's ``forecast`` and ``observed`` columns tell them apart.
 AS_FORECAST = "as_forecast"
 NOT_FORECAST = "not_forecast"  # observed, no forecast (a miss)
-BETTER = "better"              # forecast, not observed (a false alarm)
+# Convection: forecast, not observed (a false alarm). Airports: the METAR was
+# better than the TAF. Never tally ``outcome`` across domains.
+BETTER = "better"
 WORSE = "worse"                # airports: worse than all the TAF allowed
 UNVERIFIABLE = "unverifiable"  # nothing observed to compare with: never "clear"
 

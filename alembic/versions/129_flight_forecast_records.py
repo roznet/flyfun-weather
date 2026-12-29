@@ -52,5 +52,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_flight_forecast_records_flight_id", table_name="flight_forecast_records")
+    # The index goes with the table: MySQL refuses to drop it on its own while
+    # the foreign key uses it (error 1553).
     op.drop_table("flight_forecast_records")

@@ -170,6 +170,11 @@ def test_answers_follow_the_flight_filters(app_db, past_flight):  # noqa: F811
     s.commit()
     assert "icing" in score(s, time_base="observed")["answers"]
     assert score(s, time_base="planned")["answers"] == {}
+    # The dates pick flights by when the records were written, and an answer
+    # given later stays with its flight.
+    noon, half_past = datetime(2026, 11, 20, 12, tzinfo=UTC), datetime(2026, 11, 20, 12, 30, tzinfo=UTC)
+    assert "icing" in score(s, since=noon, until=half_past)["answers"]
+    assert score(s, since=half_past)["answers"] == {}
     s.close()
 
 

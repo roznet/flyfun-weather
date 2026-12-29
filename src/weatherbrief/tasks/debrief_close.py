@@ -211,7 +211,7 @@ def close_flight(db: Session, flight: FlightRow, progress, now: datetime) -> Fli
         logger.info("DEBRIEF_RECORDS flight=%s rows=%d", flight.id, n)
     except Exception:
         db.rollback()
-        logger.warning("Forecast records failed for flight %s", flight.id, exc_info=True)
+        logger.warning("DEBRIEF_RECORDS_FAILED flight=%s", flight.id, exc_info=True)
     if reason is not None:
         logger.info("DEBRIEF_PUSH_SKIPPED flight=%s user=%s reason=%s", flight.id, flight.user_id, reason)
         return row

@@ -623,6 +623,35 @@ def test_close_flight_stores_the_report_once_and_decides_the_push(
     s.close()
 
 
+def test_failed_forecast_records_lose_neither_the_report_nor_the_push(
+    app_db, past_flight, one_question, monkeypatch, caplog,
+):
+    """The rollback expires the committed report row; the push still goes out
+    and its outcome is stored (#792)."""
+    from weatherbrief.api import preferences
+    from weatherbrief.db.models import FlightDebriefReportRow
+    from weatherbrief.notify import push
+    from weatherbrief.storage import forecast_records
+    from weatherbrief.tasks import debrief_close
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("no records")
+
+    monkeypatch.setattr(forecast_records, "write_records", boom)
+    monkeypatch.setattr(preferences, "load_notify_prefs", lambda db, uid: {"notify_push": True})
+    monkeypatch.setattr(push, "_load_devices", lambda db, uid: ["dev"])
+    monkeypatch.setattr(push, "send_debrief_push", lambda db, uid, payload: 1)
+    monkeypatch.setenv("WB_DEBRIEF_PUSH", "1")
+    s, flight = _flight_row(app_db, past_flight.id)
+    debrief_close.close_flight(s, flight, _CloseProgress(), datetime(2026, 11, 20, 12, tzinfo=UTC))
+    s.close()
+    assert f"DEBRIEF_RECORDS_FAILED flight={past_flight.id}" in caplog.text
+    fresh = app_db()
+    row = fresh.query(FlightDebriefReportRow).filter_by(flight_id=past_flight.id).one()
+    assert row.push_outcome == "sent" and row.headline == "Clear, as forecast."
+    fresh.close()
+
+
 def test_close_flight_sends_when_enabled_and_never_for_a_cancelled_flight(
     app_db, past_flight, one_question, monkeypatch,
 ):
