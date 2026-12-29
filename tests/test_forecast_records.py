@@ -156,6 +156,28 @@ def test_score_can_leave_out_cancelled_flights(app_db, past_flight, monkeypatch)
     s.close()
 
 
+def test_answers_follow_the_flight_filters(app_db, past_flight):  # noqa: F811
+    from weatherbrief.db.models import FlightDebriefAnswerRow
+    from weatherbrief.storage.forecast_records import write_records
+    from weatherbrief.tasks.debrief_score import score
+
+    s = app_db()
+    write_records(s, past_flight.id, dict(REPORT), LANE, datetime(2026, 11, 20, 12, tzinfo=UTC))
+    s.add(FlightDebriefAnswerRow(
+        flight_id=past_flight.id, question_id="icing-40-80", kind="icing", answer="light", avoided=False,
+        answered_at=datetime(2026, 11, 20, 13, tzinfo=UTC), rules_version="1", question_json="{}",
+        forecast_json="{}"))
+    s.commit()
+    assert "icing" in score(s, time_base="observed")["answers"]
+    assert score(s, time_base="planned")["answers"] == {}
+    s.close()
+
+
+def test_missing_observed_class_is_unknown_not_none():
+    rows = convection_records([{"from_nm": 30, "to_nm": 40}], LANE)
+    assert {r["observed"] for r in rows} == {"unknown"} and {r["outcome"] for r in rows} == {"unverifiable"}
+
+
 def test_answers_are_tallied_against_each_models_forecast(app_db, past_flight):  # noqa: F811
     from weatherbrief.db.models import FlightDebriefAnswerRow
     from weatherbrief.tasks.debrief_score import score
