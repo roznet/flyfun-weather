@@ -9,6 +9,8 @@
  *
  *  View modes (segmented toggle, persisted to localStorage):
  *    'card'  — summary card, no network (default)
+ *    'days'  — every forecast day for the airport (#1158), one fetch of
+ *              `/maps/airport-days`, held per airport for the panel's life
  *    'cross' — cross-section only
  *    'skewt' — Skew-T only
  */
@@ -25,6 +27,8 @@ import {
   type AirportProfileEnriched,
 } from '../adapters/airport-profile-adapter';
 import { renderAirportSummaryCard } from './airport-summary-card';
+import { renderAirportDays, resolveDaysMode, type DaysSelection } from './airport-days-view';
+import { fetchAirportDays, type AirportDaysMode, type AirportDaysResponse } from '../adapters/maps-adapter';
 import type { ForecastAirport } from '../adapters/maps-adapter';
 import type { ConsensusMode } from './weather-map-consensus';
 import type { ForecastMetric } from './weather-map-format';
@@ -57,7 +61,7 @@ function statusLoading(label: string): string {
   return `${esc(label)}<span class="dots-spinner"></span>`;
 }
 
-export type ViewMode = 'card' | 'cross' | 'skewt';
+export type ViewMode = 'card' | 'days' | 'cross' | 'skewt';
 // v2 key: the summary card is the new default. The old `wb_apProfileView`
 // defaulted to the heavy stacked 'both' view; migrating to a fresh key
 // lands every existing user on the card once, without a value-migration.
@@ -70,7 +74,7 @@ const CLOUD_STYLE_KEY = 'wb_apProfileCloudStyle';
 
 function loadViewMode(): ViewMode {
   const v = localStorage.getItem(VIEW_MODE_KEY);
-  if (v === 'cross' || v === 'skewt' || v === 'card') return v;
+  if (v === 'cross' || v === 'skewt' || v === 'card' || v === 'days') return v;
   return 'card';
 }
 function saveViewMode(m: ViewMode): void {
@@ -179,6 +183,13 @@ export interface AirportProfilePanelOptions {
   /** Fired when the view mode changes (Card / Cross-section / Skew-T) so
    *  the host can deep-link it. */
   onViewChange?: (view: ViewMode) => void;
+  /** Days view: a strip cell or hour row was picked — the host moves the
+   *  map (and so the panel) to that slot. */
+  onSlotSelect?: (sel: DaysSelection) => void;
+  /** Days view: the mode it opens on. The host passes the map's model when
+   *  one is selected, else Majority (worst-model-at-worst-hour stacks up over
+   *  a day, so Worst is not the default here even when the map uses it). */
+  daysDefaultMode?: () => AirportDaysMode;
 }
 
 /** Snapshot summary the host already holds (from the forecast map response)
@@ -211,6 +222,17 @@ export class AirportProfilePanel {
   private onViewChange?: (view: ViewMode) => void;
 
   private cardEl: HTMLDivElement;
+  private daysEl: HTMLDivElement;
+  private onSlotSelect?: (sel: DaysSelection) => void;
+  private daysDefaultMode?: () => AirportDaysMode;
+  /** Days payload for the open airport, kept while the panel lives (the
+   *  slot cache behind it changes once per model cycle). */
+  private days: { icao: string; data: AirportDaysResponse; at: number } | null = null;
+  private daysError: string | null = null;
+  private daysToken = 0;
+  private daysMode: AirportDaysMode | null = null;
+  private daysOpen = new Set<string>();
+  private static readonly DAYS_MAX_AGE_MS = 15 * 60_000;
   private crossEl: HTMLDivElement;
   private skewtEl: HTMLDivElement;
   private statusEl: HTMLDivElement;
@@ -269,6 +291,8 @@ export class AirportProfilePanel {
     this.onModelChange = opts.onModelChange;
     this.onMetricSelect = opts.onMetricSelect;
     this.onViewChange = opts.onViewChange;
+    this.onSlotSelect = opts.onSlotSelect;
+    this.daysDefaultMode = opts.daysDefaultMode;
 
     this.container.classList.add('ap-panel');
     this.container.innerHTML = `
@@ -277,7 +301,7 @@ export class AirportProfilePanel {
         <button class="ap-panel-close" type="button" title="Close">&times;</button>
       </div>
       <div class="ap-panel-controls">
-        <label>Model</label>
+        <label class="ap-model-label">Model</label>
         <select class="ap-model-sel">
           <option value="gfs">GFS</option>
           <option value="icon">ICON</option>
@@ -286,6 +310,7 @@ export class AirportProfilePanel {
         <label>View</label>
         <div class="ap-view-group btn-group" role="group">
           <button class="btn-toggle" data-view="card">Card</button>
+          <button class="btn-toggle" data-view="days">Days</button>
           <button class="btn-toggle" data-view="cross">Cross-section</button>
           <button class="btn-toggle" data-view="skewt">Skew-T</button>
         </div>
@@ -293,6 +318,7 @@ export class AirportProfilePanel {
       </div>
       <div class="ap-panel-body">
         <div class="ap-card-host" id="ap-card"></div>
+        <div class="ap-days-host" id="ap-days"></div>
         <div class="ap-cross" id="ap-cross"></div>
         <div class="ap-skewt" id="ap-skewt"></div>
       </div>
@@ -306,6 +332,7 @@ export class AirportProfilePanel {
     this.titleEl = this.container.querySelector('.ap-panel-title') as HTMLDivElement;
     this.statusEl = this.container.querySelector('.ap-panel-status') as HTMLDivElement;
     this.cardEl = this.container.querySelector('.ap-card-host') as HTMLDivElement;
+    this.daysEl = this.container.querySelector('.ap-days-host') as HTMLDivElement;
     this.crossEl = this.container.querySelector('.ap-cross') as HTMLDivElement;
     this.skewtEl = this.container.querySelector('.ap-skewt') as HTMLDivElement;
     this.modelSel = this.container.querySelector('.ap-model-sel') as HTMLSelectElement;
@@ -316,6 +343,7 @@ export class AirportProfilePanel {
     const viewGroup = this.container.querySelector('.ap-view-group') as HTMLElement;
     this.viewBtns = {
       card: viewGroup.querySelector('[data-view="card"]') as HTMLButtonElement,
+      days: viewGroup.querySelector('[data-view="days"]') as HTMLButtonElement,
       cross: viewGroup.querySelector('[data-view="cross"]') as HTMLButtonElement,
       skewt: viewGroup.querySelector('[data-view="skewt"]') as HTMLButtonElement,
     };
@@ -339,11 +367,12 @@ export class AirportProfilePanel {
       // Switching to a heavy view is explicit intent — start the SSE now
       // if the dwell timer hasn't already fired.
       if (v === 'cross' || v === 'skewt') this.ensureStream();
+      if (v === 'days') this.ensureDays();
       this.applyViewMode();
       // Card view has no layer/overlay controls (the gear is hidden), so
       // close the drawer instead of leaving orphaned Cross/Skew-T sections.
       // For cross/skewt, re-render so the just-shown section's controls appear.
-      if (v === 'card') {
+      if (v === 'card' || v === 'days') {
         if (this.drawerOpen) this.toggleDrawer();
       } else if (this.drawerOpen) {
         this.renderDrawer();
@@ -354,6 +383,7 @@ export class AirportProfilePanel {
     // Pointer entering the panel is an intent signal — warm the
     // cross-section in the background so a switch to it feels instant.
     this.container.addEventListener('pointerenter', () => {
+      if (this.viewMode === 'days') return;  // Days reads no profile stream
       if (this.currentRequest && !this.streamStarted) this.ensureStream();
     });
   }
@@ -437,9 +467,62 @@ export class AirportProfilePanel {
     // cross-section SSE until the user shows intent.
     if (this.viewMode === 'cross' || this.viewMode === 'skewt') {
       this.ensureStream();
+    } else if (this.viewMode === 'days') {
+      // Days needs no profile stream; don't warm one on dwell.
+      this.ensureDays();
     } else {
       this.armPrefetch();
     }
+  }
+
+  /** The slot the map shows, as the Days view outlines it. */
+  private selectedSlot(): DaysSelection | null {
+    if (!this.currentRequest) return null;
+    const d = new Date(this.currentRequest.startHour);
+    if (Number.isNaN(d.getTime())) return null;
+    return { date: d.toISOString().slice(0, 10), hour: d.getUTCHours() };
+  }
+
+  /** Fetch the Days payload for the open airport (once per airport, refreshed
+   *  after DAYS_MAX_AGE_MS), then draw. A superseded answer is dropped. */
+  private ensureDays(): void {
+    const req = this.currentRequest;
+    if (!req) return;
+    const fresh = this.days && this.days.icao === req.icao
+      && Date.now() - this.days.at < AirportProfilePanel.DAYS_MAX_AGE_MS;
+    if (fresh) { this.renderDays(); return; }
+    if (this.days && this.days.icao !== req.icao) {
+      this.days = null;
+      this.daysOpen.clear();
+    }
+    const token = ++this.daysToken;
+    this.daysError = null;
+    if (!this.days) this.daysEl.innerHTML = '<div class="ap-card-empty">Loading days…</div>';
+    fetchAirportDays(req.icao).then((data) => {
+      if (token !== this.daysToken) return;
+      this.days = { icao: req.icao, data, at: Date.now() };
+      this.renderDays();
+    }).catch((err) => {
+      if (token !== this.daysToken) return;
+      this.daysError = err instanceof Error ? err.message : String(err);
+      if (!this.days) this.daysEl.innerHTML = `<div class="ap-card-empty">Days unavailable (${esc(this.daysError)})</div>`;
+    });
+  }
+
+  private renderDays(): void {
+    if (this.viewMode !== 'days' || !this.days) return;
+    const data = this.days.data;
+    const wanted = this.daysMode ?? this.daysDefaultMode?.() ?? 'majority';
+    const mode = resolveDaysMode(data, wanted);
+    renderAirportDays(this.daysEl, {
+      data, mode, open: this.daysOpen, selected: this.selectedSlot(),
+      onModeChange: (m) => { this.daysMode = m; this.renderDays(); },
+      onToggleDay: (date) => {
+        if (this.daysOpen.has(date)) this.daysOpen.delete(date); else this.daysOpen.add(date);
+        this.renderDays();
+      },
+      onSlotSelect: (sel) => this.onSlotSelect?.(sel),
+    });
   }
 
   /** Kick off (or reuse) the cross-section SSE for the current request +
@@ -637,18 +720,26 @@ export class AirportProfilePanel {
   }
 
   private applyViewMode(): void {
-    for (const v of ['card', 'cross', 'skewt'] as const) {
+    for (const v of ['card', 'days', 'cross', 'skewt'] as const) {
       this.viewBtns[v].classList.toggle('active', v === this.viewMode);
     }
     const showCard = this.viewMode === 'card';
+    const showDays = this.viewMode === 'days';
     const showCross = this.viewMode === 'cross';
     const showSkewT = this.viewMode === 'skewt';
     this.cardEl.style.display = showCard ? 'block' : 'none';
+    this.daysEl.style.display = showDays ? 'block' : 'none';
+    // Days has its own model switch; the panel's model picker drives the
+    // card's Windy link and the cross-section / Skew-T only.
+    const modelLabel = this.container.querySelector('.ap-model-label') as HTMLElement | null;
+    this.modelSel.style.display = showDays ? 'none' : '';
+    if (modelLabel) modelLabel.style.display = showDays ? 'none' : '';
     this.crossEl.style.display = showCross ? 'block' : 'none';
     this.skewtEl.style.display = showSkewT ? 'block' : 'none';
     // The gear (layers/overlays) only applies to the cross-section / Skew-T.
-    this.settingsBtn.style.display = showCard ? 'none' : '';
+    this.settingsBtn.style.display = showCard || showDays ? 'none' : '';
     this.container.classList.toggle('view-card', showCard);
+    this.container.classList.toggle('view-days', showDays);
     this.container.classList.toggle('view-cross', showCross);
     this.container.classList.toggle('view-skewt', showSkewT);
 
@@ -657,6 +748,7 @@ export class AirportProfilePanel {
     setTimeout(() => {
       this.renderCross();
       this.renderSkewT();
+      this.renderDays();
     }, 0);
   }
 
@@ -879,9 +971,10 @@ export class AirportProfilePanel {
     this.cancelPrefetch();
     if (this.stream) { this.stream.abort(); this.stream = null; }
     this.snapshotCache.clear();
+    this.daysToken++;  // drop a Days answer still in flight
     this.drawerOpen = false;
     this.clearRenderers();
     this.container.innerHTML = '';
-    this.container.classList.remove('ap-panel', 'view-card', 'view-cross', 'view-skewt', 'drawer-open');
+    this.container.classList.remove('ap-panel', 'view-card', 'view-days', 'view-cross', 'view-skewt', 'drawer-open');
   }
 }

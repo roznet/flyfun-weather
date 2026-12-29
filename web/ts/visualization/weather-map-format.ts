@@ -202,6 +202,15 @@ function bandColor(scaleKey: string, raw: number | null | undefined, fallback: s
   return bandScaleColor(scale, v);
 }
 
+/** Colour of a raw value on a metric's own band scale (ceiling, visibility,
+ *  wind, crosswind...), with the metric's own missing-value rule. For views
+ *  that hold values rather than a `ForecastAirport` (the Days view, #1158). */
+export function metricValueColor(metric: ForecastMetric, value: number | null | undefined): string {
+  const color = CATALOG.metrics[metric].color;
+  if (color.kind !== 'band') return MUTED;
+  return bandColor(color.scale!, value, color.fallback);
+}
+
 // --- Forecast metric extraction ---
 
 export type ForecastMetric = typeof FORECAST_METRICS[number];

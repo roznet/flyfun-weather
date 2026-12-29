@@ -93,6 +93,6 @@ export const FORECAST_URL_SCHEMA = {
   'fc.apModel':{ default: 'ecmwf', values: FORECAST_INDIVIDUAL_MODELS },
   // Panel view: card (default) | cross | skewt. Lets a shared link land
   // straight on the cross-section; bare links open the summary card.
-  'fc.apView': { default: 'card', values: ['card', 'cross', 'skewt'] as readonly string[] },
+  'fc.apView': { default: 'card', values: ['card', 'days', 'cross', 'skewt'] as readonly string[] },
   'fc.view':   mapViewField(),
 };
