@@ -15,8 +15,10 @@ Caveats (dev-only tooling):
   was graded: enable map, params, grading methods), which the re-run reads, so
   a later profile edit does not leak into the diff. Older packs fall back to
   current defaults for params / methods — read their diff as a change detector.
-* Airport-condition advisories depend on a DB-backed recompute callback that we
-  do not wire here, so they may differ spuriously and are flagged in the diff.
+* Airport conditions are recomputed from the pack's own route (``briefing.json``)
+  and ``AIRPORTS_DB``. Without nav.db there are no runways, elevations or
+  procedures, so the airport-condition advisories differ spuriously; they are
+  flagged in the diff.
 """
 
 from __future__ import annotations
@@ -24,27 +26,22 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from weatherbrief.models import AdvisoryAggregation, RouteAdvisoriesManifest
 
 logger = logging.getLogger(__name__)
 
-# Advisories whose re-run needs a DB-backed recompute we intentionally skip
-# here; flagged so a diff consumer can discount them.
-#
-# ``approach_feasibility`` (#509) and ``departure_feasibility`` (#829) belong
-# here for a second reason: they also need nav.db procedures. ``rerun_manifest``
-# passes ``AIRPORTS_DB`` (the same variable the API reads) when it is set, so on
-# a machine with nav.db they re-run for real, and so does the IFR card's
-# availability axis (#863); without it all three see a data gap (UNAVAILABLE
-# axis), never a fake "no approach". Declared approaches (#510) live in the
-# user DB, not the pack, so a declared field re-runs as undeclared.
+# Advisories whose re-run needs nav.db (``AIRPORTS_DB``: runways, elevations,
+# procedures); flagged so a diff consumer can discount them where it is unset.
+# There the IFR card's availability axis (#863) is a data gap too, never a fake
+# "no approach". Declared approaches (#510) live in the user DB, not the pack,
+# so a declared field re-runs as undeclared.
 #
 # NB ``airport_conditions`` matches no registered advisory id — the airport
 # category is flight_category / airport_wind / density_altitude / llws — so the
-# first two are currently unflagged. Pre-existing, left alone here rather than
-# silently changing diff output for advisories this change does not touch.
+# first two are currently unflagged. Pre-existing.
 _AIRPORT_CONDITION_ADVISORIES = {
     "airport_conditions", "density_altitude", "llws", "approach_feasibility",
     "departure_feasibility",
@@ -94,6 +91,29 @@ def _airports_db_path() -> str | None:
     return os.environ.get("AIRPORTS_DB") or None
 
 
+def _conditions_recompute(pack_dir: Path) -> Callable | None:
+    """``airport_conditions_recompute`` callback from the pack's own route.
+
+    Without it every airport axis replays as a data gap, including the IFR
+    card's availability at both ends (#863). None when the pack has no route or
+    there is no nav.db, as in a live refresh.
+    """
+    from weatherbrief.models import RouteConfig
+    from weatherbrief.tasks import advise
+
+    airports_db = _airports_db_path()
+    path = pack_dir / "briefing.json"
+    if not airports_db or not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8")).get("route")
+    if not data:
+        return None
+    route = RouteConfig.model_validate(data)
+    return lambda analyses, cross_sections, models: advise._compute_airport_conditions(
+        analyses, cross_sections, models, route, airports_db,
+    )
+
+
 def rerun_manifest(
     pack_dir: Path, baseline: RouteAdvisoriesManifest | None
 ) -> RouteAdvisoriesManifest:
@@ -138,6 +158,7 @@ def rerun_manifest(
             equipage=baseline.aircraft if baseline else None,
             persist=False,
             airports_db_path=_airports_db_path(),
+            airport_conditions_recompute=_conditions_recompute(pack_dir),
             **pack_profile_kwargs(pack_dir),
         )
     except Exception as exc:  # noqa: BLE001 — any failure becomes a clean 422
@@ -248,6 +269,7 @@ def rerun_manifest_deep(
             equipage=baseline.aircraft if baseline else None,
             persist=False,
             airports_db_path=_airports_db_path(),
+            airport_conditions_recompute=_conditions_recompute(pack_dir),
             **pack_profile_kwargs(pack_dir),
         )
     finally:

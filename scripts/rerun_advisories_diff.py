@@ -111,7 +111,7 @@ def main() -> None:
         changed_packs += 1
         print(f"  Δ {p.corpus_id}: {n} advisory change(s)")
         for c in result["changes"]:
-            flag = " (airport-cond; recompute skipped)" if c["airport_conditions_flag"] else ""
+            flag = " (airport-cond; needs AIRPORTS_DB)" if c["airport_conditions_flag"] else ""
             print(f"      {c['advisory_id']}: {c['saved']} -> {c['candidate']}{flag}")
             for model, mc in c["per_model_changes"].items():
                 print(f"        [{model}] {mc['saved']} -> {mc['candidate']}")

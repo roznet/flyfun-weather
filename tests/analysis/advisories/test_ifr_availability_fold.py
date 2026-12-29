@@ -78,7 +78,9 @@ def _ctx(conditions, dep=None, arr=None, advisory_params=None) -> RouteContext:
 
 def _ends(ctx: RouteContext):
     """(dep_status, arr_status, detail, clauses) for the first model."""
-    _status, detail, dep, arr, clauses = _check_airport_ifr(ctx, MODELS[0], 200, 400)
+    _status, detail, dep, arr, clauses = _check_airport_ifr(
+        ctx, MODELS[0], 200, 400, resolve_approach_params(ctx),
+    )
     return dep, arr, detail, clauses
 
 
@@ -100,7 +102,9 @@ class TestDeparture:
                    dep=_approaches("ZZDA"))
         sibling = DepartureFeasibilityEvaluator.evaluate(ctx, {})
         for m in sibling.per_model:
-            _s, _d, dep, _a, _c = _check_airport_ifr(ctx, m.model, 200, 400)
+            _s, _d, dep, _a, _c = _check_airport_ifr(
+                ctx, m.model, 200, 400, resolve_approach_params(ctx),
+            )
             assert dep == m.status
 
     def test_field_with_ils_unchanged(self):
@@ -145,6 +149,16 @@ class TestArrival:
         assert arr == AdvisoryStatus.RED
         assert detail == f"Arr ZZAA IFR — {text}"
 
+    def test_lifr_below_both_minima_prints_both_ceilings(self):
+        """Known and accepted: the pilot's own minimum, then the plate's. A
+        later trim should be deliberate."""
+        ctx = _ctx(_conditions(arr_cat=FlightCategory.LIFR, arr_ceiling=100),
+                   arr=_approaches("ZZAA", _ILS_25))
+        _dep, arr, detail, _c = _ends(ctx)
+        assert arr == AdvisoryStatus.RED
+        assert detail.startswith("Arr ZZAA LIFR ceiling 100ft < 400ft min — ")
+        assert detail.count("100ft") == 2
+
     def test_matches_approach_card_per_model(self):
         ctx = _ctx(_conditions(arr_cat=FlightCategory.MVFR, arr_ceiling=2000),
                    arr=_approaches("ZZAA"))
@@ -152,7 +166,9 @@ class TestArrival:
             ctx, resolve_approach_params(ctx),
         )
         for m in sibling.per_model:
-            _s, _d, _dep, arr, _c = _check_airport_ifr(ctx, m.model, 200, 400)
+            _s, _d, _dep, arr, _c = _check_airport_ifr(
+                ctx, m.model, 200, 400, resolve_approach_params(ctx),
+            )
             assert arr == m.status == AdvisoryStatus.AMBER
 
     def test_vfr_arrival_unchanged(self):
@@ -244,3 +260,40 @@ class TestRerunPassesNavDb:
         monkeypatch.delenv("AIRPORTS_DB")
         rerun.rerun_manifest(tmp_path, None)
         assert seen["airports_db_path"] is None
+
+    def test_rerun_manifest_supplies_airport_conditions(self, tmp_path, monkeypatch):
+        """Without conditions the lookups have no category to grade against."""
+        import json
+        from types import SimpleNamespace
+
+        from weatherbrief.eval_workbench import rerun
+        import weatherbrief.tasks.advise as advise
+
+        (tmp_path / "route_analyses.json").write_text("{}")
+        (tmp_path / "cross_section.json").write_text("[]")
+        seen = {}
+
+        def fake(pack_dir, **kwargs):
+            seen.update(kwargs)
+            return SimpleNamespace(manifest=object(), error=None)
+
+        monkeypatch.setattr(advise, "run_advisories_from_pack", fake)
+        monkeypatch.setattr(advise, "_compute_airport_conditions", lambda *a: a)
+        monkeypatch.setenv("AIRPORTS_DB", "/zz/nav.db")
+
+        # No briefing.json: conditions stay a gap, as before.
+        rerun.rerun_manifest(tmp_path, None)
+        assert seen["airport_conditions_recompute"] is None
+
+        (tmp_path / "briefing.json").write_text(json.dumps({"route": {
+            "name": "t", "waypoints": [
+                {"icao": "ZZDA", "name": "ZZDA", "lat": 47.0, "lon": 8.0},
+                {"icao": "ZZAA", "name": "ZZAA", "lat": 48.0, "lon": 9.0},
+            ],
+        }}))
+        rerun.rerun_manifest(tmp_path, None)
+        analyses, sections, models, route, db = seen["airport_conditions_recompute"](
+            ["a"], ["cs"], ["gfs"],
+        )
+        assert (analyses, sections, models, db) == (["a"], ["cs"], ["gfs"], "/zz/nav.db")
+        assert (route.origin.icao, route.destination.icao) == ("ZZDA", "ZZAA")

@@ -116,7 +116,7 @@ def _check_airport_ifr(
     model: str,
     min_dep_ceiling_ft: float,
     min_arr_ceiling_ft: float,
-    approach_params: dict[str, float] | None = None,
+    approach_params: dict[str, float],
 ) -> tuple[AdvisoryStatus, str, AdvisoryStatus, AdvisoryStatus, list[AirportClause]]:
     """Check departure and arrival airport conditions for IFR feasibility.
 
@@ -171,11 +171,7 @@ def _check_airport_ifr(
                 )
             else:
                 status = AdvisoryStatus.AMBER
-        avail_status, avail_suffix = _availability(
-            ctx, end, cond,
-            approach_params if approach_params is not None
-            else resolve_approach_params(ctx),
-        )
+        avail_status, avail_suffix = _availability(ctx, end, cond, approach_params)
         if avail_status in (AdvisoryStatus.AMBER, AdvisoryStatus.RED):
             suffix += avail_suffix
         status = _worst_status(status, avail_status)
@@ -281,12 +277,13 @@ class IFRFeasibilityEvaluator:
                 "Composite assessment of IFR flight feasibility. Checks airport "
                 "conditions (LIFR triggers amber, below-minimums triggers red), "
                 "whether IFR is available at each end, en-route icing and "
-                "convective activity. IFR or better at airports is GREEN, "
-                "unless the Departure Feasibility or Approach Feasibility "
-                "advisory grades that end worse: a departure field with no "
-                "published IFR procedure below VFR, or no usable instrument "
-                "approach at the arrival, carries over here even if you have "
-                "switched those advisories off. The icing axis is the Icing advisory's own "
+                "convective activity. IFR or better at airports is GREEN "
+                "when IFR is available there. If the weather is below VFR, "
+                "a departure field with no published IFR procedures (UK "
+                "fields excepted) or an arrival with no usable instrument "
+                "approach lowers the grade. These come from the Departure "
+                "Feasibility and Approach Feasibility advisories, even if "
+                "you have switched them off. The icing axis is the Icing advisory's own "
                 "grade for your aircraft, and the convective axis the "
                 "Convective Activity advisory's: tune them there, this "
                 "composite never grades either differently."

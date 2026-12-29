@@ -1797,7 +1797,7 @@ class TestIFRFeasibility:
             cruise_altitude_ft=8000, flight_ceiling_ft=18000, total_distance_nm=200,
             airport_conditions=None,
         )
-        assert _check_airport_ifr(ctx, "gfs", 200, 400)[0] == AdvisoryStatus.UNAVAILABLE
+        assert _check_airport_ifr(ctx, "gfs", 200, 400, {})[0] == AdvisoryStatus.UNAVAILABLE
         result = IFRFeasibilityEvaluator.evaluate(ctx, _IFR_DEFAULTS)
         assert result.aggregate_status == AdvisoryStatus.UNAVAILABLE
 
