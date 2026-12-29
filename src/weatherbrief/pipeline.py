@@ -91,6 +91,7 @@ class BriefingOptions:
     icing_method: str | None = None  # "ogimet_dd", "ogimet_nwp", "sfip_nwp"
     cloud_source: str | None = None  # "dd" or "nwp" (#410 — split from render style)
     convective_method: str | None = None  # "thermo" or "nwp"
+    corridor_grading: bool = False  # #1138: grade en-route cloud/icing on the 30 km corridor
     flight_rules: str | None = None  # "vfr_only" or "vfr_ifr"
     metar_taf_corridor_nm: float = 30  # corridor width for METAR/TAF search
     sigmet_corridor_nm: float = 50  # corridor width for route SIGMET intersection
@@ -479,6 +480,7 @@ def _execute_briefing_stages(
             cruise_speed_ias_kt=options.cruise_speed_ias_kt,
             equipage=options.equipage,
             icing_method=options.icing_method,
+            corridor_grading=options.corridor_grading,
             cloud_source=options.cloud_source,
             convective_method=options.convective_method,
             locale=options.locale,
@@ -539,6 +541,7 @@ def _execute_briefing_stages(
                 aggregation=adv_aggregation,
                 airports_db_path=options.airports_db_path,
                 icing_method=options.icing_method,
+                corridor_grading=options.corridor_grading,
                 cloud_source=options.cloud_source,
                 convective_method=options.convective_method,
                 locale=options.locale,

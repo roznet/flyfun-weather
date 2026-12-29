@@ -134,7 +134,9 @@ def _run_scan_job(flight_id: str, pack_dir: Path, fetch_ts: datetime, db_path: s
     try:
         db = SessionLocal()
         try:
-            from weatherbrief.api.packs import _build_route_config, _load_advisory_profile, _resolve_equipage
+            from weatherbrief.api.packs import (
+                _build_route_config, _load_advisory_profile, _profile_corridor_grading, _resolve_equipage,
+            )
             from weatherbrief.storage.flights import load_flight
             from weatherbrief.tasks.advise import derive_assessment_from_advisories
             from weatherbrief.tasks.artifacts import save_time_options
@@ -191,6 +193,7 @@ def _run_scan_job(flight_id: str, pack_dir: Path, fetch_ts: datetime, db_path: s
                         icing_method=icing_method,
                         cloud_source=cloud_source,
                         convective_method=convective_method,
+                        corridor_grading=_profile_corridor_grading(db, flight, flight.user_id),
                         locale=locale,
                         equipage=_resolve_equipage(db, flight),
                         declared_approach_icaos=declared_approaches,
@@ -300,7 +303,9 @@ def _run_confirm_job(
     try:
         db = SessionLocal()
         try:
-            from weatherbrief.api.packs import _build_route_config, _load_advisory_profile, _resolve_equipage
+            from weatherbrief.api.packs import (
+                _build_route_config, _load_advisory_profile, _profile_corridor_grading, _resolve_equipage,
+            )
             from weatherbrief.storage.flights import load_flight
             from weatherbrief.tasks.artifacts import load_time_options, save_time_options
             from weatherbrief.tasks.time_scan import confirm_candidate
@@ -332,6 +337,7 @@ def _run_confirm_job(
                         icing_method=icing_method,
                         cloud_source=cloud_source,
                         convective_method=convective_method,
+                        corridor_grading=_profile_corridor_grading(db, flight, flight.user_id),
                         locale=locale,
                         equipage=_resolve_equipage(db, flight),
                         declared_approach_icaos=declared_approaches,

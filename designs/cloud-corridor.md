@@ -1,9 +1,10 @@
-# Corridor cloud and icing on the cross-section (#1131, #1137)
+# Corridor cloud and icing on the cross-section (#1131, #1137, #1138)
 
 **Status:** cloud built 2026-12-22, icing built 2026-12-25 (server, web, iOS,
-Android). Display only. The view is a per-device choice, not a profile setting
-(considered in #1137 and dropped: no other cross-section display choice is in
-the profile).
+Android). Display only, except for profiles that turn on corridor grading
+(#1138, built 2026-12-29, see "Corridor grading" below). The view is a
+per-device choice, not a profile setting (considered in #1137 and dropped: no
+other cross-section display choice is in the profile).
 
 The cross-section can show, instead of the NWP cloud on the route line, the
 most cloud in a line across the track (15 km each side, 30 km in all). Three
@@ -45,8 +46,11 @@ how much of the corridor is cloudy). Origin: DWD practice, see
    (`ecmwf`, `icon` with the variant that filled it), width and offsets in
    `meta`. Format version 2 (#1137) adds `<slot>__ovc`; version 3 adds the
    icing samples (`<slot>__s_levels/cover/t/rh/clw/ice/omega`, see "Corridor
-   icing"). `load_corridor` still reads versions 1 and 2 (OVC share unknown on
-   1, no icing on either), and rejects any other version. The version read is served as `cloud_corridor.version`.
+   icing"); version 4 (#1138) adds `<slot>__s_sampled` (hour x point, 1 where
+   the icing window kept the samples), so a clear corridor reads as clear,
+   not unsampled. `load_corridor` still reads versions 1 to 3 (OVC share
+   unknown on 1, no icing on 1 and 2, sampled inferred from the samples on 3),
+   and rejects any other version. The version read is served as `cloud_corridor.version`.
    ICON-D2 falling back to ICON-EU resets the slot (never half-D2).
    Not written for snapshots or anything without a pack. It is deleted with its
    pack; nothing else keeps it. A collecting fetch
@@ -74,7 +78,8 @@ SLD keep drawing the route and the row says so.
    sample and level: cover, T, RH, cloud water, ice and omega, kept only where
    icing is possible (cover known and cloudy, cover >= 1 % or condensate > 0,
    T >= -40 C, RH known); everything else is the missing marker. Only hours
-   within 2 h (`SAMPLE_HOUR_WINDOW_S`) of the point's linear-time pass
+   within 3 h (`SAMPLE_HOUR_WINDOW_S`; 2 h before #1138, widened for the time
+   scan's ±3 h) of the point's linear-time pass
    (`tasks/fetch.py:_corridor_point_times`; every hour when the flight has no
    duration); cloud stats keep every hour.
    uint8 cover/RH, float16 the rest.
@@ -111,6 +116,47 @@ points, 1,506 samples run) 3.4 s to 0.85 s; Warsaw to Skopje (65 points,
 widespread icing) 1.9 s to 0.44 s. Sidecars: 299 KB for Warsaw to Skopje,
 149 to 256 KB near icing-free, 612 KB for LESA to EDFC.
 
+## Corridor grading (#1138)
+
+Opt-in per profile (`corridor_grading`, off in code defaults and every
+template). Rules and reasons: meteorology-decisions §112.
+
+1. **At analysis, for every briefing** (whatever the profile, so a flight
+   moved to another profile is re-graded right from its pack):
+   `point_corridor_graded_cloud` stores `RoutePointAnalysis.corridor_cloud_graded[model]`
+   (layers + ceiling) only where half the corridor raises a level to BKN/OVC,
+   built on the same above-ground levels and ceiling rule as the route's NWP
+   layers; `build_corridor_icing_graded` stores `CorridorIcing.graded_ogimet_nwp`
+   / `graded_sfip` (bands only where the corridor's half-the-samples risk is
+   above the route's) and `CorridorIcing.graded` (the point was sampled at
+   that hour).
+2. **At grading** (`tasks/advise._resolve_analyses(..., corridor_grading=True)`
+   → `_apply_corridor`), points 5 NM or more from both ends: the sounding's
+   `cloud_layers` and ceiling become the graded ones when it grades on NWP
+   cloud and the model has corridor cloud there; the graded icing bands are
+   added to `icing_zones` for Ogimet-NWP and SFIP. Markers
+   `cloud_corridor_effective` / `icing_corridor_effective`;
+   `SoundingAnalysis.route_cloud_layers` gives the route's deck to readers that
+   stay on the route (convective character, freezing precipitation).
+3. **Wording** (`label_corridor_grading`): `ModelAdvisoryResult.graded_on` and
+   " (within 15 km of track)" / " (on route)" on each model line of the cloud
+   and icing cards, and on the headline for its representative model. Clients
+   show the text as it comes; nothing new on the phones.
+4. **Manifest**: `corridor_grading` and `corridor_points` (per model, points
+   graded on the corridor for cloud and icing). The time scan and the
+   multi-model confirm refuse a candidate whose counts drop below the planned
+   time's (`corridor_coverage_drops`).
+5. **Every path**: briefing, recalculate, settings preview (draft value in the
+   body), alternate departure, altitude table, time scan and confirm read the
+   profile (`api/packs._profile_corridor_grading`, `BriefingOptions.corridor_grading`);
+   the eval re-run reads `resolved_settings.json`. `run_alt_from_pack` loads
+   the corridor only for such a profile (its icing samples cost most of the
+   analysis).
+6. **Replay before offering it**: `scripts/corridor_grading_replay.py` grades
+   each stored pack both ways. Needs `cross_section.json` + `forecasts.json`,
+   which retention T1 strips 30 days after departure (packs from 26 Dec 2026,
+   the first with corridor icing, last until about 25 Jan 2027).
+
 ## Clients
 
 All three only swap layers and zones; nothing is computed on the phone.
@@ -145,8 +191,9 @@ corridor share.
 
 ## Choices
 
-- **Display only** (meteorology-decisions §104): advisories, ceiling, icing,
-  digest and soundings never read the corridor. It lives outside
+- **Display only** (meteorology-decisions §104) unless the profile grades on
+  the corridor (§112): advisories, ceiling, icing, digest and soundings never
+  read the corridor otherwise. It lives outside
   `SoundingAnalysis` so no advisory can pick it up by accident.
 - **Line, not disc**, 30 km, per the issue. Width is a parameter saved with
   the data; the app offers only Route / 30 km.

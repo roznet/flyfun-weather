@@ -523,6 +523,19 @@ _STRINGS: dict[str, dict[str, str]] = {
         "de": " (mit Ogimet-NWP bewertet: dieses Modell liefert kein Wolkenwasser für SFIP)",
         "es": " (evaluado con Ogimet-NWP: este modelo no da agua de nube para SFIP)",
     },
+    # #1138: profiles that grade on the corridor, appended to each model's line.
+    "corridor.graded_corridor": {
+        "en": " (within 15 km of track)",
+        "fr": " (à moins de 15 km de la route)",
+        "de": " (bis 15 km neben der Strecke)",
+        "es": " (a menos de 15 km de la ruta)",
+    },
+    "corridor.graded_route": {
+        "en": " (on route)",
+        "fr": " (sur la route)",
+        "de": " (auf der Strecke)",
+        "es": " (en la ruta)",
+    },
     "aircraft_icing.method_fallback_some": {
         "en": " (graded with Ogimet-NWP where this model gives no cloud water for SFIP)",
         "fr": " (évalué avec Ogimet-NWP là où ce modèle ne fournit pas d'eau nuageuse pour SFIP)",

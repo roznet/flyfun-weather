@@ -1008,6 +1008,29 @@ class CorridorIcing(BaseModel):
 
     ogimet_nwp: list[CorridorIcingBand] = Field(default_factory=list)
     sfip: list[CorridorIcingBand] = Field(default_factory=list)
+    # For profiles that grade on the corridor (#1138): the bands where at least
+    # half the known samples reach a risk above the route's own at that level.
+    # Only the part above the route: the grade adds them to the route's zones,
+    # which always count. Empty: the corridor raises nothing here.
+    graded_ogimet_nwp: list[CorridorIcingBand] = Field(default_factory=list)
+    graded_sfip: list[CorridorIcingBand] = Field(default_factory=list)
+    # True when the off-route samples were there at this hour (the fetch keeps
+    # them only near each point's pass): only then can the grade say it was
+    # taken within 15 km of track. False on briefings analysed before #1138.
+    graded: bool = False
+
+
+class CorridorGradedCloud(BaseModel):
+    """Cloud for corridor grading at one route point and model (#1138).
+
+    Per level, BKN or OVC counts when at least half the known corridor samples
+    have it, never less than the route's own cover. Stored only where that
+    raises some level above the route; the ceiling is computed with the
+    route's derived levels and LCL, like the route's own NWP ceiling.
+    """
+
+    layers: list[EnhancedCloudLayer] = Field(default_factory=list)
+    ceiling_ft: Optional[float] = None
 
 
 # EnhancedCloudLayer.source values that are MODEL-NATIVE (independent of the
@@ -1327,6 +1350,12 @@ class SoundingAnalysis(BaseModel):
     # (``icing_method_effective == "ogimet_nwp"``). Set in ``_resolve_sounding``,
     # the only place that knows the requested method; the icing card says so.
     icing_sfip_fallback: bool = False
+    # Corridor grading markers (#1138), set in ``_resolve_analyses`` when the
+    # profile grades on the corridor: True when this sounding's cloud (icing)
+    # was graded within 15 km of track, i.e. the model had corridor data here.
+    # False on every other path, so a stale True never survives ``model_copy``.
+    cloud_corridor_effective: bool = False
+    icing_corridor_effective: bool = False
     precipitation: Optional[PrecipitationAssessment] = None
     vertical_motion: Optional[VerticalMotionAssessment] = None
     # Bulk Open-Meteo 3-level cloud-cover summary. NOT the native NWP cloud
@@ -1399,6 +1428,26 @@ class SoundingAnalysis(BaseModel):
         if self.convective_thermo is None and self.convective is not None:
             self.convective_thermo = self.convective
         return self
+
+    @property
+    def route_cloud_layers(self) -> list[EnhancedCloudLayer]:
+        """The graded cloud layers as on the route, whatever the corridor did (#1138).
+
+        Corridor grading replaces ``cloud_layers`` only where the sounding
+        grades on the model's own NWP cloud, so the route's are then
+        ``nwp_cloud_layers``. For readers that use the deck as context for
+        another hazard (convection embedded in it, a drizzle deck), which stay
+        on the route.
+        """
+        return route_cloud_layers(self)
+
+
+def route_cloud_layers(sounding) -> list[EnhancedCloudLayer]:
+    """:attr:`SoundingAnalysis.route_cloud_layers` for any sounding-like object
+    (test doubles included): the route's deck, whatever corridor grading did."""
+    if getattr(sounding, "cloud_corridor_effective", False) and getattr(sounding, "nwp_cloud_layers", None) is not None:
+        return list(sounding.nwp_cloud_layers)
+    return list(sounding.cloud_layers or [])
 
 
 class VerticalRegime(BaseModel):
@@ -1526,6 +1575,10 @@ class RoutePointAnalysis(BaseModel):
     # SFIP). Display only, as above. A model absent has no corridor icing here
     # (briefing sampled before #1137, no icing inputs, no model cloud envelope).
     corridor_icing: dict[str, CorridorIcing] = Field(default_factory=dict)
+    # Graded corridor cloud for profiles that grade on the corridor (#1138):
+    # model -> layers, only where the corridor raises a level above the route.
+    # A model with corridor data but absent here grades the same as the route.
+    corridor_cloud_graded: dict[str, CorridorGradedCloud] = Field(default_factory=dict)
 
 
 class NightInterval(BaseModel):

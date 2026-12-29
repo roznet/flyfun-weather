@@ -1945,6 +1945,7 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
     auto_front_detection = True  # front-detection artifact (#195); default-on
     compute_alternates = True  # weather-based divert candidates, D-2 inward (#210); default-on (graduated)
     icing_method = None
+    corridor_grading = False
     cloud_source = None
     convective_method = None
     digest_guidance = None
@@ -1992,6 +1993,7 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
         icing_method = profile_settings.get("icing_method")
         cloud_source = profile_settings.get("cloud_source")
         convective_method = profile_settings.get("convective_method")
+        corridor_grading = bool(profile_settings.get("corridor_grading", False))
         flight_rules = profile_settings.get("flight_rules")  # "vfr_only" or "vfr_ifr"
         digest_guidance = profile_settings.get("digest_guidance")
         adv_config = profile_settings.get("advisories", {})
@@ -2064,6 +2066,7 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
     # BriefingOptions field stays for direct pipeline callers (tests/debug).
     if icing_method:
         options.icing_method = icing_method
+    options.corridor_grading = corridor_grading
     if cloud_source:
         options.cloud_source = cloud_source
     if convective_method:
@@ -4501,6 +4504,7 @@ def compute_alt_advisories(
         icing_method=icing_method,
         cloud_source=cloud_source,
         convective_method=convective_method,
+        corridor_grading=_profile_corridor_grading(db, flight, user_id),
         locale=locale,
     )
 
@@ -4701,6 +4705,18 @@ def _load_advisory_profile(
     return enabled_ids, enabled_map, user_params, aggregation, adv_models, icing_method, cloud_source, convective_method, recompute_conds, locale, auto_front_detection, declared_approach_icaos
 
 
+def _profile_corridor_grading(db, flight, user_id, *, profile_id: int | None = None) -> bool:
+    """Whether the profile grades en-route cloud and icing on the corridor (#1138).
+
+    Read beside :func:`_load_advisory_profile` (whose positional return many
+    callers unpack) by every advisory re-run path, with the same profile rule.
+    """
+    from weatherbrief.api.profiles import load_profile_settings
+
+    effective_profile_id = profile_id if profile_id is not None else flight.profile_id
+    return bool(load_profile_settings(db, effective_profile_id, user_id).get("corridor_grading", False))
+
+
 class RecalculateAdvisoriesResponse(BaseModel):
     """Envelope returned by /advisories/recalculate.
 
@@ -4800,6 +4816,7 @@ def recalculate_advisories(
         icing_method=icing_method,
         cloud_source=cloud_source,
         convective_method=convective_method,
+        corridor_grading=_profile_corridor_grading(db, flight, user_id),
         locale=locale,
         cruise_speed_ias_kt=_resolve_cruise_ias_kt(db, flight),
         equipage=_resolve_equipage(db, flight),
@@ -4858,6 +4875,7 @@ class PreviewAdvisoriesRequest(BaseModel):
     icing_method: str | None = None
     cloud_source: str | None = None  # #410 — bare "dd"/"nwp" (was fused cloud_method)
     convective_method: str | None = None
+    corridor_grading: bool | None = None  # #1138
 
 
 @router.post("/{timestamp}/advisories/preview", response_model=RecalculateAdvisoriesResponse)
@@ -4929,6 +4947,10 @@ def preview_advisories(
     convective_method = (
         body.convective_method if "convective_method" in sent else saved_convective
     )
+    corridor_grading = (
+        bool(body.corridor_grading) if "corridor_grading" in sent
+        else _profile_corridor_grading(db, flight, user_id, profile_id=body.profile_id)
+    )
 
     # NOTE: no fronts recompute and persist=False — a preview must never touch
     # the pack dir.
@@ -4950,6 +4972,7 @@ def preview_advisories(
         icing_method=icing_method,
         cloud_source=cloud_source,
         convective_method=convective_method,
+        corridor_grading=corridor_grading,
         locale=locale,
         cruise_speed_ias_kt=_resolve_cruise_ias_kt(db, flight),
         equipage=_resolve_equipage(db, flight),
@@ -5210,6 +5233,7 @@ def altitude_table(
         icing_method=icing_method,
         cloud_source=cloud_source,
         convective_method=convective_method,
+        corridor_grading=_profile_corridor_grading(db, flight, user_id),
         locale=locale,
         cruise_speed_ias_kt=_resolve_cruise_ias_kt(db, flight),
         equipage=_resolve_equipage(db, flight),

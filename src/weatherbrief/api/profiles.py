@@ -44,6 +44,8 @@ class ProfileSettings(BaseModel):
     icing_method: str | None = None  # "ogimet_dd", "ogimet_nwp", or "sfip_nwp"
     cloud_source: Literal["dd", "nwp"] | None = None  # grading source (#410 — split from render style)
     convective_method: str | None = None  # "thermo" or "nwp"
+    # #1138: also grade en-route cloud and icing within 15 km of track. Off by default.
+    corridor_grading: bool | None = None
     flight_rules: str | None = None  # "vfr_only" or "vfr_ifr"
     digest_guidance: Literal["conservative", "balanced", "tolerant"] | None = None
     advisories: dict | None = None  # {enabled: {}, params: {}}

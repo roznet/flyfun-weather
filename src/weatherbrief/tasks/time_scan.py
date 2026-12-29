@@ -550,6 +550,7 @@ def confirm_candidate(
     icing_method: str | None = None,
     cloud_source: str | None = None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
     locale: str | None = None,
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
@@ -587,6 +588,7 @@ def confirm_candidate(
     from weatherbrief.fetch.grib import DecodePriority, enrich_forecasts
     from weatherbrief.models import TimeConfirmation
     from weatherbrief.tasks.advise import (
+        corridor_coverage_drops,
         derive_assessment_from_advisories,
         per_model_reasons_from_manifest,
         per_model_status_from_manifest,
@@ -705,6 +707,7 @@ def confirm_candidate(
             icing_method=icing_method,
             cloud_source=cloud_source,
             convective_method=convective_method,
+            corridor_grading=corridor_grading,
             locale=locale,
             cruise_speed_ias_kt=cruise_speed_ias_kt,
             equipage=equipage,
@@ -721,6 +724,10 @@ def confirm_candidate(
     baseline_manifest = _grade(_aware_pack_departure(pack_dir) or cand)
     candidate_manifest = _grade(cand)
     if baseline_manifest is None or candidate_manifest is None:
+        return None
+    if corridor_coverage_drops(baseline_manifest, candidate_manifest):
+        # #1138: fewer points graded on the corridor than at the planned time.
+        logger.info("time-scan confirm: corridor not sampled at %s, not confirmed", cand)
         return None
 
     improves, worsens, margin = _diff_manifests(
@@ -886,6 +893,7 @@ def run_time_scan(
     icing_method: str | None = None,
     cloud_source: str | None = None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
     locale: str | None = None,
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
@@ -913,6 +921,7 @@ def run_time_scan(
     """
     from weatherbrief.analysis.advisories.registry import get_scan_class_ids
     from weatherbrief.tasks.advise import (
+        corridor_coverage_drops,
         _compute_advisory_model_names,
         derive_assessment_from_advisories,
         per_model_status_from_manifest,
@@ -954,6 +963,7 @@ def run_time_scan(
         icing_method=icing_method,
         cloud_source=cloud_source,
         convective_method=convective_method,
+        corridor_grading=corridor_grading,
         locale=locale,
         cruise_speed_ias_kt=cruise_speed_ias_kt,
         equipage=equipage,
@@ -1115,6 +1125,12 @@ def run_time_scan(
         manifest = _grade(t, persist=is_alt, detect_fronts=is_alt, flight_path=cand_path)
         if manifest is None:
             continue
+        if corridor_coverage_drops(baseline_manifest, manifest):
+            # #1138: the corridor was not sampled for this time (icing kept
+            # within 3 h of each pass); graded partly on the route, it could
+            # look better only for that. Refused, never shown.
+            refused.append(t)
+            continue
         improves, worsens, margin = _diff_manifests(baseline_manifest, manifest, scan_ids)
         assess, reason = derive_assessment_from_advisories(manifest)
         row = TimeCandidate(
@@ -1191,6 +1207,9 @@ def run_time_scan(
                         flight_path=e_path,
                     )
                     if manifest is None:
+                        continue
+                    if corridor_coverage_drops(base_e_manifest, manifest):
+                        refused.append(t)  # #1138, as in the free tier
                         continue
                     improves, worsens, margin = _diff_manifests(
                         base_e_manifest, manifest, scan_ids,

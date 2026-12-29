@@ -147,7 +147,7 @@ def test_collector_round_trip(tmp_path):
     assert ec.ovc_share_pct is not None and (ec.ovc_share_pct == MISSING).all()
     info = store.info()
     assert info.samples_per_point == 15 and info.models == {"ecmwf": "ecmwf", "icon": "icon-d2"}
-    assert store.version == cc.FORMAT_VERSION == 3 and info.version == 3
+    assert store.version == cc.FORMAT_VERSION == 4 and info.version == 4
 
 
 def test_ovc_share_round_trip(tmp_path):

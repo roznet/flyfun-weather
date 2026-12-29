@@ -17,10 +17,13 @@ model files. The analysis stage turns them into layers per route point
 
 Corridor icing (#1137, format version 3): where icing is possible (cloudy,
 T >= -40 C) the raw sample values (cover, T, RH, cloud water, ice, omega) are
-also kept, only for hours within 2 h of the point's pass, so the analysis can
-run Ogimet-NWP and SFIP per sample (``analysis/corridor_icing.py``).
+also kept, only for hours within 3 h of the point's pass (2 h before #1138),
+so the analysis can run Ogimet-NWP and SFIP per sample
+(``analysis/corridor_icing.py``). Version 4 (#1138) records which hours and
+points were sampled, so a clear corridor reads as clear, not as unsampled.
 
-Display only: no advisory, ceiling, icing or digest input reads any of this.
+Display only, except for profiles that grade on the corridor (#1138,
+:func:`build_corridor_graded_cloud`, ``tasks/advise._apply_corridor``).
 
 Sampling happens inside the GRIB decode workers, on fields they have already
 unpacked (ICON ``P``, ``CLC``, ``T``, ``QV``, ``QC``, ``QI``, ``W``; ECMWF
@@ -47,6 +50,8 @@ if TYPE_CHECKING:
     from weatherbrief.models.analysis import (
         CloudCorridorInfo,
         CorridorCloudLayer,
+        CorridorGradedCloud,
+        EnhancedCloudLayer,
         PressureLevelData,
         RoutePoint,
     )
@@ -84,8 +89,11 @@ SIDECAR_FILENAME = "cloud_corridor.npz"
 # share unknown (they cannot be backfilled: the model files are gone).
 # 3 (#1137): adds the icing inputs per sample (``<slot>__s_*``). Version 1
 # and 2 files have none: their briefings show route icing only.
-FORMAT_VERSION = 3
-READABLE_VERSIONS = (1, 2, 3)
+# 4 (#1138): adds ``<slot>__s_sampled`` (hour x point, 1 = within the icing
+# window), so a point whose corridor had no icing-possible level reads as
+# clear rather than unsampled. Version 3 files infer it from the samples.
+FORMAT_VERSION = 4
+READABLE_VERSIONS = (1, 2, 3, 4)
 
 # Icing inputs per sample (#1137) are kept only where icing is possible:
 # a cloudy level (cover >= CLOUDY_COVER_PCT, or any cloud water or ice) not
@@ -98,7 +106,10 @@ ICING_MIN_TEMP_C = -40.0
 # time the flight passes each point (the analysis reads the nearest hour).
 # Cloud stats keep every hour. Without it a long flight stores ten hours per
 # point where one is read, and the sidecar passes the issue's 1 MB budget.
-SAMPLE_HOUR_WINDOW_S = 2 * 3600
+# 3 h since #1138 (was 2 h): the time scan grades departures up to the ECMWF
+# fetch margin (3 h) either side, and a profile graded on the corridor needs
+# its icing samples there too.
+SAMPLE_HOUR_WINDOW_S = 3 * 3600
 
 _EARTH_RADIUS_KM = 6371.0088
 
@@ -483,6 +494,7 @@ class CorridorCollector:
             "clw": np.full(shape, np.nan, dtype=np.float16),
             "ice": np.full(shape, np.nan, dtype=np.float16),
             "omega": np.full(shape, np.nan, dtype=np.float16),
+            "sampled": np.zeros(shape[:2], dtype=np.uint8),
         }
         for t_i, smp in enumerate(with_samples):
             if smp is None or smp.cover_pct.shape[0] != self.geometry.n_points * n_s:
@@ -496,6 +508,7 @@ class CorridorCollector:
                 ])
             if not near.any():
                 continue
+            out["sampled"][t_i] = near.astype(np.uint8)
             for key, arr in (
                 ("cover", smp.cover_pct), ("t", smp.temperature_c), ("rh", smp.rh_pct),
                 ("clw", smp.clw_g_kg), ("ice", smp.ice_g_kg), ("omega", smp.omega_pa_s),
@@ -552,6 +565,15 @@ class CorridorSampleStore:
     clw_g_kg: np.ndarray
     ice_g_kg: np.ndarray
     omega_pa_s: np.ndarray
+    # ``(n_hours, n_points)``, True where the fetch kept this point's samples
+    # at this hour (#1138, version 4). None on version 3: inferred from them.
+    sampled: np.ndarray | None = None
+
+    def was_sampled(self, t_i: int, point_index: int) -> bool | None:
+        """Whether the fetch sampled this point at this hour; None: not recorded."""
+        if self.sampled is None:
+            return None
+        return bool(self.sampled[t_i, point_index])
 
 
 @dataclass
@@ -661,6 +683,10 @@ def _read_samples(z, slot: str) -> CorridorSampleStore | None:
             clw_g_kg=z[f"{slot}__s_clw"],
             ice_g_kg=z[f"{slot}__s_ice"],
             omega_pa_s=z[f"{slot}__s_omega"],
+            sampled=(
+                z[f"{slot}__s_sampled"].astype(bool)
+                if f"{slot}__s_sampled" in z.files else None
+            ),
         )
     except KeyError:
         logger.warning("cloud corridor %s: icing samples incomplete; ignored", slot)
@@ -842,3 +868,125 @@ def point_corridor_layers(
         if layers is not None:
             out[model] = layers
     return out
+
+
+# ---------------------------------------------------------------------------
+# Corridor grading (#1138)
+# ---------------------------------------------------------------------------
+
+#: Share of the known samples a category needs at a level to count in corridor
+#: grading: at least half, fixed for now (#1138).
+GRADED_CATEGORY_SHARE_PCT = 50.0
+
+
+def build_corridor_graded_cloud(
+    pressure_levels: Sequence[PressureLevelData],
+    levels_hpa: Sequence[int],
+    bkn_share_pct: np.ndarray,
+    ovc_share_pct: np.ndarray | None,
+) -> list[EnhancedCloudLayer] | None:
+    """Cloud layers for corridor grading at one point, or None when unchanged.
+
+    Per level, OVC counts when at least half the known corridor samples are
+    overcast and BKN when at least half are broken or more; the level's cover
+    becomes that category's lower bound, never below the route's own cover.
+    Lesser cover in the corridor never counts. A level the corridor does not
+    know keeps the route's cover. Returns None when no level is raised, so the
+    grade then reads the route's own layers exactly.
+    """
+    from weatherbrief.analysis.sounding.clouds import build_nwp_cloud_layers_from_fraction
+
+    by_p = {int(p): j for j, p in enumerate(levels_hpa)}
+
+    def _share(arr: np.ndarray | None, j: int | None) -> float | None:
+        if arr is None or j is None:
+            return None
+        v = int(arr[j])
+        return None if v == MISSING else float(v)
+
+    merged = []
+    raised = False
+    for lv in pressure_levels:
+        j = by_p.get(int(lv.pressure_hpa))
+        route = lv.cloud_area_fraction_pct
+        floor = None
+        ovc = _share(ovc_share_pct, j)
+        bkn = _share(bkn_share_pct, j)
+        if ovc is not None and ovc >= GRADED_CATEGORY_SHARE_PCT:
+            floor = OVC_PCT
+        elif bkn is not None and bkn >= GRADED_CATEGORY_SHARE_PCT:
+            floor = BKN_PCT
+        cover = route
+        if floor is not None and (route is None or route < floor):
+            cover = floor
+            raised = True
+        merged.append(lv.model_copy(update={"cloud_area_fraction_pct": cover}))
+    if not raised:
+        return None
+    layers = build_nwp_cloud_layers_from_fraction(merged)
+    if layers is None:
+        return None
+    return _cover_route_layers(
+        layers, build_nwp_cloud_layers_from_fraction(list(pressure_levels)) or [])
+
+
+def point_corridor_graded_cloud(
+    store: CorridorStore,
+    point_index: int,
+    forecasts_by_model: dict,
+    soundings: dict,
+) -> dict[str, CorridorGradedCloud]:
+    """Graded corridor cloud for one route point, per model it raises (#1138).
+
+    Built on the levels the route's own NWP layers come from (above ground)
+    and with the same ceiling rule (derived levels, LCL floor), so a model the
+    corridor does not raise is simply absent and grades on the route.
+    """
+    from weatherbrief.analysis.sounding import compute_sounding_ceiling_ft
+    from weatherbrief.analysis.sounding.prepare import levels_above_ground
+    from weatherbrief.models.analysis import CorridorGradedCloud
+
+    out: dict[str, CorridorGradedCloud] = {}
+    if point_index >= store.n_points:
+        return out
+    for model, hourly in forecasts_by_model.items():
+        slot = store.slots.get(model)
+        route = soundings.get(model)
+        if slot is None or hourly is None or not hourly.pressure_levels or route is None:
+            continue
+        # Only where the route grades on the model's own 3D cloud: no envelope,
+        # nothing to raise.
+        if route.nwp_cloud_layers is None:
+            continue
+        t_i = slot.hour_index(hourly.time)
+        if t_i is None:
+            continue
+        try:
+            layers = build_corridor_graded_cloud(
+                levels_above_ground(hourly.pressure_levels, hourly), slot.levels_hpa,
+                slot.bkn_share_pct[t_i, point_index],
+                slot.ovc_share_pct[t_i, point_index] if slot.ovc_share_pct is not None else None,
+            )
+            if layers is None:
+                continue
+            ceiling = compute_sounding_ceiling_ft(
+                layers, route.derived_levels or [],
+                route.indices.lcl_altitude_ft if route.indices else None,
+            )
+        except Exception:
+            logger.warning("corridor graded cloud failed at point %d (%s)", point_index, model, exc_info=True)
+            continue
+        out[model] = CorridorGradedCloud(layers=layers, ceiling_ft=ceiling)
+    return out
+
+
+def load_corridor_for(pack_dir: Path | None, n_points: int) -> CorridorStore | None:
+    """The pack's corridor when it matches a route of *n_points* points."""
+    corridor = load_corridor(pack_dir)
+    if corridor is not None and corridor.n_points != n_points:
+        logger.warning(
+            "Corridor cloud: %d points stored, route has %d; not used",
+            corridor.n_points, n_points,
+        )
+        return None
+    return corridor

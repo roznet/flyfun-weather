@@ -83,6 +83,7 @@ def pack_profile_kwargs(pack_dir: Path) -> dict:
         "icing_method": values.get("icing_method"),
         "cloud_source": values.get("cloud_source"),
         "convective_method": values.get("convective_method"),
+        "corridor_grading": bool(values.get("corridor_grading", False)),
     }
 
 

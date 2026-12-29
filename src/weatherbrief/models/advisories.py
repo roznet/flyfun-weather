@@ -526,6 +526,11 @@ class ModelAdvisoryResult(BaseModel):
     # before they go live. Never affects ``status``, ``detail`` or the
     # aggregate; clients ignore it. Empty when no shadow rule fired.
     shadow: list[ShadowGrade] = Field(default_factory=list)
+    # Where this model's cloud / icing were graded, for profiles that grade on
+    # the corridor (#1138): "corridor" (within 15 km of track) or "route". None
+    # when the profile grades on the route only, or the card reads neither.
+    # The same words are appended to ``detail``.
+    graded_on: Literal["corridor", "route"] | None = None
 
     @classmethod
     def build(
@@ -1083,6 +1088,14 @@ class RouteAdvisoriesManifest(BaseModel):
     # digest prompt resolves its soundings the same way and describes the
     # icing the card graded (#1013). None on packs built before #1013.
     engine_methods: dict[str, str] | None = None
+    # The profile graded en-route cloud and icing on the 30 km corridor (#1138).
+    # False on every briefing before it, and for profiles that never turned it on.
+    corridor_grading: bool = False
+    # With corridor grading: per model, how many points had their cloud and
+    # their icing graded on the corridor ({"cloud": n, "icing": n}). The time
+    # scan compares a candidate time with the planned one, so no time looks
+    # better only because it was graded on the route (#1138). Empty otherwise.
+    corridor_points: dict[str, dict[str, int]] = Field(default_factory=dict)
 
 
 class AltitudeAdvisoryRow(BaseModel):

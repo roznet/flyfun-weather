@@ -315,7 +315,7 @@ def test_alt_departure_context_carries_recomputed_sun(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(artifacts, "load_elevation_profile", lambda p: None)
     monkeypatch.setattr(analyze, "analyze_all_route_points", lambda **kw: alt_rpas)
-    monkeypatch.setattr(advise, "_resolve_analyses", lambda a, *rest: a)
+    monkeypatch.setattr(advise, "_resolve_analyses", lambda a, *rest, **kw: a)
     sentinel = object()
     seen_sun_inputs = []
 

@@ -9204,7 +9204,7 @@ trend changes reach every prompt at once (they are context, not rules).
 
 ## 104. Corridor cloud is display only (#1131)
 
-**Date:** 2026-12-22 · **Status:** built.
+**Date:** 2026-12-22 · **Status:** built; updated by §112 (a profile can opt in to grading on the corridor).
 
 The cross-section can show the most cloud in a 30 km line across the track
 (15 km each side), and a graded version faded by how much of the corridor is
@@ -9266,7 +9266,7 @@ pixel: a secondary heavy echo on the track would be missed).
 
 ## 106. Corridor icing is display only, worst per level from each sample's own column (#1137)
 
-**Date:** 2026-12-25 · **Status:** built.
+**Date:** 2026-12-25 · **Status:** built; updated by §112 (a profile can opt in to grading on the corridor).
 
 In the 30 km corridor views the cross-section's Ogimet-NWP and SFIP bands show
 the worst icing on the 15 samples across the track
@@ -9554,3 +9554,53 @@ Replay before landing (2026-12-29, 286 eval packs, availability off vs on): six
 aggregates changed (four GREEN to AMBER, one GREEN to RED, one AMBER to RED),
 every one an arrival with no published approach and at least one model below VFR.
 
+
+## 112. Corridor grading: opt-in per profile, half the corridor counts (#1138)
+
+**Date:** 2026-12-29 · **Status:** built, switch not yet offered (Mac replay first) ·
+**Code:** `cloud_corridor.build_corridor_graded_cloud`, `corridor_icing.build_corridor_icing_graded`,
+`tasks/advise._apply_corridor` · **Design:** [cloud-corridor.md](./cloud-corridor.md#corridor-grading-1138) ·
+**Updates:** §104 and §106 for profiles that turn it on
+
+A profile setting `corridor_grading` (off by default, in no starter profile)
+grades en-route cloud and icing on the 30 km line across the track. Off, §104
+and §106 hold unchanged: nothing graded reads the corridor.
+
+- **Cloud:** per level, OVC counts when at least half the known corridor
+  samples are overcast, BKN when at least half are broken or more; the level
+  takes that category's lower bound (87.5 % / 50 %), never below the route's
+  own cover. Lesser cover in the corridor never counts. Unknown levels keep
+  the route. The ceiling is recomputed with the route's derived levels and LCL.
+  The "Max" view's single-sample OVC (the 2,000 ft red in the issue's what-if)
+  is exactly what this rule does not grade.
+- **Icing:** per level, the corridor's risk is the highest one that at least
+  half the known samples reach (the route sample included); fewer than 8 of 15
+  known counts as the route. Only where that is above the route's own risk is a
+  band added to the route's zones. The route's zones are never replaced, so
+  SLD flags and SFIP SEVERE handling (§109) are untouched, and the escape reads
+  the same zones as the grade. Ogimet-NWP and SFIP only (the corridor carries
+  no others).
+- **Scope:** points from 5 NM after departure to 5 NM before arrival; the
+  airport ends, airport ceilings and the observation comparison stay on the
+  route. Cards: cloud top, VMC cruise, VFR feasibility (cloud), aircraft icing,
+  FIKI, icing escape, IFR feasibility (icing). Convective character and
+  freezing precipitation read the deck as context and stay on the route.
+- **Models without corridor data** (UKV, AROME, GFS, an unsampled ICON
+  variant) keep their vote, graded on the route. Each model's line says
+  "within 15 km of track" or "on route" (Brice, 29 Dec).
+- **Time scan:** a candidate time that grades fewer points on the corridor than
+  the planned time is refused, so no time looks better only because it was
+  graded on the route. Icing samples are kept within 3 h of each pass (was 2 h)
+  to cover the scan's ±3 h window.
+- **Digest:** the card headline carries the same words for its
+  representative model, and the digest reads the headline. No prompt rule
+  changed, and nothing changes for a profile with the switch off.
+
+**Gate:** the switch is offered only after `scripts/corridor_grading_replay.py`
+on real winter briefings shows changes that look right on the cross-section.
+
+**Rejected:** a share below half (the what-if's rough rule: overstated the
+2,000 ft deck); replacing the route's icing zones with corridor bands (would
+drop route-only attributes like SLD); grading convection on the corridor (part
+B of the issue, dropped: the corridor is a few cells of ECMWF/ICON-EU, and
+ICON-D2 already uses a 10 NM maximum).

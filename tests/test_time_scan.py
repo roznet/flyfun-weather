@@ -487,6 +487,34 @@ class TestProvisionalTier:
         assert base_row.margin == 0
         assert not base_row.improves and not base_row.worsens
 
+    def test_corridor_grading_without_sidecar_runs_on_route(self, tmp_path, monkeypatch):
+        """#1138: a corridor-graded profile on a pack with no corridor sidecar
+        grades on the route, says so, and refuses nothing for it."""
+        import weatherbrief.tasks.time_scan as ts
+        from weatherbrief.models import RouteConfig, Waypoint
+        from weatherbrief.tasks.advise import run_alt_from_pack
+
+        self._write_pack(tmp_path)
+        monkeypatch.setattr(ts, "extend_ecmwf_daylight", lambda *a, **k: (None, []))
+        route = RouteConfig(
+            name="t",
+            waypoints=[
+                Waypoint(icao="AAAA", name="A", lat=51.0, lon=0.0),
+                Waypoint(icao="BBBB", name="B", lat=51.0, lon=1.0),
+            ],
+            flight_duration_hours=1.0,
+        )
+        off = run_alt_from_pack(tmp_path, DEP, route, persist=False, detect_fronts=False)
+        on = run_alt_from_pack(tmp_path, DEP, route, persist=False, detect_fronts=False,
+                               corridor_grading=True)
+        assert on.manifest.corridor_grading and not off.manifest.corridor_grading
+        assert all(v == {"cloud": 0, "icing": 0} for v in on.manifest.corridor_points.values())
+        statuses = lambda m: {a.advisory_id: a.aggregate_status for a in m.advisories}  # noqa: E731
+        assert statuses(on.manifest) == statuses(off.manifest)
+        scan_off = ts.run_time_scan(tmp_path, route, DEP, flexibility="same_day")
+        scan_on = ts.run_time_scan(tmp_path, route, DEP, flexibility="same_day", corridor_grading=True)
+        assert len(scan_on.candidates) == len(scan_off.candidates)
+
     def test_no_ecmwf_run_refuses_deferred(self, tmp_path, monkeypatch):
         import weatherbrief.tasks.time_scan as ts
         from weatherbrief.models import RouteConfig, Waypoint

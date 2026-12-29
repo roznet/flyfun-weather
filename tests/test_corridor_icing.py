@@ -264,9 +264,11 @@ def test_sidecar_round_trip_and_version(tmp_path):
     route_col = _column(cloud=(900, 800), clw=3e-5, cover=30.0)
     dense = _column(cloud=(900, 800), clw=6e-4, cover=100.0)
     store = _store_with_samples(tmp_path, _route(1), [[route_col] * 7 + [route_col] + [dense] + [route_col] * 6])
-    assert store.version == 3
+    assert store.version == 4
     slot = store.slots["ecmwf"]
     assert slot.samples is not None and slot.samples.cover_pct.shape == (1, 1, 15, len(LEVELS))
+    # Version 4 (#1138) records which hours and points were sampled.
+    assert slot.samples.was_sampled(0, 0) is True
     assert store.info().icing_models == ["ecmwf"]
     # Sample 8 is the dense one.
     lv, known = ci.sample_levels(route_col, slot.samples, 0, 0, 8)
@@ -366,8 +368,11 @@ def test_samples_kept_only_near_each_points_time(tmp_path):
     col.save(tmp_path)
     slot = load_corridor(tmp_path).slots["ecmwf"]
     kept = (slot.samples.cover_pct != MISSING).any(axis=(2, 3))  # (hours, points)
-    assert kept[:, 0].tolist() == [True, True, True, False, False, False, False]
-    assert kept[:, 1].tolist() == [False, False, True, True, True, True, True]
+    # Within 3 h of each pass (#1138; 2 h before).
+    assert kept[:, 0].tolist() == [True, True, True, True, False, False, False]
+    assert kept[:, 1].tolist() == [False, True, True, True, True, True, True]
+    # The sampled mask (version 4) says the same, also where nothing was cloudy.
+    assert slot.samples.sampled.astype(bool).tolist() == kept.tolist()
     # Cloud stats keep every hour for every point.
     assert (slot.max_pct != MISSING).all()
 

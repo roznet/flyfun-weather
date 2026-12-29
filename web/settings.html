@@ -564,6 +564,12 @@
                 </div>
                 <span class="field-hint">Which convective risk assessment feeds advisories. Thermo uses CAPE/CIN; NWP uses the model's convective cloud cover parameterisation (matches GRAMET).</span>
               </div>
+              <div class="advisory-field">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="toggle-corridor-grading"> Also grade advisories within 15 km of track
+                  <span class="field-hint">Cloud and icing advisories also count what lies up to 15 km either side of the route, where at least half of that line has it (ECMWF and ICON only; other models stay on the route, and each model's line says which). The first and last 5 NM stay on the route. Off: grades read the route line only. Choosing a cross-section view never changes grades.</span>
+                </label>
+              </div>
             </div>
             <div class="form-row model-checkboxes">
               <label class="checkbox-label">

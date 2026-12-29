@@ -108,11 +108,145 @@ def _repoint_ceiling(
     )
 
 
+#: The first and last miles of the route stay graded on the route when a
+#: profile grades on the corridor (#1138): the airport and its approach, not
+#: what lies 15 km to the side of it.
+CORRIDOR_TERMINAL_NM = 5.0
+
+#: Icing methods the corridor carries (#1137). Ogimet-DD and IENG stay on the route.
+_CORRIDOR_ICING_METHODS = {"ogimet_nwp": "graded_ogimet_nwp", "sfip_nwp": "graded_sfip"}
+
+
+def _apply_corridor(sounding, rpa: RoutePointAnalysis, model: str):
+    """*sounding* (already resolved) graded on the corridor where it has data (#1138).
+
+    Cloud: only when the sounding grades on the model's own NWP cloud and the
+    point has corridor cloud for the model; the layers and ceiling become the
+    graded corridor ones where they raise the route (``corridor_cloud_graded``),
+    else stay the route's. Icing: only for Ogimet-NWP and SFIP, where the
+    off-route samples were there at this hour; the bands where the corridor
+    raises the route are added to the route's own zones, which always count.
+    The markers say which happened, for the card's wording.
+    """
+    updates: dict = {}
+    if sounding.cloud_method_effective == "nwp" and model in rpa.corridor_cloud_layers:
+        updates["cloud_corridor_effective"] = True
+        graded = rpa.corridor_cloud_graded.get(model)
+        if graded is not None:
+            updates["cloud_layers"] = list(graded.layers)
+            if sounding.indices is not None:
+                updates["indices"] = sounding.indices.model_copy(
+                    update={"sounding_ceiling_ft": graded.ceiling_ft},
+                )
+    attr = _CORRIDOR_ICING_METHODS.get(sounding.icing_method_effective or "")
+    ci = rpa.corridor_icing.get(model)
+    if attr is not None and ci is not None and ci.graded:
+        updates["icing_corridor_effective"] = True
+        extra = getattr(ci, attr)
+        if extra:
+            updates["icing_zones"] = list(sounding.icing_zones) + [
+                IcingZone(
+                    base_ft=b.base_ft,
+                    top_ft=b.top_ft,
+                    base_pressure_hpa=b.base_pressure_hpa,
+                    top_pressure_hpa=b.top_pressure_hpa,
+                    risk=b.risk,
+                    icing_type=b.icing_type,
+                    mean_temperature_c=b.mean_temperature_c,
+                )
+                for b in extra
+            ]
+    return sounding.model_copy(update=updates) if updates else sounding
+
+
+#: Cards whose grade reads the corridor when the profile grades on it (#1138),
+#: by what they read: cloud layers / ceilings, or icing zones. Convective
+#: character and freezing precipitation read the deck only as context and stay
+#: on the route (``SoundingAnalysis.route_cloud_layers``).
+CORRIDOR_CLOUD_CARDS = frozenset({"cloud_top", "vmc_cruise", "vfr_feasibility"})
+CORRIDOR_ICING_CARDS = frozenset({"aircraft_icing", "fiki_icing", "icing_escape", "ifr_feasibility"})
+
+
+def corridor_point_counts(analyses: list[RoutePointAnalysis]) -> dict[str, dict[str, int]]:
+    """Per model, the points whose cloud / icing were graded on the corridor (#1138)."""
+    out: dict[str, dict[str, int]] = {}
+    for rpa in analyses:
+        for m, sa in rpa.sounding.items():
+            row = out.setdefault(m, {"cloud": 0, "icing": 0})
+            row["cloud"] += int(sa.cloud_corridor_effective)
+            row["icing"] += int(sa.icing_corridor_effective)
+    return out
+
+
+def corridor_coverage_drops(baseline, candidate) -> bool:
+    """Whether *candidate* graded fewer points on the corridor than *baseline*.
+
+    For the time scan (#1138): a candidate time outside the hours the corridor
+    was sampled for (icing kept within 3 h of each pass, decode-only extension
+    hours not at all) would grade more of the route on the route itself, and
+    could look better only for that. Compared per model and kind, over the
+    models both graded. False when the profile does not grade on the corridor.
+    """
+    if baseline is None or candidate is None or not baseline.corridor_grading:
+        return False
+    for model, base in baseline.corridor_points.items():
+        cand = candidate.corridor_points.get(model)
+        if cand is None:
+            continue
+        if any(cand.get(k, 0) < v for k, v in base.items()):
+            return True
+    return False
+
+
+def label_corridor_grading(results: list, analyses: list[RoutePointAnalysis], locale: str | None) -> list:
+    """Say on each model's line whether it was graded within 15 km of track (#1138).
+
+    For a profile that grades on the corridor only. A model counts as graded
+    on the corridor for a card when any en-route point had its corridor data
+    for what the card reads; otherwise "on route" (models without corridor
+    data: UKV, AROME, GFS, an ICON variant that was not sampled). Sets
+    ``graded_on`` and appends the words to ``detail``, and to the headline
+    (``aggregate_detail``) for its representative model, which the digest
+    reads; the grade is untouched.
+    """
+    from weatherbrief.analysis.advisories.strings import adv_t
+
+    cloud = {m for rpa in analyses for m, sa in rpa.sounding.items() if sa.cloud_corridor_effective}
+    icing = {m for rpa in analyses for m, sa in rpa.sounding.items() if sa.icing_corridor_effective}
+    out = []
+    for res in results:
+        if res.advisory_id in CORRIDOR_CLOUD_CARDS:
+            on = cloud
+        elif res.advisory_id in CORRIDOR_ICING_CARDS:
+            on = icing
+        else:
+            out.append(res)
+            continue
+        per_model = []
+        for m in res.per_model:
+            where = "corridor" if m.model in on else "route"
+            suffix = adv_t(f"corridor.graded_{where}", locale)
+            per_model.append(m.model_copy(update={
+                "graded_on": where,
+                "detail": (m.detail + suffix) if m.detail else m.detail,
+            }))
+        update: dict = {"per_model": per_model}
+        # The headline comes from the representative model's line: it says
+        # where that grade was taken too (and the digest reads it).
+        rep = next((m for m in per_model if m.model == res.representative_model), None)
+        if rep is not None and res.aggregate_detail:
+            update["aggregate_detail"] = res.aggregate_detail + adv_t(
+                f"corridor.graded_{rep.graded_on}", locale)
+        out.append(res.model_copy(update=update))
+    return out
+
+
 def _resolve_analyses(
     rp_analyses: list[RoutePointAnalysis],
     icing_method: str | None,
     cloud_source: str | None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
 ) -> list[RoutePointAnalysis]:
     """Return analyses with cloud/icing/convective layers resolved per user preference.
 
@@ -136,6 +270,10 @@ def _resolve_analyses(
     convective) before the checks below, so a profile that never saved an engine
     method grades on the same methods its settings page has always displayed —
     not the DD/DD/thermo the old falsy fall-through silently applied.
+
+    ``corridor_grading`` (#1138, the profile's opt-in): en-route points, outside
+    the first and last :data:`CORRIDOR_TERMINAL_NM`, grade cloud and icing on
+    the 30 km corridor where the model has it (:func:`_apply_corridor`).
     """
     icing_method = icing_method or ENGINE_METHOD_DEFAULTS["icing_method"]
     cloud_source = cloud_source or ENGINE_METHOD_DEFAULTS["cloud_source"]
@@ -154,16 +292,22 @@ def _resolve_analyses(
     # -else failure #391/#393 exist to kill. The cost is a shallow ``model_copy``
     # on the DD path, which previously returned the list untouched.
 
+    total_nm = rp_analyses[-1].distance_from_origin_nm if rp_analyses else 0.0
     resolved: list[RoutePointAnalysis] = []
     for rpa in rp_analyses:
         new_soundings: dict = {}
         changed = False
+        en_route = corridor_grading and (
+            CORRIDOR_TERMINAL_NM <= rpa.distance_from_origin_nm <= total_nm - CORRIDOR_TERMINAL_NM
+        )
         for key, sounding in rpa.sounding.items():
             new = _resolve_sounding(
                 sounding, icing_method, cloud_source, convective_method,
                 swap_icing=swap_icing, swap_cloud=swap_cloud,
                 swap_convective=swap_convective,
             )
+            if en_route:
+                new = _apply_corridor(new, rpa, key)
             new_soundings[key] = new
             changed = changed or new is not sounding
 
@@ -207,7 +351,8 @@ def _resolve_sounding(
     digest prompt can resolve the waypoint soundings it prints with exactly
     the same rule (#1013). Returns a ``model_copy`` (never mutates).
     """
-    updates: dict = {}
+    # Corridor markers (#1138): only ``_apply_corridor`` sets them, after this.
+    updates: dict = {"cloud_corridor_effective": False, "icing_corridor_effective": False}
 
     # --- cloud resolution ---
     if swap_cloud:
@@ -643,6 +788,7 @@ def run_advisories(
     icing_method: str | None = None,
     cloud_source: str | None = None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
     locale: str | None = None,
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
@@ -668,7 +814,10 @@ def run_advisories(
         if progress_callback is not None:
             progress_callback(stage, detail)
 
-    rp_analyses = _resolve_analyses(rp_analyses, icing_method, cloud_source, convective_method)
+    rp_analyses = _resolve_analyses(
+        rp_analyses, icing_method, cloud_source, convective_method,
+        corridor_grading=corridor_grading,
+    )
 
     advisory_model_names = _compute_advisory_model_names(model_names, advisory_models)
 
@@ -726,6 +875,8 @@ def run_advisories(
         )
         effective_aggregation = aggregation or AdvisoryAggregation.MAJORITY
         advisory_results = evaluate_all(ctx, enabled_ids, user_params, aggregation=effective_aggregation)
+        if corridor_grading:
+            advisory_results = label_corridor_grading(advisory_results, ctx.analyses, locale)
         manifest = RouteAdvisoriesManifest(
             advisories=advisory_results,
             catalog=get_catalog(),
@@ -742,6 +893,8 @@ def run_advisories(
             engine_methods=engine_methods_record(
                 icing_method, cloud_source, convective_method,
             ),
+            corridor_grading=corridor_grading,
+            corridor_points=corridor_point_counts(ctx.analyses) if corridor_grading else {},
         )
         logger.info("Route advisories: %d evaluated (%d models)",
                      len(advisory_results), len(advisory_model_names))
@@ -824,6 +977,7 @@ def run_advisories_from_pack(
     icing_method: str | None = None,
     cloud_source: str | None = None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
     locale: str | None = None,
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
@@ -858,7 +1012,10 @@ def run_advisories_from_pack(
     cross_sections = load_cross_sections(pack_dir)
     elevation = load_elevation_profile(pack_dir)
 
-    analyses = _resolve_analyses(manifest.analyses, icing_method, cloud_source, convective_method)
+    analyses = _resolve_analyses(
+        manifest.analyses, icing_method, cloud_source, convective_method,
+        corridor_grading=corridor_grading,
+    )
 
     # Resolve flight_ceiling_ft from route or explicit param
     effective_ceiling = flight_ceiling_ft
@@ -947,6 +1104,8 @@ def run_advisories_from_pack(
         )
         effective_aggregation = aggregation or AdvisoryAggregation.MAJORITY
         advisory_results = evaluate_all(ctx, enabled_ids, user_params, aggregation=effective_aggregation)
+        if corridor_grading:
+            advisory_results = label_corridor_grading(advisory_results, ctx.analyses, locale)
         result_manifest = RouteAdvisoriesManifest(
             advisories=advisory_results,
             catalog=get_catalog(),
@@ -963,6 +1122,8 @@ def run_advisories_from_pack(
             engine_methods=engine_methods_record(
                 icing_method, cloud_source, convective_method,
             ),
+            corridor_grading=corridor_grading,
+            corridor_points=corridor_point_counts(ctx.analyses) if corridor_grading else {},
         )
 
         if persist:
@@ -1009,6 +1170,7 @@ def run_altitude_table_from_pack(
     icing_method: str | None = None,
     cloud_source: str | None = None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
     locale: str | None = None,
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
@@ -1034,7 +1196,10 @@ def run_altitude_table_from_pack(
     cross_sections = load_cross_sections(pack_dir)
     elevation = load_elevation_profile(pack_dir)
 
-    analyses = _resolve_analyses(manifest.analyses, icing_method, cloud_source, convective_method)
+    analyses = _resolve_analyses(
+        manifest.analyses, icing_method, cloud_source, convective_method,
+        corridor_grading=corridor_grading,
+    )
 
     model_names = manifest.models
     advisory_model_names = _compute_advisory_model_names(model_names, advisory_models)
@@ -1251,6 +1416,7 @@ def run_alt_from_pack(
     icing_method: str | None = None,
     cloud_source: str | None = None,
     convective_method: str | None = None,
+    corridor_grading: bool = False,
     locale: str | None = None,
     cruise_speed_ias_kt: float | None = None,
     equipage: AircraftEquipage | None = None,
@@ -1305,6 +1471,13 @@ def run_alt_from_pack(
             level_changes=getattr(route, "level_changes", None),
         )
     path_live = flight_path_mode() == "live"
+    # The corridor only for a profile that grades on it (#1138): its icing
+    # samples are the costly part of the analysis, and nothing else reads it here.
+    corridor = None
+    if corridor_grading:
+        from weatherbrief.analysis.cloud_corridor import load_corridor_for
+
+        corridor = load_corridor_for(pack_dir, len(route_points))
     rp_analyses = analyze_all_route_points(
         cross_sections=cross_sections,
         route_points=route_points,
@@ -1315,12 +1488,16 @@ def run_alt_from_pack(
         elevation=elevation,
         flight_path=flight_path,
         path_times=path_live,
+        corridor=corridor,
     )
 
     if not rp_analyses:
         return AdvisoryResult(manifest=None, error="Alt analysis produced no results")
 
-    rp_analyses = _resolve_analyses(rp_analyses, icing_method, cloud_source, convective_method)
+    rp_analyses = _resolve_analyses(
+        rp_analyses, icing_method, cloud_source, convective_method,
+        corridor_grading=corridor_grading,
+    )
 
     total_distance = route_points[-1].distance_from_origin_nm
     # Union across every point, first-seen order: a model whose sounding failed
@@ -1403,6 +1580,8 @@ def run_alt_from_pack(
         )
         effective_aggregation = aggregation or AdvisoryAggregation.MAJORITY
         advisory_results = evaluate_all(ctx, enabled_ids, user_params, aggregation=effective_aggregation)
+        if corridor_grading:
+            advisory_results = label_corridor_grading(advisory_results, ctx.analyses, locale)
         manifest = RouteAdvisoriesManifest(
             advisories=advisory_results,
             catalog=get_catalog(),
@@ -1419,6 +1598,8 @@ def run_alt_from_pack(
             engine_methods=engine_methods_record(
                 icing_method, cloud_source, convective_method,
             ),
+            corridor_grading=corridor_grading,
+            corridor_points=corridor_point_counts(ctx.analyses) if corridor_grading else {},
         )
 
         if persist:

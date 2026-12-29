@@ -163,7 +163,7 @@ def _capture_ctx(monkeypatch):
 
     monkeypatch.setattr(adv_pkg, "evaluate_all", fake_eval)
     monkeypatch.setattr(advise, "_compute_route_sun", lambda *a: None)
-    monkeypatch.setattr(advise, "_resolve_analyses", lambda a, *rest: a)
+    monkeypatch.setattr(advise, "_resolve_analyses", lambda a, *rest, **kw: a)
     return captured
 
 
