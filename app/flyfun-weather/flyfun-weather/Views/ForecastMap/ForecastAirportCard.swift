@@ -7,6 +7,9 @@ import UIKit
 /// footnote. Tapping a metric row switches the map's colour metric (already the
 /// shipped web behaviour), and the header carries a duplicate hour stepper so you
 /// can step time and watch the map *and* the card update together.
+///
+/// An Hour | Days switch on top (#1158) swaps the matrix for `AirportDaysView`,
+/// every forecast day of this airport (web panel's Days view, `fc.apView=days`).
 struct ForecastAirportCard: View {
     let viewModel: ForecastMapViewModel
     let airport: ForecastAirport
@@ -26,14 +29,48 @@ struct ForecastAirportCard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacingM) {
-                verdictHeader
-                alternateRow
-                matrix
-                footer
+                viewSwitch
+                if viewModel.airportCardView == .days {
+                    Text(airport.icao).font(.title3.bold()).foregroundStyle(Theme.text)
+                    AirportDaysView(viewModel: viewModel, icao: airport.icao, catalog: catalog)
+                    windyLink
+                } else {
+                    verdictHeader
+                    alternateRow
+                    matrix
+                    footer
+                    windyLink
+                }
             }
             .padding(Theme.cardPadding)
         }
         .background(Theme.bg)
+    }
+
+    // MARK: - Hour | Days switch (#1158)
+
+    private var viewSwitch: some View {
+        Picker("View", selection: Binding(
+            get: { viewModel.airportCardView },
+            set: { viewModel.airportCardView = $0 }
+        )) {
+            Text("Hour").tag(ForecastMapViewModel.AirportCardView.hour)
+            Text("Days").tag(ForecastMapViewModel.AirportCardView.days)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityLabel("Airport view")
+    }
+
+    /// "Open in Windy": the Windy meteogram at this airport and the map's slot
+    /// (and model, for GFS / ICON), as on the web panel.
+    @ViewBuilder private var windyLink: some View {
+        if let url = viewModel.windyURL {
+            Link(destination: url) {
+                Label("Open in Windy", systemImage: "arrow.up.right.square")
+                    .font(.caption)
+            }
+            .foregroundStyle(Theme.primary)
+        }
     }
 
     // MARK: - Verdict header

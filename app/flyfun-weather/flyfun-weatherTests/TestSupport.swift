@@ -305,6 +305,13 @@ final class MockBriefingRepository: BriefingRepository, @unchecked Sendable {
     func airportWeather(icao: String, day: Int, hour: Int) async throws -> AirportWeatherResponse { throw MockError.notStubbed("airportWeather") }
     func forecastMap(day: Int, hour: Int) async throws -> ForecastMapResponse { throw MockError.notStubbed("forecastMap") }
     func forecastDays() async throws -> ForecastDaysResponse { try forecastDaysResult.get() }
+    /// Airport Days view (#1158): every request is recorded.
+    var airportDaysResult: Result<AirportDaysResponse, Error> = .failure(MockError.notStubbed("airportDays"))
+    private(set) var airportDaysRequests: [String] = []
+    func airportDays(icao: String) async throws -> AirportDaysResponse {
+        airportDaysRequests.append(icao)
+        return try airportDaysResult.get()
+    }
     /// 3D Synoptic (#1096): one manifest per model (a missing model throws) and the bytes every
     /// step answers with; every manifest and step request is recorded.
     var atmos3dManifests: [String: Atmos3DManifest] = [:]

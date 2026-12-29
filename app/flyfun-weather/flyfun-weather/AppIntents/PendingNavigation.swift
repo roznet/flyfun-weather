@@ -68,6 +68,9 @@ nonisolated struct MapDeepLink: Equatable, Sendable {
     var date: String?
     /// A Synoptic link in 3D mode (`tab=synoptic&syn.mode=3d`, #1088): the map opens the 3D view.
     var synoptic3d: Atmos3DLink?
+    /// The airport card's view (`fc.apView`, #1158): `days` opens the Days view;
+    /// the web's other values (card, cross, skewt) open the hour card.
+    var airportView: String?
 
     var isEmpty: Bool {
         day == nil && hour == nil && model == nil && metric == nil && airport == nil && view == nil
@@ -246,6 +249,7 @@ struct PendingNavigationStore {
         if let v = dl.view { parts.append("view=\(v.token)") }
         if let dt = dl.date { parts.append("date=\(dt)") }
         if let s3 = dl.synoptic3d { parts.append("syn3d=\(s3.token)") }
+        if let av = dl.airportView { parts.append("apview=\(av)") }
         return parts.joined(separator: "&")
     }
 
@@ -325,6 +329,7 @@ struct PendingNavigationStore {
             case "view": dl.view = MapViewport(token: value)
             case "date": dl.date = value
             case "syn3d": dl.synoptic3d = Atmos3DLink(token: value)
+            case "apview": dl.airportView = value
             default: break
             }
         }

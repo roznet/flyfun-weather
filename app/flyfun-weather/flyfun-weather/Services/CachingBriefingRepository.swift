@@ -417,6 +417,10 @@ final class CachingBriefingRepository: BriefingRepository, CacheStatusReporting 
         try await online.forecastDays()
     }
 
+    func airportDays(icao: String) async throws -> AirportDaysResponse {
+        try await online.airportDays(icao: icao)
+    }
+
     // 3D Synoptic (#1088): online-only; the 3D view keeps its own small step cache.
     func atmos3dManifest(model: String) async throws -> Atmos3DManifest {
         try await online.atmos3dManifest(model: model)
