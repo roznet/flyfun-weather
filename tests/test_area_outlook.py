@@ -801,6 +801,12 @@ def test_slot_lru_holds_whole_grid_and_is_thread_safe():
     for i in range(n):
         map_queries._lru_put(("p", f"k{i}", "t"), {"i": i})
     assert len(map_queries._SLOT_LRU) == n and map_queries._lru_get(("p", "k0", "t")) == {"i": 0}
+    # A second projection's full grid (the airport Days view, #1158) fits too,
+    # without evicting the first one's.
+    for i in range(n):
+        map_queries._lru_put(("q", f"k{i}", "t"), {"i": i})
+    assert map_queries._lru_get(("p", "k0", "t")) == {"i": 0}
+    assert len(map_queries._SLOT_LRU) == 2 * n
 
     errors: list[BaseException] = []
 
@@ -818,7 +824,7 @@ def test_slot_lru_holds_whole_grid_and_is_thread_safe():
         t.start()
     for t in threads:
         t.join()
-    assert errors == [] and len(map_queries._SLOT_LRU) <= n
+    assert errors == [] and len(map_queries._SLOT_LRU) <= map_queries._slot_lru_max()
     map_queries._SLOT_LRU.clear()
 
 

@@ -8,6 +8,7 @@ All endpoints require authentication (current_user_id).
   GET /maps/now                   — latest METAR per airport now ("Now" tab, #656)
   GET /maps/now/airports/{icao}   — one airport's card on the Now tab (no flight)
   GET /maps/airport-weather       — forecast + observations for specific airports
+  GET /maps/airport-days          — one airport over every forecast day (#1158)
 
 The legacy ``GET /maps/verification`` (per-airport accuracy map) was
 removed in #154. Use the optimistic-bias leaderboard endpoint instead
@@ -412,6 +413,38 @@ def get_airport_weather(
         "airports": airports_out,
         "unsupported": unsupported,
     }
+
+
+@router.get("/airport-days")
+def get_airport_days(
+    icao: str = Query(description="ICAO code", min_length=3, max_length=8),
+    _user_id: str = Depends(current_user_id),
+    db: Session = Depends(get_db, scope="function"),
+    airports_db: str = Depends(_airports_db),
+):
+    """One airport over every day of the forecast map, for the panel's Days view.
+
+    Every slot of the grid (D+0..D+6), for every mode (worst, majority, each
+    model), plus a per-day summary per mode, so the clients only draw. A
+    non-monitored airport resolves to the nearest monitored one, as
+    ``/maps/airport-weather`` does. See designs/forecast-page.md § Days view.
+    """
+    from weatherbrief.tasks.airport_days import build_airport_days
+
+    resolved, _ = _resolve_airports([icao], airports_db)
+    if not resolved:
+        raise HTTPException(status_code=400, detail=f"{icao.upper()} is not a supported European airport")
+    target = resolved[0]
+    out = build_airport_days(db, target["icao"], airports_db)
+    if out["lat"] is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"No forecast data for {target['icao']} yet; the map cache is being rebuilt.",
+        )
+    if "requested_icao" in target:
+        out["requested_icao"] = target["requested_icao"]
+        out["resolution_distance_nm"] = target["resolution_distance_nm"]
+    return out
 
 
 @router.get("/area-outlook")
