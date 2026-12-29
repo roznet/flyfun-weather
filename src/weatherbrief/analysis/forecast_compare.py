@@ -197,7 +197,7 @@ def convection_records(strip: list[dict], lane: dict | None) -> list[dict]:
             out.append({
                 **base, "model": model,
                 "forecast": "convection" if forecast else "none",
-                "observed": obs,
+                "observed": obs or "unknown",
                 "outcome": _outcome(forecast, event) if known else UNVERIFIABLE,
                 "raw": {**raw, "models_graded": list(fa.graded), "models_forecast": list(fa.models)}
                 if model == ANY_MODEL else raw,

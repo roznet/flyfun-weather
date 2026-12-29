@@ -87,7 +87,13 @@ def score(db: Session, *, since: datetime | None = None, until: datetime | None 
         }
 
     answers: dict[str, dict] = {}
+    # Answers follow the same flight set as the records when a flight filter
+    # is set (--flown-only, --time-base): a flight with no records under
+    # those flags has no answers either.
+    filtered = not include_cancelled or time_base is not None
     for row in db.execute(select(FlightDebriefAnswerRow)).scalars().all():
+        if filtered and row.flight_id not in flights:
+            continue
         if since is not None and row.answered_at is not None and _aware(row.answered_at) < _aware(since):
             continue
         if until is not None and row.answered_at is not None and _aware(row.answered_at) >= _aware(until):
@@ -120,6 +126,7 @@ def format_score(s: dict) -> str:
     lines = [f"{s['flights']} flight(s), {s['rows']} record row(s) (max {s['rows_per_flight_max']} on one flight)",
              "Decisions: " + (", ".join(f"{k} {v}" for k, v in sorted(s["decisions"].items())) or "none"), ""]
     lines.append("Convection (41 dBZ or lightning within 10 NM; forecast = AMBER/RED within 10 NM)")
+    lines.append("Counts are 10 NM bins pooled over flights: read the flights column beside every rate.")
     lines.append(f"{'model':<8}{'flights':>8}{'hit':>6}{'miss':>6}{'f.al':>6}{'c.neg':>7}{'unver':>7}{'POD':>7}{'FAR':>7}")
     for m, c in s["convection"].items():
         pod = "-" if c["pod"] is None else f"{c['pod']:.2f}"
