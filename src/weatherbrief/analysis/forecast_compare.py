@@ -133,3 +133,108 @@ def as_briefed_words(fa: ForecastAt | None) -> str | None:
     if fa.majority:
         return "as briefed"
     return "as briefed by " + _and(_labels(fa.models))
+
+
+# --- Verification records (#792 step 2) ---------------------------------------
+#
+# One record per route bin × domain × model, written once at window close from
+# the debrief report's own inputs (its strip and airports), so the records and
+# the pilot's report never disagree on what was observed. Raw values go in
+# ``raw`` so a later rules version can re-score without the pack.
+
+#: Outcomes. ``as_forecast`` covers both a hit and a correct negative: the
+#: record's ``forecast`` and ``observed`` columns tell them apart.
+AS_FORECAST = "as_forecast"
+NOT_FORECAST = "not_forecast"  # observed, no forecast (a miss)
+BETTER = "better"              # forecast, not observed (a false alarm)
+WORSE = "worse"                # airports: worse than all the TAF allowed
+UNVERIFIABLE = "unverifiable"  # nothing observed to compare with: never "clear"
+
+#: The model column of the row that reads the briefing as a whole: forecast
+#: when any graded model had it (the live rule, §110).
+ANY_MODEL = "any"
+#: The model column of an airport row: the TAF the pilot had.
+TAF = "taf"
+
+#: The strip's observed classes (``debriefs.report.observed_class``) that are
+#: an observation at all, and the one that is the convective event of #791
+#: option B (a 41 dBZ core or lightning in the 10 NM disc).
+_OBSERVED_KNOWN = frozenset({"heavy", "rain", "clear"})
+_OBSERVED_EVENT = "heavy"
+
+
+def _outcome(forecast: bool, observed: bool) -> str:
+    if forecast and observed:
+        return AS_FORECAST
+    if forecast:
+        return BETTER
+    if observed:
+        return NOT_FORECAST
+    return AS_FORECAST
+
+
+def convection_records(strip: list[dict], lane: dict | None) -> list[dict]:
+    """Records for the ``convection`` domain, one per strip bin and model
+    that graded it plus one ``any`` row. Without a lane (or no model graded a
+    bin) the bin gets a single ``any`` row with forecast ``unknown``."""
+    out: list[dict] = []
+    for seg in strip:
+        lo, hi = seg.get("from_nm"), seg.get("to_nm")
+        if lo is None or hi is None:
+            continue
+        obs = seg.get("observed")
+        known = obs in _OBSERVED_KNOWN
+        event = obs == _OBSERVED_EVENT
+        raw = {k: seg.get(k) for k in ("observed", "radar_max_dbz", "on_track", "radar_track_dbz", "lightning")}
+        fa = forecast_at(lane, lo, hi)
+        base = {"domain": "convection", "from_nm": lo, "to_nm": hi, "place": None, "at": seg.get("at")}
+        if fa is None:
+            out.append({**base, "model": ANY_MODEL, "forecast": "unknown", "observed": obs or "unknown",
+                        "outcome": UNVERIFIABLE, "raw": raw})
+            continue
+        rows = [(m, m in fa.models) for m in fa.graded] + [(ANY_MODEL, fa.forecast)]
+        for model, forecast in rows:
+            out.append({
+                **base, "model": model,
+                "forecast": "convection" if forecast else "none",
+                "observed": obs,
+                "outcome": _outcome(forecast, event) if known else UNVERIFIABLE,
+                "raw": {**raw, "models_graded": list(fa.graded), "models_forecast": list(fa.models)}
+                if model == ANY_MODEL else raw,
+            })
+    return out
+
+
+_AIRPORT_OUTCOME = {"within": AS_FORECAST, "worse": WORSE, "better": BETTER}
+
+
+def airport_records(airports: list[dict], route_nm: float | None) -> list[dict]:
+    """Records for the ``airport_category`` domain: the departure and
+    arrival METAR at the flight's time against the TAF the pilot had, as the
+    report matched them (``debriefs.report.airport_at``)."""
+    out: list[dict] = []
+    for a in airports:
+        role = a.get("role")
+        along = 0.0 if role == "departure" else route_nm
+        taf = a.get("taf_category")
+        if a.get("taf_temporary_category"):
+            taf = f"{taf}/{a.get('taf_temporary_type') or 'TEMPO'} {a['taf_temporary_category']}"
+        out.append({
+            "domain": "airport_category", "model": TAF, "from_nm": along, "to_nm": None,
+            "place": a.get("icao"), "at": a.get("at"),
+            "forecast": taf or "unknown", "observed": a.get("metar_category") or "unknown",
+            "outcome": _AIRPORT_OUTCOME.get(a.get("match"), UNVERIFIABLE),
+            "raw": {k: a.get(k) for k in ("role", "metar_raw", "metar_time", "taf_issued_at", "taf_category",
+                                          "taf_temporary_category", "taf_temporary_type", "metar_station",
+                                          "taf_station", "match")},
+        })
+    return out
+
+
+def records_from_report(report: dict, lane: dict | None) -> list[dict]:
+    """Every record for one flight, from its debrief report. None of them
+    when the report has no observations (status other than ``ok``)."""
+    if report.get("status") != "ok":
+        return []
+    return (convection_records(report.get("strip") or [], lane)
+            + airport_records(report.get("airports") or [], report.get("route_nm")))

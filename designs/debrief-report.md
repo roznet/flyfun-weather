@@ -22,6 +22,7 @@ the owner on real flights 17-18 Nov 2026). Plan: https://claude.ai/artifact/MXa2
 | Report rules (pure) and assembly | `debriefs/report.py` (`build_report`, `report_for_flight`) |
 | Answers + report rows | `storage/debriefs.py` (`save_answers`, `load_answers`, `bulk_report_flags`) |
 | Window-close job and push | `tasks/debrief_close.py` (`run_debrief_close`), run by `scheduler._run_verification_once` after the live tick |
+| Verification records (#792) | `analysis/forecast_compare.py` (rules), `storage/forecast_records.py` (write), `tasks/debrief_score.py` (`verify debrief-score`) |
 | API | `api/debriefs.py` |
 | Replay script | `scripts/ops/debrief_report.py FLIGHT_ID... [--json]` (dev DB, after `import_flight.py`) |
 
@@ -71,7 +72,46 @@ flight_debrief_reports          one row per flight, written once at window close
   reasons_json, questions_json [{id, kind, text}], push_reason, push_outcome, pushed_at
 
 flight_debriefs.form            'questions' | 'legacy'  (existing rows backfilled 'legacy')
+
+flight_forecast_records         one row per bin (or airport) x domain x model; cascade (#792, migration 129)
+  built_at, rules_version, domain (convection | airport_category), model (slot | any | taf),
+  from_nm, to_nm, place, at, pack_timestamp, lead_h, time_base, cancelled,
+  forecast, observed, outcome, raw_json
 ```
+
+**Verification records (#792).** At window close, right after the report row,
+`storage/forecast_records.write_records` turns the same report into records
+(`analysis/forecast_compare.records_from_report`), so the records and the
+pilot's report never disagree on what was seen:
+
+- **convection**, one row per strip bin (10 NM) and per model that graded it,
+  plus an `any` row (the briefing as a whole). Forecast = the model's
+  Convective ribbon AMBER/RED within ±10 NM (§110, the live rule). Observed
+  event = the strip's `heavy` (41 dBZ or lightning in the 10 NM disc, #791
+  option B); `no_data` / `not_recorded` bins are `unverifiable`, never clear.
+  Outcome: `as_forecast` (hit or correct negative, told apart by `forecast` /
+  `observed`), `not_forecast` (miss), `better` (false alarm).
+- **airport_category**, departure and arrival: the report's METAR-at-your-time
+  vs the TAF you had (`airport_at.match`), model `taf`.
+- **Every flight with a report gets rows**, cancelled and no-Start ones too,
+  tagged by `cancelled` and `time_base`; the pilot's later decision is joined
+  from `flight_debriefs` when scoring (owner, 2026-12-29, "for now": look at
+  the size and the mix before keeping it). Size: one row per graded model plus
+  one `any` row per 10 NM bin, e.g. ~100 rows of ~300 B for a 200 NM flight
+  with 4 models (~30 KB).
+  Never touched by retention; a deleted flight takes its rows.
+- `raw_json` keeps the raw values (dBZ, on-track class, lightning, models
+  graded and forecasting; METAR/TAF strings) for re-scoring under a new
+  `forecast_compare.RULES_VERSION`. No re-score job yet.
+- Write failure is logged and never fails the close; a rewrite replaces.
+
+**Reading them:** `python -m weatherbrief.verify debrief-score [--since D]
+[--until D] [--flown-only] [--time-base observed|partial|planned] [--json]`
+(`tasks/debrief_score.py`): convection hit / miss / false alarm / correct
+negative / unverifiable with POD and FAR per model, the airport tally, and the
+pilots' answers against each model's severity (`flight_debrief_answers`). Bins
+of one flight are not independent: read the flight count next to each rate.
+An admin page waits for about 50 flights.
 
 **Folded form.** Answering (`save_answers`) upserts `flight_debriefs` as `flown`, form
 `questions`, with `outcomes_json` derived from all stored answers (`outcomes_from_answers`).

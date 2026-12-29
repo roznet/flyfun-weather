@@ -517,6 +517,7 @@ def one_question(monkeypatch):
                 "interest": {"interesting": True, "reasons": [{"kind": "questions", "count": 1}]}}
 
     monkeypatch.setattr(report_mod, "report_for_flight", fake)
+    monkeypatch.setattr(report_mod, "report_and_lane", lambda db, flight_id, now=None: (fake(db, flight_id, now), None))
     return fake
 
 

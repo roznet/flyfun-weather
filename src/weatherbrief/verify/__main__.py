@@ -449,6 +449,26 @@ def cmd_backfill_cloud_layers(args):
         db.close()
 
 
+def cmd_debrief_score(args):
+    """Forecast vs what flights saw, and the pilots' answers (#792)."""
+    import json as _json
+    from datetime import datetime, timezone
+
+    from weatherbrief.tasks.debrief_score import format_score, score
+
+    def _day(s):
+        return datetime.fromisoformat(s).replace(tzinfo=timezone.utc) if s else None
+
+    SessionLocal = _init_db()
+    db = SessionLocal()
+    try:
+        result = score(db, since=_day(args.since), until=_day(args.until),
+                       include_cancelled=not args.flown_only, time_base=args.time_base)
+    finally:
+        db.close()
+    print(_json.dumps(result, indent=2) if args.json else format_score(result))
+
+
 def cmd_convective_score(args):
     """Forecast convective risk vs the observed radar/lightning archive (#793).
 
@@ -1479,6 +1499,19 @@ def main():
         "--pairs-out", help="Also write the per-forecast-hour pairs to this Parquet file",
     )
 
+    p_dscore = subparsers.add_parser(
+        "debrief-score",
+        help="Score the briefings against what flights saw: flight_forecast_records "
+             "and the pilots' debrief answers (#792)",
+    )
+    p_dscore.add_argument("--since", help="First day, YYYY-MM-DD (UTC), by when the records were written")
+    p_dscore.add_argument("--until", help="Day after the last day, YYYY-MM-DD (UTC)")
+    p_dscore.add_argument("--flown-only", action="store_true",
+                          help="Leave out flights cancelled or monitored (by the report or the pilot's debrief)")
+    p_dscore.add_argument("--time-base", choices=["observed", "partial", "planned"],
+                          help="Only flights timed from the app's fixes (observed), partly, or from the plan")
+    p_dscore.add_argument("--json", action="store_true", help="Print the tallies as JSON")
+
     p_visb = subparsers.add_parser(
         "visibility-backfill",
         help="Run the derived-visibility / fog methods on standalone scores "
@@ -1753,6 +1786,8 @@ def main():
 
     if args.command == "collect":
         cmd_collect(args)
+    elif args.command == "debrief-score":
+        cmd_debrief_score(args)
     elif args.command == "export":
         cmd_export(args)
     elif args.command == "score":
