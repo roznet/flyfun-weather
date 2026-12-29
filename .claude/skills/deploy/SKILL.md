@@ -199,6 +199,12 @@ word-split an unquoted `$PRS` — the old loop passed every PR number as one arg
 isn't live; `gh auth status` fails — tell the user so they can do it manually. A range with no
 PRs (data-only changes) needs no skip: the script says so in one line.
 
+## Tell the cloud side
+
+On each PR of the deploy (the ones the notify script listed), post the short `## Deployed` comment of
+`designs/cloud-handoff.md`, one `gh pr comment <n>` per PR: the sha now on `prod`, manual steps done, and what is left,
+nodes that were skipped included ("a compute node", no host names: the repo is public). Only after `mark-prod` passed.
+
 ## Suggest a What's New entry (only with explicit confirmation)
 
 Draft a **user-facing** entry from this deploy's commits and offer it for review. This step

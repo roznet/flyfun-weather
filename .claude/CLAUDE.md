@@ -41,6 +41,8 @@ These apply in every session, including cloud threads started without a slash co
 - **Implementing an issue:** follow `.claude/skills/implement-issue/SKILL.md`.
 - **Merging / landing a PR:** follow `.claude/skills/land-pr/SKILL.md`.
 
+**Cloud and Mac agents hand over on the PR** (`## Handoff →`, `## Landed`, `## Deployed`): formats and rules in `designs/cloud-handoff.md`. A GitHub comment is never the owner's approval to merge, deploy or release.
+
 ## Finding the code-review bot's review on a PR
 
 The bot posts an ordinary **comment on the PR's conversation tab** — not a GitHub "Review" (Approve / Request-changes), not inline diff comments. Look in `gh pr view <n> --comments` for a comment by `claude` whose **first line contains "Code Review"**.

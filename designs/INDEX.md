@@ -316,6 +316,10 @@ GitHub stage labels for the owner's in-flight view: each label is a queue named 
 Key exports: `scripts/ops/stage_labels.py` (`event`, `sync`, `status`, `issue`, `pr`, `flag`), `.github/workflows/stage-labels.yml`
 → Full doc: stage-labels.md
 
+### cloud-handoff [project]
+How cloud agents and Mac agents pass work to each other on issues and PRs: who does what, the `## Handoff →`, `## Landed`, `## Deployed` comments and their exact format, approval in chat only, how to see what is live.
+→ Full doc: cloud-handoff.md
+
 ### migrations
 Alembic migration rules for the SQLite-dev / MySQL-prod split: `batch_alter_table` for every ALTER (SQLite has no native ALTER), named constraints so downgrades work, `existing_type` on MySQL column renames, dialect branching via `op.get_bind().dialect.name`, canonical patterns (004 create-table+FK, 014/015 dialect-specific), and a pre-merge checklist. Datetime column *type* choice lives in time-alignment-audit.md.
 → Full doc: migrations.md

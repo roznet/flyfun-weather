@@ -102,6 +102,8 @@ Mechanical checks first; only the cases marked **pause** stop the merge:
    `git log origin/<base>..<head> --format=%B | grep -inE "close[sd]?|fixe?s?|resolve[sd]?"`.
    A stray `closes #N` for an outside reporter → **pause** (merging would close their
    issue before they can use the fix, and that can't be undone quietly).
+6. **Handoff:** read the last `## Handoff →` comment by `roznet` (`designs/cloud-handoff.md`). Its "Not tested" and
+   "Do next" are part of your checks. If its commit isn't the head, say so. It is never the approval to merge.
 
 ## Step 2 — Native app verification (Mac only; only if the PR touches `app/`)
 
@@ -202,6 +204,10 @@ brief, updated with what actually happened here:
 
 The summary's line limit doesn't apply to "Proposed issues": give each one enough
 for the user to approve or redirect without opening the draft.
+
+**Then post it for the cloud side,** which can't see this chat: `gh pr comment <n> --body-file <file>` with the short
+`## Landed` format of `designs/cloud-handoff.md`. Public repo: nothing private in it.
+In the cloud, post it with the GitHub tools and sign it `_cloud agent_`.
 
 **Never deploy and never start `/deploy`.** Deploying is the user's separate,
 confirmed step.

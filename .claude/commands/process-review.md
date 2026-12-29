@@ -104,6 +104,8 @@ Before acting, post a short triage summary to me: a one-line-per-finding table w
 
 **Clean review (no findings)** → confirm CI checks are green (`gh pr checks <num>`), label it `python3 scripts/ops/stage_labels.py pr <num> to-land`, then tell me it's ready and recommend merge (`--rebase`). Don't auto-merge.
 
+**In the cloud, and the PR needs the Mac** (`mac` flag, or something that couldn't be tested here) → once CI and the review have settled, post `## Handoff → Mac` (`designs/cloud-handoff.md`), then stop pushing to the branch.
+
 **Stage labels otherwise take care of themselves** (`designs/stage-labels.md`): your push sets the PR `working`, the bot's next review sets it back to `to-review`. Only `to-land` and `question` are yours to set here; never edit stage labels with `gh pr edit`.
 
 ## Notes / guardrails
