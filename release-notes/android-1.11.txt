@@ -1,0 +1,4 @@
+- Forecast map: tap an airport and switch to Days to see its ceiling, visibility and wind for every forecast day, model by model. You can also open the airport in Windy.
+- Live: a storm on radar that your briefing already forecast now reads "as briefed", not worse.
+- IFR advisory: now takes into account whether IFR is available at your departure and destination.
+- Observations: 70 more airports that report METARs.
