@@ -149,6 +149,14 @@ A third sign-in path alongside Google/Apple, for users who don't want to link th
 3. `POST /auth/magic-link/consume` `{token}` — looks up by `lower(email)`, finds-or-creates user (case-insensitive). Existing Google/Apple users with the same email are **re-used as-is** — their `provider` field is preserved. Mints JWT + `flyfun_auth` cookie, 302s.
 4. `POST /auth/magic-link/consume-code` `{email, code}` — iOS OTP variant. Same logic, returns `{token, user_id}` JSON (no cookie). Lets the iOS app accept a 6-digit code typed in by a user reading the email on their laptop.
 
+### App tickets (flyfun-common 0.6.22)
+
+Boarding signs FlyFun users in without `JWT_SECRET` or database access: rules and contract in flyfun-common's `designs/app-ticket.md`. Weather is the one server that answers for it, and owns only:
+
+- **Table** `app_user_handles` (migration 130). Run the migration **before** setting `APP_TICKET_AUDIENCES=boarding`. Never purge its rows as orphans: a row without its user is how boarding learns that the account was deleted.
+- **Merging accounts**: `scripts/ops/merge_users.py` moves the rows, so that the absorbed account doesn't read as deleted. A merge by hand must do the same, in the same transaction.
+- **Never** list boarding's bundle id in `APPLE_APP_IDS`.
+
 ### Signup limits (#1065)
 
 New accounts (never sign-ins to an existing one) go through `flyfun_common.auth.signup_guard`: 2 email signups per IP per 24 h, 5 Google/Apple per IP per 24 h, 2 per 24 h and 5 per 7 days on an email domain that is neither mainstream nor allowlisted, and disposable domains refused. Rules, numbers and rationale live in flyfun-common's `designs/auth.md`; weather owns only:
