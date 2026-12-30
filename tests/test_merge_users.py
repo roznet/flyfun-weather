@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, event
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from weatherbrief.db.models import (
@@ -224,3 +226,28 @@ def test_run_by_email_picks_google_and_reports(db, two_accounts, capsys):
 
 def test_run_by_email_needs_two_accounts(db, two_accounts):
     assert mu.run(mu.parse(["nobody@example.com"]), db, two_accounts) == 1
+
+
+def test_app_handles_follow_the_survivor(db, two_accounts):
+    """Boarding knows its users by handle: a handle left behind reads as a deleted
+    account, and boarding then deletes that person's data (migration 130)."""
+    path = Path(__file__).resolve().parents[1] / "alembic/versions/130_app_user_handles.py"
+    spec = importlib.util.spec_from_file_location("_mig130", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    if not inspect(db.connection()).has_table("app_user_handles"):  # flyfun-common before 0.6.22
+        with Operations.context(MigrationContext.configure(db.connection())):
+            migration.upgrade()
+    # Both accounts used the app: neither handle may be dropped as a duplicate.
+    for handle, uid in (("a" * 64, SRC), ("b" * 64, DST)):
+        db.execute(
+            text("INSERT INTO app_user_handles (handle, app, user_id, created_at)"
+                 " VALUES (:h, 'boarding', :u, '2026-12-30 10:00:00')"),
+            {"h": handle, "u": uid},
+        )
+    db.commit()
+
+    mu.merge(db, SRC, DST, two_accounts, apply=True)
+
+    rows = db.execute(text("SELECT handle, user_id FROM app_user_handles ORDER BY handle")).all()
+    assert [tuple(r) for r in rows] == [("a" * 64, DST), ("b" * 64, DST)]
