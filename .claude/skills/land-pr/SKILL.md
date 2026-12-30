@@ -124,7 +124,7 @@ equivalent right away, unless it already passed locally, and go on with the chec
 | `pytest` | `python -m pytest -q`, the whole suite |
 | `typecheck + build + vitest` | in `web/`: `npx tsc --noEmit`, `npm run build`, `npx vitest run` |
 | `playwright` | after that build, in `web/`: `E2E_PORT=8010 DATA_DIR=<tmp>/data DATABASE_URL=sqlite:///<tmp>/test.db JWT_SECRET=local-test ENVIRONMENT=development npx playwright test`. Without `E2E_PORT` it tests whatever server is on :8000, usually `main`'s |
-| iOS `xcodebuild test` | the unit target through `jobq` |
+| iOS `xcodebuild build-for-testing` | Step 2's unit target run through `jobq` (it builds the app and both test targets) |
 | Android `gradlew test` | the Gradle command of `android.yml` through `jobq` |
 | Alembic single head | none needed, it takes seconds: wait |
 
@@ -136,8 +136,8 @@ In the cloud this works for the Python and web jobs.
 run or CI. Never call the pending job green: the summary says "local, CI still running".
 Still wait for a job with no local equivalent, and for the review bot (about a minute). A check that has **failed** is never
 skipped this way, whatever passed locally: look at why first.
-**After the merge,** the same workflow runs again on `main`. Watch it in the background and don't hold the summary for it:
-speak up only if it fails.
+**After the merge,** the Python, web and Android workflows run again on `main`. Watch them in the background and don't hold
+the summary for them: speak up only if one fails. iOS doesn't run on `main` pushes; the nightly tests it.
 
 ## Step 2 — Native app verification (Mac only; only if the PR touches `app/`)
 
@@ -146,9 +146,11 @@ the Android CI workflow (`android.yml`), a gradle build and unit tests, and the
 affected instrumented UI tests (the nightly `android-ui-nightly.yml` covers them on
 main, not the PR). If no UI test covers the change, say so.
 
-1. **What CI already proved:** if the iOS workflow ran on the head commit and
-   passed, the app **compiles** and the **unit** target passed — don't redo that.
-   Rebuild locally only if CI didn't run it, it failed, or it is still running (Step 1).
+1. **Unit target, always.** The iOS workflow only compiles (app and both test
+   targets, since 2026-12-30): a green run says the head builds, not that a test
+   passed. Run the unit target (`-only-testing:flyfun-weatherTests`) through `jobq`
+   on the head, and read the count back from the `.xcresult`. It also stands in for
+   a pending or missing CI build (Step 1).
 2. **UI journeys (CI doesn't run these).** Check the head out in a throwaway
    worktree (`git worktree add ../land-<n> <head-sha>`); never switch `main/`.
    Find the XCUI tests that exercise the changed views (grep

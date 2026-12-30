@@ -72,7 +72,7 @@ Match on the text, not the markdown decoration: the shape is pinned in `.claude/
 ## Setup
 
 - **Each worktree (including `main/`) has its own venv at `./venv`.** Never fall back to `../main/venv` — that caused editable-install bugs where `weatherbrief` silently resolved to whichever directory last ran `pip install -e .`. Missing venv → `/worktree-init`.
-- **CI runs the iOS unit target only** — the XCUI journeys aren't gated, so green CI says nothing about them. Run `-only-testing:flyfun-weatherUITests` locally (~5 min) before merging a UI change; nightly on main via `.github/workflows/ios-ui-nightly.yml`.
+- **iOS CI on a PR only compiles** (`ios.yml`: app + both test targets, no tests run). Green CI says the Swift builds, nothing more. Run the unit target, and `-only-testing:flyfun-weatherUITests` (~5 min) for a UI change, on the Mac before merging. Both run nightly on main via `.github/workflows/ios-ui-nightly.yml`, which opens no issue when red: check its last run when reporting status or releasing.
 - **A worktree's `data/` is intentionally empty** (only the tracked `.gitkeep`) — `.env` is copied from main and its absolute `DATA_DIR` keeps heavy data and the dev DB shared. Code that bypasses `DATA_DIR` and writes `./data` should stand out. Exception: `worktree_init.py --fork-db` gives a migration branch its own DB copy there.
 - Frontend is esbuild; `/devserver` runs the watch that rebuilds `web/dist/*.js`. Don't run `npm run build` by hand.
 

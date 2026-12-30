@@ -1,7 +1,7 @@
 # Flyfun Weather
 
 [![Tests](https://github.com/roznet/flyfun-weather/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/roznet/flyfun-weather/actions/workflows/tests.yml)
-[![iOS](https://github.com/roznet/flyfun-weather/actions/workflows/ios.yml/badge.svg?branch=main)](https://github.com/roznet/flyfun-weather/actions/workflows/ios.yml)
+[![iOS tests](https://github.com/roznet/flyfun-weather/actions/workflows/ios-ui-nightly.yml/badge.svg?branch=main)](https://github.com/roznet/flyfun-weather/actions/workflows/ios-ui-nightly.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -254,8 +254,8 @@ npx playwright test
 
 ```bash
 # iOS unit tests, run from the repo root (the block above leaves you in web/).
-# The UI tests are excluded here, as they are in CI: they drive a simulator and are
-# run manually.
+# The UI tests are excluded here: they drive a simulator, take longer, and run
+# with -only-testing:flyfun-weatherUITests.
 xcodebuild test \
   -project app/flyfun-weather/flyfun-weather.xcodeproj \
   -scheme flyfun-weather \
@@ -266,13 +266,15 @@ xcodebuild test \
 CI is path-filtered so the jobs don't overlap.
 [`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs three parallel jobs —
 `pytest`, `typecheck + build + vitest`, and `playwright`;
-[`.github/workflows/ios.yml`](.github/workflows/ios.yml) and
-[`.github/workflows/android.yml`](.github/workflows/android.yml) run the app unit tests;
+[`.github/workflows/android.yml`](.github/workflows/android.yml) runs the Android unit tests
+and [`.github/workflows/ios.yml`](.github/workflows/ios.yml) compiles the iOS app and its
+tests without running them (macOS runners are scarce; the Mac runs them before a merge);
 [`.github/workflows/alembic-check.yml`](.github/workflows/alembic-check.yml) checks the
 migrations. A commit touching `app/` runs the app jobs, anything else runs the
 server/web jobs, and a commit spanning both runs both. Commits touching only
-`designs/`, `.claude/` or Markdown skip CI entirely. The iOS and Android UI journeys
-are not gated: they run nightly on `main` (`ios-ui-nightly.yml`, `android-ui-nightly.yml`).
+`designs/`, `.claude/` or Markdown skip CI entirely. The iOS unit tests and the iOS and
+Android UI journeys are not gated: they run nightly on `main` when it has changed
+(`ios-ui-nightly.yml`, `android-ui-nightly.yml`).
 
 ### Docker
 

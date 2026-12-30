@@ -1,30 +1,34 @@
 name: iOS
 
-# The iOS app's 397 unit tests were load-bearing only when someone remembered to
-# run them locally — `tests.yml` deliberately skips `app/**` because it has no
-# Xcode toolchain. This is the other half of that split.
+# Compiles the app and both test targets on every PR that touches the iOS app.
+# It builds, it does not test: since 2026-12-30 the unit target runs nightly on
+# main (ios-ui-nightly.yml, `Unit` job) and on the Mac before a merge (land-pr
+# Step 2), not here.
 #
-# UI tests are intentionally NOT run here. They drive a simulator, are the
-# flaky-on-CI half of the suite, and would mask a real logic regression behind a
-# launch hiccup. The unit target is hermetic (no URLSession, no Task.sleep, no
-# expectation waiting), which is what makes it worth gating on.
+# Why build only: the wait on iOS PRs was mostly GitHub having no macOS runner.
+# Of 80 iOS jobs in this repo and flyfunboarding over 23-30 Dec, 27 never got a
+# runner ("not acquired by Runner of type hosted") and were dropped after 15
+# minutes. A job that ran took ~11 min, most of it the unit tests on a booted
+# simulator. A compile needs no simulator and takes a few minutes, and fewer
+# minutes per job frees runners for the next one. Cloud agents have no Xcode, so
+# this is still the first compile of their Swift; their unit tests run on the
+# Mac before a build reaches a phone or the store.
 #
-# The repo is public, so standard GitHub-hosted runners — macOS included — are
-# free and unlimited. (Only the *larger* macOS runners are billed on public
-# repos, and this uses a standard one.)
+# Not on push to main either: a rebase merge puts the PR's already-built code on
+# main, and that doubled the macOS demand. The nightly tests main.
+#
+# The repo is public, so standard GitHub-hosted runners, macOS included, are
+# free. Only the *larger* macOS runners are billed on public repos.
 
 on:
-  push:
-    branches: [main]
-    paths: &paths
+  pull_request:
+    paths:
       - 'app/flyfun-weather/**'
       # The mock API fixtures shared with Android (#895), decoded by the unit tests.
       - 'app/fixtures/**'
       - '.github/workflows/ios.yml'
-  pull_request:
-    paths: *paths
 
-# Mirror of tests.yml: this job only checks out, builds and tests. Nothing
+# Mirror of tests.yml: this job only checks out and builds. Nothing
 # writes back to the repo or touches a deployment.
 permissions:
   contents: read
@@ -34,23 +38,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  unit:
-    name: xcodebuild test
+  build:
+    name: xcodebuild build-for-testing
     runs-on: macos-26
     timeout-minutes: 30
 
     env:
       # Pinned rather than left on the image default so a runner-image bump
       # can't silently change the compiler under us. 26.6 is both the current
-      # macos-26 default and what the app is developed against locally.
+      # macos-26 default and what the app is developed against locally. The
+      # nightly pins the same one.
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      # The app's deployment target is iOS 26.2. The simulator is picked at
-      # run time (scripts/ios_ci.py pick-device: first available name in this
-      # list, exact then prefix, on the newest runtime that has it), not
-      # pinned: the installed devices and runtimes move with the image, and on
-      # 2026-10-05 a pinned "iPhone 17,OS=latest" became a hard "Unable to
-      # find a device" failure.
-      DEVICES: 'iPhone 17|iPhone 16|iPhone'
 
     steps:
       - uses: actions/checkout@v4
@@ -73,53 +71,17 @@ jobs:
             -scheme flyfun-weather \
             -clonedSourcePackagesDirPath .spm
 
-      # The bare assignment makes a failed pick fail the step — bash -e does
-      # not look inside "echo $(...)".
-      - name: Pick simulator
-        run: |
-          IFS='|' read -ra names <<< "$DEVICES"
-          dest=$(python3 scripts/ios_ci.py pick-device "${names[@]}")
-          echo "DESTINATION=$dest" >> "$GITHUB_ENV"
-
-      # -only-testing filters *execution*, not the build: the shared scheme
-      # lists both testables, so the UI target still compiles. It is two files,
-      # so that costs almost nothing and keeps the scheme untouched.
-      - name: Unit tests
+      # build-for-testing compiles the app, the unit target and the UI target
+      # (the shared scheme lists both testables), so a PR can't break the build
+      # of either test target unnoticed. A generic destination needs no
+      # simulator device, so nothing boots.
+      - name: Build the app and its tests
         run: |
           set -o pipefail
-          # -collect-test-diagnostics never: a red run otherwise stalls ~10 min
-          # collecting a simulator sysdiagnose after the last test (see
-          # scripts/ios_test.py).
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project app/flyfun-weather/flyfun-weather.xcodeproj \
             -scheme flyfun-weather \
-            -destination "$DESTINATION" \
-            -only-testing:flyfun-weatherTests \
+            -destination 'generic/platform=iOS Simulator' \
             -clonedSourcePackagesDirPath .spm \
-            -resultBundlePath unit.xcresult \
-            -collect-test-diagnostics never \
             -skipMacroValidation \
             -quiet
-
-      # `-only-testing:` matching nothing is a SILENT vacuous pass — xcodebuild
-      # prints "** TEST SUCCEEDED **" and exits 0 having run zero tests. The
-      # exit status alone is therefore not evidence the suite ran; read the
-      # count back out of the result bundle.
-      - name: Guard against a vacuous pass
-        run: |
-          total=$(xcrun xcresulttool get test-results summary --path unit.xcresult \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["totalTestCount"])')
-          echo "Ran $total unit tests" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$total" -eq 0 ]; then
-            echo "::error::xcodebuild reported success but ran 0 tests — the -only-testing filter matched nothing."
-            exit 1
-          fi
-          echo "Ran $total unit tests."
-
-      - name: Upload result bundle
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-unit-xcresult
-          path: unit.xcresult
-          retention-days: 7
