@@ -109,7 +109,8 @@ fun CrossSectionTabScreen(
     val unavailableLayers by crossSectionViewModel.unavailableLayers.collectAsState()
     val substitutedLayers by crossSectionViewModel.substitutedLayers.collectAsState()
     val cloudStyle by crossSectionViewModel.cloudStyle.collectAsState()
-    val cloudView by crossSectionViewModel.cloudView.collectAsState()
+    // The view being drawn (#1173): a focused card's, else the pilot's pick.
+    val cloudView by crossSectionViewModel.drawnCloudView.collectAsState()
     val cloudViewAvailable by crossSectionViewModel.cloudViewAvailable.collectAsState()
     val icingViewAvailable by crossSectionViewModel.icingViewAvailable.collectAsState()
     val advisoryHighlightVisible by crossSectionViewModel.advisoryHighlightVisible.collectAsState()

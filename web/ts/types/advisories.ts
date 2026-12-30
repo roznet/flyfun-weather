@@ -169,6 +169,11 @@ export interface ModelAdvisoryResult {
    *  badge on the chip — NOT the user's selected method. Absent on old packs and
    *  for evaluators with no selectable method. */
   primary_method_id?: string | null;
+  /** Where this model's cloud / icing were graded (#1138): within 15 km of
+   *  track (`corridor`) or on the route itself. Set on every cloud and icing
+   *  card, `route` too when the profile grades on the route only (#1173).
+   *  Absent when the card reads neither, and on older briefings. */
+  graded_on?: 'corridor' | 'route' | null;
 }
 
 export interface RouteAdvisoryResult {

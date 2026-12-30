@@ -114,10 +114,11 @@ struct FamilyPills: View {
     /// Route only / 30 km worst case / 30 km graded (#1131). One setting drives
     /// cloud and icing (#1137), so the cloud and icing rows show the same menu.
     private var cloudViewMenu: some View {
-        let view = csVM.cloudView
+        // The view being drawn (#1173): a focused card's, else the pick.
+        let view = csVM.drawnCloudView
         return Menu {
             Picker(CloudView.title, selection: Binding(
-                get: { csVM.cloudView },
+                get: { csVM.drawnCloudView },
                 set: { csVM.setCloudView($0) }
             )) {
                 ForEach(CloudView.allCases) { Text($0.label).tag($0) }

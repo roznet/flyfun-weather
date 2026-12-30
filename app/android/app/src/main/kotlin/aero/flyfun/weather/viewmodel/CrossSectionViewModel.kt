@@ -74,10 +74,20 @@ class CrossSectionViewModel : ViewModel() {
     private val _cloudStyle = MutableStateFlow(CloudStyle.SQUARE)
     val cloudStyle: StateFlow<CloudStyle> = _cloudStyle.asStateFlow()
 
-    /** Which NWP cloud is drawn (#1131): route, corridor max or graded. Applied only where the
-     *  briefing has corridor data for the drawn model. */
+    /** The pilot's own NWP cloud view pick (#1131): route, corridor max or graded. Saved on the
+     *  device. What is drawn is [drawnCloudView], which follows a focused card (#1173). */
     private val _cloudView = MutableStateFlow(CloudView.ROUTE)
     val cloudView: StateFlow<CloudView> = _cloudView.asStateFlow()
+
+    /** The cloud view drawn and shown in the picker (#1173): while a card is focused and its
+     *  highlight shown, the view it was graded on for the drawn model, else the pick; the route
+     *  without corridor data. Read this one for anything on screen. */
+    private val _drawnCloudView = MutableStateFlow(CloudView.ROUTE)
+    val drawnCloudView: StateFlow<CloudView> = _drawnCloudView.asStateFlow()
+
+    /** The focused card under which the pilot picked a view themselves (#1173): their pick wins
+     *  until another card is focused. In memory only. */
+    private var cloudViewManualFor: String? = null
 
     /** Where the cloud view pick is saved on the device (#1152); attached by the screen. */
     private var cloudViewStore: CompareStore? = null
@@ -293,6 +303,8 @@ class CrossSectionViewModel : ViewModel() {
 
     fun applyAdvisoryFocus(advisoryId: String) {
         activeAdvisoryHighlightId = advisoryId
+        // Each focus starts on the card's own cloud view (#1173).
+        cloudViewManualFor = null
         // A fresh advisory pick never lands on an invisible highlight.
         _advisoryHighlightVisible.value = true
         val mappedId = CrossSectionPresets.ADVISORY_TO_PRESET[advisoryId.lowercase()]
@@ -358,6 +370,9 @@ class CrossSectionViewModel : ViewModel() {
 
     fun toggleAdvisoryHighlightVisible() {
         _advisoryHighlightVisible.value = !_advisoryHighlightVisible.value
+        // Android has no way to clear the highlight, so hiding it is "off" for the cloud view
+        // (#1173): the pick comes back, and showing it again follows the card.
+        if (currentCloudView() != _drawnCloudView.value) rebuildVizData()
     }
 
     fun setCloudStyle(style: CloudStyle) {
@@ -385,11 +400,32 @@ class CrossSectionViewModel : ViewModel() {
      *  choice: layers and lens stay. A briefing without corridor data draws the route but keeps
      *  the pick, so the next briefing with corridor data opens on it. */
     fun setCloudView(view: CloudView) {
-        if (_cloudView.value == view) return
-        _cloudView.value = view
-        cloudViewStore?.putString(KEY_CLOUD_VIEW, view.id)
-        rebuildVizData()
+        // During a focus the picker shows the card's view, so picking the saved one is still a
+        // choice and wins over the card's (#1173).
+        focusedHighlightId()?.let { cloudViewManualFor = it }
+        if (_cloudView.value != view) {
+            _cloudView.value = view
+            cloudViewStore?.putString(KEY_CLOUD_VIEW, view.id)
+        }
+        if (currentCloudView() != _drawnCloudView.value) rebuildVizData()
     }
+
+    /** The focused card while its highlight is shown, else null (#1173). */
+    private fun focusedHighlightId(): String? =
+        activeAdvisoryHighlightId?.takeIf { _advisoryHighlightVisible.value }
+
+    private fun currentCloudView(
+        available: Boolean = cachedAnalyses?.let {
+            VizDataExtractor.hasCorridorCloud(it, _selectedModel.value)
+        } ?: false,
+    ): CloudView = effectiveCloudView(
+        saved = _cloudView.value,
+        highlightId = focusedHighlightId(),
+        manualFor = cloudViewManualFor,
+        advisories = cachedAdvisories,
+        model = _selectedModel.value,
+        available = available,
+    )
 
     fun setRouteGraphVisible(visible: Boolean) {
         _isRouteGraphVisible.value = visible
@@ -440,7 +476,7 @@ class CrossSectionViewModel : ViewModel() {
             flight = cachedFlight,
             activeAdvisoryHighlightId = activeAdvisoryHighlightId,
             routeFronts = cachedRouteFronts,
-            cloudView = if (corridorAvailable) _cloudView.value else CloudView.ROUTE,
+            cloudView = currentCloudView(corridorAvailable).also { _drawnCloudView.value = it },
         )
         _vizRouteData.value = data
         recomputeEffectiveLayers()
@@ -479,6 +515,35 @@ class CrossSectionViewModel : ViewModel() {
     }
 
     companion object {
+        /** The view a card's `graded_on` maps to for [model] (#1173): corridor → 30 km graded,
+         *  route → Route only; null when the card reads neither or the briefing predates it. */
+        fun advisoryCloudView(advisories: AdvisoriesResponse?, advisoryId: String?, model: String): CloudView? {
+            if (advisories == null || advisoryId == null) return null
+            val line = advisories.advisories
+                .firstOrNull { it.advisoryId.equals(advisoryId, ignoreCase = true) }
+                ?.perModel?.firstOrNull { it.model == model }
+            return when (line?.gradedOn) {
+                "corridor" -> CloudView.GRADED
+                "route" -> CloudView.ROUTE
+                else -> null
+            }
+        }
+
+        /** The cloud view to draw (#1173), same rule as web `effectiveCloudView` and iOS
+         *  `CrossSectionViewModel.effectiveCloudView`. */
+        fun effectiveCloudView(
+            saved: CloudView,
+            highlightId: String?,
+            manualFor: String?,
+            advisories: AdvisoriesResponse?,
+            model: String,
+            available: Boolean,
+        ): CloudView {
+            if (!available) return CloudView.ROUTE
+            if (highlightId == null || manualFor == highlightId) return saved
+            return advisoryCloudView(advisories, highlightId, model) ?: saved
+        }
+
         /** SharedPreferences file and key for the cloud view pick (#1152). The key matches iOS
          *  `crossSectionCloudView`; the value is `CloudView.id` (web `vizSettings.cloudView`). */
         const val PREFS_NAME = "cross_section_view"

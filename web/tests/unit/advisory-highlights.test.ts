@@ -9,6 +9,8 @@ import {
   deriveGradedMethods,
   representativeModel,
   deriveHighlights,
+  advisoryCloudView,
+  effectiveCloudView,
   findAdvisory,
   ribbonSeverityAt,
   reasonCodeAt,
@@ -498,5 +500,90 @@ describe('reasonLabelKey', () => {
     expect(reasonLabelKey(null)).toBeNull();
     expect(reasonLabelKey(undefined)).toBeNull();
     expect(reasonLabelKey('')).toBeNull();
+  });
+});
+
+// --- cloud view while a card is focused (#1173) -----------------------------
+
+describe('effectiveCloudView', () => {
+  const graded = (m: string, on: 'corridor' | 'route' | null) => ({ ...model(m, 'amber'), graded_on: on });
+  const m = manifest([
+    advisory('aircraft_icing', 'amber', [graded('ecmwf', 'corridor'), graded('gfs', 'route')]),
+    advisory('cloud_top', 'amber', [graded('ecmwf', 'route')]),
+    advisory('turbulence', 'amber', [model('ecmwf', 'amber')]),
+  ]);
+  const base = { manifest: m, model: 'ecmwf', available: true, manualForHighlight: null };
+
+  it('maps graded_on per model', () => {
+    expect(advisoryCloudView(m, 'aircraft_icing', 'ecmwf')).toBe('graded');
+    expect(advisoryCloudView(m, 'aircraft_icing', 'gfs')).toBe('route');
+    expect(advisoryCloudView(m, 'turbulence', 'ecmwf')).toBeNull();
+    expect(advisoryCloudView(m, 'aircraft_icing', 'icon')).toBeNull();
+    expect(advisoryCloudView(null, 'aircraft_icing', 'ecmwf')).toBeNull();
+  });
+
+  it('corridor card on Route only draws 30 km: graded; off returns the pick', () => {
+    expect(effectiveCloudView({ ...base, saved: 'route', highlightId: 'aircraft_icing' })).toBe('graded');
+    expect(effectiveCloudView({ ...base, saved: 'route', highlightId: null })).toBe('route');
+  });
+
+  it('route card on a 30 km pick draws Route only', () => {
+    expect(effectiveCloudView({ ...base, saved: 'max', highlightId: 'cloud_top' })).toBe('route');
+    expect(effectiveCloudView({ ...base, saved: 'max', highlightId: null })).toBe('max');
+  });
+
+  it('a model switch re-evaluates; no corridor data is the route', () => {
+    expect(effectiveCloudView({ ...base, model: 'gfs', saved: 'max', highlightId: 'aircraft_icing' })).toBe('route');
+    expect(effectiveCloudView({ ...base, available: false, saved: 'max', highlightId: 'aircraft_icing' })).toBe('route');
+  });
+
+  it('a card that reads neither, or an older briefing, keeps the pick', () => {
+    expect(effectiveCloudView({ ...base, saved: 'max', highlightId: 'turbulence' })).toBe('max');
+    expect(effectiveCloudView({ ...base, saved: undefined, highlightId: 'turbulence' })).toBe('route');
+  });
+
+  it('a pick made under this highlight wins, not one made under another card', () => {
+    expect(effectiveCloudView({ ...base, saved: 'route', highlightId: 'aircraft_icing', manualForHighlight: 'aircraft_icing' })).toBe('route');
+    expect(effectiveCloudView({ ...base, saved: 'route', highlightId: 'aircraft_icing', manualForHighlight: 'cloud_top' })).toBe('graded');
+  });
+});
+
+describe('setCloudView during a highlight (#1173)', () => {
+  const store = briefingStore;
+
+  beforeEach(() => {
+    const s = store.getState();
+    store.setState({
+      cloudViewManualFor: null,
+      vizSettings: { ...s.vizSettings, activeHighlightAdvisoryId: null, cloudView: 'route' },
+    });
+  });
+
+  it('focusing never writes the saved pick', () => {
+    store.getState().setHighlightAdvisory('aircraft_icing');
+    expect(store.getState().vizSettings.cloudView).toBe('route');
+    expect(store.getState().cloudViewManualFor).toBeNull();
+  });
+
+  it('picking the saved view during a highlight still counts as a choice', () => {
+    store.getState().setHighlightAdvisory('aircraft_icing');
+    store.getState().setCloudView('route');
+    expect(store.getState().cloudViewManualFor).toBe('aircraft_icing');
+    expect(store.getState().vizSettings.cloudView).toBe('route');
+  });
+
+  it('a manual pick is saved, and the next focus starts on the card again', () => {
+    store.getState().setHighlightAdvisory('aircraft_icing');
+    store.getState().setCloudView('max');
+    expect(store.getState().vizSettings.cloudView).toBe('max');
+    store.getState().setHighlightAdvisory('cloud_top');
+    expect(store.getState().cloudViewManualFor).toBeNull();
+    expect(store.getState().vizSettings.cloudView).toBe('max');
+  });
+
+  it('without a highlight, a pick sets no flag', () => {
+    store.getState().setCloudView('graded');
+    expect(store.getState().cloudViewManualFor).toBeNull();
+    expect(store.getState().vizSettings.cloudView).toBe('graded');
   });
 });

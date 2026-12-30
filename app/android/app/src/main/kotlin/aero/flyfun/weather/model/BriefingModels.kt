@@ -116,6 +116,12 @@ data class ModelAdvisoryResult(
     val totalNm: Double = 0.0,
     @SerialName("cross_check")
     val crossCheck: String? = null,
+    /** Where this model's cloud / icing were graded (#1138): "corridor" (within 15 km of track)
+     *  or "route". Set on every cloud and icing card, "route" too when the profile grades on the
+     *  route only (#1173); null when the card reads neither, and on older briefings. The
+     *  cross-section follows it while the card is focused. */
+    @SerialName("graded_on")
+    val gradedOn: String? = null,
 ) {
     val id: String
         get() = model
