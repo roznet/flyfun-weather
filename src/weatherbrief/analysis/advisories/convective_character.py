@@ -18,7 +18,6 @@ import math
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from weatherbrief.models.analysis import route_cloud_layers
 from weatherbrief.analysis.advisories import RouteContext
 from weatherbrief.analysis.advisories._helpers import (
     RouteExtent,
@@ -54,6 +53,7 @@ from weatherbrief.models import (
     SoundingAnalysis,
     VerticalMotionClass,
 )
+from weatherbrief.models.analysis import route_cloud_layers
 
 # Severity order — character only considers points at/above the min risk.
 _RISK_ORDER = [

@@ -162,7 +162,7 @@ def _apply_corridor(sounding, rpa: RoutePointAnalysis, model: str):
 #: Cards whose grade reads the corridor when the profile grades on it (#1138),
 #: by what they read: cloud layers / ceilings, or icing zones. Convective
 #: character and freezing precipitation read the deck only as context and stay
-#: on the route (``SoundingAnalysis.route_cloud_layers``).
+#: on the route (``models.analysis.route_cloud_layers``).
 CORRIDOR_CLOUD_CARDS = frozenset({"cloud_top", "vmc_cruise", "vfr_feasibility"})
 CORRIDOR_ICING_CARDS = frozenset({"aircraft_icing", "fiki_icing", "icing_escape", "ifr_feasibility"})
 

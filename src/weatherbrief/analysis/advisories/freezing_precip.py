@@ -33,7 +33,6 @@ otherwise ECMWF, the only model with a type, would always be outvoted.
 
 from __future__ import annotations
 
-from weatherbrief.models.analysis import route_cloud_layers
 from weatherbrief.analysis.advisories import RouteContext
 from weatherbrief.analysis.advisories._helpers import (
     EXTENT_MIN_NM,
@@ -57,6 +56,7 @@ from weatherbrief.models import (
     PrecipPhase,
     RouteAdvisoryResult,
 )
+from weatherbrief.models.analysis import route_cloud_layers
 
 _ACTIVE_PHASES = (PrecipPhase.FREEZING_RAIN, PrecipPhase.ICE_PELLETS)
 
@@ -345,7 +345,7 @@ def _ptype_zone_top(kind: str | None, nose_base: float | None, sounding) -> floa
     if kind in ("freezing_rain", "ice_pellets"):
         return nose_base
     if kind == "freezing_drizzle":
-        layers = list(route_cloud_layers(sounding))
+        layers = route_cloud_layers(sounding)
         if layers:
             return min(layers, key=lambda c: c.base_ft).top_ft
     return None

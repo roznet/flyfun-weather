@@ -1429,22 +1429,16 @@ class SoundingAnalysis(BaseModel):
             self.convective_thermo = self.convective
         return self
 
-    @property
-    def route_cloud_layers(self) -> list[EnhancedCloudLayer]:
-        """The graded cloud layers as on the route, whatever the corridor did (#1138).
-
-        Corridor grading replaces ``cloud_layers`` only where the sounding
-        grades on the model's own NWP cloud, so the route's are then
-        ``nwp_cloud_layers``. For readers that use the deck as context for
-        another hazard (convection embedded in it, a drizzle deck), which stay
-        on the route.
-        """
-        return route_cloud_layers(self)
-
 
 def route_cloud_layers(sounding) -> list[EnhancedCloudLayer]:
-    """:attr:`SoundingAnalysis.route_cloud_layers` for any sounding-like object
-    (test doubles included): the route's deck, whatever corridor grading did."""
+    """The graded cloud layers as on the route, whatever the corridor did (#1138).
+
+    Corridor grading replaces ``cloud_layers`` only where the sounding grades on
+    the model's own NWP cloud, so the route's are then ``nwp_cloud_layers``. For
+    readers that use the deck as context for another hazard (convection embedded
+    in it, a drizzle deck), which stay on the route. Takes any sounding-like
+    object, test doubles included.
+    """
     if getattr(sounding, "cloud_corridor_effective", False) and getattr(sounding, "nwp_cloud_layers", None) is not None:
         return list(sounding.nwp_cloud_layers)
     return list(sounding.cloud_layers or [])

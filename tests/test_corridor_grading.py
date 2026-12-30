@@ -32,7 +32,7 @@ from weatherbrief.models.advisories import (
     RouteAdvisoriesManifest,
     RouteAdvisoryResult,
 )
-from weatherbrief.models.analysis import CloudCoverage, IcingRisk, PressureLevelData
+from weatherbrief.models.analysis import CloudCoverage, IcingRisk, PressureLevelData, route_cloud_layers
 from weatherbrief.tasks import advise
 
 from tests.test_corridor_icing import T0, _column, _fields, _hourly, _route, _store_with_samples
@@ -198,7 +198,31 @@ def test_resolver_on_grades_en_route_points_only(graded_analyses):
             ci._rank(z.risk) for z in s_off.icing_zones)
         assert any(c.coverage == CloudCoverage.OVC for c in s_on.cloud_layers)
         # Context readers stay on the route.
-        assert s_on.route_cloud_layers == s_off.cloud_layers
+        assert route_cloud_layers(s_on) == s_off.cloud_layers
+
+
+@pytest.mark.parametrize("card", ["aircraft_icing", "ifr_feasibility"])
+def test_overlapping_band_is_not_counted_twice(card):
+    """A corridor band inside a route zone raises the risk and nothing else: the
+    card says what it says for one zone of that depth at the higher risk."""
+    from weatherbrief.analysis.advisories.registry import evaluate_all
+    from weatherbrief.models import IcingType, IcingZone
+    from tests.test_icing_escape_mitigation import _ctx, _rpa
+
+    def zone(base, top, risk):
+        return IcingZone(base_ft=base, top_ft=top, risk=risk, icing_type=IcingType.RIME)
+
+    def grade(zones):
+        # 100 NM of icing around cruise (8000 ft), clear at both ends.
+        ctx = _ctx([_rpa(i, i * 20.0, zones if 3 <= i <= 7 else [], 3000) for i in range(11)])
+        res, = evaluate_all(ctx, {card})
+        assert res.advisory_id == card
+        m, = res.per_model
+        return m.model_dump(exclude={"mitigations"})
+
+    overlap = grade([zone(6000, 9000, IcingRisk.LIGHT), zone(7000, 8500, IcingRisk.MODERATE)])
+    assert overlap == grade([zone(6000, 9000, IcingRisk.MODERATE)])
+    assert overlap["status"] != AdvisoryStatus.UNAVAILABLE
 
 
 def test_dd_methods_stay_on_route(graded_analyses):

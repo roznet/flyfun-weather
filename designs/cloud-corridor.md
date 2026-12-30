@@ -74,7 +74,7 @@ how much of the corridor is cloudy). Origin: DWD practice, see
 Same 15 samples, same picker. Ogimet-NWP and SFIP only: Ogimet-DD, IENG and
 SLD keep drawing the route and the row says so.
 
-1. **What is stored** (`pack_samples`, format v3). Per slot, hour, point,
+1. **What is stored** (`pack_samples`, format v3, v4 adds the sampled mask). Per slot, hour, point,
    sample and level: cover, T, RH, cloud water, ice and omega, kept only where
    icing is possible (cover known and cloudy, cover >= 1 % or condensate > 0,
    T >= -40 C, RH known); everything else is the missing marker. Only hours
@@ -82,7 +82,8 @@ SLD keep drawing the route and the row says so.
    scan's ±3 h) of the point's linear-time pass
    (`tasks/fetch.py:_corridor_point_times`; every hour when the flight has no
    duration); cloud stats keep every hour.
-   uint8 cover/RH, float16 the rest.
+   uint8 cover/RH, float16 the rest. An 816 NM briefing with ECMWF and ICON
+   was 598 KB at 2 h, so about 880 KB estimated at 3 h (budget 1 MB).
 2. **Per sample at analysis** (`corridor_icing.py:point_corridor_icing`,
    called from `analyze_all_route_points`). The middle sample is the route
    point: its zones are the route's own, not recomputed. Each off-route sample
@@ -136,7 +137,7 @@ template). Rules and reasons: meteorology-decisions §112.
    cloud and the model has corridor cloud there; the graded icing bands are
    added to `icing_zones` for Ogimet-NWP and SFIP. Markers
    `cloud_corridor_effective` / `icing_corridor_effective`;
-   `SoundingAnalysis.route_cloud_layers` gives the route's deck to readers that
+   `models.analysis.route_cloud_layers()` gives the route's deck to readers that
    stay on the route (convective character, freezing precipitation).
 3. **Wording** (`label_corridor_grading`): `ModelAdvisoryResult.graded_on` and
    " (within 15 km of track)" / " (on route)" on each model line of the cloud
