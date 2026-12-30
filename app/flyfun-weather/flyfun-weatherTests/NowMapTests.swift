@@ -307,7 +307,12 @@ struct NowMapTests {
 
         vm.regionChanged(MKCoordinateRegion(center: .init(latitude: 45, longitude: 6),
                                             span: .init(latitudeDelta: 4, longitudeDelta: 6)))
-        try await Task.sleep(for: .milliseconds(900))
+        // Wait for the debounced refetch itself: a fixed sleep lost the race on a
+        // slow CI runner (nightly of 2026-12-30).
+        let deadline = ContinuousClock.now + .seconds(15)
+        while repo.observedFlashesRequests.count < 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(repo.observedFlashesRequests.count == 2)
         #expect(repo.observedFlashesRequests.last?.contains("south=43.0000&west=3.0000&north=47.0000&east=9.0000") == true)
         // Cells (and tiles) are Europe-wide: a pan does not refetch them.
