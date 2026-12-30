@@ -1,19 +1,26 @@
-name: iOS UI (nightly)
+name: iOS tests (nightly)
 
-# The other half of ios.yml's deliberate split. That workflow gates PRs on the
-# hermetic unit target and explains why the XCUI journeys are not gated: they
-# drive a simulator, they are the flaky half, and a launch hiccup failing a PR
-# teaches everyone to ignore red.
+# Every iOS test that runs on GitHub runs here, on main, once a night when main
+# has changed. ios.yml only compiles PRs (since 2026-12-30, to cut the wait for
+# a macOS runner), so this is where the unit target runs too, alongside the XCUI
+# journeys. The Mac runs them before a merge (land-pr Step 2) and before an
+# archive (release-ios).
+#
+# The journeys were never a PR gate: they drive a simulator, they are the flaky
+# half, and a launch hiccup failing a PR teaches everyone to ignore red.
 #
 # The cost of that choice showed up in PR #556: both of its new UI journeys were
-# green here (unit-only) while failing on a real simulator — a lazy-`Form`
+# green on the PR (unit-only) while failing on a real simulator — a lazy-`Form`
 # selector that could never resolve, and a post-Move navigation the helper did
 # not handle. Nobody was misled for long, but only because the tests happened to
 # be run locally. Nightly closes that without putting a flaky gate on anyone's
 # PR: breakage surfaces within a day, and the result bundle carries the
 # screenshots to explain it.
 #
-# Not a gate. A failure here is a message, not a block — read it, then decide.
+# Not a gate. A failure here is a message, not a block: read it, then decide.
+# Nothing opens an issue on a red night (the owner's choice, 2026-12-30: they
+# would pile up). Agents read the last nightly instead: /release-ios through
+# `scripts/ios_ci.py gate`, and status reports name a red one.
 
 on:
   schedule:
@@ -27,7 +34,7 @@ on:
 permissions:
   contents: read
   # The `changed` guard reads this workflow's own run history to find the last
-  # green SHA. Read-only, like ios.yml — nothing here writes back.
+  # green SHA. Read-only, like ios.yml: nothing here writes back.
   actions: read
 
 concurrency:
@@ -67,6 +74,74 @@ jobs:
             echo "should_run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The hermetic unit target (no URLSession, no Task.sleep, no expectation
+  # waiting), moved here from ios.yml on 2026-12-30. On an iPhone simulator, in
+  # parallel with the UI legs.
+  unit:
+    name: Unit
+    needs: changed
+    if: github.event_name == 'workflow_dispatch' || needs.changed.outputs.should_run == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVICES: 'iPhone 17|iPhone 16|iPhone'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache SPM checkouts
+        uses: actions/cache@v4
+        with:
+          path: .spm
+          key: spm-${{ runner.os }}-${{ hashFiles('app/flyfun-weather/flyfun-weather.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project app/flyfun-weather/flyfun-weather.xcodeproj \
+            -scheme flyfun-weather \
+            -clonedSourcePackagesDirPath .spm
+
+      - name: Pick simulator
+        run: |
+          IFS='|' read -ra names <<< "$DEVICES"
+          dest=$(python3 scripts/ios_ci.py pick-device "${names[@]}")
+          echo "DESTINATION=$dest" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          # -collect-test-diagnostics never: a red run otherwise stalls ~10 min
+          # collecting a simulator sysdiagnose after the last test.
+          xcodebuild test \
+            -project app/flyfun-weather/flyfun-weather.xcodeproj \
+            -scheme flyfun-weather \
+            -destination "$DESTINATION" \
+            -only-testing:flyfun-weatherTests \
+            -clonedSourcePackagesDirPath .spm \
+            -resultBundlePath unit.xcresult \
+            -collect-test-diagnostics never \
+            -skipMacroValidation \
+            -quiet
+
+      # `-only-testing:` matching nothing is a silent vacuous pass; the summary
+      # exits 1 when no test ran.
+      - name: Summarize (and guard against a vacuous pass)
+        if: always()
+        run: |
+          set -o pipefail
+          python3 scripts/ios_ci.py summarize unit.xcresult --label "Unit" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload result bundle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unit-xcresult
+          path: unit.xcresult
+          retention-days: 14
+
   # One leg per idiom. iPad is not "iPhone, bigger": the briefing is a
   # NavigationSplitView whose detail column paginates its tab bar in portrait,
   # and on 2026-10-05 six D-0 journeys failed on iPad only while this workflow
@@ -102,8 +177,8 @@ jobs:
             devices: 'iPad Pro 11-inch (M5)|iPad Pro 11-inch|iPad Air 11-inch|iPad'
 
     env:
-      # Pinned to match ios.yml exactly — the two workflows should differ in
-      # *what they run*, nothing else.
+      # Pinned to match ios.yml exactly, so the nightly tests what the PR
+      # compiled with.
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
     steps:
@@ -190,3 +265,4 @@ jobs:
           name: ios-ui-xcresult-${{ matrix.idiom }}
           path: ui.xcresult
           retention-days: 14
+

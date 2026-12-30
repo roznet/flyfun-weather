@@ -145,7 +145,9 @@ Run only what's relevant, once each, and record the real outcome (counts, not
   prints `TEST SUCCEEDED`.
 - **No Xcode:** don't pretend. Re-read every Swift file you touched for type and
   optional mistakes, check new types/APIs exist in the codebase (grep), and put the
-  exact commands in the Mac checklist.
+  exact commands in the Mac checklist. The PR's iOS CI (`ios.yml`) is the first
+  compile, and only a compile: it runs no test, so the unit target goes in the Mac
+  checklist too.
 
 Anything you could not run is **unverified** — the brief must say so.
 
