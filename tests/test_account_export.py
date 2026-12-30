@@ -10,6 +10,7 @@ from flyfun_common.db import current_user_id, get_db, DEV_USER_ID
 from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import (
     ApiTokenRow,
+    AppUserHandleRow,
     Base,
     DonationRow,
     UserPreferencesRow,
@@ -189,6 +190,19 @@ def test_export_includes_user_authored_and_linked_records(client):
     assert data["api_tokens"][0]["name"] == "My script"
     assert data["connected_apps"][0]["client_id"] == "client-1"
     assert data["donations"][0]["amount"] == 10.0
+
+
+def test_app_sign_ins_are_exported_without_their_handle(client, app_db):
+    s = app_db()
+    s.add(AppUserHandleRow(handle="ab" * 32, app="boarding", user_id=DEV_USER_ID))
+    s.add(AppUserHandleRow(handle="cd" * 32, app="boarding", user_id="someone-else"))
+    s.commit()
+    s.close()
+    resp = client.get("/api/account/export")
+    assert resp.status_code == 200
+    [row] = resp.json()["app_sign_ins"]
+    assert row["app"] == "boarding" and row["created_at"]
+    assert "ab" * 32 not in resp.text and "cd" * 32 not in resp.text
 
 
 def test_every_user_linked_table_is_exported_or_exempted():

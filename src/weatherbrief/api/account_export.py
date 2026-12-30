@@ -29,6 +29,7 @@ from flyfun_common.db import get_db
 from flyfun_common.db.deps import require_first_party_session
 from flyfun_common.db.models import (
     ApiTokenRow,
+    AppUserHandleRow,
     CostLedgerRow,
     DonationRow,
     SignupEventRow,
@@ -79,6 +80,7 @@ _EXCLUDE: dict[str, set[str]] = {
     },
     "device_tokens": {"token"},  # push token value is a credential, not exported
     "api_tokens": {"token_hash"},
+    "app_user_handles": {"handle"},  # what the app asks about the user with
     "oauth_refresh_tokens": {"token_hash", "access_token_hash"},
     "flight_trips": {
         "ai_summary_key", "refresh_id", "refresh_state_json", "refresh_started_at",
@@ -105,6 +107,8 @@ _USER_SECTIONS: dict[str, type] = {
     "device_registrations": DeviceTokenRow,
     "api_tokens": ApiTokenRow,
     "connected_apps": OAuthRefreshTokenRow,
+    # Apps the user signed in to with an app ticket (FlyFun Boarding), and since when.
+    "app_sign_ins": AppUserHandleRow,
     "live_deliveries": LiveDeliveryRow,
     "mcp_tool_calls": McpToolCallRow,
     "platform_days": UserPlatformDayRow,
