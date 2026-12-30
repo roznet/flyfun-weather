@@ -222,7 +222,7 @@ honest agent still misses them because they live outside what it set out to do:
 - <concrete failure> → you'd notice it as <symptom / log line / metric>
 
 **How we know it works**
-- Verified: <what ran, with counts — e.g. "pytest: 42 passed (tests/x)">
+- Verified: <what ran, on which commit, with counts — e.g. "on abc1234: pytest full, 10857 passed">
 - Not verified: <what didn't, and why>
 
 **Worth making sure you understand**   (2–4 questions you'd want answered)

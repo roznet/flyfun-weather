@@ -1,6 +1,11 @@
 import { availableParallelism } from 'node:os';
 import { defineConfig } from '@playwright/test';
 
+// E2E_PORT=8010 runs the suite against this checkout's own server on that port.
+// Without it, a server already on :8000 is reused, and from a worktree that is
+// usually main's devserver: the tests then say nothing about the branch.
+const port = process.env.E2E_PORT || '8000';
+
 export default defineConfig({
   testDir: './tests',
   testMatch: '*.spec.ts',
@@ -16,7 +21,7 @@ export default defineConfig({
   timeout: 30_000,
   retries: 0,
   use: {
-    baseURL: 'http://localhost:8000',
+    baseURL: `http://localhost:${port}`,
     headless: true,
   },
   projects: [
@@ -27,8 +32,8 @@ export default defineConfig({
     // command runs under /bin/sh, which is dash on Ubuntu, where `source` is
     // not a builtin (`source: not found`, exit 127). Invoking the entrypoint
     // needs no activation and behaves the same on macOS and CI.
-    command: 'cd .. && venv/bin/uvicorn weatherbrief.api.app:app --port 8000',
-    url: 'http://localhost:8000',
-    reuseExistingServer: true,
+    command: `cd .. && venv/bin/uvicorn weatherbrief.api.app:app --port ${port}`,
+    url: `http://localhost:${port}`,
+    reuseExistingServer: !process.env.E2E_PORT,
   },
 });

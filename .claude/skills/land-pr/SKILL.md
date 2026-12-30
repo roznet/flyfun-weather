@@ -84,8 +84,8 @@ Mechanical checks first; only the cases marked **pause** stop the merge:
    (cloud: `pull_request_read` `get`; `mergeable_state` `dirty` = conflicts).
 2. **CI on the head commit:** `gh pr checks <n>` (cloud: `get_check_runs`). A
    workflow skipped by its own `paths-ignore` (e.g. `tests.yml` on a docs- or
-   skills-only PR) isn't missing CI. Pending → wait for it (poll in the
-   background, ~10 min max), never call a pending run green. A failing check → **pause**
+   skills-only PR) isn't missing CI. Pending → carry on with 3 to 6 and see "CI still running"
+   below; never call a pending run green. A failing check → **pause**
    only if it's a build/test failure in the PR's own code; a flaky or unrelated job
    can be noted and landed.
 3. **Review bot:** read **every** round's comment by `claude` whose first line
@@ -106,6 +106,39 @@ Mechanical checks first; only the cases marked **pause** stop the merge:
    "Do next" are part of your checks. If its commit isn't the head, read what changed since and
    say so: that alone is no reason to pause. No handoff → carry on. It is never the approval to merge.
 
+### CI still running: don't wait for what a local run proves
+
+The full suites take about a minute on the Mac and 6 to 12 on GitHub. So when a job is pending, start its local
+equivalent right away, unless it already passed locally, and go on with the checks above meanwhile.
+
+**A local pass counts** when all of these hold:
+- **Same code:** it ran on a clean tree with the content of the PR's head commit (`git rev-parse <sha>^{tree}` gives
+  the same hash), or on that head rebased on `origin/main`. If `origin/main` has since gained commits
+  that touch the code under test, rebase in the throwaway worktree and run it again.
+- **Same tests:** it covers everything the pending job runs. The workflow file is the list, not memory.
+- **Seen result:** a test count and no failures, from this session, `jobq status`, or the PR's brief or handoff by `roznet`
+  that names the commit. A bare exit code or "tests pass" isn't enough.
+
+| Pending job | Local equivalent |
+|---|---|
+| `pytest` | `python -m pytest -q`, the whole suite |
+| `typecheck + build + vitest` | in `web/`: `npx tsc --noEmit`, `npm run build`, `npx vitest run` |
+| `playwright` | after that build, in `web/`: `E2E_PORT=8010 DATA_DIR=<tmp>/data DATABASE_URL=sqlite:///<tmp>/test.db JWT_SECRET=local-test ENVIRONMENT=development npx playwright test`. Without `E2E_PORT` it tests whatever server is on :8000, usually `main`'s |
+| iOS `xcodebuild test` | the unit target through `jobq` |
+| Android `gradlew test` | the Gradle command of `android.yml` through `jobq` |
+| Alembic single head | none needed, it takes seconds: wait |
+
+Run them in the PR's own worktree if it is clean, at the head commit and has its own venv; otherwise make one with
+`scripts/ops/worktree_init.py <branch>`. Never in `main/`, and no `npm run build` where a devserver is running.
+In the cloud this works for the Python and web jobs.
+
+**Then merge at once, without asking:** the user decided this on 2026-12-30. Whichever passes first counts, the local
+run or CI. Never call the pending job green: the summary says "local, CI still running".
+Still wait for a job with no local equivalent, and for the review bot (about a minute). A check that has **failed** is never
+skipped this way, whatever passed locally: look at why first.
+**After the merge,** the same workflow runs again on `main`. Watch it in the background and don't hold the summary for it:
+speak up only if it fails.
+
 ## Step 2 — Native app verification (Mac only; only if the PR touches `app/`)
 
 iOS (`app/flyfun-weather/`) below; for Android (`app/android/`) do the same with
@@ -115,7 +148,7 @@ main, not the PR). If no UI test covers the change, say so.
 
 1. **What CI already proved:** if the iOS workflow ran on the head commit and
    passed, the app **compiles** and the **unit** target passed — don't redo that.
-   Rebuild locally only if CI didn't run it or it failed.
+   Rebuild locally only if CI didn't run it, it failed, or it is still running (Step 1).
 2. **UI journeys (CI doesn't run these).** Check the head out in a throwaway
    worktree (`git worktree add ../land-<n> <head-sha>`); never switch `main/`.
    Find the XCUI tests that exercise the changed views (grep
@@ -195,7 +228,7 @@ brief, updated with what actually happened here:
 **What it does:** <one line, pilot/owner terms>
 **For the pilot:** <visible change, or "nothing visible">
 **Fixed on main after merge:** <commit sha — what; or "none">
-**Verified:** <Mac | cloud> · CI <green on sha> · native unit <iOS/Android: CI / local | no app/ change> · UI journeys <which, N passed | none cover it | n/a>
+**Verified:** <Mac | cloud> · CI <green on sha | still running at the merge: which jobs, and their local counts> · native unit <iOS/Android: CI / local | no app/ change> · UI journeys <which, N passed | none cover it | n/a>
 **Your simulator check:** <specific screens/states, or "none needed">
 **Deploy will need:** <migration / env var + container recreate / flag / prod command / app release — or "nothing special">
 **User-facing (What's New candidate):** yes — <one-line pilot wording> | no
