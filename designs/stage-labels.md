@@ -3,8 +3,8 @@
 > Where the owner looks, the label says what the item needs from them.
 
 Status: in use since 2026-10. Code: `scripts/ops/stage_labels.py`, workflow
-`.github/workflows/stage-labels.yml`, one step at the end of
-`.github/workflows/claude-code-review.yml`. Callers: the `implement-issue`,
+`.github/workflows/stage-labels.yml`, and the `stage-label` job that follows the
+review in `.github/workflows/claude-code-review.yml`. Callers: the `implement-issue`,
 `process-review` and `land-pr` skills.
 
 ## Why
@@ -64,7 +64,7 @@ Mechanical, in `stage-labels.yml` via `stage_labels.py event`:
 | PR touches `app/` | flag `mac` (CI never runs the UI journeys, so every iOS PR has Mac work) |
 | PR closed unmerged | referenced open issues back to `to-start` |
 | PR merged | referenced issues still open (`Addresses #n`, outside reporter) lose `implementing` |
-| Review bot posts (end of `claude-code-review.yml`) | PR `to-review` |
+| Review bot posts (`stage-label` job of `claude-code-review.yml`) | PR `to-review` |
 
 Push then review gives `working` then `to-review`, so after any push
 `to-review` means "a review exists on this head", the freshness check
@@ -138,7 +138,7 @@ change to make by hand. `pr-issues` and `status` are read-only and exit 0;
 
 - The review action skips itself on a PR that edits `claude-code-review.yml`
   (the workflow must match the default branch) but exits success, so the
-  `to-review` step still runs: such a PR reads `to-review` with no review.
+  `stage-label` job still runs: such a PR reads `to-review` with no review.
   Review it by hand (#703 was the first).
 - Labels are one namespace for issues and PRs. The two stage families are
   disjoint so a label never means two things; the flags share meaning.
