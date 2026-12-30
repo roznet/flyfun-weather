@@ -1,0 +1,6 @@
+- Forecast map: tap an airport and switch to Days to see its ceiling, visibility and wind for every forecast day, model by model. You can also open the airport in Windy.
+- Cross-section: the 30 km corridor view now covers icing as well as cloud, showing the worst icing across your track.
+- Icing: charts and advisories now use the SFIP method by default. You can still pick another one.
+- Fronts: weather fronts are now on by default, with an advisory for information that doesn't change the overall assessment.
+- Advisories: tap the lightbulb on a card to see your options to improve.
+- Notifications: signing out now stops them on that device, and signing in starts them right away.
