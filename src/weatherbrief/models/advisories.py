@@ -526,10 +526,14 @@ class ModelAdvisoryResult(BaseModel):
     # before they go live. Never affects ``status``, ``detail`` or the
     # aggregate; clients ignore it. Empty when no shadow rule fired.
     shadow: list[ShadowGrade] = Field(default_factory=list)
-    # Where this model's cloud / icing were graded, for profiles that grade on
-    # the corridor (#1138): "corridor" (within 15 km of track) or "route". None
-    # when the profile grades on the route only, or the card reads neither.
-    # The same words are appended to ``detail``.
+    # Where this model's cloud / icing were graded (#1138): "corridor" (within
+    # 15 km of track) or "route". Set on every cloud and icing card
+    # (``tasks.advise.CORRIDOR_CLOUD_CARDS`` / ``CORRIDOR_ICING_CARDS``), with
+    # "route" when the profile grades on the route only (#1173): the clients
+    # read it to pick the cross-section view while the card is focused. None
+    # when the card reads neither, or on briefings older than #1173 for
+    # route-only profiles. The words go into ``detail`` only for profiles that
+    # grade on the corridor.
     graded_on: Literal["corridor", "route"] | None = None
 
     @classmethod

@@ -68,6 +68,12 @@ nonisolated struct ModelAdvisoryResult: Codable, Identifiable, Sendable {
     /// cross-section's compact chips, FlyFun and advisory chip resolve to (#605).
     /// Optional so old packs decode.
     let primaryMethodId: String?
+    /// Where this model's cloud / icing were graded (#1138): "corridor" (within
+    /// 15 km of track) or "route". Set on every cloud and icing card, "route"
+    /// too when the profile grades on the route only (#1173); nil when the card
+    /// reads neither, and on older briefings. The cross-section follows it while
+    /// the card is focused. Defaulted so the memberwise init needs no change.
+    var gradedOn: String? = nil
 
     var id: String { model }
 }

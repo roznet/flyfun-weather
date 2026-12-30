@@ -316,6 +316,10 @@ the client only renders it. Data path & state:
   `activeHighlightAdvisoryId = null`. Model/point changes do **not** clear it.
   **Exemption**: toggling the Highlight layer checkbox itself is a visibility control,
   not a lens edit — it neither marks the view Custom nor clears the highlight.
+- **Cloud view** (#1173): while the highlight is on, "Cloud and icing at" draws the
+  view the card was graded on for the rendered model (`per_model.graded_on`), derived
+  by `effectiveCloudView` like the highlight itself; the saved `vizSettings.cloudView`
+  is never written by a focus. Details: [cloud-corridor.md](./cloud-corridor.md#focused-card-picks-the-view-1173).
 - **Rendering** (`layers/highlight-layer.ts`): registered last (top of stack) in a new
   `highlight` `LayerGroup`. The scrim composes on an **offscreen canvas** (fill wash →
   `destination-out` punch cutouts → draw onto main → stroke severity outlines) so

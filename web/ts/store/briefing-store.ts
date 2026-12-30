@@ -224,6 +224,11 @@ export interface BriefingState {
   displayMode: DisplayMode;
   tierVisibility: Record<Tier, boolean>;
   vizSettings: VizSettings;
+  /** The focused card under which the pilot picked a cloud view themselves
+   *  (#1173), so their pick wins over the card's graded view until the
+   *  highlight is cleared or another card is focused. In memory only: a
+   *  reload with a persisted highlight follows the card again. */
+  cloudViewManualFor: string | null;
   loading: boolean;
   refreshing: boolean;
   refreshStatus: 'queued' | 'refreshing' | null;
@@ -486,6 +491,7 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
   displayMode: loadDisplayMode(),
   tierVisibility: loadTierVisibility(),
   vizSettings: loadVizSettings(),
+  cloudViewManualFor: null,
   loading: false,
   refreshing: false,
   refreshStatus: null,
@@ -900,7 +906,8 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
       ? { ...current.enabledLayers, [HIGHLIGHT_LAYER_ID]: true }
       : current.enabledLayers;
     const updated = { ...current, activeHighlightAdvisoryId: advisoryId, enabledLayers: enabled };
-    set({ vizSettings: updated });
+    // Each focus starts on the card's own view (#1173).
+    set({ vizSettings: updated, cloudViewManualFor: null });
     saveVizSettings(updated);
   },
 
@@ -915,6 +922,10 @@ export const briefingStore = createStore<BriefingState>((set, get) => ({
 
   setCloudView: (view: CloudView) => {
     const current = get().vizSettings;
+    // During a highlight the picker shows the card's view, so picking the
+    // saved one is still a choice (#1173): it must win over the card's.
+    const highlight = current.activeHighlightAdvisoryId ?? null;
+    if (highlight && get().cloudViewManualFor !== highlight) set({ cloudViewManualFor: highlight });
     if ((current.cloudView ?? 'route') === view) return;
     const updated = { ...current, cloudView: view };
     set({ vizSettings: updated });

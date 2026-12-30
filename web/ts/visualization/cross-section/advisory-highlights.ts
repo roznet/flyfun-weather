@@ -23,6 +23,7 @@ import type {
   RouteAdvisoriesManifest,
   RouteAdvisoryResult,
 } from '../../types/advisories';
+import type { CloudView } from '../types';
 
 /** Layer id of the advisory highlight layer (scrim + ribbon). Shared so the
  *  store's toggle special-casing and the layer definition never drift. */
@@ -312,4 +313,43 @@ export function deriveHighlights(
   if (!adv) return null;
   const perModel = adv.per_model.find((m) => m.model === model);
   return perModel?.highlights ?? null;
+}
+
+/**
+ * The "Cloud and icing at" view a focused card was graded on, for the model
+ * drawn (#1173): `graded` (30 km: graded) for `graded_on: "corridor"`,
+ * `route` for `"route"`, `null` when the card reads neither cloud nor icing,
+ * the model has no line, or the briefing predates the field.
+ */
+export function advisoryCloudView(
+  manifest: RouteAdvisoriesManifest | null,
+  advisoryId: string | null | undefined,
+  model: string,
+): CloudView | null {
+  const graded = findAdvisory(manifest, advisoryId)
+    ?.per_model.find((m) => m.model === model)?.graded_on;
+  if (graded === 'corridor') return 'graded';
+  if (graded === 'route') return 'route';
+  return null;
+}
+
+/**
+ * The cloud view to draw and show in the picker (#1173). Derived, never
+ * stored: while a card is focused it follows how that card was graded for
+ * the model drawn, else the pilot's saved pick. A pick the pilot made during
+ * this highlight (`manualForHighlight` names the card it was made under)
+ * wins. Without corridor data for the model it is always the route.
+ */
+export function effectiveCloudView(args: {
+  saved: CloudView | undefined;
+  highlightId: string | null | undefined;
+  manualForHighlight: string | null | undefined;
+  manifest: RouteAdvisoriesManifest | null;
+  model: string;
+  available: boolean;
+}): CloudView {
+  if (!args.available) return 'route';
+  const saved = args.saved ?? 'route';
+  if (!args.highlightId || args.manualForHighlight === args.highlightId) return saved;
+  return advisoryCloudView(args.manifest, args.highlightId, args.model) ?? saved;
 }

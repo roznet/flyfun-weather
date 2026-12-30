@@ -120,6 +120,11 @@ struct CrossSectionView: View {
         .onChange(of: manifestGradedMethods, initial: true) { _, methods in
             csVM.setGradedMethods(methods)
         }
+        // How each card was graded, per model: the view a focused card draws
+        // (#1173).
+        .onChange(of: manifestCloudViews, initial: true) { _, views in
+            csVM.setAdvisoryCloudViews(views)
+        }
         // A family can drop out of the bar (Observed, when the loaded pack has
         // no observed payload); close its row rather than leave it orphaned
         // under a bar with no chip for it.
@@ -290,7 +295,7 @@ struct CrossSectionView: View {
                 .foregroundStyle(Theme.textMuted)
             // The 30 km corridor view is single-model (#1137): compare paints
             // the route, and says so.
-            if csVM.cloudViewAvailable && csVM.cloudView != .route {
+            if csVM.cloudViewAvailable && csVM.drawnCloudView != .route {
                 Text("Compare shows the route only")
                     .foregroundStyle(Theme.textMuted)
                     .accessibilityIdentifier("compare-route-only")
@@ -747,6 +752,11 @@ struct CrossSectionView: View {
             return CrossSectionPresets.engineMethodDefaults
         }
         return CrossSectionPresets.gradedMethods(from: manifest)
+    }
+
+    private var manifestCloudViews: [String: [String: CloudView]] {
+        guard case .loaded(let manifest) = viewModel.advisoriesState else { return [:] }
+        return CrossSectionViewModel.advisoryCloudViews(from: manifest)
     }
 
     private func goToSounding() {

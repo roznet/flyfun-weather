@@ -52,6 +52,7 @@ import {
   advisoryMethodOverrides,
   deriveGradedMethods,
   deriveHighlights,
+  effectiveCloudView,
   findAdvisory,
   peakPointPosition,
   representativeModel,
@@ -1791,6 +1792,14 @@ async function init(): Promise<void> {
     applyLayoutClass(layout);
 
     const cloudViewAvailable = hasCorridorCloud(state.routeAnalyses, state.selectedModel);
+    const cloudView = effectiveCloudView({
+      saved: state.vizSettings.cloudView,
+      highlightId: state.vizSettings.activeHighlightAdvisoryId,
+      manualForHighlight: state.cloudViewManualFor,
+      manifest: getEffectiveAdvisories(state),
+      model: state.selectedModel,
+      available: cloudViewAvailable,
+    });
     // Corridor icing (#1137): same picker; old briefings have cloud only.
     const icingViewAvailable = hasCorridorIcing(state.routeAnalyses, state.selectedModel);
     // While a recorded tick is replayed (#1135) every observed input (METAR
@@ -1813,7 +1822,8 @@ async function init(): Promise<void> {
       // A SIGMET not yet valid at the tick stays off the replayed overlay.
       now: replayAt ? isoToMs(replayAt) : undefined,
       // Corridor cloud (#1131): only where this briefing has it for the model.
-      cloudView: cloudViewAvailable ? (state.vizSettings.cloudView ?? 'route') : 'route',
+      // While a card is focused, the view it was graded on (#1173).
+      cloudView,
     };
     const data = extractVizData(state.routeAnalyses, state.selectedModel, state.flight?.flight_ceiling_ft, state.elevationProfile, extractOpts);
     // Advisory highlight geometry (#373): derived reactively from the tracked
@@ -2168,7 +2178,8 @@ async function init(): Promise<void> {
       // The Highlight group toggle appears only while an advisory highlight is
       // active AND the selected model has highlight data for it (#373).
       const hiddenGroups = derivedHighlights ? undefined : new Set<LayerGroup>(['highlight']);
-      renderVizControls(controlsContainer, state.vizSettings, {
+      // The picker shows the view being drawn (#1173), not only the saved pick.
+      renderVizControls(controlsContainer, { ...state.vizSettings, cloudView }, {
         onLayerToggle: (layerId) => store.getState().toggleVizLayer(layerId),
         onLayoutChange: (l) => store.getState().setLayout(l),
         onModelChange: (model) => store.getState().setSelectedModel(model),
@@ -2888,6 +2899,11 @@ async function init(): Promise<void> {
     if ((state.compareAgreement !== prev.compareAgreement
          || state.compareAgreementStatus !== prev.compareAgreementStatus)
         && state.vizSettings.layout === 'compare' && state.vizSettings === prev.vizSettings) {
+      renderVisualization(state);
+    }
+    // A pick during a highlight can equal the saved one (#1173): only the
+    // manual flag moves, and the drawn view changes back to that pick.
+    if (state.cloudViewManualFor !== prev.cloudViewManualFor && state.vizSettings === prev.vizSettings) {
       renderVisualization(state);
     }
     if (state.vizSettings !== prev.vizSettings) {

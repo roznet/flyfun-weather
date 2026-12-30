@@ -198,7 +198,12 @@ def corridor_coverage_drops(baseline, candidate) -> bool:
     return False
 
 
-def label_corridor_grading(results: list, analyses: list[RoutePointAnalysis], locale: str | None) -> list:
+def label_corridor_grading(
+    results: list,
+    analyses: list[RoutePointAnalysis],
+    locale: str | None,
+    corridor_grading: bool = True,
+) -> list:
     """Say on each model's line whether it was graded within 15 km of track (#1138).
 
     For a profile that grades on the corridor only. A model counts as graded
@@ -208,11 +213,20 @@ def label_corridor_grading(results: list, analyses: list[RoutePointAnalysis], lo
     ``graded_on`` and appends the words to ``detail``, and to the headline
     (``aggregate_detail``) for its representative model, which the digest
     reads; the grade is untouched.
+
+    With ``corridor_grading`` off, the cloud and icing cards still get
+    ``graded_on = "route"`` on every model, but no words: ``detail`` and
+    ``aggregate_detail`` stay as they were. The clients read the field to
+    pick the cross-section view while a card is focused (#1173), and need
+    it to tell a cloud or icing card from one that reads neither.
     """
     from weatherbrief.analysis.advisories.strings import adv_t
 
-    cloud = {m for rpa in analyses for m, sa in rpa.sounding.items() if sa.cloud_corridor_effective}
-    icing = {m for rpa in analyses for m, sa in rpa.sounding.items() if sa.icing_corridor_effective}
+    if corridor_grading:
+        cloud = {m for rpa in analyses for m, sa in rpa.sounding.items() if sa.cloud_corridor_effective}
+        icing = {m for rpa in analyses for m, sa in rpa.sounding.items() if sa.icing_corridor_effective}
+    else:
+        cloud = icing = set()
     out = []
     for res in results:
         if res.advisory_id in CORRIDOR_CLOUD_CARDS:
@@ -221,6 +235,11 @@ def label_corridor_grading(results: list, analyses: list[RoutePointAnalysis], lo
             on = icing
         else:
             out.append(res)
+            continue
+        if not corridor_grading:
+            out.append(res.model_copy(update={"per_model": [
+                m.model_copy(update={"graded_on": "route"}) for m in res.per_model
+            ]}))
             continue
         per_model = []
         for m in res.per_model:
@@ -875,8 +894,8 @@ def run_advisories(
         )
         effective_aggregation = aggregation or AdvisoryAggregation.MAJORITY
         advisory_results = evaluate_all(ctx, enabled_ids, user_params, aggregation=effective_aggregation)
-        if corridor_grading:
-            advisory_results = label_corridor_grading(advisory_results, ctx.analyses, locale)
+        advisory_results = label_corridor_grading(
+            advisory_results, ctx.analyses, locale, corridor_grading=corridor_grading)
         manifest = RouteAdvisoriesManifest(
             advisories=advisory_results,
             catalog=get_catalog(),
@@ -1104,8 +1123,8 @@ def run_advisories_from_pack(
         )
         effective_aggregation = aggregation or AdvisoryAggregation.MAJORITY
         advisory_results = evaluate_all(ctx, enabled_ids, user_params, aggregation=effective_aggregation)
-        if corridor_grading:
-            advisory_results = label_corridor_grading(advisory_results, ctx.analyses, locale)
+        advisory_results = label_corridor_grading(
+            advisory_results, ctx.analyses, locale, corridor_grading=corridor_grading)
         result_manifest = RouteAdvisoriesManifest(
             advisories=advisory_results,
             catalog=get_catalog(),
@@ -1580,8 +1599,8 @@ def run_alt_from_pack(
         )
         effective_aggregation = aggregation or AdvisoryAggregation.MAJORITY
         advisory_results = evaluate_all(ctx, enabled_ids, user_params, aggregation=effective_aggregation)
-        if corridor_grading:
-            advisory_results = label_corridor_grading(advisory_results, ctx.analyses, locale)
+        advisory_results = label_corridor_grading(
+            advisory_results, ctx.analyses, locale, corridor_grading=corridor_grading)
         manifest = RouteAdvisoriesManifest(
             advisories=advisory_results,
             catalog=get_catalog(),

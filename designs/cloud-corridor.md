@@ -142,7 +142,9 @@ template). Rules and reasons: meteorology-decisions §112.
 3. **Wording** (`label_corridor_grading`): `ModelAdvisoryResult.graded_on` and
    " (within 15 km of track)" / " (on route)" on each model line of the cloud
    and icing cards, and on the headline for its representative model. Clients
-   show the text as it comes; nothing new on the phones.
+   show the text as it comes. With the switch off (#1173) the same cards still
+   get `graded_on = "route"`, with no words (texts and grades unchanged), so a
+   client can tell a cloud or icing card from one that reads neither.
 4. **Manifest**: `corridor_grading` and `corridor_points` (per model, points
    graded on the corridor for cloud and icing). The time scan and the
    multi-model confirm refuse a candidate whose counts drop below the planned
@@ -189,6 +191,33 @@ corridor share.
   keeps the saved pick for the next briefing.
 - Phone inspector rows: corridor layers appear as "Corridor cloud" rows in
   every view (the inspector lists everything the point has).
+
+### Focused card picks the view (#1173)
+
+While an advisory highlight is on, the view drawn and shown in the picker
+follows the card's `graded_on` for the model drawn: `corridor` → 30 km:
+graded, `route` → Route only, absent (card reads neither, older briefing) →
+the pilot's pick. Derived, never stored: `effective = card's view while
+highlighted, else the saved pick`, and Route only without corridor data.
+Restores, model switches and a stored highlight then need no extra code.
+
+- The saved pick is never written by a focus. A pick made during the
+  highlight wins (in-memory flag naming the card it was made under, cleared by
+  the next focus) and is saved as usual; picking the saved value still counts.
+- Web: `effectiveCloudView` / `advisoryCloudView` in
+  `cross-section/advisory-highlights.ts`, used in `renderVisualization` for both
+  the extract and the panel; flag `cloudViewManualFor` in the store (not in
+  `vizSettings`, so not persisted).
+- iOS: `CrossSectionViewModel.drawnCloudView` (read it for anything on
+  screen; `cloudView` is the saved pick); `advisoryCloudViews` comes from the
+  manifest through `CrossSectionView` like `gradedMethods`; every highlight
+  change goes through `persistLayerConfig`, which re-extracts only when the
+  drawn view moved.
+- Android: `drawnCloudView` StateFlow feeds the chips and the compare note.
+  Android never clears its highlight, so hiding it (the Highlight pill) counts
+  as off for the view and showing it again follows the card.
+- "30 km: graded" is the closest view, not an exact match: it fades by
+  corridor share, while the grade counts a level from half the known samples.
 
 ## Choices
 

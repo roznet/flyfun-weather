@@ -292,6 +292,27 @@ def test_each_model_line_says_where_it_was_graded(graded_analyses):
     assert fr[0].per_model[0].detail.endswith("(à moins de 15 km de la route)")
 
 
+def test_switch_off_marks_route_without_words(graded_analyses):
+    """#1173: route-only profiles get ``graded_on = "route"`` on cloud and icing
+    cards only, and their texts stay exactly as before."""
+    off = advise._resolve_analyses(graded_analyses, None, None, None, corridor_grading=False)
+    results = [_result("aircraft_icing", ["ecmwf", "ukmo"]), _result("cloud_top", ["ecmwf"]),
+               _result("turbulence", ["ecmwf"])]
+    out = advise.label_corridor_grading(results, off, "en", corridor_grading=False)
+    for res, before in zip(out[:2], results[:2]):
+        assert {m.graded_on for m in res.per_model} == {"route"}
+        assert [m.detail for m in res.per_model] == [m.detail for m in before.per_model]
+        assert [m.status for m in res.per_model] == [m.status for m in before.per_model]
+        assert res.aggregate_detail == before.aggregate_detail
+    assert out[2].per_model[0].graded_on is None
+    assert out[2] == results[2]
+    # Even on analyses that carry corridor data, off stays on the route.
+    on = advise._resolve_analyses(graded_analyses, None, None, None, corridor_grading=True)
+    again = advise.label_corridor_grading(results, on, "en", corridor_grading=False)
+    assert again[0].per_model[0].graded_on == "route"
+    assert again[0].per_model[0].detail == "icing 10 min"
+
+
 def _manifest(points, corridor=True):
     return RouteAdvisoriesManifest(
         advisories=[], catalog=[], route_name="ZZ", cruise_altitude_ft=6000,

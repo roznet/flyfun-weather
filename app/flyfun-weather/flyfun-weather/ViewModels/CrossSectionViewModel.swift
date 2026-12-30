@@ -36,9 +36,22 @@ final class CrossSectionViewModel {
     /// the drawn layer instead (`cloudStyle`), so it can never disagree with the
     /// chart. Persisted.
     private(set) var cloudStylePreference: CloudStyle
-    /// Which NWP cloud is drawn (#1131): route, corridor max or graded.
-    /// Persisted. Applied only where the briefing has corridor data.
+    /// The pilot's own pick of NWP cloud view (#1131): route, corridor max or
+    /// graded. Persisted. What is drawn is `drawnCloudView`, which follows a
+    /// focused card instead (#1173); read that one for anything on screen.
     private(set) var cloudView: CloudView
+    /// Per advisory and model, the view the card was graded on (#1173), from
+    /// the advisories manifest's `graded_on`. Not persisted: it belongs to the
+    /// pack. Set by the view through `setAdvisoryCloudViews`.
+    private(set) var advisoryCloudViews: [String: [String: CloudView]] = [:]
+    /// The focused card under which the pilot picked a view themselves
+    /// (#1173): their pick wins until the highlight is cleared or another card
+    /// is focused. In memory only, so a relaunch with a stored highlight
+    /// follows the card again.
+    private var cloudViewManualFor: String?
+    /// The view `vizData` was last extracted with, so a highlight change
+    /// re-extracts only when the drawn view actually moves.
+    private var extractedCloudView: CloudView = .route
     /// True when the loaded briefing has corridor cloud for the drawn model,
     /// so the picker is offered.
     private(set) var cloudViewAvailable = false
@@ -248,6 +261,9 @@ final class CrossSectionViewModel {
         // This is the single funnel for every `enabledLayers` mutation, so
         // refresh the effective-layer cache here rather than at each call site.
         recomputeEffectiveLayers()
+        // Every highlight set or clear lands here too: the drawn cloud view
+        // follows the focused card (#1173).
+        refreshCloudView()
     }
 
     /// Corridor width the observed discs are resolved at, in NM. Persisted, and
@@ -304,8 +320,9 @@ final class CrossSectionViewModel {
             observed: observed, observedRadiusNm: observedRadiusNm,
             routeObservations: routeObservations, routeSigmets: routeSigmets,
             routeFronts: routeFronts,
-            cloudView: cloudViewAvailable ? cloudView : .route
+            cloudView: drawnCloudView
         )
+        extractedCloudView = drawnCloudView
         dataVersion += 1
         recomputeEffectiveLayers()  // model/route/elevation changed → refresh the cache
         if observedSettled { showOverviewForEmptyObserved() }
@@ -327,12 +344,73 @@ final class CrossSectionViewModel {
     }
 
     /// Switch the NWP cloud view (#1131) and redraw. A display choice: it
-    /// leaves the Focus lens and the layer map alone.
+    /// leaves the Focus lens and the layer map alone. During a highlight the
+    /// menu shows the card's view, so picking the saved one is still a choice
+    /// and wins over the card's (#1173).
     func setCloudView(_ view: CloudView) {
-        guard view != cloudView else { return }
-        cloudView = view
-        UserDefaults.standard.set(view.rawValue, forKey: Self.cloudViewDefaultsKey)
-        guard let u = lastUpdate else { return }
+        if let highlight = activeHighlightAdvisoryId { cloudViewManualFor = highlight }
+        if view != cloudView {
+            cloudView = view
+            UserDefaults.standard.set(view.rawValue, forKey: Self.cloudViewDefaultsKey)
+        }
+        refreshCloudView()
+    }
+
+    /// The cloud view drawn and shown in the menu (#1173): while a card is
+    /// focused, the one it was graded on for the drawn model, else the saved
+    /// pick; always the route without corridor data. Same rule as web
+    /// `effectiveCloudView`.
+    var drawnCloudView: CloudView {
+        Self.effectiveCloudView(
+            saved: cloudView, highlightId: activeHighlightAdvisoryId,
+            manualFor: cloudViewManualFor, advisoryViews: advisoryCloudViews,
+            model: lastUpdate?.model, available: cloudViewAvailable)
+    }
+
+    nonisolated static func effectiveCloudView(
+        saved: CloudView,
+        highlightId: String?,
+        manualFor: String?,
+        advisoryViews: [String: [String: CloudView]],
+        model: String?,
+        available: Bool
+    ) -> CloudView {
+        guard available else { return .route }
+        guard let highlightId, manualFor != highlightId, let model else { return saved }
+        return advisoryViews[highlightId]?[model] ?? saved
+    }
+
+    /// Per advisory and model, the view its `graded_on` maps to (#1173):
+    /// corridor → 30 km graded, route → route only. Cards without the field
+    /// (they read neither cloud nor icing, or an older briefing) are left out,
+    /// so the pilot's pick stays.
+    nonisolated static func advisoryCloudViews(from manifest: AdvisoriesResponse) -> [String: [String: CloudView]] {
+        var out: [String: [String: CloudView]] = [:]
+        for advisory in manifest.advisories {
+            var perModel: [String: CloudView] = [:]
+            for m in advisory.perModel {
+                switch m.gradedOn {
+                case "corridor": perModel[m.model] = .graded
+                case "route": perModel[m.model] = .route
+                default: break
+                }
+            }
+            if !perModel.isEmpty { out[advisory.advisoryId] = perModel }
+        }
+        return out
+    }
+
+    /// The advisories manifest loaded or was recalculated (#1173).
+    func setAdvisoryCloudViews(_ views: [String: [String: CloudView]]) {
+        guard views != advisoryCloudViews else { return }
+        advisoryCloudViews = views
+        refreshCloudView()
+    }
+
+    /// Re-extract when the drawn cloud view moved (a highlight set or cleared,
+    /// a pick, a new manifest). Model and route changes go through `update`.
+    private func refreshCloudView() {
+        guard let u = lastUpdate, drawnCloudView != extractedCloudView else { return }
         update(
             routeAnalyses: u.routeAnalyses, elevation: u.elevation, model: u.model,
             observed: u.observed, routeObservations: u.routeObservations,
@@ -361,7 +439,7 @@ final class CrossSectionViewModel {
     /// (#1137); nil when everything drawn follows the picker. Same rule as web
     /// `icingViewHtml`.
     var corridorIcingNote: String? {
-        guard cloudViewAvailable, cloudView != .route else { return nil }
+        guard cloudViewAvailable, drawnCloudView != .route else { return nil }
         if !icingViewAvailable { return "Icing: route only for this briefing" }
         if Self.routeOnlyIcingLayerIds.contains(where: { isLayerOn($0) }) {
             return "Ogimet-DD and IENG show the route only"
@@ -668,6 +746,8 @@ final class CrossSectionViewModel {
     /// the visibility flag alone.
     func setHighlightAdvisory(_ advisoryId: String?) {
         activeHighlightAdvisoryId = advisoryId
+        // Each focus starts on the card's own cloud view (#1173).
+        cloudViewManualFor = nil
         if advisoryId != nil { highlightVisible = true }
         persistLayerConfig()
     }
