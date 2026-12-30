@@ -53,7 +53,9 @@ toolchain, which builds the archive, still builds and launches it. Before the iP
 existed this was not safe: on 2026-10-05 six journeys failed on iPad only while the
 iPhone-only nightly was green on the same commit. A retry that passes counts as green for
 the gate but is listed on the run page ("passed only on retry"); the same journey there two
-nights running is a bug, not noise.
+nights running is a bug, not noise. The nightly also runs the unit target (`Unit` job, since
+2026-12-30; PRs only compile). `gate` looks only at runs that are green as a whole, so a
+red `Unit` job makes that night count for nothing, UI legs included.
 
 ## §A2 — Privacy declarations must match the web page
 
@@ -279,7 +281,7 @@ set as `@AppStorage` launch arguments). Choices baked into them:
   flights: `scripts/ops/import_flight.py <id>`, then `export_showcase_fixture_ios.py all <id>`
   against the devserver, and update `ScreenshotUITests.cardPrefix` and the unit test's route.
 
-`FixtureShowcaseTests` (unit target, so CI) fails when the fixture stops decoding against the
+`FixtureShowcaseTests` (unit target, so the nightly and the Mac run before a merge) fails when the fixture stops decoding against the
 DTOs — re-run the `trim` step then. The journey itself runs only on demand.
 
 Screenshots of *any* flight, for docs and talks rather than the store, come from the live app

@@ -61,7 +61,7 @@ Mechanical, in `stage-labels.yml` via `stage_labels.py event`:
 | Owner comments exactly `ready` on an issue | `to-start` (phone fallback for planning done elsewhere) |
 | PR opened or ready for review, not draft | PR `to-review`; referenced issues `implementing` |
 | PR opened as draft, converted to draft, or pushed | PR `working`; referenced issues `implementing` |
-| PR touches `app/` | flag `mac` (CI never runs the UI journeys, so every iOS PR has Mac work) |
+| PR touches `app/` | flag `mac` (iOS CI on a PR only compiles and no PR runs the UI journeys, so every app PR has Mac work) |
 | PR closed unmerged | referenced open issues back to `to-start` |
 | PR merged | referenced issues still open (`Addresses #n`, outside reporter) lose `implementing` |
 | Review bot posts (`stage-label` job of `claude-code-review.yml`) | PR `to-review` |

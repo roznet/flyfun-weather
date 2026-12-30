@@ -87,7 +87,7 @@ ask the nightly first, because the full local route costs ~10 min (iPhone ~4.5 +
 python3 scripts/ios_ci.py gate
 ```
 It finds the newest nightly on main whose `UI (iPhone)` **and** `UI (iPad)` jobs both ran
-and passed, and checks nothing under `app/flyfun-weather` changed since that commit except
+and passed in a run that was green as a whole (its `Unit` job too), and checks nothing under `app/flyfun-weather` changed since that commit except
 version-bump lines. It compares against **local HEAD**, which is why 2-0 syncs first.
 It also lists any **newer nightlies that failed**. When the app code is unchanged since
 the green run, that means a flaky or CI-only journey, not a reason to block. Name it in the

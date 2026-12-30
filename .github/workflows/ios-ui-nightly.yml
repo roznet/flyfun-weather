@@ -76,7 +76,8 @@ jobs:
 
   # The hermetic unit target (no URLSession, no Task.sleep, no expectation
   # waiting), moved here from ios.yml on 2026-12-30. On an iPhone simulator, in
-  # parallel with the UI legs.
+  # parallel with the UI legs. A red Unit keeps the whole run red on purpose: the
+  # `changed` guard then retries every night, and `ios_ci.py gate` won't use the run.
   unit:
     name: Unit
     needs: changed
@@ -265,4 +266,3 @@ jobs:
           name: ios-ui-xcresult-${{ matrix.idiom }}
           path: ui.xcresult
           retention-days: 14
-

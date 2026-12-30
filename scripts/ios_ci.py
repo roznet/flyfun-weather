@@ -18,7 +18,8 @@
 
     gate [--repo OWNER/NAME]
         For /archive: can the local UI passes be skipped? Finds the newest
-        nightly on main whose iPhone *and* iPad UI jobs both ran and passed,
+        nightly on main whose iPhone *and* iPad UI jobs both ran and passed
+        (in a run green as a whole, so a red `Unit` job disqualifies it too),
         then checks that app/flyfun-weather and the fixtures it serves
         (app/fixtures) have not changed since that commit
         apart from the version-bump lines. Exit 0 = covered (prints the run),

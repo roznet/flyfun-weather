@@ -57,7 +57,7 @@ list the PR's changed files and labels.
 
 The cloud has no Xcode, no Android SDK or emulator, and no prod data, so Step 2
 can't run, and Step 4 couldn't build a Swift or Kotlin fix before pushing it to main.
-A green CI doesn't cover it either: CI never runs the UI journeys. When you stop:
+A green CI doesn't cover it either: on a PR, iOS CI only compiles and nothing runs the UI journeys. When you stop:
 don't merge, push, comment or relabel. Tell the user in two lines what needs the
 Mac (which paths or which label) and that the server side looked ready if it did,
 and that `/land-pr <n>` on the Mac finishes it. The user can't waive this from the
