@@ -681,7 +681,7 @@
   "viz.cloudView.route": "Solo ruta",
   "viz.cloudView.max": "30 km: máximo",
   "viz.cloudView.graded": "30 km: graduado",
-  "viz.cloudView.hint": "Nubes y engelamiento del modelo en la ruta, o el peor caso en una línea de 15 km a cada lado de la ruta. Las vistas de 30 km muestran el peor caso cercano: capas de lados opuestos de la ruta pueden aparecer apiladas. Graduado atenúa una capa según la parte del corredor afectada; el engelamiento moderado y severo siempre queda bien visible. Engelamiento: solo Ogimet-NWP y SFIP (DD, IENG y SLD siguen en la ruta). Solo visualización: los avisos usan la ruta.",
+  "viz.cloudView.hint": "Nubes y engelamiento del modelo en la ruta, o el peor caso en una línea de 15 km a cada lado de la ruta. Las vistas de 30 km muestran el peor caso cercano: capas de lados opuestos de la ruta pueden aparecer apiladas. Graduado atenúa una capa según la parte del corredor afectada; el engelamiento moderado y severo siempre queda bien visible. Engelamiento: solo Ogimet-NWP y SFIP (DD, IENG y SLD siguen en la ruta). Esta opción cambia la imagen, no la evaluación. Al resaltar un aviso de nubes o engelamiento se muestra la vista con la que se evaluó.",
   "viz.cloudView.tooltipShare": "{pct} % del corredor nublado",
   "viz.cloudView.tooltipBkn": "{pct} % BKN+",
   "viz.cloudView.tooltipIcing": "{light} % del corredor ligero+, {moderate} % moderado+",

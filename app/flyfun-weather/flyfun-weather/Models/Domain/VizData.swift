@@ -282,7 +282,7 @@ nonisolated enum CloudView: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     /// Help text, same as the web hint.
-    static let help = "NWP cloud and icing at the route, or the worst case on a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor has it; moderate and severe icing never fade below clearly visible. Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). Display only: advisories use the route."
+    static let help = "NWP cloud and icing at the route, or the worst case on a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor has it; moderate and severe icing never fade below clearly visible. Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). This choice changes the picture, not the grades. Focusing a cloud or icing card shows the view it was graded on."
 
     /// Menu title; the same picker drives cloud and icing (#1137).
     static let title = "Cloud and icing at"

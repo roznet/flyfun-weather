@@ -681,7 +681,7 @@
   "viz.cloudView.route": "Nur Route",
   "viz.cloudView.max": "30 km: Maximum",
   "viz.cloudView.graded": "30 km: abgestuft",
-  "viz.cloudView.hint": "Modellwolken und Vereisung auf der Route oder der ungünstigste Fall auf einer Linie 15 km beidseits des Kurses. Die 30-km-Ansichten zeigen den ungünstigsten Fall in der Nähe: Schichten von beiden Seiten des Kurses können übereinander erscheinen. Abgestuft blendet eine Schicht nach ihrem Anteil am Korridor ab; mäßige und starke Vereisung bleibt immer deutlich sichtbar. Vereisung: nur Ogimet-NWP und SFIP (DD, IENG und SLD bleiben auf der Route). Nur Anzeige: die Hinweise nutzen die Route.",
+  "viz.cloudView.hint": "Modellwolken und Vereisung auf der Route oder der ungünstigste Fall auf einer Linie 15 km beidseits des Kurses. Die 30-km-Ansichten zeigen den ungünstigsten Fall in der Nähe: Schichten von beiden Seiten des Kurses können übereinander erscheinen. Abgestuft blendet eine Schicht nach ihrem Anteil am Korridor ab; mäßige und starke Vereisung bleibt immer deutlich sichtbar. Vereisung: nur Ogimet-NWP und SFIP (DD, IENG und SLD bleiben auf der Route). Diese Auswahl ändert das Bild, nicht die Bewertung. Wird ein Hinweis zu Wolken oder Vereisung hervorgehoben, erscheint die Ansicht, auf der er bewertet wurde.",
   "viz.cloudView.tooltipShare": "{pct} % des Korridors bewölkt",
   "viz.cloudView.tooltipBkn": "{pct} % BKN+",
   "viz.cloudView.tooltipIcing": "{light} % des Korridors leicht+, {moderate} % mäßig+",

@@ -830,7 +830,7 @@
   "viz.cloudView.route": "Route only",
   "viz.cloudView.max": "30 km: worst case",
   "viz.cloudView.graded": "30 km: graded",
-  "viz.cloudView.hint": "NWP cloud and icing at the route, or the worst case on a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor has it; moderate and severe icing never fade below clearly visible. Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). Display only: advisories use the route.",
+  "viz.cloudView.hint": "NWP cloud and icing at the route, or the worst case on a line 15 km either side of track. The 30 km views show the worst case nearby: layers from opposite sides of the track can appear stacked. Graded fades a layer by how much of the corridor has it; moderate and severe icing never fade below clearly visible. Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). This choice changes the picture, not the grades. Focusing a cloud or icing card shows the view it was graded on.",
   "viz.cloudView.tooltipShare": "{pct}% of corridor cloudy",
   "viz.cloudView.tooltipBkn": "{pct}% BKN+",
   "viz.cloudView.tooltipIcing": "{light}% of corridor light+, {moderate}% moderate+",

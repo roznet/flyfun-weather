@@ -339,6 +339,10 @@ export function advisoryCloudView(
  * the model drawn, else the pilot's saved pick. A pick the pilot made during
  * this highlight (`manualForHighlight` names the card it was made under)
  * wins. Without corridor data for the model it is always the route.
+ *
+ * SYNC: the phones hand-copy this rule and `advisoryCloudView`: iOS
+ * `CrossSectionViewModel.swift`, Android `CrossSectionViewModel.kt`
+ * (`effectiveCloudView` in both). Change all three together.
  */
 export function effectiveCloudView(args: {
   saved: CloudView | undefined;

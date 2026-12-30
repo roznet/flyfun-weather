@@ -367,6 +367,9 @@ final class CrossSectionViewModel {
             model: lastUpdate?.model, available: cloudViewAvailable)
     }
 
+    /// SYNC: hand-copied from web `effectiveCloudView`
+    /// (`cross-section/advisory-highlights.ts`), like Android
+    /// `CrossSectionViewModel.effectiveCloudView`. Change all three together.
     nonisolated static func effectiveCloudView(
         saved: CloudView,
         highlightId: String?,

@@ -529,8 +529,9 @@ class CrossSectionViewModel : ViewModel() {
             }
         }
 
-        /** The cloud view to draw (#1173), same rule as web `effectiveCloudView` and iOS
-         *  `CrossSectionViewModel.effectiveCloudView`. */
+        /** The cloud view to draw (#1173). SYNC: hand-copied from web `effectiveCloudView`
+         *  (`cross-section/advisory-highlights.ts`), like iOS
+         *  `CrossSectionViewModel.effectiveCloudView`. Change all three together. */
         fun effectiveCloudView(
             saved: CloudView,
             highlightId: String?,

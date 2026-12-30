@@ -48,8 +48,9 @@ enum class CloudView(val id: String, val label: String) {
             "either side of track. The 30 km views show the worst case nearby: layers from " +
             "opposite sides of the track can appear stacked. Graded fades a layer by how much of " +
             "the corridor has it; moderate and severe icing never fade below clearly visible. " +
-            "Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). Display only: " +
-            "advisories use the route."
+            "Icing: Ogimet-NWP and SFIP only (DD, IENG and SLD stay on the route). This " +
+            "choice changes the picture, not the grades. Focusing a cloud or icing card shows " +
+            "the view it was graded on."
 
         fun byId(id: String?): CloudView = entries.firstOrNull { it.id == id } ?: ROUTE
     }
