@@ -1,3 +1,33 @@
+# Flyfun Weather
+
+Weather briefings for GA cross-country flights in Europe, from 7 days ahead to the flight itself: several forecast models
+side by side, route advisories and an AI summary (https://weather.flyfun.aero). One server, with web, iOS and Android
+clients of the same API. The Python package is called `weatherbrief`.
+
+| Path | What |
+|---|---|
+| `src/weatherbrief/` | The server: `api/`, `fetch/` (models), `analysis/`, `digest/` (AI), `observed/` (flight day), `mcp/` |
+| `web/ts/` | Web client |
+| `app/flyfun-weather/`, `app/android/` | iOS and Android apps |
+| `alembic/` | Migrations of the database, shared with the other FlyFun apps |
+| `configs/` | AI digest settings and guidance |
+| `scripts/ops/` | Worktree, dev server, labels, flight import |
+
+## Test
+
+```bash
+venv/bin/python -m pytest -q <paths>               # no path = the whole suite, about 1 min on all cores
+cd web && npx tsc --noEmit && npx vitest run       # web client; `npx playwright test` for the pages
+cd app/android && ./gradlew test                   # Android
+xcodebuild test -project app/flyfun-weather/flyfun-weather.xcodeproj -scheme flyfun-weather \
+  -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:flyfun-weatherTests
+```
+
+- On the owner's Mac the whole Python suite, Gradle and Xcode go through the queue: `jobq run -- <command>`, and
+  `jobq xcode` with the same arguments in place of `xcodebuild`.
+- An `ImportError` from `flyfun_common` or `euro_aip` means the venv is older than `pyproject.toml`, not broken code:
+  `pip install -e ".[dev]"`.
+
 ## Always start here
 
 Design docs give you architecture, key exports, and non-obvious decisions faster than grepping. For any task that touches code (features, bug fixes, UX questions, "how does X work", refactors), BEFORE reading or grepping:
