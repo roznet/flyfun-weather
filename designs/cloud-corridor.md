@@ -82,8 +82,8 @@ SLD keep drawing the route and the row says so.
    scan's ±3 h) of the point's linear-time pass
    (`tasks/fetch.py:_corridor_point_times`; every hour when the flight has no
    duration); cloud stats keep every hour.
-   uint8 cover/RH, float16 the rest. An 816 NM briefing with ECMWF and ICON
-   was 598 KB at 2 h, so about 880 KB estimated at 3 h (budget 1 MB).
+   uint8 cover/RH, float16 the rest. On the first 51 briefings at
+   3 h: median 70 KB, largest 695 KB (budget 1 MB).
 2. **Per sample at analysis** (`corridor_icing.py:point_corridor_icing`,
    called from `analyze_all_route_points`). The middle sample is the route
    point: its zones are the route's own, not recomputed. Each off-route sample

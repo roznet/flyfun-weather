@@ -108,9 +108,8 @@ ICING_MIN_TEMP_C = -40.0
 # point where one is read, and the sidecar passes the issue's 1 MB budget.
 # 3 h since #1138 (was 2 h): the time scan grades departures up to the ECMWF
 # fetch margin (3 h) either side, and a profile graded on the corridor needs
-# its icing samples there too. Size: an 816 NM briefing with ECMWF and ICON was
-# 598 KB at 2 h (26 Dec 2026), so about 880 KB estimated at 3 h, near the budget;
-# to be measured on the first version 4 sidecars.
+# its icing samples there too. Size on the first 51 briefings at 3 h: median
+# 70 KB, largest 695 KB.
 SAMPLE_HOUR_WINDOW_S = 3 * 3600
 
 _EARTH_RADIUS_KM = 6371.0088

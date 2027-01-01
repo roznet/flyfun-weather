@@ -9557,7 +9557,7 @@ every one an arrival with no published approach and at least one model below VFR
 
 ## 112. Corridor grading: opt-in per profile, half the corridor counts (#1138)
 
-**Date:** 2026-12-29 · **Status:** built, switch not yet offered (Mac replay first) ·
+**Date:** 2026-12-29 · **Status:** live since 30 Dec 2026, opt-in in web Settings, replay done ·
 **Code:** `cloud_corridor.build_corridor_graded_cloud`, `corridor_icing.build_corridor_icing_graded`,
 `tasks/advise._apply_corridor` · **Design:** [cloud-corridor.md](./cloud-corridor.md#corridor-grading-1138) ·
 **Updates:** §104 and §106 for profiles that turn it on
@@ -9598,6 +9598,20 @@ and §106 hold unchanged: nothing graded reads the corridor.
 
 **Gate:** the switch is offered only after `scripts/corridor_grading_replay.py`
 on real winter briefings shows changes that look right on the cross-section.
+
+**Replay (1 Jan 2027):** 251 production briefings of 121 flights fetched 26 Dec
+to 1 Jan, graded both ways. Of about 2,080 card lines graded on the corridor, 14
+got worse, none better. A card's colour changed on 6 briefings (5 flights). The
+corridor raised cloud at 6 % (ECMWF) and 14 % (ICON) of the points, SFIP icing at
+3 % and 5 %. No sign of over-warning, on one week of weather; changes were read
+from the card texts, not on the cross-section. Brice kept the switch visible.
+
+- A card can still improve when one model gets worse: red / green / amber is a
+  three-way tie (worst wins), red / amber / amber is a majority amber. Seen once;
+  it is the MAJORITY rule, not the corridor.
+- Cloud top can quote a lower maximum top (4 of 248 lines): raising part of a deck
+  to OVC splits it, and the card skips the upper part when its base is above
+  cruise + margin. The route grade has the same flaw without the corridor.
 
 **Rejected:** a share below half (the what-if's rough rule: overstated the
 2,000 ft deck); replacing the route's icing zones with corridor bands (would
