@@ -354,14 +354,16 @@ Output: `VerticalMotionAssessment` with classification, max omega/w values, `cat
 
 ### E-Shear Turbulence (`sounding/e_shear.py`)
 
-Second CAT detection method using combined wind shear magnitude (CloudPath formula):
+Second CAT detection method using combined wind shear magnitude (Dutton 1980, `1.25·S_H + 0.25·S_V² + 10.5`):
 
 ```
 E = (5 × HWS + VWS² + 42) / 4
 ```
 
-- **VWS** (vertical): ∂U/∂z, ∂V/∂z between adjacent pressure levels (per-sounding)
-- **HWS** (horizontal): ∂U/∂x, ∂V/∂x between adjacent route points at matching pressure levels
+- **VWS** (vertical): ∂U/∂z, ∂V/∂z between adjacent pressure levels (per-sounding), in m/s per km
+- **HWS** (horizontal): ∂U/∂x, ∂V/∂x between adjacent route points at matching pressure levels, in m/s per 100 km
+
+Units are Dutton's (KNMI TR-244 eq. 4.34). They were kt/1000 ft and kt/100 nm from §8(b) until #1175 item 8, with no source for that calibration; 10 kt/1000 ft is E ≈ 82 (moderate) in Dutton's units and was 35 (none). Display bands only, no advisory grades on them.
 
 E-Shear is computed as a **post-processing pass** in `tasks/analyze.py:_enrich_e_shear()` after all per-point sounding analyses complete (HWS requires adjacent route points). For each model present at any route point (union, #807), it averages HWS from both neighbors (a neighbor without that model's sounding contributes nothing), then calls `compute_e_shear_per_sounding()`.
 
