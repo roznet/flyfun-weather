@@ -39,6 +39,7 @@ from weatherbrief.models import (
     EnhancedCloudLayer,
     IcingRisk,
     PrecipitationAssessment,
+    PrecipPhase,
     SldZone,
 )
 
@@ -60,8 +61,16 @@ def _warm_nose_sld_zones(
     When the precipitation module has detected a warm nose with freezing
     rain risk, the subfreezing layer below the warm nose is an SLD zone —
     freezing rain drops are large by definition.
+
+    Built for ice pellets too (#1175 item 7): ``detect_warm_nose`` calls a
+    profile ice pellets by counting 3 or more cold levels below the nose,
+    whatever their depth or temperature, so the same column reads "ice
+    pellets" on 25 hPa levels and "freezing rain" on coarse ones. Ice
+    pellets also prove melted drops above, so both get the zone. Replacing
+    the count with cold-layer depth and temperature belongs to #411.
     """
-    if not precipitation.freezing_rain_risk:
+    ice_pellets = precipitation.surface_phase == PrecipPhase.ICE_PELLETS
+    if not (precipitation.freezing_rain_risk or ice_pellets):
         return []
     if precipitation.warm_nose_base_ft is None:
         return []
