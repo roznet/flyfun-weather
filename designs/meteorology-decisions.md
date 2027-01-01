@@ -9611,7 +9611,9 @@ from the card texts, not on the cross-section. Brice kept the switch visible.
   it is the MAJORITY rule, not the corridor.
 - Cloud top can quote a lower maximum top (4 of 248 lines): raising part of a deck
   to OVC splits it, and the card skips the upper part when its base is above
-  cruise + margin. The route grade has the same flaw without the corridor.
+  cruise + margin. The route grade does the same without the corridor. Kept as
+  is (Brice, 1 Jan 2027): the top of the overcast is the one to quote when only
+  broken cloud lies above it.
 
 **Rejected:** a share below half (the what-if's rough rule: overstated the
 2,000 ft deck); replacing the route's icing zones with corridor bands (would
