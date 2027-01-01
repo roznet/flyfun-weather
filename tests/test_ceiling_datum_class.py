@@ -94,3 +94,22 @@ def test_ecmwf_model_read_from_snap():
     # model comes from the snap dict; missing model → treated as MSL.
     assert best_ceiling(_snap("ecmwf", nwp_ceiling_ft=2000.0), field_elevation_ft=1000.0) == 2000.0
     assert best_ceiling(_snap(None, nwp_ceiling_ft=2000.0), field_elevation_ft=1000.0) == 1000.0
+
+
+def test_ukv_ceiling_agl_not_double_subtracted():
+    # #1175 item 2: UKV (the ukmo slot) stores its ceiling AGL (§72). 1,200 ft
+    # AGL at a 600 ft field stays 1,200 ft: MVFR, not IFR at 600 ft.
+    snap = _snap("ukmo", nwp_ceiling_ft=1200.0)
+    assert best_ceiling(snap, field_elevation_ft=600.0) == 1200.0
+    assert flight_category(snap, field_elevation_ft=600.0) == "MVFR"
+
+
+def test_ukv_ceiling_agl_in_reconcile_ceiling():
+    from types import SimpleNamespace
+
+    from weatherbrief.analysis.airport_conditions import reconcile_ceiling
+
+    hourly = SimpleNamespace(nwp_cloud_diagnostics=SimpleNamespace(ceiling_ft=1200.0))
+    assert reconcile_ceiling(None, hourly, field_elevation_ft=600.0, model="ukmo") == 1200.0
+    # ICON stays MSL.
+    assert reconcile_ceiling(None, hourly, field_elevation_ft=600.0, model="icon_eu") == 600.0

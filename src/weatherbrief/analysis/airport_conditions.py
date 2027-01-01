@@ -188,11 +188,18 @@ def _nwp_ceiling_is_agl(model: str | None) -> bool:
     ECMWF ceil/cbh/hcct are AGL (eccodes names + ECMWF Parameter DB); GFS
     ceiling is geopotential height (MSL); ICON CEILING/HBAS_CON/HTOP_CON are
     MSL — the eccodes names read "…above msl" and the DWD ICON database doc
-    documents these cloud-geometry heights as MSL. Unknown/aggregate models
-    (best_match, …) are treated as MSL — the majority case, and the
-    conservative direction at elevated airports. (#441 finding #3)
+    documents these cloud-geometry heights as MSL. The ``ukmo`` slot's ceiling
+    comes only from UKV (``fetch/grib/ukv.py``), whose cloud fraction is on
+    height levels above ground (§72): AGL (#1175 item 2; it had the field
+    elevation subtracted a second time). Open-Meteo ``ukmo_seamless`` (old and
+    historical runs) fills no NWP ceiling, so the flag never reaches it.
+    Unknown/aggregate models (best_match, …) are treated as MSL — the majority
+    case, and the conservative direction at elevated airports. (#441 finding #3)
     """
-    return (model or "").lower() == "ecmwf"
+    return (model or "").lower() in _AGL_CEILING_MODELS
+
+
+_AGL_CEILING_MODELS = frozenset({"ecmwf", "ukmo"})
 
 
 def to_agl_ceiling(
