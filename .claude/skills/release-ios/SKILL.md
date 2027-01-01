@@ -361,7 +361,7 @@ read it before explaining any of this to the user. If the script errors, it name
 
 ## Step 10 — Stage on App Store Connect
 
-`scripts/asc.py` does the version creation, "What's New", upload, and build attach over the
+`asc.py` (on the `PATH`, from the `quickutils` repo; reads `release.toml`) does the version creation, "What's New", upload, and build attach over the
 App Store Connect API — the steps that used to be manual Organizer + copy-paste work. **This
 skill never submits for review.** `asc.py submit --version X.Y --build N` exists, but it runs
 only when the owner asks, in their own words, to submit that version; otherwise the pilot
@@ -373,7 +373,7 @@ at §A7, and fall back to the manual route in Step 11.
 First show the user what App Store Connect currently thinks:
 
 ```bash
-source venv/bin/activate && python3 scripts/asc.py status
+asc.py status
 ```
 
 **Store screenshots are opt-in — ask, don't default.** Most releases don't need new ones,
@@ -396,7 +396,7 @@ one call. `--notes-file` reads the notes saved in Step 8. Pass `--screenshots` *
 an earlier release would otherwise be pushed anyway:
 
 ```bash
-source venv/bin/activate && python3 scripts/asc.py stage \
+asc.py stage \
   --version {marketing_version} \
   --build {build_number} \
   --archive "{archive_path}" \
@@ -418,7 +418,7 @@ Notes on behaviour — all four are normal, not errors:
   `--release-type MANUAL` only if the user asks to hold a release. Rationale: §A7.
 - **It waits for Apple.** After upload the build sits in processing for ~5–30 minutes before
   it can be attached. Use a timeout of 600000ms (10 min) and, if it's still going, re-run
-  `python3 scripts/asc.py wait-build --version X.Y --build N` — **do not re-upload**.
+  `asc.py wait-build --version X.Y --build N` — **do not re-upload**.
 - **It stops at in-review versions.** If a version is already `WAITING_FOR_REVIEW` or
   `IN_REVIEW`, it refuses rather than editing. Cancelling a submission is the user's call.
 

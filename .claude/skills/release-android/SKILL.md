@@ -1,6 +1,6 @@
 ---
 name: release-android
-description: Release the Android app to Google Play — pre-flight checks, version bump, signed app bundle, tag and release notes, then upload with scripts/play.py to either the closed testing track only (testers) or closed then production (everyone). Invoke with an optional bump type (code / patch / minor / major) and target (testers / production).
+description: Release the Android app to Google Play — pre-flight checks, version bump, signed app bundle, tag and release notes, then upload with play.py to either the closed testing track only (testers) or closed then production (everyone). Invoke with an optional bump type (code / patch / minor / major) and target (testers / production).
 disable-model-invocation: true
 ---
 
@@ -55,18 +55,18 @@ Show: "Current version: X.Y (code N) — releasing to {target}".
 Stop with an error if any fail.
 
 - **2a — Server URL.** In `app/android/app/src/main/kotlin/aero/flyfun/weather/data/ApiClient.kt`, `DEFAULT_BASE_URL` picks `localhost.ro-z.me` only under `BuildConfig.DEBUG && isRunningOnEmulator()` and is `https://weather.flyfun.aero` otherwise; no other non-test Kotlin source hard-codes `localhost` (the `LocalhostRozMeDns` helper in flyfun-common, used only for a localhost URL, is fine).
-- **2b — Tests and lint.** From `app/android`: `./gradlew test :app:testDebugUnitTest :app:lintDebug` (the four modules' JVM tests, plus lint). A lint **error** stops the release: `NewApi` means a call that crashes on the oldest Android we support (minSdk 31), which neither the JVM tests nor the API 34 emulator can see. One shipped in 1.6 to 1.8 that way.
+- **2b — Tests and lint.** From `app/android`: `jobq run -- ./gradlew test :app:testDebugUnitTest :app:lintDebug` (the four modules' JVM tests, plus lint), then `jobq wait <job>`: Gradle goes through the queue on this Mac. A lint **error** stops the release: `NewApi` means a call that crashes on the oldest Android we support (minSdk 31), which neither the JVM tests nor the API 34 emulator can see. One shipped in 1.6 to 1.8 that way.
 - **2b' — UI journeys.** They run nightly on an emulator (`android-ui-nightly.yml`). Show the latest run, job by job:
   ```bash
   gh run list --workflow android-ui-nightly.yml --limit 1 --json databaseId,headSha,conclusion
   gh run view <id> --json jobs --jq '.jobs[]|"\(.name): \(.conclusion)"'
   git diff --stat <headSha> -- app/android app/fixtures
   ```
-  Covered when "UI journeys (emulator)" passed and that diff is empty apart from the version bump. Otherwise run them on the emulator: start the `flyfun-api34` AVD, then `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest`. **Always set `ANDROID_SERIAL`**: without it Gradle uses every connected device, the owner's phone included, and uninstalls the app afterwards. On a failure, rerun that test once; if it fails again, stop.
+  Covered when "UI journeys (emulator)" passed and that diff is empty apart from the version bump. Otherwise run them on the emulator: start the `flyfun-api34` AVD, then `ANDROID_SERIAL=emulator-5554 jobq run -- ./gradlew :app:connectedDebugAndroidTest`. **Always set `ANDROID_SERIAL`**: without it Gradle uses every connected device, the owner's phone included, and uninstalls the app afterwards. On a failure, rerun that test once; if it fails again, stop.
 - **2c — Uncommitted changes.** Nothing uncommitted under `app/android`; ask to commit or stash otherwise. Unrelated dirty files elsewhere can stay: stage only this skill's files, by path.
 - **2d — Branch.** On `main`; warn and ask if not.
 - **2e — Upload key.** `app/android/keystore.properties` exists (a symlink to `~/.googleplaystore/flyfun-weather-keystore.properties`; forms' key is a different file). Without it the bundle is unsigned and Play rejects it. Never print its contents.
-- **2f — Play state.** If the service account key exists (`~/.googleplaystore/private_keys/play-service-account.json`, or `PLAY_SERVICE_ACCOUNT_JSON`), run `venv/bin/python3 scripts/play.py status` and show it: the current release on each track. `pip install -e '.[release]'` once if it says google-auth is missing.
+- **2f — Play state.** If the service account key exists (`~/.googleplaystore/private_keys/play-service-account.json`, or `PLAY_SERVICE_ACCOUNT_JSON`), run `play.py status` and show it: the current release on each track. `play.py` is on the `PATH` (`~/.local/bin`, from the `quickutils` repo) and reads `release.toml`; if it is missing: `cd ~/Developer/public/quickutils && syncfiles.py install --execute`.
 
 ## Step 3 — Bump version
 
@@ -76,7 +76,7 @@ Edit `versionCode` / `versionName` in `app/android/app/build.gradle.kts`.
 
 From `app/android`:
 ```bash
-./gradlew clean :app:bundleRelease
+jobq run --wait -- ./gradlew clean :app:bundleRelease      # exit 75: not finished, `jobq wait <job>`
 ```
 Then verify `app/build/outputs/bundle/release/app-release.aab`:
 ```bash
@@ -85,7 +85,7 @@ keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | g
 ```
 The SHA-256 must be the upload key's (`91:D5:8A:76:…:67:CC`, also shown in Play Console → App integrity). A different certificate means the wrong key (forms' key starts `64:6A`); stop. jarsigner's self-signed / no-timestamp / JarInputStream warnings are normal for an AAB.
 
-Offer a quick check on the emulator first (`./gradlew :app:assembleRelease`, uninstall the debug build, install `app-release.apk`): sign-in and one briefing. A release build on the emulator talks to production (`weather.flyfun.aero`), not the devserver. R8 is off, so release and debug code are the same, but signing and the release manifest are not.
+Offer a quick check on the emulator first (`jobq run --wait -- ./gradlew :app:assembleRelease`, uninstall the debug build, install `app-release.apk`): sign-in and one briefing. A release build on the emulator talks to production (`weather.flyfun.aero`), not the devserver. R8 is off, so release and debug code are the same, but signing and the release manifest are not.
 
 ## Step 5 — Commit version bump
 
@@ -125,35 +125,35 @@ Release notes for android {version}
 
 ## Step 8 — Upload to Play
 
-`scripts/play.py` (docstring has the details) uploads the bundle, sets the
+`play.py` (`--help` has the details) uploads the bundle, sets the
 track's release with the notes and commits the Play edit, sending it for
 review. Offer `--dry-run` on the first command if the user wants it: it makes
 the changes in an edit, has Google validate them and discards it.
 
 **testers** and **production** both start with:
 ```bash
-venv/bin/python3 scripts/play.py upload --track closed
+play.py upload --track closed
 ```
 
 **production** then promotes that release:
 ```bash
-venv/bin/python3 scripts/play.py promote --from closed --to production --full --yes-production
+play.py promote --from closed --to production --full --yes-production
 ```
 
 While the user base is small, production goes to everyone (`--full`). If the
 user asks for a staged rollout instead:
 ```bash
-venv/bin/python3 scripts/play.py promote --from closed --to production --rollout 0.2 --yes-production
-venv/bin/python3 scripts/play.py rollout --fraction 0.5 --yes-production   # later
-venv/bin/python3 scripts/play.py rollout --complete --yes-production       # everyone
-venv/bin/python3 scripts/play.py rollout --halt --yes-production           # stop
+play.py promote --from closed --to production --rollout 0.2 --yes-production
+play.py rollout --fraction 0.5 --yes-production   # later
+play.py rollout --complete --yes-production       # everyone
+play.py rollout --halt --yes-production           # stop
 ```
 
 To promote an earlier **testers** release later (the build already on closed),
 run only the promote command; no new build or version bump is needed.
 
 If the service account key is missing, this step is unavailable: say so, point
-at the credentials section of `scripts/play.py`, and fall back to Play Console
+at the credentials section of `play.py --help`, and fall back to Play Console
 → Testing → Closed testing → Create release (upload `app-release.aab`), then
 Promote release → Production.
 

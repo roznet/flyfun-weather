@@ -146,11 +146,13 @@ app users the moment the server deploys, with no app release involved. If a rele
 deserve a web announcement, write it as an ordinary feature entry at deploy time, not as a copy
 of the store notes.
 
-## §A7 — App Store Connect staging (`scripts/asc.py`)
+## §A7 — App Store Connect staging (`asc.py`)
 
 The release used to end at "the archive is in Organizer" — the pilot then created the version
 in App Store Connect, pasted the What's New text, uploaded via Organizer, and pasted the
-reviewer link. `scripts/asc.py` does all four over the App Store Connect API.
+reviewer link. `asc.py` does all four over the App Store Connect API. One copy serves every
+app: it is in the `quickutils` repo (`~/.local/bin/asc.py`), with its tests, so fix it there. What
+is specific to this app (bundle id, team, env files) is in `release.toml`.
 
 **`submit` exists, but only the owner triggers it.** Everything else in the chain is
 reversible: a version's metadata can be rewritten, its build swapped, the whole version
@@ -165,7 +167,7 @@ version string and a submittable state (`SUBMITTABLE_STATES`, narrower than
 localization has What's New text. It also refuses when a version is already waiting for or in
 review. Apple's model is a review submission (draft) holding items: `submit_version` reuses
 an open `READY_FOR_REVIEW` draft (one per platform; the web UI leaves them behind), adds the
-version if it is not already in it, then PATCHes `submitted: true`. Cancelling a submission
+version if it is not already in it (and refuses a draft that holds anything else), then PATCHes `submitted: true`. Cancelling a submission
 is still the web UI's job.
 
 **Submitting is the only gate: versions release automatically on approval.** `stage` and

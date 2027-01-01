@@ -9,7 +9,7 @@ writes
 
     build/playstore-screenshots/phone/NN-<screen>.png
 
-replacing every PNG there, which `scripts/play.py listing --images` uploads
+replacing every PNG there, which `play.py listing --images` uploads
 (it replaces the store's set whole). Generated, so not in git (like iOS's
 `build/appstore-screenshots/`): the code and fixtures that make them are. The App Store set's six screens:
 01-briefing 03-cross-section 05-skewt 08-flights 09-live 10-cells-map. Uses the running emulator, else boots `--avd` headless

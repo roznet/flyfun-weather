@@ -239,8 +239,8 @@ Key exports: `AppStateViewModel`, `BriefingViewModel`, `CrossSectionViewModel`, 
 → Full doc: android-app-overview.md
 
 ### android-play-release
-Google Play release path for `aero.flyfun.weather`, ported from flyfun-forms: `scripts/play.py` (Play Developer API v3 — upload/promote/rollout/listing/testers inside a Play edit, `--dry-run` validates then discards, production needs `--yes-production`) and `/release-android` (the `/release-ios` counterpart). Upload key + passwords outside the repo in `~/.googleplaystore/`, `bundleRelease` signs via a gitignored `keystore.properties` symlink; first bundle goes through the API too. Owner checklist (create app, grant service account, 12×14-day closed test, App content forms; all done, 1.0 in production 2026-11-12), drafted Data safety answers, the `assetlinks.json` step, and Play-only release notes (no web What's New entry since 2026-11-15; the `android_release` category stays).
-Key exports: `scripts/play.py`, `.claude/skills/release-android/SKILL.md`
+Google Play release path for `aero.flyfun.weather`, ported from flyfun-forms: `play.py` from the `quickutils` repo (Play Developer API v3 — upload/promote/rollout/listing/testers inside a Play edit, `--dry-run` validates then discards, production needs `--yes-production`) and `/release-android` (the `/release-ios` counterpart). Upload key + passwords outside the repo in `~/.googleplaystore/`, `bundleRelease` signs via a gitignored `keystore.properties` symlink; first bundle goes through the API too. Owner checklist (create app, grant service account, 12×14-day closed test, App content forms; all done, 1.0 in production 2026-11-12), drafted Data safety answers, the `assetlinks.json` step, and Play-only release notes (no web What's New entry since 2026-11-15; the `android_release` category stays).
+Key exports: `release.toml`, `.claude/skills/release-android/SKILL.md`
 → Full doc: android-play-release.md
 
 ### flight-captures

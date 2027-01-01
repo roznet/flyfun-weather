@@ -138,7 +138,8 @@ Run only what's relevant, once each, and record the real outcome (counts, not
 - **Web** (in `web/`): `npx tsc --noEmit` and `npx vitest run`. Don't run
   `npm run build` by hand locally (the devserver's esbuild owns `dist/`).
 - **iOS, if Xcode is present:** from `app/flyfun-weather/` build with
-  `xcodebuild -scheme flyfun-weather -project flyfun-weather.xcodeproj -destination 'generic/platform=iOS Simulator' -configuration Debug build`,
+  `jobq xcode -scheme flyfun-weather -project flyfun-weather.xcodeproj -destination 'generic/platform=iOS Simulator' -configuration Debug build`
+  (`jobq wait <job>` for the result; on a Mac without `jobq`: `xcodebuild` with the same arguments),
   then unit tests with `-only-testing:flyfun-weatherTests`. If a UI journey changed,
   run `-only-testing:flyfun-weatherUITests` too (CI does **not** gate these). Always
   read the test count back from the `.xcresult`; a filter matching nothing still
