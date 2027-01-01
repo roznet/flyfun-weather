@@ -610,18 +610,27 @@ def grade_convective_model(
             extent, amber_pct=extent_pct_amber, red_pct=extent_pct_red,
             min_nm=extent_min_nm,
         )
-        if worst_risk == ConvectiveRisk.LOW and status == AdvisoryStatus.RED:
+        # §18: RED needs MODERATE+ over the red share of the route. The extent
+        # above counts LOW-and-up (it sets AMBER); the RED gate reads the
+        # MODERATE+ extent, so 1 MODERATE + 5 LOW of 10 points is AMBER, not
+        # RED (#1175 item 6). This also covers the all-LOW route the old cap
+        # handled. HIGH anywhere is RED above and never reaches here.
+        if status == AdvisoryStatus.RED and grade_extent(
+            extent_mod, amber_pct=extent_pct_amber, red_pct=extent_pct_red,
+            min_nm=extent_min_nm,
+        ) != AdvisoryStatus.RED:
             status = AdvisoryStatus.AMBER
         # #442: DD-trigger points raise a green NWP to AMBER only — they must
         # never escalate the advisory to RED via coverage. RED comes only from
         # the model's own NWP track (its HIGH, or its own MODERATE+ extent
         # crossing the red threshold). If the red is crossed only because of
-        # DD-trigger extent, cap AMBER.
+        # DD-trigger extent, cap AMBER. Measured on MODERATE+ points, the
+        # extent the RED gate reads (#1175 item 6).
         if status == AdvisoryStatus.RED and dd_trigger_count > 0:
             native_extent = route_extent(
                 all_dists,
                 ctx.total_distance_nm,
-                [a and not d for a, d in zip(affected_flags, dd_flags)],
+                [m and not d for m, d in zip(mod_flags, dd_flags)],
                 graded_flags,
             )
             if grade_extent(
