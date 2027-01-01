@@ -304,7 +304,8 @@ def _instant_worst(
 
     ``ceiling``/``vis`` are the overall (TEMPO-inclusive) worst; ``ceiling_prev``/
     ``vis_prev`` are the prevailing-only worst. The prevailing condition is the
-    latest-by-validity FM/BECMG/base group; TEMPO/PROB groups can only make it
+    TAF reader's prevailing line, FM/BECMG already applied (#1175 item 1); with
+    several prevailing views the latest by validity governs. TEMPO/PROB groups can only make it
     *worse* (never improve it). Returning both lets the window builder decide
     whether the binding value is owed to a temporary group — by comparing the
     overall worst against the worst prevailing line, rather than latching a

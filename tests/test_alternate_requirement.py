@@ -32,6 +32,8 @@ from weatherbrief.analysis.alternate_requirement import (
 from weatherbrief.models.alternate_requirement import BandVerdict, TriggerVerdict
 from weatherbrief.models.alternates import AlternateAirport, RouteAlternates
 from weatherbrief.tasks.alternate_requirement import (
+    _build_destination_window,
+    _candidate_taf_window,
     _taf_instant_trends,
     run_alternate_requirement,
 )
@@ -452,11 +454,15 @@ class TestWindowBuilder:
         assert w.ceiling_ft == 1500
 
 
-# --- TAF → instant trends extraction (injected applicable_trends) ------------
+# --- TAF → instant trends extraction (injected taf_conditions_at) ----------
+
+def _fake_conditions(prevailing, temporary=()):
+    return lambda _taf, _t: SimpleNamespace(prevailing=prevailing, temporary=list(temporary))
+
 
 class TestTafExtraction:
-    def test_base_plus_applicable_trends(self):
-        taf = SimpleNamespace(
+    def test_prevailing_plus_temporary(self):
+        prevailing = SimpleNamespace(
             ceiling_ft=3000, visibility_meters=9999, cavok=False,
             trend_type=None, probability=None, validity_start=None,
         )
@@ -465,55 +471,121 @@ class TestTafExtraction:
             trend_type="TEMPO", probability=40,
             validity_start=SimpleNamespace(day=1, hour=12),
         )
-
-        def fake_applicable(_taf, _t):
-            return [tempo]
-
         eta = datetime(2026, 6, 13, 12, tzinfo=timezone.utc)
         sample_times = [eta + timedelta(minutes=m) for m in (-60, 0, 60)]
-        instants = _taf_instant_trends(taf, sample_times, applicable_trends_fn=fake_applicable)
+        instants = _taf_instant_trends(
+            None, sample_times, conditions_at_fn=_fake_conditions(prevailing, [tempo]))
         assert len(instants) == 3
-        # each instant: base + tempo
         assert all(len(group) == 2 for group in instants)
         w = build_window(instants, source="taf")
         assert w.ceiling_ft == 600  # tempo worsens
         assert w.triggered_by_tempo
 
-    def test_base_group_with_stray_probability_not_temporary(self):
-        # #250 review: a parent WeatherReport with a stray `probability` must NOT
-        # cause the base view to be classed temporary (which would drop its
-        # ceiling to clear / its vis to fail and set a false TEMPO tag).
-        taf = SimpleNamespace(
+    def test_prevailing_with_stray_probability_not_temporary(self):
+        # #250 review: a prevailing report with a stray `probability` must NOT be
+        # classed temporary (which would drop its ceiling to clear / its vis to
+        # fail and set a false TEMPO tag).
+        prevailing = SimpleNamespace(
             ceiling_ft=500, visibility_meters=8000, cavok=False,
             trend_type=None, probability=30, validity_start=None,
         )
         eta = datetime(2026, 6, 13, 12, tzinfo=timezone.utc)
-        instants = _taf_instant_trends(taf, [eta], applicable_trends_fn=lambda _t, _s: [])
+        instants = _taf_instant_trends(None, [eta], conditions_at_fn=_fake_conditions(prevailing))
         w = build_window(instants, source="taf")
-        assert w.ceiling_ft == 500  # real ceiling kept (not optimistically clear)
-        assert w.visibility_m == 8000  # real vis kept (not pessimistically None)
+        assert w.ceiling_ft == 500
+        assert w.visibility_m == 8000
         assert not w.triggered_by_tempo
 
-    def test_month_straddling_taf_orders_fm_after_base(self):
-        # #250 review: base valid from day 29, FM from day 01 (next month). At an
-        # ETA on day 01, the FM must supersede the base (rollover-safe ordering),
-        # so its worse ceiling wins — not silently dropped by a fixed-Jan anchor.
-        base = SimpleNamespace(
-            ceiling_ft=3000, visibility_meters=9999, cavok=False,
-            trend_type=None, probability=None,
-            validity_start=SimpleNamespace(day=29, hour=6),
-        )
-        fm = SimpleNamespace(
-            ceiling_ft=800, visibility_meters=9999, cavok=False,
-            trend_type="FM", probability=None,
-            validity_start=SimpleNamespace(day=1, hour=0),
-        )
-        eta = datetime(2026, 7, 1, 6, tzinfo=timezone.utc)
-        instants = _taf_instant_trends(taf=base, sample_times=[eta], ref=eta,
-                                       applicable_trends_fn=lambda _t, _s: [fm])
-        w = build_window(instants, source="taf")
-        assert w.ceiling_ft == 800  # FM superseded the base, not the reverse
-        assert not w.triggered_by_tempo  # FM is prevailing, not a temporary group
+    def test_instant_outside_taf_gives_no_trends(self):
+        eta = datetime(2026, 6, 13, 12, tzinfo=timezone.utc)
+        instants = _taf_instant_trends(None, [eta], conditions_at_fn=lambda _t, _s: None)
+        assert instants == [[]]
+        assert not build_window(instants).has_forecast
+
+
+# --- Real TAFs through the destination window (#1175 item 1) ----------------
+# ETA 12Z on the 20th; the window is ETA ±1 h (11Z-13Z).
+
+_ETA_20 = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
+_EGTK = "TAF EGTK 200500Z 2006/2018 24008KT "
+
+
+def _dest_window(body: str):
+    return _build_destination_window(_EGTK + body, _ETA_20, None, None)[0]
+
+
+class TestTafWindowPrevailing:
+    def test_finished_becmg_applies(self):
+        # The issue's TAF: the BECMG ended at 08Z, so 500 ft / 3000 m prevail.
+        w = _dest_window("9999 SCT030 BECMG 2006/2008 3000 BR BKN005")
+        assert w.source == "taf"
+        assert (w.ceiling_ft, w.visibility_m) == (500, 3000)
+        assert not w.triggered_by_tempo
+
+    def test_finished_becmg_makes_alternate_required_and_fails_as_alternate(self):
+        w = _dest_window("9999 SCT030 BECMG 2006/2008 3000 BR BKN005")
+        assert compute_faa_trigger(w).status == TriggerVerdict.REQUIRED
+        proxy = proxy_for_approach("ILS", True)
+        assert compute_easa_trigger(w, proxy, "ILS").status == TriggerVerdict.REQUIRED
+        cand = _candidate_taf_window(
+            "TAF EGTK 200500Z 2006/2018 24008KT 9999 SCT030 BECMG 2006/2008 3000 BR BKN005",
+            _ETA_20)
+        assert cand is not None and cand.ceiling_ft == 500
+        faa = compute_faa_qual(cand.ceiling_ft, cand.visibility_m, "ILS", True, source="taf")
+        # EASA: 500 ft / 3000 m fails a non-precision alternate; an ILS one
+        # (DH + 200 ft) still clears it, which is the rule, not this bug.
+        easa = compute_easa_qual(cand.ceiling_ft, cand.visibility_m, "VOR", True, source="taf")
+        assert faa.verdict == BandVerdict.UNLIKELY
+        assert easa.verdict == BandVerdict.UNLIKELY
+
+    def test_wind_only_becmg_keeps_ceiling(self):
+        w = _dest_window("9999 BKN005 BECMG 2006/2008 27015KT")
+        assert w.ceiling_ft == 500
+
+    def test_worsening_becmg_in_progress_counts(self):
+        w = _dest_window("9999 SCT030 BECMG 2011/2013 3000 BR BKN005")
+        assert (w.ceiling_ft, w.visibility_m) == (500, 3000)
+
+    def test_improving_becmg_counts_only_once_finished(self):
+        # In progress over the whole window: the worse (pre-change) state holds.
+        w = _dest_window("3000 BR BKN005 BECMG 2011/2013 9999 SCT030")
+        assert (w.ceiling_ft, w.visibility_m) == (500, 3000)
+
+    def test_improving_becmg_finished_before_window(self):
+        w = _dest_window("3000 BR BKN005 BECMG 2007/2009 9999 SCT030")
+        assert w.ceiling_ft is None
+        assert w.visibility_m >= 9999
+
+    def test_fm_group(self):
+        w = _dest_window("9999 SCT030 FM201000 3000 BR BKN005")
+        assert (w.ceiling_ft, w.visibility_m) == (500, 3000)
+
+    def test_tempo_on_finished_becmg(self):
+        w = _dest_window("9999 SCT030 BECMG 2006/2008 3000 BR BKN005 TEMPO 2010/2014 0800 FG OVC002")
+        assert (w.ceiling_ft, w.visibility_m) == (200, 800)
+        assert (w.main_body_ceiling_ft, w.main_body_visibility_m) == (500, 3000)
+        assert w.triggered_by_tempo
+
+    def test_tempo_on_becmg_in_progress(self):
+        w = _dest_window("9999 SCT030 BECMG 2011/2013 3000 BR BKN005 TEMPO 2011/2013 0800 FG")
+        # Visibility-only TEMPO keeps the prevailing (worse-of) ceiling.
+        assert (w.ceiling_ft, w.visibility_m) == (500, 800)
+        assert w.triggered_by_tempo
+
+    def test_tempo_on_wind_only_becmg(self):
+        w = _dest_window("9999 BKN005 BECMG 2006/2008 27015KT TEMPO 2011/2013 4000 SHRA BKN004")
+        assert (w.ceiling_ft, w.visibility_m) == (400, 4000)
+
+    def test_tempo_on_fm(self):
+        w = _dest_window("9999 SCT030 FM201000 6000 BKN012 TEMPO 2011/2014 3000 BR BKN006")
+        assert (w.main_body_ceiling_ft, w.main_body_visibility_m) == (1200, 6000)
+        assert (w.ceiling_ft, w.visibility_m) == (600, 3000)
+
+    def test_prob30_shown_only_prob40_counts(self):
+        w30 = _dest_window("9999 SCT030 PROB30 2011/2013 0800 FG OVC002")
+        assert w30.ceiling_ft is None and not w30.triggered_by_tempo
+        w40 = _dest_window("9999 SCT030 PROB40 2011/2013 0800 FG OVC002")
+        assert (w40.ceiling_ft, w40.visibility_m) == (200, 800)
 
 
 # --- Wiring smoke test (NWP path, no euro_aip) -------------------------------
