@@ -203,7 +203,6 @@ def _nwp_ceiling_is_agl(model: str | None) -> bool:
     return (model or "").lower() in _AGL_CEILING_MODELS
 
 
-
 def to_agl_ceiling(
     value: float | None,
     field_elevation_ft: float | None,

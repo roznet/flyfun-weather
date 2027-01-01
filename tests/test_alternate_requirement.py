@@ -502,6 +502,20 @@ class TestTafExtraction:
         assert instants == [[]]
         assert not build_window(instants).has_forecast
 
+    def test_failing_reader_warns_and_never_reads_clear(self, caplog):
+        # A TAF the reader cannot parse must not read as "no restriction":
+        # the instant stays empty (skipped), and the failure is a warning.
+        eta = datetime(2026, 6, 13, 12, tzinfo=timezone.utc)
+
+        def boom(_t, _s):
+            raise ValueError("unparseable TAF")
+
+        with caplog.at_level("WARNING"):
+            instants = _taf_instant_trends("TAF XXXX", [eta], conditions_at_fn=boom)
+        assert instants == [[]]
+        assert not build_window(instants).has_forecast
+        assert any("taf_conditions_at failed" in r.message for r in caplog.records)
+
 
 # --- Real TAFs through the destination window (#1175 item 1) ----------------
 # ETA 12Z on the 20th; the window is ETA ±1 h (11Z-13Z).

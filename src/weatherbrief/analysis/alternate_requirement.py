@@ -306,10 +306,10 @@ def _instant_worst(
     ``vis_prev`` are the prevailing-only worst. The prevailing condition is the
     TAF reader's prevailing line, FM/BECMG already applied (#1175 item 1); with
     several prevailing views the latest by validity governs. TEMPO/PROB groups
-    can only make it *worse* (never improve it). Returning both lets the window builder decide
-    whether the binding value is owed to a temporary group — by comparing the
-    overall worst against the worst prevailing line, rather than latching a
-    per-instant flag that can go stale across instants (#250 round-3 review).
+    can only make it *worse* (never improve it). Returning both lets the window
+    builder decide whether the binding value is owed to a temporary group — by
+    comparing the overall worst against the worst prevailing line, rather than
+    latching a per-instant flag that can go stale across instants (#250 round-3 review).
     """
     prevailing = [t for t in trends if not _is_temporary(t)]
     temporary = [

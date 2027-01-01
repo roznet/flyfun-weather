@@ -25,14 +25,14 @@ from weatherbrief.models import (
     ThermodynamicIndices,
 )
 
-# CAPE thresholds (J/kg) for risk classification — European-calibrated.
-# European convection produces severe weather at lower CAPE than the US;
-# CAPE > 2000 J/kg is already exceptional over western Europe.
 #: ``ConvectiveAssessment.method`` of an NWP track graded on CAPE alone, for a
 #: model with no convection scheme (UKV, HRRR). Grading caps it like an absent
 #: track (#1175 item 3): compare against this, never a literal.
 NWP_CAPE_FALLBACK_METHOD = "nwp_cape_fallback"
 
+# CAPE thresholds (J/kg) for risk classification — European-calibrated.
+# European convection produces severe weather at lower CAPE than the US;
+# CAPE > 2000 J/kg is already exceptional over western Europe.
 _CAPE_THRESHOLDS = [
     (2000, ConvectiveRisk.EXTREME),
     (1000, ConvectiveRisk.HIGH),
