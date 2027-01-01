@@ -344,7 +344,16 @@ def grade_convective_model(
         # (False under an explicit thermo request, where capping would silently
         # override the user's choice) and NOT on
         # ``convective_method_effective == "thermo"`` (ambiguous between the two).
-        nwp_fallback = sounding.convective_nwp_fallback
+        #
+        # #1175 item 3: a model with no convection scheme (UKV, HRRR: they set
+        # ``convective_scheme_absent``) does return an NWP assessment, but one
+        # graded on CAPE alone (``method="nwp_cape_fallback"``), so the marker
+        # above stays False. It is the same uncorroborated-thermodynamics
+        # signal and gets the same cap. An explicit thermo request never lands
+        # here: ``conv`` is then the thermo assessment (method "thermo").
+        nwp_fallback = (
+            sounding.convective_nwp_fallback or conv.method == "nwp_cape_fallback"
+        )
         # Qualification is decided on the tier the model actually produced, and
         # only THEN is the cap applied. Capping first and re-testing against
         # ``min_risk`` silently drops the point when the pilot has raised the
