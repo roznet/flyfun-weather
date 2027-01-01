@@ -33,11 +33,15 @@ class BriefingUITests : FlyfunUITestCase() {
             // Last, so the tab the briefing opened on is also reached by switching to it.
             BriefingTab.ADVISORY to CONVECTIVE_EXPAND,
         )
+        // Tabs whose content is an item of a lazy list, maybe below the fold.
+        val listTabs = setOf(BriefingTab.OBSERVED, BriefingTab.ADVISORY)
         // A tab added later must be added here too.
         assertTrue(content.keys.containsAll(BriefingTab.entries))
         content.forEach { (tab, tag) ->
             switchToBriefingTab(tab)
-            waitForTag(tag, "the ${tab.title} tab should show its content").assertIsDisplayed()
+            val message = "the ${tab.title} tab should show its content"
+            val node = if (tab in listTabs) waitForTagInList(tag, message) else waitForTag(tag, message)
+            node.assertIsDisplayed()
         }
     }
 
@@ -50,7 +54,7 @@ class BriefingUITests : FlyfunUITestCase() {
         launchMockApp()
         openFixture1Briefing()
 
-        val expand = waitForTag(CONVECTIVE_EXPAND, "the RED convective advisory should be listed")
+        val expand = waitForTagInList(CONVECTIVE_EXPAND, "the RED convective advisory should be listed")
         assertTrue(
             "the per-model detail should start collapsed",
             compose.onAllNodesWithTag("advisoryDetailModel-gfs").fetchSemanticsNodes().isEmpty(),

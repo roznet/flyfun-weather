@@ -77,7 +77,7 @@ class FlightsUITests : FlyfunUITestCase() {
         launchMockApp(offline = true)
         openFixture1Briefing()
 
-        waitForTag("advisoryExpand-convective", "the saved advisories should show offline")
+        waitForTagInList("advisoryExpand-convective", "the saved advisories should show offline")
         switchToBriefingTab(BriefingTab.CROSS_SECTION)
         waitForTag("crossSectionCanvas", "the saved cross-section should draw offline")
     }

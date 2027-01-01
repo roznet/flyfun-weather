@@ -2,12 +2,15 @@ package aero.flyfun.weather.journeys
 
 import android.content.Intent
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import aero.flyfun.weather.FlyFunWeatherApp
@@ -95,9 +98,15 @@ abstract class FlyfunUITestCase {
      * timeout costs only a test that was going to fail anyway. Same reasoning, and the same
      * 20 s, as `FlyfunUITestCase.uiTimeout` on iOS.
      */
-    fun waitForTag(tag: String, message: String, timeoutMillis: Long = UI_TIMEOUT_MS): SemanticsNodeInteraction {
+    fun waitForTag(
+        tag: String,
+        message: String,
+        timeoutMillis: Long = UI_TIMEOUT_MS,
+        beforeCheck: () -> Unit = {},
+    ): SemanticsNodeInteraction {
         try {
             compose.waitUntil(timeoutMillis) {
+                beforeCheck()
                 compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
             }
         } catch (e: Throwable) {
@@ -105,6 +114,24 @@ abstract class FlyfunUITestCase {
         }
         return compose.onNodeWithTag(tag)
     }
+
+    /**
+     * [waitForTag] for content inside a lazy list, scrolling to it. A lazy list only composes what
+     * is near the screen, so an item below the fold has no node to wait for. The nightly's
+     * emulator is 320x640 dp, where that is most of a briefing tab.
+     */
+    fun waitForTagInList(tag: String, message: String): SemanticsNodeInteraction =
+        waitForTag(tag, message) {
+            val lists = compose.onAllNodes(hasScrollToNodeAction())
+            for (i in lists.fetchSemanticsNodes().indices) {
+                try {
+                    lists[i].performScrollToNode(hasTestTag(tag))
+                    break
+                } catch (_: AssertionError) {
+                    // Not in this list, or not loaded yet: the wait tries again.
+                }
+            }
+        }
 
     /** The flight list is on screen: the phone's single pane, or the left pane on a tablet. */
     fun revealFlightList() {
