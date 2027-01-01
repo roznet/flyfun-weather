@@ -695,7 +695,8 @@ def extend_fraction_layers_above_top(
     gaps. The column above the highest level with a fraction has no model
     cloud answer at all, so it takes the DD layers there, clipped to start at
     that level (#1175 item 5). A missing fraction *below* that level stays a
-    gap, as today. No-op for ECMWF and ICON, whose fraction reaches the top.
+    gap, as today. No-op for ECMWF and ICON, whose fraction reaches the top;
+    should their top levels ever lack one, they get the same DD stand-in.
     """
     with_caf = [
         lv for lv in pressure_levels

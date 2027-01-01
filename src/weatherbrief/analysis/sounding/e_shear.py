@@ -51,8 +51,8 @@ _MIN_ZONE_HALF_FT = 500
 def _e_parameter(hws: float, vws: float) -> float:
     """E-Shear (Dutton) parameter ``E = (5·HWS + VWS² + 42) / 4``.
 
-    HWS in m/s per 100 km, VWS in m/s per km (Dutton 1980). Single definition of the formula so it
-    can be value-tested directly (see tests/test_e_shear.py).
+    HWS in m/s per 100 km, VWS in m/s per km (Dutton 1980). Single definition
+    of the formula so it can be value-tested directly (tests/test_e_shear.py).
     """
     return (5.0 * hws + vws * vws + 42.0) / 4.0
 

@@ -18,8 +18,6 @@ changing a threshold, a calibration or a choice between two sources.
    same commit.
 4. When an **Open** check gets its answer, write the answer in the section and remove the item.
 
-"Code differs today: #1175" marks a known gap between the intended rule and the code, with a fix on that issue.
-
 ---
 
 ## Current rules
@@ -86,7 +84,7 @@ changing a threshold, a calibration or a choice between two sources.
 
 - **Two axes.** Severity says how bad a cell is; character says whether you can fly around it. Character never lowers the severity card. §15
 - **The colour comes from the model's own convection**, by tower top: FL120 LOW, FL200 MODERATE, FL280 HIGH, FL380 EXTREME, adjusted for firing, cover and a strong cap. §14, §18
-- **RED:** HIGH at any point reaching cruise, or the model's MODERATE+ over ≥ 50 % of the route. **AMBER:** any MODERATE+ reaching cruise, or LOW and up over ≥ 20 %. Tops ≥ 2,000 ft below cruise do not count. §18; code differs, #1175 item 6
+- **RED:** HIGH at any point reaching cruise, or the model's MODERATE+ over ≥ 50 % of the route. **AMBER:** any MODERATE+ reaching cruise, or LOW and up over ≥ 20 %. Tops ≥ 2,000 ft below cruise do not count. §18
 - **Sounding CAPE alone never gives RED.** A quiet or missing model scheme caps it at AMBER. §18, §26a; UKV and HRRR differ, #1175 item 3
 - **CAPE tiers:** 50 / 300 / 1000 / 2000 J/kg. With a weak cap, mixed-layer CAPE may lower the tier by one level; a capped loaded gun is never scored on it. §4
 - **ICON-D2** uses simulated radar (35 / 45 / 50 dBZ) confirmed by lightning potential or updraft. A melting-layer bright band is not a storm. §19, §71
@@ -116,7 +114,7 @@ changing a threshold, a calibration or a choice between two sources.
 - Severe CAT at cruise is RED at any extent. In the boundary layer (up to at least 5,000 ft AGL) it is at least AMBER and needs coverage for RED. §25(c), §28
 - Turbulence coverage: any risk over 20 % of the route is AMBER; only MODERATE or worse over 50 % is RED. §25(f), §28
 - CAT layers merge across neighbouring model levels up to 200 hPa apart; a level measured calm is not bridged, except by Ri within 100 hPa. §59
-- E-Shear is drawn, never graded. Its units are under review (#1175 item 8). §8(b), §25
+- E-Shear is drawn, never graded. Dutton's SI units. §8(b), §25
 - Ridge wind, 2,000 ft above terrain over 3,000 ft: 20 kt AMBER, 40 kt RED, and 30 kt RED with a ridge-top inversion or oscillating vertical motion. §11(d)
 - Compare view: models agree on CAT and inversions within ±1,000 ft. Display only. §92
 
@@ -141,7 +139,7 @@ changing a threshold, a calibration or a choice between two sources.
 ### METAR and TAF reading
 
 - A TAF counts only while valid at the ETA. Prevailing applies `FM` from its start and `BECMG` in full once finished (worse of before and after while in progress); the worst temporary group is laid on top, PROB30 included and labelled. §32
-- Alternate check, ETA ±1 h: `TEMPO` and `PROB40` count, `PROB30` is shown only. EASA needs an alternate below DH + 1,000 ft or 5 km; FAA below 2,000 ft or 3 SM. Code differs today: #1175 item 1. §12
+- Alternate check, ETA ±1 h: `TEMPO` and `PROB40` count, `PROB30` is shown only. EASA needs an alternate below DH + 1,000 ft or 5 km; FAA below 2,000 ft or 3 SM. §12
 - 8,000 m or more is VFR for metric reports and for models; reports in SM keep 5 SM as MVFR. §48
 - A METAR's category uses the prevailing visibility, and CB / TCU only from its observed part. §37
 - A terminal without reports reads a station: METAR ≤ 10 NM and ≤ 90 min old, TAF ≤ 15 NM, elevation within 100 ft. §49
@@ -181,7 +179,7 @@ changing a threshold, a calibration or a choice between two sources.
 - The LCL only raises a deck that starts at the lowest level (`compute_sounding_ceiling_ft`). It is never a ceiling by itself.
 - **Revision 2026-09-27:** alternates and the forecast map (`airport_consensus.best_ceiling`) use the same min, then the model cloud base, then no ceiling (VFR). The old last step, `lcl_ft`, is removed.
 - NWP percentages do not change DD layers (`_APPLY_NWP_COVERAGE_OVERLAY = False`).
-- Datum: sounding, GFS, HRRR and ICON ceilings are MSL; ECMWF is AGL. UKV is AGL too (§72). Code differs today: #1175 item 2.
+- Datum: sounding, GFS, HRRR and ICON ceilings are MSL; ECMWF is AGL. UKV is AGL too (§72; read as such since 2027-01-01, #1175 item 2: stored UKMO ceiling scores before that are biased low at elevated fields).
 
 **Why**
 - One moist level near the sea surface is not a deck. EGJB 2026-08-16: DD gave ECMWF 666 ft (IFR) and ICON 344 ft (LIFR) on a CAVOK day; ECMWF's own low cloud was 0 % and ICON's own ceiling 4,577 ft.
@@ -299,14 +297,15 @@ This is stricter than the route tier (§4), which keeps a moderate cap at its po
 
 ## 8. Review-driven fixes: descent escape, E-Shear units, negative Ri, IENG moisture
 
-**Date:** 2026-06-11 · **Status:** Current, changed by §25 and §29 (the guard in c). The units in (b) are disputed: #1175 item 8
+**Date:** 2026-06-11 · **Status:** Current, changed by §25 and §29 (the guard in c). The units in (b) were reverted to SI on 2027-01-01 (#1175 item 8)
 
 - **(a) Descend below icing** (`_descend_below_icing`, `analysis/sounding/advisories.py`). Per model: escape = the HIGHER of the freezing level and the lowest icing-cloud base, minus 500 ft. Across models: the lowest escape.
   - Why the higher: warm air or clear air, either one alone ends airframe icing. The old `min()` sent the pilot thousands of feet too low.
   - Terrain guard: less than 1,000 ft above terrain, or terrain unknown at that point, gives `feasible=False`. The altitude is still shown.
   - Freezing-rain guard: a model with `freezing_rain_risk` has no descent escape, because below the cloud is the worst place. Any such model makes the combined escape `feasible=False`. If every model with icing has it, no altitude is given.
-- **(b) E-Shear units** (`analysis/sounding/e_shear.py`). `E = (5·HWS + VWS² + 42)/4`, light / moderate / severe at 40 / 80 / 160. This decision converted vertical shear to kt/1,000 ft and horizontal shear to kt/100 nm, as the CloudPath formula was thought to need.
-  - The formula equals Dutton (1980), published in m/s per km and m/s per 100 km, the units used before this change. Under review: #1175 item 8 (find a source for the kt version, or restore SI).
+- **(b) E-Shear units** (`analysis/sounding/e_shear.py`). `E = (5·HWS + VWS² + 42)/4`, light / moderate / severe at 40 / 80 / 160. Vertical shear is in m/s per km and horizontal shear in m/s per 100 km.
+  - The formula equals Dutton (1980), published in those units (KNMI TR-244 eq. 4.34). This decision had moved it to kt/1,000 ft and kt/100 nm; no source was found for that, so #1175 item 8 restored SI.
+  - Measured on 14 packs, 1,828 columns, kt → SI: a LIGHT band in 94 → 76 % of columns, MODERATE 47 → 46 %, SEVERE 10 → 23 %. Horizontal shear weighs less, vertical shear more.
   - E-Shear feeds display bands only, no grade (§25).
 - **(c) Negative Richardson number.** Ri below 0 (N² < 0) is stored and graded MODERATE, not treated as missing.
   - Not SEVERE: overturning strength belongs to the convective cards.
@@ -314,7 +313,7 @@ This is stricter than the route tier (§4), which keeps a moderate cap at its po
   - The EDR calibration skips negative Ri (`richardson_to_d` returns None, #807; the log said it maps to the maximum).
 - **(d) IENG convective term** uses the level's own vapour density, `_vapor_density(dewpoint)`, not 0. Zero moisture inflated the term at every level when CAPE > 100 J/kg.
 
-**Open.** (a) a winter stratus case and an Alpine case where the escape is not feasible. (b) band frequency before and after on a jet route. (c) elevated unstable layers show above fronts and not at the ground on hot afternoons.
+**Open.** (a) a winter stratus case and an Alpine case where the escape is not feasible. (b) whether SEVERE in 23 % of columns is too many; if so, re-tune the thresholds, not the units. (c) elevated unstable layers show above fronts and not at the ground on hot afternoons.
 
 ## 9. Freezing-precipitation advisory: binary RED on active FZRA/PL, primed-profile AMBER
 
@@ -329,7 +328,7 @@ This is stricter than the route tier (§4), which keeps a moderate cap at its po
 
 **Why.** Freezing rain falls below the cloud, where every in-cloud icing method sees nothing. It is outside all icing certification, FIKI included, and one pass through it can be enough. Ice pellets count the same: they prove freezing rain in the layer above. The primed tier warns when precipitation is only a timing shift away; its 5 % avoids AMBER from one point in a dry warm-front profile.
 
-Code differs today: #1175 item 7. Freezing rain and ice pellets are told apart by counting cold levels. The colour here is the same for both; the SLD zone of §84 is lost.
+Freezing rain and ice pellets are told apart by counting cold levels, so the type depends on the level spacing. The colour here is the same for both, and so is the SLD zone of §84 (#1175 item 7). A better test belongs in #411.
 
 **Open.** A verified freezing-rain day on a route, and dry winter inversion days to check that 5 % is not too low.
 
@@ -372,7 +371,7 @@ Code differs today: #1175 item 7. Freezing rain and ice pellets are told apart b
 
 ## 12. Alternate-requirement TAF interpretation: conservative TEMPO/PROB handling
 
-**Date:** 2026-06-13 · **Status:** Current. Code differs today on finished `BECMG` groups (see below) · **Issue:** #249
+**Date:** 2026-06-13 · **Status:** Current. Prevailing conditions read as in §32 since 2027-01-01 (#1175 item 1) · **Issue:** #249
 
 **Rule** (`analysis/alternate_requirement.py`, `tasks/alternate_requirement.py`). The TAF is read over ETA-1 h to ETA+1 h (samples every 30 min), worst case. Stricter than the legal minimum on purpose:
 - `TEMPO` counts, for both FAA and EASA.
@@ -391,7 +390,7 @@ Code differs today: #1175 item 7. Freezing rain and ice pellets are told apart b
 
 **Rejected:** the permissive legal minimum (PROB40 ignored, EASA TEMPO only "considered"). Owner's choice.
 
-**Code differs today: #1175 item 1.** A `BECMG` that is already finished is forgotten, and a `BECMG` in progress replaces the earlier forecast as a whole. The intended prevailing conditions are those of §32.
+**Prevailing conditions** are those of §32 (`taf_conditions_at`): a finished `BECMG` applies in full, one in progress counts as the worse of before and after. Until #1175 item 1 a finished `BECMG` was forgotten.
 
 ## 13. Vertical linking of Hewson front lines across pressure levels
 
@@ -451,7 +450,7 @@ GFS convective precipitation (CPRAT) is fetched and used (the log said deferred)
 5. A WIDESPREAD band with a front, large-scale ascent or 0 to 6 km shear ≥ 35 kt is called ORGANIZED (RED).
 
 *Realized* = convective precipitation ≥ 0.1 mm/h (the model's own first, otherwise `showers_mm`), or cover ≥ 25 %, or a native base and top, or an ICON-D2 cell at MODERATE or more.
-UKV and AROME supply none of these. The intended rule is that unknown is never shown as quiet (§51). **Code differs today: #1175 item 4.**
+UKV and AROME supply none of these. Unknown is never shown as quiet (§51): with no such channel at any convective point the character is UNKNOWN and the card reads UNAVAILABLE (#1175 item 4).
 
 **Below-base note (#298):** on ISOLATED and SCATTERED only; text, never a colour. It needs 2,000 ft under the bases (`base_clearance_ft`) and no BKN/OVC deck between cruise and the base. An unknown base reads "not assessable". Flying below the bases helps to see and avoid. It is never a vertical way out: shafts, gust fronts and low visibility are there.
 
@@ -491,9 +490,9 @@ The advisory cards do not change. `default.json` uses `briefer_v6.md`; `openai.j
 **Date:** 2026-07-16 · **Status:** Current, extended by §26a (no native track), §22 (one formula for all cards) and §27 (extent in miles, parameter names). Issue #442. Replaces the DD floor of §4 and §14.
 
 **Rule** (`grade_convective_model`, `analysis/advisories/convective_grading.py`), per model. The colour comes from the model's own tier (§14, §19).
-- **RED:** HIGH or EXTREME at any point that reaches cruise, or the model's own MODERATE+ over ≥ 50 % of the route (`extent_pct_red`). **Code differs today: #1175 item 6** (it counts LOW and up).
+- **RED:** HIGH or EXTREME at any point that reaches cruise, or the model's own MODERATE+ over ≥ 50 % of the route (`extent_pct_red`). LOW points count for AMBER only (#1175 item 6; replay of 167 packs: 2 headline grades RED to AMBER).
 - **AMBER:** any MODERATE+ point that reaches cruise, or LOW and up over ≥ 20 % (`extent_pct_amber`, floor `extent_min_nm` 30 NM).
-- **DD trigger:** the model's tier is below `min_risk` (default LOW), the sounding says MODERATE or more, and the cross-check says the scheme is quiet (`dd_not_corroborated`). The point becomes AMBER, tier MODERATE, `reason_code="dd_trigger"`, and does not count toward RED. **DD alone never gives RED.** For UKV and HRRR: **code differs today, #1175 item 3.**
+- **DD trigger:** the model's tier is below `min_risk` (default LOW), the sounding says MODERATE or more, and the cross-check says the scheme is quiet (`dd_not_corroborated`). The point becomes AMBER, tier MODERATE, `reason_code="dd_trigger"`, and does not count toward RED. **DD alone never gives RED.** A CAPE-only grade (UKV, HRRR) is capped as in §26a.
 - **Tops below cruise:** a point whose top + 2,000 ft (`top_clearance_ft`) is at or below cruise is GREEN. If the DD trigger or the §26a cap changed the tier, the higher of the model top and the thermo EL is used.
 
 The note on the card compares the two tracks at the point that drives the grade, and only when they are ≥ 2 levels apart.
@@ -657,13 +656,13 @@ The case: a week of RED "severe CAT at 2,500 ft" from ICON on calm August aftern
 
 ## 26. An absent NWP convective track is capped like a quiet one; embedded means a deck that reaches cruise, over an extent
 
-**Date:** 2026-08-22 · **Status:** Current. Issue #568. Extends §18, §15 and §22. Part (a) has a gap for UKV and HRRR (#1175 item 3).
+**Date:** 2026-08-22 · **Status:** Current. Issue #568. Extends §18, §15 and §22. Part (a) covers UKV and HRRR since #1175 item 3.
 
 **(a) No native track is capped like a quiet one.** When the pilot's method is NWP and the model has no native assessment at a point, the thermo tier is used but capped at MODERATE, excluded from RED coverage, and marked `reason_code="dd_fallback"`.
 - So that model can reach AMBER, never RED on thermodynamics alone. The card says so: "No NWP Convective forecast from this model here...".
 - The flag is `convective_nwp_fallback`, set in `_resolve_analyses` (`tasks/advise.py`). Do not use `convective_nwp is None` or `convective_method_effective`: neither can tell a missing track from a pilot who chose thermo. That choice stays uncapped.
 - `min_risk` is tested on the uncapped tier first, then the cap. The other order drops a HIGH point when the pilot sets a high floor.
-- It applies to an ICON run out of range, an incomplete ICON-D2 hour, AROME and any other model without diagnostics. The intent covers UKV and HRRR too. **Code differs today: #1175 item 3** (since §72 they return a CAPE grade, so the cap is skipped).
+- It applies to an ICON run out of range, an incomplete ICON-D2 hour, AROME and any other model without diagnostics. UKV and HRRR too: they return a CAPE grade (`method="nwp_cape_fallback"`), which the grader caps the same way (#1175 item 3).
 - A scheme that fires is never capped.
 
 **Why:** ICON went RED on parcel CAPE while GFS and ECMWF, with the same thermodynamics, were AMBER. ICON had only missed its forecast range by 20 minutes.
@@ -1607,10 +1606,10 @@ Mechanics: `fetch.md` "UKV slot"; code `fetch/grib/ukv.py`.
 - Run: the newest complete one that starts before the window and reaches its end. 03/15Z reach 120 h, 00/06/09/12/18/21Z 54 h, others 12 h.
 - Wind blends as u and v, never as speed and direction.
 - **Vertical velocity** comes from the Met Office 10 km global model (owner choice). A missing step leaves it empty and keeps the slot.
-- **Cloud** is UKV's own fraction on height levels to 6,000 m **above ground**, mapped to pressure levels. Above that there is no fraction, and the layer logic should use RH. Code differs today: #1175 item 5.
-- **Ceiling** is the lowest height where the fraction reaches **50 %** (our BKN limit), AGL. UKV's own base at 2.5 oktas is a SCT limit, so it is stored as the low cloud base only. It should be read as AGL. Code differs today: #1175 item 2.
+- **Cloud** is UKV's own fraction on height levels to 6,000 m **above ground**, mapped to pressure levels. Above that there is no fraction, and the RH (DD) layers stand in, tagged `dd` (#1175 item 5).
+- **Ceiling** is the lowest height where the fraction reaches **50 %** (our BKN limit), AGL. UKV's own base at 2.5 oktas is a SCT limit, so it is stored as the low cloud base only. It is read as AGL (#1175 item 2).
 - Freezing level is converted to MSL (§21). CAPE is most-unstable below 500 hPa (`NWP_CAPE_TYPE["ukmo"] = "mu"`).
-- UKV runs no convection scheme (`convective_scheme_absent`), so CAPE alone should not grade RED (§18, §26). Code differs today: #1175 item 3. Its convective character is unknown, not quiet. Code differs today: #1175 item 4.
+- UKV runs no convection scheme (`convective_scheme_absent`), so CAPE alone does not grade RED (§18, §26). Its convective character is unknown, not quiet (#1175 items 3 and 4).
 - Not available: CIN, condensate (icing uses Ogimet-NWP, §109), cloud above 6 km AGL.
 
 **Why:** `ukmo_seamless` changed from UKV to the 10 km global model with no mark, by place and by time.
@@ -1631,7 +1630,7 @@ Mechanics: `weather-engine-specs.md` "Météo-France AROME".
 - Any failure drops the slot and says so. Three models are better than a fourth with a hidden seam.
 - CAPE is most-unstable (`CAPE_INS`), but `NWP_CAPE_TYPE` stays unknown for this key, because Open-Meteo map rows share it. The convective grade uses the sounding's own CAPE (§43).
 - **Not published, so `None`, never zero:** visibility, surface freezing level (the sounding still gives one), CIN, lifted index, and the rain, showers and snow split. Flight category therefore uses ceiling alone.
-- No showers or other sign of realized convection means the convective character is unknown. Code differs today: #1175 item 4.
+- No showers or other sign of realized convection means the convective character is unknown (#1175 item 4).
 - The slot counts for grades and for refresh only where the profile lists it in `advisory_models`. A profile with no list counts every model.
 - Historical briefings use AROME only while the mirror keeps the run (about 15 days).
 
@@ -1830,7 +1829,7 @@ So the card can be AMBER when no model is. The `aggregate_is_a_model_status` inv
 - `WB_SLD_ICING`: `shadow` (default) records the grade in `ModelAdvisoryResult.shadow` and leaves the card alone; `live` grades; `off` skips. `WB_SLD_ALOFT_MAX_TEMP_C` and `WB_SLD_ALOFT_MIN_DEPTH_FT` change the two limits for a replay.
 - `IcingZone.sld_risk` stays unset on purpose. Every reader treats it as a wall for all aircraft, against "AMBER at most".
 
-Code differs today: #1175 item 7. Ice pellets give no confirmed zone, and fine-level profiles are nearly always called ice pellets. In the US hindcast (#1000) the confirmed zone fired on 0 of about 57,000 reports.
+Ice pellets give the confirmed zone too since #1175 item 7: fine-level profiles are nearly always called ice pellets. Before that, the confirmed zone fired on 0 of about 57,000 reports in the US hindcast (#1000).
 
 **Why.** A surface report can check freezing rain at the ground; nothing can check it aloft. GFS rain water at or below 0 °C covered 8 to 12 % of Europe on a quiet day, mostly showers just above the freezing level, hence the −2 °C and 1,000 ft limits.
 

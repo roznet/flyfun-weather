@@ -158,3 +158,23 @@ class TestAlternateRequirementIgnoresExpiredTaf:
         )
         assert window.source == "taf"
         assert window.ceiling_ft == 800
+
+
+class TestApplicableLines:
+
+    def test_finished_becmg_line_is_applicable(self):
+        raw = (
+            "TAF EGTK 130500Z 1306/1318 24008KT 9999 SCT030\n"
+            "BECMG 1306/1308 3000 BR BKN005\n"
+            "TEMPO 1306/1309 1000 FG\n"
+            "BECMG 1314/1316 9999 SCT020"
+        )
+        assert _read(raw, _utc(13, 5), _utc(13, 12), "EGTK").taf_applicable_lines == [0, 1]
+
+    def test_later_fm_replaces_the_finished_becmg(self):
+        raw = (
+            "TAF EGTK 130500Z 1306/1318 24008KT 9999 SCT030\n"
+            "BECMG 1306/1308 3000 BR BKN005\n"
+            "FM131000 24010KT 9999 SCT020"
+        )
+        assert 1 not in _read(raw, _utc(13, 5), _utc(13, 12), "EGTK").taf_applicable_lines

@@ -73,3 +73,12 @@ def test_without_dd_layers_behaviour_is_as_before():
     levels = _levels({850: 90.0}, top_caf_hpa=500)
     layers = build_nwp_cloud_layers(None, pressure_levels=levels)
     assert [cl.source for cl in layers] == ["nwp_3d"]
+
+
+def test_single_top_level_without_fraction_gets_the_stand_in_only_there():
+    # Any model (a partial ECMWF/ICON run included): one missing top level takes
+    # the DD layer above the last answer, never below it.
+    levels = _levels({}, top_caf_hpa=250)
+    layers = build_nwp_cloud_layers(
+        None, pressure_levels=levels, dd_cloud_layers=[_dd(26000, 30000), _dd(35000, 38000)])
+    assert [(cl.source, cl.base_ft) for cl in layers] == [("dd", 35000)]

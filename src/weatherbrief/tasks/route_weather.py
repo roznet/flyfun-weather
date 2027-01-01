@@ -216,7 +216,8 @@ def _applicable_taf_lines(
 
     Always includes line 0 (base conditions). For each applicable trend,
     finds matching line(s) by validity period string. PROB lines preceding
-    a matched TEMPO line are also included.
+    a matched TEMPO line are also included. A finished BECMG still applies,
+    unless a later FM replaced it (§32, #1175 item 1).
     """
     from euro_aip.briefing.weather.analysis import WeatherAnalyzer
 
@@ -231,8 +232,25 @@ def _applicable_taf_lines(
     result = {0}  # base conditions always applicable
 
     applicable = WeatherAnalyzer.applicable_trends(taf, target_time)
+    last_fm = max(
+        (
+            t.validity_start for t in taf.trends
+            if (t.trend_type or "").upper() == "FM"
+            and t.validity_start is not None
+            and t.validity_start <= target_time
+        ),
+        default=None,
+    )
+    finished = [
+        t for t in taf.trends
+        if (t.trend_type or "").upper() == "BECMG"
+        and t.validity_start is not None
+        and t.validity_end is not None
+        and t.validity_end <= target_time
+        and (last_fm is None or t.validity_start >= last_fm)
+    ]
 
-    for trend in applicable:
+    for trend in [*applicable, *finished]:
         vs = trend.validity_start
         ve = trend.validity_end
         if vs is None:
