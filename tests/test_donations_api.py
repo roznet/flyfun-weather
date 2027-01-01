@@ -683,13 +683,16 @@ class TestMePersonal:
         assert p["band"] == "retrospective"
         assert p["summary"]
 
-    def test_personal_covers_others(self, make_client, session_factory):
+    def test_personal_covers_others(self, make_client, session_factory, monkeypatch):
         # $56 dwarfs DEV's tiny lifetime cost AND the 2-pilot active base, so the
         # surplus caps to whole-service months rather than claiming more pilots
         # than exist. (The uncapped "+N pilots" phrasing is unit-tested in
         # test_impact.py.) The extra volume keeps DEV's own true cost small —
         # at one briefing each, the fixed monthly would amortize to $28 on DEV's
         # single row and there would be no surplus to speak of.
+        # The community gate is held shut: it compares the year's donations with
+        # the cost since 1 January, so in January $56 alone would open it.
+        monkeypatch.setattr(donations, "_site_covered", lambda *a, **k: False)
         _seed_economics(session_factory, other_user_briefings=200)
         _record_donation(session_factory, 56.0)
         body = make_client().get("/api/donations/me").json()

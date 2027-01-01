@@ -59,7 +59,8 @@ describe('chartTimesForInit', () => {
     expect(chartTimesForInit(all, 'metoffice', ms('18T12'))).toEqual([ana]);
   });
   it('names the run of a forecast', () => {
-    expect(chartTimeLabel(sat)).toMatch(/^forecast \+36 h from the 18 Dec( 2026)? 00Z run$/);
+    expect(chartTimeLabel(sat, new Date('2026-12-19T00:00:00Z'))).toBe('forecast +36 h from the 18 Dec 00Z run');
+    expect(chartTimeLabel(sat, new Date('2027-01-01T00:00:00Z'))).toBe('forecast +36 h from the 18 Dec 2026 00Z run');
     expect(chartTimeLabel(ana)).toBe('analysis');
   });
 });

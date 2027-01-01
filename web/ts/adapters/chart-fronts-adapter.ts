@@ -117,7 +117,7 @@ export function chartFrontsCreditLine(file: ChartFrontsFile, now: Date = new Dat
   if (!file.time) return `${file.label} fronts${credit}`;
   const at = new Date(file.time.valid_time);
   const when = `${utcDayOptionLabel(at, now)} ${utcTimeLabel(at)}`;
-  return `${file.label} fronts, ${chartTimeLabel(file.time)}, valid ${when}${credit}`;
+  return `${file.label} fronts, ${chartTimeLabel(file.time, now)}, valid ${when}${credit}`;
 }
 
 export interface ChartFrontPick {
@@ -165,9 +165,10 @@ export function pickChartFrontTime(
   };
 }
 
-/** "analysis" or "forecast +36 h from the 18 Dec 00Z run". */
-export const chartTimeLabel = (t: ChartFrontTime): string =>
-  t.chart_id === 'ana' ? 'analysis' : `forecast +${t.lead_h} h from the ${utcRunLabel(new Date(t.init_time))} run`;
+/** "analysis" or "forecast +36 h from the 18 Dec 00Z run" (year added when it
+ *  isn't `now`'s). */
+export const chartTimeLabel = (t: ChartFrontTime, now: Date = new Date()): string =>
+  t.chart_id === 'ana' ? 'analysis' : `forecast +${t.lead_h} h from the ${utcRunLabel(new Date(t.init_time), now)} run`;
 
 /** "at this map's time", "1 h before this map's time", "3 h after …". */
 export function chartGapLabel(gapH: number): string {
