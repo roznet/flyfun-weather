@@ -552,6 +552,8 @@ def _analyze_sounding_heavy(
         nwp_cloud_high_pct=hourly.cloud_cover_high_pct if hourly else None,
         # Sub-ground levels carry extrapolated cloud fraction (#807).
         pressure_levels=levels_above_ground(levels, hourly),
+        # Above the top of a height-limited fraction (UKV, #1175 item 5).
+        dd_cloud_layers=dd_cloud_layers,
     )
 
     # NWP-source sounding ceiling, the counterpart to the DD one set by the

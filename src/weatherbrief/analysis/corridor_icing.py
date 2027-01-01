@@ -243,6 +243,7 @@ def _finish_column(
         nwp_cloud_diagnostics=diag,
         nwp_cloud_low_pct=low, nwp_cloud_mid_pct=mid, nwp_cloud_high_pct=high,
         pressure_levels=levels_above_ground(levels, hourly),
+        dd_cloud_layers=list(dd_layers),
     )
     sfip = assess_sfip_zones(
         derived,
