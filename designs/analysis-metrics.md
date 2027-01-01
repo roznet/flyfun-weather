@@ -592,7 +592,7 @@ Tiers 1–2 share the same severity thresholds (>0.8 = snow, 0.2–0.8 = mixed, 
 
 **Supercooled rain** (#530): `qr ≥ 1×10⁻⁶ kg/kg` at `T < 0 °C` sets `DerivedLevel.supercooled_rain`, rolled up to `IcingZone.supercooled_rain` (any level flags the zone). Freezing rain / large-droplet regime — physically distinct from the supercooled *cloud* droplets the icing methods grade. **Reported, not graded:** it does not enter `risk`, `_enhance_severity`, or `is_hazardous`, pending the #411 end-to-end SLD validation. `False` means "not detected", never "no supercooled rain" — only a model publishing `qr` can set it.
 
-**Warm nose detection:** Identifies temperature inversions where T > 0°C exists between sub-zero layers. Cold surface + warm nose above = freezing rain risk. Deep cold surface layer + significant warm nose = ice pellets.
+**Warm nose detection:** Identifies temperature inversions where T > 0°C exists between sub-zero layers. Cold surface + warm nose above = freezing rain risk. Deep cold surface layer + significant warm nose = ice pellets. "Deep" is a count of 3+ cold levels, so the same column reads ice pellets on 25 hPa levels and freezing rain on coarse ones; both therefore build the warm-nose SLD zone (`sld._warm_nose_sld_zones`, #1175 item 7). A depth/temperature rule belongs to #411.
 
 **Surface phase determination** (priority order):
 1. Warm nose flags → freezing rain or ice pellets

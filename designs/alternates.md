@@ -108,7 +108,7 @@ column names (NOT the ORM row):
   is **not** a rung — it turned clear-sky forecasts into IFR and made this card
   disagree with the arrival card (meteorology-decisions §1, Revision 2026-09-27). When `field_elevation_ft` is
   given, each estimate is converted to **AGL** first (sounding/GFS/ICON are MSL
-  → subtract elevation; ECMWF NWP is already AGL) via the shared
+  → subtract elevation; ECMWF and UKV (`ukmo`, #1175 item 2) NWP are already AGL) via the shared
   `to_agl_ceiling` helper, so the ceiling matches the AGL flight-category
   thresholds and METAR — the model for the ECMWF exception is read from
   `snap["model"]`. Callers (`map_queries`, `alternates`) pass the airport's

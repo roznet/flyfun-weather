@@ -49,7 +49,7 @@ analysis/alternate_requirement.py   ← PURE (no I/O, no euro_aip) — all the l
 tasks/alternate_requirement.py      ← WIRING (the only euro_aip / airports-DB touch)
   run_alternate_requirement(snapshot, airports_db_path, *, now=None)
     _build_destination_window()     ← destination TAF (WeatherReport.from_taf +
-                                       WeatherAnalyzer.applicable_trends) else NWP
+                                       WeatherAnalyzer.taf_conditions_at) else NWP
     _collect_candidate_tafs()       ← reuse route_observations TAFs + fetch the gaps
     _fetch_candidate_tafs()         ← RouteWeatherService (corridor=1) for gap ICAOs
     _candidate_taf_window()         ← per-candidate TAF window (reuses _build_destination_window)
@@ -61,9 +61,14 @@ models/alternate_requirement.py     ← BandVerdict, TriggerVerdict, CriterionAs
                                        RegAlternateTrigger, AlternateQual, AlternateRequirement
 ```
 
-The euro_aip TAF→`TrendView` extraction (`tasks/…:_taf_instant_trends`) takes an
-injectable `applicable_trends_fn`, so the whole windowing path is unit-testable
-without euro_aip installed.
+The euro_aip TAF→`TrendView` extraction (`tasks/…:_taf_instant_trends`) reads
+each sample time with `taf_conditions_at`, the reading the digest uses (§32):
+prevailing = main body with every FM/BECMG applied (a finished BECMG fully, one
+in progress as the worse of before and after), then the TEMPO/PROB groups valid
+then, already laid over prevailing. It used `applicable_trends` until #1175
+item 1, which returns only groups whose period contains the instant: a finished
+BECMG was forgotten, a wind-only BECMG erased a ceiling, an improving BECMG
+counted from its start. The reader is injectable (`conditions_at_fn`) for tests.
 
 ## Inputs (no new fetching)
 
@@ -300,7 +305,7 @@ the shared primitives move more than this card.
 - Upstream: [alternates.md](./alternates.md) (#210),
   [metar-taf-route-weather.md](./metar-taf-route-weather.md)
 - euro_aip: `briefing/weather/models.py` (`WeatherReport.from_taf`),
-  `briefing/weather/analysis.py` (`WeatherAnalyzer.applicable_trends`)
+  `briefing/weather/analysis.py` (`WeatherAnalyzer.taf_conditions_at`)
 
 ### Regulations
 - **FAA 14 CFR 91.169** — IFR flight plan: alternate required (2000/3 trigger;
