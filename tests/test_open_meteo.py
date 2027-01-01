@@ -190,6 +190,24 @@ def test_fetch_forecast_passes_model_param():
     assert "models=ukmo_seamless" in req.url
 
 
+@responses.activate
+def test_ukmo_seamless_fills_no_nwp_ceiling():
+    """#1175 item 2 guard: ``ukmo`` ceilings are read as AGL because only UKV
+    fills one. Open-Meteo ``ukmo_seamless`` (historical replays) must not, or
+    its ceiling would skip the field-elevation subtraction."""
+    responses.add(
+        responses.GET,
+        "https://api.open-meteo.com/v1/forecast",
+        json={"hourly": {"time": ["2026-02-21T09:00"], "temperature_2m": [5.0],
+                         "cloud_cover_low": [90.0]}},
+        status=200,
+    )
+    wp = Waypoint(icao="EGTK", name="Oxford", lat=51.836, lon=-1.32)
+    fc = OpenMeteoClient().fetch_forecast(wp, ModelSource.UKMO)
+    assert fc.hourly
+    assert all(h.nwp_cloud_diagnostics is None for h in fc.hourly)
+
+
 # --- fetch_multi_point tests ---
 
 _MINIMAL_HOURLY = {

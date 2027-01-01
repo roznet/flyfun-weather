@@ -581,6 +581,21 @@ class TestTafWindowPrevailing:
         assert (w.main_body_ceiling_ft, w.main_body_visibility_m) == (1200, 6000)
         assert (w.ceiling_ft, w.visibility_m) == (600, 3000)
 
+    def test_window_partly_outside_the_taf_uses_the_covered_instants(self):
+        # ETA 18Z on a TAF valid to 18Z: 17Z-18Z read the TAF, 18:30-19Z are
+        # outside it and contribute nothing (not a clear sky).
+        eta = datetime(2026, 12, 20, 18, tzinfo=timezone.utc)
+        w = _build_destination_window(
+            _EGTK + "9999 SCT030 BECMG 2006/2008 3000 BR BKN005", eta, None, None)[0]
+        assert w.source == "taf"
+        assert (w.ceiling_ft, w.visibility_m) == (500, 3000)
+
+    def test_taf_not_covering_the_window_falls_back_to_nwp(self):
+        eta = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
+        w = _build_destination_window(
+            _EGTK + "9999 SCT030 BECMG 2006/2008 3000 BR BKN005", eta, 1500, 6000)[0]
+        assert w.source == "nwp"
+
     def test_prob30_shown_only_prob40_counts(self):
         w30 = _dest_window("9999 SCT030 PROB30 2011/2013 0800 FG OVC002")
         assert w30.ceiling_ft is None and not w30.triggered_by_tempo

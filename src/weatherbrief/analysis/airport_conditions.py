@@ -182,6 +182,10 @@ def _ceiling_from_sounding(sounding: SoundingAnalysis) -> float | None:
     return min(ceilings) if ceilings else None
 
 
+#: Models whose NWP ceiling is already AGL (see ``_nwp_ceiling_is_agl``).
+_AGL_CEILING_MODELS = frozenset({"ecmwf", "ukmo"})
+
+
 def _nwp_ceiling_is_agl(model: str | None) -> bool:
     """Whether a model's NWP ceiling is already AGL (height above ground).
 
@@ -198,8 +202,6 @@ def _nwp_ceiling_is_agl(model: str | None) -> bool:
     """
     return (model or "").lower() in _AGL_CEILING_MODELS
 
-
-_AGL_CEILING_MODELS = frozenset({"ecmwf", "ukmo"})
 
 
 def to_agl_ceiling(
