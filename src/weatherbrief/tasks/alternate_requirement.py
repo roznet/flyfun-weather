@@ -172,7 +172,12 @@ def _taf_instant_trends(
         try:
             conditions = conditions_at_fn(taf, t)
         except Exception:
-            logger.debug("alternate_requirement: taf_conditions_at failed", exc_info=True)
+            # A TAF we cannot read must not look like a clean one: warn, and
+            # leave the instant empty so the window builder skips it (no
+            # forecast at all falls back to NWP, never to "no restriction").
+            logger.warning(
+                "alternate_requirement: taf_conditions_at failed at %s", t, exc_info=True
+            )
             conditions = None
         if conditions is not None:
             views.append(_trend_to_view(conditions.prevailing, is_base=True, ref=ref))
