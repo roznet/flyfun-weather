@@ -28,6 +28,11 @@ from weatherbrief.models import (
 # CAPE thresholds (J/kg) for risk classification — European-calibrated.
 # European convection produces severe weather at lower CAPE than the US;
 # CAPE > 2000 J/kg is already exceptional over western Europe.
+#: ``ConvectiveAssessment.method`` of an NWP track graded on CAPE alone, for a
+#: model with no convection scheme (UKV, HRRR). Grading caps it like an absent
+#: track (#1175 item 3): compare against this, never a literal.
+NWP_CAPE_FALLBACK_METHOD = "nwp_cape_fallback"
+
 _CAPE_THRESHOLDS = [
     (2000, ConvectiveRisk.EXTREME),
     (1000, ConvectiveRisk.HIGH),
@@ -219,7 +224,7 @@ def convection_realized(
     data extraction (and any DD→NWP lifted-index fallback); this owns the logic and
     the shared thresholds. See ``meteorology-decisions.md`` §4 (tier) and §6 (gate).
     """
-    if (method or "thermo") not in ("thermo", "nwp_cape_fallback"):
+    if (method or "thermo") not in ("thermo", NWP_CAPE_FALLBACK_METHOD):
         return True
     if not (cin_jkg is not None and cin_jkg <= REGIME_CIN_CAP):
         return True
@@ -875,7 +880,7 @@ def assess_convective_nwp(
             base_ft=None,
             top_ft=None,
             cover_pct=None,
-            method="nwp_cape_fallback",
+            method=NWP_CAPE_FALLBACK_METHOD,
         )
 
     precip = nwp_diagnostics.convective_precip_mm_h
@@ -1414,7 +1419,7 @@ def convective_cross_check(
     """
     if nwp is None or thermo is None:
         return None
-    if nwp.method == "nwp_cape_fallback":
+    if nwp.method == NWP_CAPE_FALLBACK_METHOD:
         # Circular: the fallback is CAPE-scored like thermo (no native scheme
         # output), so a quiet/active comparison would re-derive thermo against
         # itself. Skip it — same reasoning the dd_nwp_agreement convective block
@@ -1778,6 +1783,9 @@ def classify_convective_character(
     # for a loaded-but-unrealized air mass — the convective advisory grades it
     # (dd_trigger AMBER, §18); character simply has nothing to add.
     if realized == 0:
+        # ``conv`` holds the convective points only, and only those carry a
+        # computed ``realization_known`` (others keep the default True and
+        # must not vote here).
         # #1175 item 4 (§51): when no convective point has any channel that
         # could show it realized (UKV, AROME), "nothing realized" is not
         # evidence of quiet. Say the character is unknown instead.

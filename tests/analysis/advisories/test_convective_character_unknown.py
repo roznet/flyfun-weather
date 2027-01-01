@@ -108,3 +108,17 @@ def test_classifier_needs_one_known_channel_to_say_none():
     assert classify_convective_character(
         [pt(False)] * 3 + [pt(True)]
     ) is ConvectiveCharacter.NONE
+
+
+def test_non_convective_points_do_not_vote():
+    # A quiet ECMWF-like point below the risk floor keeps the default True;
+    # only the convective points decide whether any channel exists.
+    quiet = ConvCharPoint(
+        is_convective=False, realized=False, embedded=False,
+        k_index=None, total_totals=None,
+    )
+    cell = ConvCharPoint(
+        is_convective=True, realized=False, embedded=False,
+        k_index=None, total_totals=None, realization_known=False,
+    )
+    assert classify_convective_character([quiet] * 5 + [cell]) is ConvectiveCharacter.UNKNOWN
