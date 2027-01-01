@@ -682,6 +682,54 @@ def build_nwp_cloud_layers_from_fraction(
     return layers
 
 
+def extend_fraction_layers_above_top(
+    layers: list[EnhancedCloudLayer],
+    pressure_levels: list[PressureLevelData],
+    dd_cloud_layers: list[EnhancedCloudLayer],
+) -> list[EnhancedCloudLayer]:
+    """Add the RH (DD) layers above the highest level with a cloud fraction.
+
+    For a model whose per-level fraction covers only the lower column (UKV:
+    height levels to 6000 m AGL, §72), the levels above it carry no fraction
+    and ``build_nwp_cloud_layers_from_fraction`` treats them as clear-air
+    gaps. The column above the highest level with a fraction has no model
+    cloud answer at all, so it takes the DD layers there, clipped to start at
+    that level (#1175 item 5). A missing fraction *below* that level stays a
+    gap, as today. No-op for ECMWF and ICON, whose fraction reaches the top.
+    """
+    with_caf = [
+        lv for lv in pressure_levels
+        if lv.cloud_area_fraction_pct is not None and lv.geopotential_height_m is not None
+    ]
+    if not with_caf:
+        return layers
+    top_caf = min(with_caf, key=lambda lv: lv.pressure_hpa)
+    above = [
+        lv for lv in pressure_levels
+        if lv.pressure_hpa < top_caf.pressure_hpa and lv.cloud_area_fraction_pct is None
+    ]
+    if not above:
+        return layers
+    cap_ft = top_caf.geopotential_height_m * _M_TO_FT
+    extra: list[EnhancedCloudLayer] = []
+    for dd in dd_cloud_layers:
+        if dd.top_ft is None or dd.base_ft is None or dd.top_ft <= cap_ft:
+            continue
+        if dd.base_ft >= cap_ft:
+            extra.append(dd.model_copy(update={"source": "dd"}))
+            continue
+        base_ft = round(cap_ft)
+        extra.append(dd.model_copy(update={
+            "source": "dd",
+            "base_ft": base_ft,
+            "base_pressure_hpa": round(top_caf.pressure_hpa),
+            "thickness_ft": round(dd.top_ft - base_ft),
+        }))
+    if not extra:
+        return layers
+    return sorted([*layers, *extra], key=lambda cl: cl.base_ft)
+
+
 # Total condensate (liquid + ice) at or above which a pressure level counts
 # as cloudy, kg/kg. 1×10⁻⁷ kg/kg is HRRR's OWN documented threshold for
 # explicit cloud-base/ceiling detection (combined cloud water + ice > 1e-7
@@ -927,8 +975,15 @@ def build_nwp_cloud_layers(
     nwp_cloud_high_pct: float | None = None,
     *,
     pressure_levels: list[PressureLevelData] | None = None,
+    dd_cloud_layers: list[EnhancedCloudLayer] | None = None,
 ) -> list[EnhancedCloudLayer] | None:
     """Build cloud layers from native NWP sources only.
+
+    One exception to "native only" (#1175 item 5): when the per-level
+    fraction stops below the top of the column (UKV has none above 6 km AGL,
+    §72) and ``dd_cloud_layers`` is given, the RH (DD) layers above the
+    highest level with a fraction are added, tagged ``source="dd"``. Without
+    them that part of the column read as clear.
 
     Three sources, tried in order of richness:
       1. **Per-level 3D cloud fraction** (ECMWF ``cc`` / ICON ``clc``)
@@ -961,6 +1016,10 @@ def build_nwp_cloud_layers(
     if pressure_levels:
         layers_3d = build_nwp_cloud_layers_from_fraction(pressure_levels)
         if layers_3d is not None:
+            if dd_cloud_layers:
+                return extend_fraction_layers_above_top(
+                    layers_3d, pressure_levels, dd_cloud_layers,
+                )
             return layers_3d
 
     grib_layers = _build_grib_layers(
