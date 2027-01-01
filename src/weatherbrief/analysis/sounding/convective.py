@@ -1557,6 +1557,12 @@ class ConvCharPoint(NamedTuple):
     # The cruise level flown at this point (#1106: a stepped plan), for the
     # below-base geometry. None: the route-wide cruise the caller passes.
     cruise_ft: float | None = None
+    # Does the model have any channel that could show this cell realized —
+    # showers or native convective precip, convective cover, a cell base or
+    # top, or the explicit D2 method? False for UKV and AROME, which supply
+    # none (#1175 item 4): their ``realized=False`` means "cannot tell", not
+    # "not firing". Default True so hand-built points keep today's meaning.
+    realization_known: bool = True
 
 
 _CHAR_BAND_ORDER = (
@@ -1772,6 +1778,11 @@ def classify_convective_character(
     # for a loaded-but-unrealized air mass — the convective advisory grades it
     # (dd_trigger AMBER, §18); character simply has nothing to add.
     if realized == 0:
+        # #1175 item 4 (§51): when no convective point has any channel that
+        # could show it realized (UKV, AROME), "nothing realized" is not
+        # evidence of quiet. Say the character is unknown instead.
+        if not any(p.realization_known for p in conv):
+            return ConvectiveCharacter.UNKNOWN
         return ConvectiveCharacter.NONE
 
     # 1. Embedded — cells you cannot see to avoid because a deck hides them.
