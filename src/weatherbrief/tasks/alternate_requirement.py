@@ -140,34 +140,44 @@ def _trend_to_view(obj, *, is_base: bool, ref: datetime | None = None) -> TrendV
 
 
 def _taf_instant_trends(
-    taf, sample_times, applicable_trends_fn=None, ref: datetime | None = None
+    taf, sample_times, conditions_at_fn=None, ref: datetime | None = None
 ) -> list[list[TrendView]]:
-    """Build the per-instant applicable-trend lists for the window builder.
+    """Build the per-instant trend lists for the window builder.
 
-    At each sample time the prevailing line is the base TAF group plus any
-    applicable FM/BECMG groups; TEMPO/PROB groups come in as candidate-worse.
-    ``applicable_trends_fn`` is injectable so the windowing can be tested without
-    euro_aip installed. ``ref`` (the ETA) anchors validity-marker rollover so a
-    month-straddling TAF orders its FM groups correctly; it defaults to the first
-    sample time when not given.
+    At each sample time the prevailing line comes from euro_aip's
+    ``WeatherAnalyzer.taf_conditions_at`` (the reading the digest uses, §32):
+    the main body with every FM/BECMG applied in time order, a finished BECMG
+    fully, one in progress as the worse of before and after. The TEMPO/PROB/
+    INTER groups valid at that instant follow as candidate-worse, already laid
+    over prevailing so a group that states only visibility keeps the
+    prevailing ceiling. #1175 item 1: this used ``applicable_trends``, which
+    returns only groups whose period contains the instant, so a finished
+    BECMG was forgotten and a wind-only BECMG could erase a ceiling.
+
+    ``conditions_at_fn`` is injectable for tests. ``ref`` (the ETA) anchors
+    validity-marker rollover for the temporary groups; it defaults to the
+    first sample time.
     """
-    if applicable_trends_fn is None:  # pragma: no cover - exercised in CI
+    if conditions_at_fn is None:  # pragma: no cover - exercised in CI
         from euro_aip.briefing.weather.analysis import WeatherAnalyzer
 
-        applicable_trends_fn = WeatherAnalyzer.applicable_trends
+        conditions_at_fn = WeatherAnalyzer.taf_conditions_at
 
     if ref is None and sample_times:
         ref = sample_times[0]
 
-    base_view = _trend_to_view(taf, is_base=True, ref=ref)
     instants: list[list[TrendView]] = []
     for t in sample_times:
-        views = [base_view]
+        views: list[TrendView] = []
         try:
-            for change in applicable_trends_fn(taf, t) or []:
-                views.append(_trend_to_view(change, is_base=False, ref=ref))
+            conditions = conditions_at_fn(taf, t)
         except Exception:
-            logger.debug("alternate_requirement: applicable_trends failed", exc_info=True)
+            logger.debug("alternate_requirement: taf_conditions_at failed", exc_info=True)
+            conditions = None
+        if conditions is not None:
+            views.append(_trend_to_view(conditions.prevailing, is_base=True, ref=ref))
+            for state in conditions.temporary or []:
+                views.append(_trend_to_view(state, is_base=False, ref=ref))
         instants.append(views)
     return instants
 
