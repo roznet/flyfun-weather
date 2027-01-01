@@ -1,21 +1,21 @@
 # Android App: Google Play Release
 
-> How the Android app reaches Google Play: `scripts/play.py` + `/release-android`,
+> How the Android app reaches Google Play: `play.py` + `/release-android`,
 > the upload key, and what only the owner can do in Play Console. Ported from
-> flyfun-forms (its `designs/future/android-play-release.md`, `scripts/play.py`,
+> flyfun-forms (its `designs/future/android-play-release.md`, `play.py`,
 > `/release-android`), which shipped 1.0 through the same tooling on 2026-10-17.
 
 ## Tooling
 
-- **`scripts/play.py`** drives the Google Play Developer API (v3) the way
-  `scripts/asc.py` drives App Store Connect: `status`, `upload` (bundle + release
+- **`play.py`** drives the Google Play Developer API (v3) the way
+  `asc.py` drives App Store Connect: `status`, `upload` (bundle + release
   notes onto a track), `promote`, `rollout`, `listing` (text and images from
   `app/android/play/listing/`), `testers`. Every write is a Play *edit*;
   `--dry-run` has Google validate the edit, then discards it. Production refuses
-  to run without `--yes-production` (the counterpart of `asc.py` having no
-  `submit`), and a new production release must say `--rollout <fraction>` or
-  `--full`. The file is the forms script with a different default package —
-  fix a bug in one, port it to the other.
+  to run without `--yes-production` (the counterpart of `asc.py submit`,
+  run only when asked), and a new production release must say `--rollout <fraction>` or
+  `--full`. One copy for every app, in the `quickutils` repo (`~/.local/bin/play.py`):
+  fix it there. This app's package and paths are in `release.toml`.
 - **`/release-android`** (`.claude/skills/release-android/`) is the `/release-ios`
   counterpart: pre-flight, bump, `bundleRelease`, certificate check, tag
   `android/X.Y`, release notes `release-notes/android-X.Y.txt` (≤500 chars, plain
@@ -55,7 +55,6 @@ Testing-track builds get no entry.
 | Its passwords | `~/.googleplaystore/flyfun-weather-keystore.properties`, symlinked as `app/android/keystore.properties` (gitignored) |
 | Firebase app config (FCM push) | `~/.googleplaystore/flyfun-weather-google-services.json`, symlinked as `app/android/app/google-services.json` (gitignored); Firebase project `flyfun-weather-494e0`. A release build fails without it |
 | Firebase server key | the project's service account (Firebase console → Project settings → Service accounts), base64 in prod `.env` as `FCM_SERVICE_ACCOUNT_JSON` |
-| Python deps | `pip install -e '.[release]'` (google-auth) |
 
 Forms has its own upload key (`flyfun-forms-upload.jks`, `keystore.properties`);
 the two apps never share one. **Back the upload key and its properties file

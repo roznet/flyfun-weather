@@ -1,0 +1,14 @@
+# What asc.py and play.py (github.com/roznet/quickutils) need to know about this app.
+# Not for secrets: those are in the env files.
+env_files = [".env", ".env.secrets"]    # same order as weatherbrief.envfiles.ENV_FILES; keep in sync
+
+[appstore]
+team_id = "M7QSSF3624"
+
+[appstore.apps.flyfun-weather]
+bundle_id = "net.ro-z.flyfun-weather"
+platforms = ["ios"]
+
+[play]
+package = "aero.flyfun.weather"
+screenshots_dir = "build/playstore-screenshots"     # written by scripts/capture/android_store.py

@@ -16,7 +16,7 @@ from those by the store.
 A successful run writes `manifest.json` next to the captures with the commit it
 captured from. `--if-changed` skips the run when nothing that can show up in a
 screenshot (CAPTURE_INPUTS) changed since then, so a release that didn't touch
-the screens keeps its screenshots; `scripts/asc.py screenshots` then finds the
+the screens keeps its screenshots; `asc.py screenshots` then finds the
 store already matches and uploads nothing.
 
 Usage:
