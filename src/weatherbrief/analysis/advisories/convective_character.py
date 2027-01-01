@@ -71,7 +71,9 @@ _RISK_ORDER = [
 # reads this map rather than restating the mapping and drifting from it (§22).
 CHARACTER_STATUS: dict[ConvectiveCharacter, AdvisoryStatus] = {
     ConvectiveCharacter.NONE: AdvisoryStatus.GREEN,
-    ConvectiveCharacter.UNKNOWN: AdvisoryStatus.GREEN,
+    # No realization channel (#1175 item 4): the card cannot vouch for the
+    # route, so it abstains rather than reading GREEN.
+    ConvectiveCharacter.UNKNOWN: AdvisoryStatus.UNAVAILABLE,
     ConvectiveCharacter.ISOLATED: AdvisoryStatus.AMBER,
     ConvectiveCharacter.SCATTERED: AdvisoryStatus.AMBER,
     ConvectiveCharacter.WIDESPREAD: AdvisoryStatus.RED,
@@ -474,6 +476,7 @@ def build_character_points(
             cell_fallback = cell_fallback or sounding.convective_nwp_fallback
 
         realized = False
+        realization_known = True
         embedded = False
         base_ft: float | None = None
         top_ft: float | None = None
@@ -527,6 +530,14 @@ def build_character_points(
                 or has_geom
                 or explicit_fired
             )
+            # #1175 item 4: whether any of those channels exists at all here.
+            realization_known = (
+                showers is not None
+                or cover is not None
+                or base_ft is not None
+                or top_ft is not None
+                or (nwp is not None and nwp.method == "nwp_explicit")
+            )
             embedded = _point_embedded(
                 sounding,
                 cruise_ft,
@@ -554,6 +565,7 @@ def build_character_points(
                 convective_base_ft=base_ft,
                 convective_top_ft=top_ft,
                 vmc_below_base=vmc_below,
+                realization_known=realization_known,
                 distance_nm=rpa.distance_from_origin_nm,
                 # Only a stepped plan carries a per-point level; the route's
                 # cruise (or the candidate) is passed to the geometry as before.
