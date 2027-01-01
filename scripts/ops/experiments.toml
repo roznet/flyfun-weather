@@ -32,7 +32,7 @@ commands = [
   "cd {NODE_REPO} && {NODE_VENV}/bin/python scripts/alps_model_compare.py report --days 14",
 ]
 max_lines = 30
-decide_by = "2026-11-25"
+decide_by = "2027-03-31"  # was 2026-11-25; owner 2026-12-30: keep watching through the winter
 decision = "Does CH1 or AROME clearly beat ECMWF and ICON at Alpine airports? If yes, build a CH1 layer; if not, delete the logger."
 good = "Every CH1 run at 00/06/12/18Z is ok (no missing/bad rows older than 6 h), METAR count growing, report sample sizes rising."
 thread = "Compare ICON-CH1 with AROME at Alpine airports"
