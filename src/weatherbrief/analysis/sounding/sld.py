@@ -39,7 +39,6 @@ from weatherbrief.models import (
     EnhancedCloudLayer,
     IcingRisk,
     PrecipitationAssessment,
-    PrecipPhase,
     SldZone,
 )
 
@@ -69,8 +68,7 @@ def _warm_nose_sld_zones(
     pellets also prove melted drops above, so both get the zone. Replacing
     the count with cold-layer depth and temperature belongs to #411.
     """
-    ice_pellets = precipitation.surface_phase == PrecipPhase.ICE_PELLETS
-    if not (precipitation.freezing_rain_risk or ice_pellets):
+    if not precipitation.freezing_rain_profile:
         return []
     if precipitation.warm_nose_base_ft is None:
         return []

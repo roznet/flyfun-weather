@@ -318,6 +318,8 @@ def _format_sounding_analysis(soundings: dict[str, SoundingAnalysis]) -> list[st
                     f"{precip.warm_nose_base_ft:.0f}-{precip.warm_nose_top_ft:.0f}ft "
                     f"with cold surface layer **"
                 )
+            elif precip.freezing_rain_profile:
+                lines.append("    ** Ice pellets: freezing rain in the layer above **")
 
         # Vertical motion
         vm = sa.vertical_motion

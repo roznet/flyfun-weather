@@ -587,7 +587,7 @@ def _descend_below_icing(
 
     Two guards:
     - A model whose precipitation profile flags freezing rain (warm nose over
-      a sub-zero surface layer) has NO descent escape — below-cloud air
+      a sub-zero surface layer) or ice pellets (freezing rain above) has NO descent escape — below-cloud air
       carries supercooled precipitation. Its escape is None.
     - When terrain elevation is known and the aggregate escape leaves less
       than ``_TERRAIN_CLEARANCE_FT`` above it, the advisory is kept (the
@@ -615,7 +615,7 @@ def _descend_below_icing(
 
         # Freezing rain profile: descending stays in (or enters) icing.
         precip = analysis.precipitation
-        if precip is not None and precip.freezing_rain_risk:
+        if precip is not None and precip.freezing_rain_profile:
             per_model_ft[model_key] = None
             fzra_models.append(model_key)
             continue

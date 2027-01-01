@@ -14,6 +14,7 @@ from weatherbrief.models import (
     IcingType,
     IcingZone,
     PrecipitationAssessment,
+    PrecipPhase,
     SoundingAnalysis,
     ThermodynamicIndices,
 )
@@ -128,6 +129,21 @@ def test_descend_freezing_rain_one_model_makes_escape_infeasible():
     assert descend.per_model_ft["gfs"] is None
     assert descend.feasible is False
     assert "gfs" in descend.reason
+
+
+def test_descend_ice_pellets_has_no_escape():
+    """Ice pellets at the surface prove freezing rain above: same guard."""
+    sounding = _sounding()
+    sounding.precipitation = PrecipitationAssessment(surface_phase=PrecipPhase.ICE_PELLETS)
+    descend = _descend(compute_altitude_advisories({"gfs": sounding}, 8000, 18000))
+    assert descend.altitude_ft is None
+    assert descend.feasible is False
+
+    both = _descend(compute_altitude_advisories(
+        {"gfs": sounding, "ecmwf": _sounding(freezing_level_ft=7000)}, 8000, 18000))
+    assert both.altitude_ft == 6500
+    assert both.feasible is False
+    assert "gfs" in both.reason
 
 
 def test_descend_fallback_to_icing_zone_base():

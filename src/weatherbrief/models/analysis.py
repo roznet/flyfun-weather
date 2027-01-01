@@ -1206,6 +1206,11 @@ class PrecipitationAssessment(BaseModel):
     cat_freezing_rain: Optional[bool] = None
     cat_ice_pellets: Optional[bool] = None
 
+    @property
+    def freezing_rain_profile(self) -> bool:
+        """Freezing rain at the surface, or aloft: ice pellets prove it above."""
+        return self.freezing_rain_risk or self.surface_phase == PrecipPhase.ICE_PELLETS
+
 
 class ConvectiveAssessment(BaseModel):
     """Convective risk assessment from thermodynamic indices."""

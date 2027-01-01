@@ -685,6 +685,8 @@ def _format_sounding_context(soundings: dict[str, SoundingAnalysis]) -> list[str
                 parts.append(f"snow={p.snow_cm:.1f}cm")
             if p.freezing_rain_risk:
                 parts.append("FREEZING RAIN RISK")
+            elif p.freezing_rain_profile:
+                parts.append("FREEZING RAIN RISK ALOFT (ice pellets at surface)")
             lines.append(f"  Precip [{model_short_label(model)}]: {', '.join(parts)}")
             for zone in p.precipitation_zones:
                 tw_str = f" Tw={zone.mean_wet_bulb_c:.0f}C" if zone.mean_wet_bulb_c is not None else ""

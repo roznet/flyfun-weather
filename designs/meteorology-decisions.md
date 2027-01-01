@@ -302,7 +302,7 @@ This is stricter than the route tier (§4), which keeps a moderate cap at its po
 - **(a) Descend below icing** (`_descend_below_icing`, `analysis/sounding/advisories.py`). Per model: escape = the HIGHER of the freezing level and the lowest icing-cloud base, minus 500 ft. Across models: the lowest escape.
   - Why the higher: warm air or clear air, either one alone ends airframe icing. The old `min()` sent the pilot thousands of feet too low.
   - Terrain guard: less than 1,000 ft above terrain, or terrain unknown at that point, gives `feasible=False`. The altitude is still shown.
-  - Freezing-rain guard: a model with `freezing_rain_risk` has no descent escape, because below the cloud is the worst place. Any such model makes the combined escape `feasible=False`. If every model with icing has it, no altitude is given.
+  - Freezing-rain guard: a model with `freezing_rain_risk`, or ice pellets at the surface (they prove freezing rain above, §9; since 2027-01-01), has no descent escape, because below the cloud is the worst place. Any such model makes the combined escape `feasible=False`. If every model with icing has it, no altitude is given.
 - **(b) E-Shear units** (`analysis/sounding/e_shear.py`). `E = (5·HWS + VWS² + 42)/4`, light / moderate / severe at 40 / 80 / 160. Vertical shear is in m/s per km and horizontal shear in m/s per 100 km.
   - The formula equals Dutton (1980), published in those units (KNMI TR-244 eq. 4.34). This decision had moved it to kt/1,000 ft and kt/100 nm; no source was found for that, so #1175 item 8 restored SI.
   - Measured on 14 packs, 1,828 columns, kt → SI: a LIGHT band in 94 → 76 % of columns, MODERATE 47 → 46 %, SEVERE 10 → 23 %. Horizontal shear weighs less, vertical shear more.
