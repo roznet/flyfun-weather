@@ -191,8 +191,10 @@ struct AdvisoryTabView: View {
         case .loaded(let response):
             let digest = loadedDigest
             let sorted = response.advisories.sorted { severityRank($0.aggregateStatus) > severityRank($1.aggregateStatus) }
-            let active = sorted.filter { $0.aggregateStatus == "amber" || $0.aggregateStatus == "red" }
-            let greens = sorted.filter { $0.aggregateStatus == "green" }
+            // Amber and red, then the greens the server says stand out (#1179),
+            // as full cards; the other greens go in the "All clear" strip.
+            let active = sorted.filter(\.showsAsFullCard)
+            let greens = sorted.filter(\.sitsInAllClear)
             VStack(alignment: .leading, spacing: Theme.spacingM) {
                 Text("Advisories")
                     .font(.headline)

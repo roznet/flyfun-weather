@@ -188,6 +188,11 @@ export interface RouteAdvisoryResult {
    *  the backend so the client no longer reimplements the rule. Absent on old
    *  packs → `representativeModel()` falls back to the first per-model entry. */
   representative_model?: string | null;
+  /** A green card shown in full, outside "All clear" (#1179): a model is not
+   *  green, or the card has something to say. Decided by the server; false on
+   *  amber, red and unavailable. Absent on older briefings: the clients then
+   *  keep their older rule. */
+  stands_out?: boolean | null;
 }
 
 export type FlightCategory = 'VFR' | 'MVFR' | 'IFR' | 'LIFR';

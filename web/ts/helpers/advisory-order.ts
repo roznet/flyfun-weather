@@ -6,8 +6,14 @@
  *
  *   red → amber → green-mixed → green-clear → unavailable
  *
- * where green-mixed = overall GREEN but at least one model dissents (worth a
- * glance), and green-clear = every model GREEN (boring; rendered as a pill).
+ * where green-mixed = overall GREEN but worth a glance, and green-clear = the
+ * rest of the greens (boring; rendered as a pill in "All clear").
+ *
+ * Which greens are worth a glance is the server's call (#1179): the result's
+ * `stands_out` — a model is not green, or the card has something to say (the
+ * windy turbulence line, showers firing, en-route snow, possible frost). iOS
+ * and Android read the same field. Older briefings have no field: the web then
+ * keeps its own older rule, "at least one model is not green".
  *
  * These helpers are pure (no DOM) so the ordering logic is unit-tested; the
  * rendering lives in advisories-ui.
@@ -63,17 +69,22 @@ function priorityIndex(adv: RouteAdvisoryResult): number {
   return PRIORITY_INDEX.get(adv.advisory_id) ?? ADVISORY_PRIORITY.length;
 }
 
+/** True when at least one model of a card is not green. */
+export function hasDissent(adv: RouteAdvisoryResult): boolean {
+  return adv.per_model.some(m => m.status !== 'green');
+}
+
 /** Classify an advisory into its display band. A green aggregate splits by
- *  whether every model agrees: 'green-clear' (unanimous) vs 'green-mixed'
- *  (overall green but ≥1 model is not green). */
+ *  the server's `stands_out` (#1179): 'green-mixed' (shown in full) vs
+ *  'green-clear' (a pill in "All clear"). Without the field (older briefings),
+ *  a green card stands out when ≥1 model is not green. */
 export function advisoryBand(adv: RouteAdvisoryResult): AdvisoryBand {
   switch (adv.aggregate_status) {
     case 'red': return 'red';
     case 'amber': return 'amber';
     case 'unavailable': return 'unavailable';
     default:
-      return adv.per_model.some(m => m.status !== 'green')
-        ? 'green-mixed' : 'green-clear';
+      return (adv.stands_out ?? hasDissent(adv)) ? 'green-mixed' : 'green-clear';
   }
 }
 

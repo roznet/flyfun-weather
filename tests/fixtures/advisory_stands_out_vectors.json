@@ -1,0 +1,13 @@
+{
+  "_doc": "Where a card goes on each client, from the server's stands_out (#1179 B). Read by web/tests/unit/advisory-order.test.ts, iOS AdvisoryStandsOutTests and Android AdvisoryStandsOutTest. stands_out null means the field is absent (a briefing before #1179): the web then keeps its older rule (a model not green stands out), the phones keep every green in the All clear strip. 'full' = a normal card after amber and red; 'all_clear' = a pill in All clear.",
+  "cases": [
+    {"name": "unanimous green, server says stays", "aggregate_status": "green", "per_model": ["green", "green"], "stands_out": false, "web": "all_clear", "phone": "all_clear"},
+    {"name": "green with something to say", "aggregate_status": "green", "per_model": ["green", "green"], "stands_out": true, "web": "full", "phone": "full"},
+    {"name": "green, a model amber", "aggregate_status": "green", "per_model": ["green", "green", "amber"], "stands_out": true, "web": "full", "phone": "full"},
+    {"name": "green, a model red", "aggregate_status": "green", "per_model": ["green", "green", "red"], "stands_out": true, "web": "full", "phone": "full"},
+    {"name": "old briefing, unanimous green", "aggregate_status": "green", "per_model": ["green", "green"], "stands_out": null, "web": "all_clear", "phone": "all_clear"},
+    {"name": "old briefing, a model amber", "aggregate_status": "green", "per_model": ["green", "amber", "green"], "stands_out": null, "web": "full", "phone": "all_clear"},
+    {"name": "amber", "aggregate_status": "amber", "per_model": ["amber", "green"], "stands_out": false, "web": "full", "phone": "full"},
+    {"name": "red", "aggregate_status": "red", "per_model": ["red"], "stands_out": false, "web": "full", "phone": "full"}
+  ]
+}
