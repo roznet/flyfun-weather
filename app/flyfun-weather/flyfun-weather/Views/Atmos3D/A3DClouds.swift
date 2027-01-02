@@ -75,6 +75,7 @@ nonisolated enum A3DClouds {
                     if hh.isNaN { continue }
                     var ice = false
                     if let ph { let v = ph[q]; ice = !v.isNaN && (Int(v) & (1 << 2)) != 0 }
+                    // No `zs` (older steps) or nodata: no lift and no clearance, as before #1162.
                     let z = s.zs.map { Double($0[q]) } ?? .nan
                     let shadeV = sh.map { Double($0[q]) } ?? .nan
                     if hh < z {
@@ -107,7 +108,8 @@ nonisolated enum A3DClouds {
         ((c.tier * (nl + 1) + c.l) * g.nlat + c.i / b) * g.nlon + c.j / b
     }
 
-    /// Block sizes that fit `max` puffs: the high tier grows first (web `mergeBlocks`).
+    /// Block sizes that fit `max` puffs: the high tier grows first, then the low one, then both
+    /// together (web `mergeBlocks`).
     static func mergeBlocks(_ d: [A3DCloudCandidate], _ nl: Int, _ g: A3DGrid, max: Int) -> (low: Int, high: Int) {
         var memo: [Int: Int] = [:]
         func groups(_ tier: Int, _ b: Int) -> Int {
@@ -120,6 +122,9 @@ nonisolated enum A3DClouds {
         var low = 1, high = 1
         while groups(0, low) + groups(1, high) > max && high < A3DCloudRules.maxMerge { high += 1 }
         while groups(0, low) + groups(1, high) > max && low < A3DCloudRules.maxMerge { low += 1 }
+        // Still over: both grow together, so the cap is a hard bound, until one block spans the lattice.
+        let span = Swift.max(g.nlat, g.nlon)
+        while groups(0, low) + groups(1, high) > max && low < span { low += 1; high += 1 }
         return (low, high)
     }
 

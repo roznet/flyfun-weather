@@ -173,6 +173,7 @@ export function cloudCandidates(S: StepData, cloudMin: number): Cands {
         const h = gh[q];
         if (Number.isNaN(h)) continue;
         const ice = icingCode(sev, ph, S.sfipIcing, q);
+        // No `zs` (older steps) or nodata: no lift and no clearance, as before #1162.
         const z = zs ? zs[q] : NaN;
         if (h < z) {
           buried[q]++;
@@ -204,7 +205,8 @@ function blockKey(d: Cands, k: number, b: number, L: number, G: Grid): number {
 }
 
 /** Block sizes (below FL100, at or above) that fit `max` puffs: the high tier
- *  grows first, the low one only once the high one is at `MAX_MERGE`. */
+ *  grows first, the low one only once the high one is at `MAX_MERGE`, then
+ *  both together until they fit (or one block spans the lattice). */
 export function mergeBlocks(d: Cands, L: number, G: Grid, max = MAX_PUFFS): { low: number; high: number } {
   const memo = new Map<number, number>();
   const groups = (tier: number, b: number): number => {
@@ -221,6 +223,10 @@ export function mergeBlocks(d: Cands, L: number, G: Grid, max = MAX_PUFFS): { lo
   let low = 1; let high = 1;
   while (groups(0, low) + groups(1, high) > max && high < MAX_MERGE) high++;
   while (groups(0, low) + groups(1, high) > max && low < MAX_MERGE) low++;
+  // Still over (dense cloud on every level): both grow together, so the cap is
+  // a hard bound, until one block spans the lattice.
+  const span = Math.max(G.nlat, G.nlon);
+  while (groups(0, low) + groups(1, high) > max && low < span) { low++; high++; }
   return { low, high };
 }
 

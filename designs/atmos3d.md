@@ -407,8 +407,9 @@ Choices:
   puff per b × b block of lattice cells (b = 2…4, `MAX_MERGE`), at the mean
   position, cover and grey of its cells, size × √(cells), worst icing; puffs at
   or above 3,048 m (FL100, `LOW_KEEP_M`) grow b first, the ones below only once
-  the high ones are at 4. At b = 4 both, 13 levels fit 27k puffs, so the cap
-  always holds. The voxel view draws a merged puff's box √(cells) cells wide.
+  the high ones are at 4; if still over, both grow together (5, 6, …) until
+  they fit or one block spans the lattice, so the cap is a hard bound. Lifted
+  columns form their own pseudo-level and merge only with each other. The voxel view draws a merged puff's box √(cells) cells wide.
   "Run details" counts cloud **cells** (every merged or lifted cell), not puffs.
   iOS / Android: `A3DClouds.swift` / `A3DClouds.kt`, the same code;
   `web/tests/fixtures/atmos3d/puffs.expected.json` (written by

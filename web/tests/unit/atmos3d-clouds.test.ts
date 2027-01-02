@@ -114,6 +114,14 @@ describe('3D puff cap merges instead of dropping (#1162)', () => {
     expect(P.cellCount).toBe(128);
   });
 
+  it('past the largest block both tiers grow together, so the cap holds', () => {
+    const d = cloudCandidates(S, 50);
+    expect(mergeBlocks(d, L, S.G, 2)).toEqual({ low: 8, high: 8 });   // 1 + 1
+    const P = cloudPuffs(S, 50, 2);
+    expect(P.count).toBe(2);
+    expect(P.cellCount).toBe(128);
+  });
+
   it('30 % never draws fewer cloud cells than 50 %', () => {
     const F = fixtureStep();
     for (const max of [3, 6, 1000]) {

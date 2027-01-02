@@ -198,7 +198,8 @@ class Scene:
     cp_rate: np.ndarray
     rate_gap: int | None
     ptype: np.ndarray
-    #: Per level: every drawn level, the extra cloud levels (#1162) too.
+    #: Per level: every drawn level, the extra cloud levels (#1162) too; an
+    #: extra level is encoded only when it is also in ``cc_pct``.
     gh: dict[int, np.ndarray]
     #: The drawn levels always; an extra cloud level only when the model has
     #: its cover (a missing one is not written).
