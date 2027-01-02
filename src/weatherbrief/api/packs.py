@@ -1972,6 +1972,25 @@ def _current_aircraft_params_hash(db, flight) -> str:
     return compute_aircraft_params_hash(equipage, ias)
 
 
+def _aircraft_params_stamp(db, flight, equipage, cruise_ias_kt: float | None) -> str | None:
+    """The pack's aircraft stamp, or ``None`` ("don't know") after a failed lookup.
+
+    ``_resolve_equipage`` and ``_resolve_cruise_ias_kt`` hide a failed lookup
+    behind an unknown aircraft. Stamping that would read as "aircraft changed"
+    at the next gate check and run one needless full refresh. So the stamp is
+    kept only when the lookup that raises agrees with what the briefing uses.
+    """
+    if db is None:
+        return None
+    try:
+        current = _current_aircraft_params_hash(db, flight)
+    except Exception:
+        logger.warning("aircraft stamp: lookup failed, pack left unstamped", exc_info=True)
+        return None
+    used = compute_aircraft_params_hash(equipage, cruise_ias_kt)
+    return used if used == current else None
+
+
 def _write_pack_resolved_settings(pack_path: Path, profile_ctx, *, written_by: str) -> None:
     """Write ``resolved_settings.json`` for a pack (#1059). Never fails a refresh.
 
@@ -2185,8 +2204,8 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
     options.cruise_speed_ias_kt = _resolve_cruise_ias_kt(db, flight)
     options.equipage = _resolve_equipage(db, flight)
     # What the refresh gate compares with the flight's aircraft next time (#1170).
-    options.aircraft_params_hash = compute_aircraft_params_hash(
-        options.equipage, options.cruise_speed_ias_kt,
+    options.aircraft_params_hash = _aircraft_params_stamp(
+        db, flight, options.equipage, options.cruise_speed_ias_kt,
     )
     if digest_guidance:
         options.guidance_key = digest_guidance

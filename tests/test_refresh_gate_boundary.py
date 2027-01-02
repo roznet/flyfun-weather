@@ -537,6 +537,40 @@ class TestAircraftChangeOverride:
                    side_effect=RuntimeError("db down")):
             assert _decide(pack, flight).mode == "none"
 
+    @pytest.mark.parametrize("failures", [1, 2, 3])
+    def test_a_failed_lookup_while_building_leaves_the_pack_unstamped(
+        self, aircraft_db, failures,
+    ):
+        """The unknown-aircraft fallback must not be stamped: it would read as
+        a change at the next press. ``failures`` counts the lookups that fail
+        (equipage, cruise speed, stamp) before the database answers again."""
+        from weatherbrief.api.packs import (
+            _aircraft_params_stamp, _resolve_cruise_ias_kt, _resolve_equipage,
+        )
+        from weatherbrief.storage.aircraft import resolve_flight_aircraft
+
+        flight = self._flight(_add_aircraft(aircraft_db, is_default=True, cruise_speed_kt=110))
+        left = [failures]
+
+        def flaky(db, f):
+            if left[0]:
+                left[0] -= 1
+                raise RuntimeError("db down")
+            return resolve_flight_aircraft(db, f)
+
+        def build(s):
+            return _aircraft_params_stamp(
+                s, flight, _resolve_equipage(s, flight), _resolve_cruise_ias_kt(s, flight),
+            )
+
+        s = aircraft_db()
+        try:
+            with patch("weatherbrief.storage.aircraft.resolve_flight_aircraft", flaky):
+                assert build(s) is None
+            assert build(s) == _stamp(aircraft_db, flight)
+        finally:
+            s.close()
+
     def test_stamp_survives_the_pack_row(self):
         from weatherbrief.storage.flights import _meta_to_row, _row_to_meta
 

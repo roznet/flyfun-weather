@@ -533,7 +533,6 @@ def compute_flight_params_hash(flight: Flight) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:32]
 
 
-
 def compute_aircraft_params_hash(equipage, cruise_ias_kt: float | None) -> str:
     """Fingerprint what a briefing uses from the flight's *resolved* aircraft (#1170).
 
