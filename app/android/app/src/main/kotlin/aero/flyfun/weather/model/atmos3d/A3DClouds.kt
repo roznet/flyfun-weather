@@ -86,6 +86,7 @@ object A3DClouds {
                     if (hh.isNaN()) continue
                     val phv = ph?.get(q)
                     val ice = phv != null && !phv.isNaN() && (phv.toInt() and (1 shl 2)) != 0
+                    // No `zs` (older steps) or nodata: no lift and no clearance, as before #1162.
                     val z = zs?.get(q)?.toDouble() ?: Double.NaN
                     val shadeV = sh?.get(q)?.toDouble() ?: Double.NaN
                     if (hh < z) {
@@ -116,7 +117,8 @@ object A3DClouds {
     private fun key(c: A3DCloudCandidate, b: Int, nl: Int, g: A3DGrid): Int =
         ((c.tier * (nl + 1) + c.l) * g.nlat + c.i / b) * g.nlon + c.j / b
 
-    /** Block sizes (below FL100, at or above) that fit [max] puffs: the high tier grows first. */
+    /** Block sizes (below FL100, at or above) that fit [max] puffs: the high tier grows first, then
+     *  the low one, then both together. */
     fun mergeBlocks(d: List<A3DCloudCandidate>, nl: Int, g: A3DGrid, max: Int): Pair<Int, Int> {
         val memo = HashMap<Int, Int>()
         fun groups(tier: Int, b: Int): Int = memo.getOrPut(tier * 100 + b) {
@@ -128,6 +130,9 @@ object A3DClouds {
         var high = 1
         while (groups(0, low) + groups(1, high) > max && high < A3DCloudRules.MAX_MERGE) high++
         while (groups(0, low) + groups(1, high) > max && low < A3DCloudRules.MAX_MERGE) low++
+        // Still over: both grow together, so the cap is a hard bound, until one block spans the lattice.
+        val span = kotlin.math.max(g.nlat, g.nlon)
+        while (groups(0, low) + groups(1, high) > max && low < span) { low++; high++ }
         return low to high
     }
 
