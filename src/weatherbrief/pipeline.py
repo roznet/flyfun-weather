@@ -101,6 +101,10 @@ class BriefingOptions:
     advisory_params: dict[str, dict[str, float]] | None = None  # {advisory_id: {param: value}}
     cruise_speed_ias_kt: float | None = None  # resolved aircraft/profile cruise IAS for headwind TAS
     equipage: AircraftEquipage | None = None  # resolved aircraft equipage for the icing card (#827)
+    # Hash of equipage + cruise IAS (storage.flights.compute_aircraft_params_hash),
+    # set by the caller that resolved them (#1170). Copied to the result so the
+    # pack records which aircraft it was built for; None = "don't know".
+    aircraft_params_hash: str | None = None
     auto_front_detection: bool = True  # default-on: write route_fronts.json (#195)
     compute_alternates: bool = True  # default-on: weather-based divert candidates, D-2 inward (#210, graduated)
     historical_mode: bool = False  # Use archived NWP data for past departure times
@@ -168,6 +172,8 @@ class BriefingResult:
     # Why there is no GRAMET (#994), None when gramet_path is set or the run
     # never meant to fetch one without saying why.
     gramet_skip_reason: str | None = None
+    # Copied from options.aircraft_params_hash (#1170).
+    aircraft_params_hash: str | None = None
     skewt_paths: list[Path] = field(default_factory=list)
     digest_path: Path | None = None
     digest_text: str | None = None
@@ -761,6 +767,7 @@ def _execute_briefing_stages(
 
     result = BriefingResult(snapshot=snapshot, snapshot_path=snapshot_path)
     result.llm_digest_requested = options.generate_llm_digest
+    result.aircraft_params_hash = options.aircraft_params_hash
     result.grib_init_times = fetch_result.grib_init_times
     result.grib_sources = fetch_result.grib_sources
     result.open_meteo_init_times = fetch_result.open_meteo_init_times

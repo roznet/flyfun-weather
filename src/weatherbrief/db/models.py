@@ -578,6 +578,12 @@ class BriefingPackRow(Base):
     # written before migration 088; the gate treats NULL as "don't know" and
     # leaves the model-freshness decision alone.
     flight_params_hash: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Hash of what the pack used from the resolved aircraft (climb/descent
+    # performance, FIKI, ceiling, cruise IAS; ``storage.flights.
+    # compute_aircraft_params_hash``). The gate forces a full refresh when the
+    # aircraft the flight resolves to now hashes differently (#1170). NULL for
+    # packs written before migration 131: "don't know", never "changed".
+    aircraft_params_hash: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     flight: Mapped[FlightRow] = relationship(back_populates="packs")
 

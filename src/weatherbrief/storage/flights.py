@@ -342,6 +342,7 @@ def _apply_meta_to_row(row: BriefingPackRow, meta: BriefingPackMeta) -> None:
     row.meteofrance_charts_in_coverage = meta.meteofrance_charts_in_coverage
     row.meteofrance_charts_within_horizon = meta.meteofrance_charts_within_horizon
     row.flight_params_hash = meta.flight_params_hash
+    row.aircraft_params_hash = meta.aircraft_params_hash
 
 
 def _meta_to_row(meta: BriefingPackMeta) -> BriefingPackRow:
@@ -487,6 +488,7 @@ def _row_to_meta(row: BriefingPackRow) -> BriefingPackMeta:
         meteofrance_charts_in_coverage=row.meteofrance_charts_in_coverage,
         meteofrance_charts_within_horizon=row.meteofrance_charts_within_horizon,
         flight_params_hash=row.flight_params_hash,
+        aircraft_params_hash=row.aircraft_params_hash,
     )
 
 
@@ -503,7 +505,11 @@ def compute_flight_params_hash(flight: Flight) -> str:
     an edited flight re-runs the pipeline even when no new model run has landed
     (issue #552). Deliberately excludes the profile, aircraft and Flexibility:
     those don't change the weather the pipeline fetches, and a profile change
-    already invalidates via ``advisories_only``.
+    already invalidates via ``advisories_only``. The aircraft does change the
+    climb and descent path (#1005), so it has its own stamp,
+    :func:`compute_aircraft_params_hash` (#1170). Do not fold it in here: every
+    stamped pack would then differ from its flight and run a full refresh at its
+    next press.
 
     Truncated to 32 hex chars to fit the column; a collision would need two
     genuinely different parameter sets sharing a 128-bit prefix.
@@ -521,6 +527,35 @@ def compute_flight_params_hash(flight: Flight) -> str:
                 {"levels": [[c.waypoint.upper(), c.level_ft] for c in level_changes]}
                 if (level_changes := getattr(flight, "level_changes", None)) else {}
             ),
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:32]
+
+
+
+def compute_aircraft_params_hash(equipage, cruise_ias_kt: float | None) -> str:
+    """Fingerprint what a briefing uses from the flight's *resolved* aircraft (#1170).
+
+    *equipage* is the ``AircraftEquipage`` the pipeline grades and flies the
+    path with (``api.packs._resolve_equipage``), *cruise_ias_kt* the cruise IAS
+    (``api.packs._resolve_cruise_ias_kt``). Covers the climb/descent
+    performance (the aircraft's overrides over its preset, so also a changed
+    preset or ICAO type), FIKI, the ceiling and the cruise speed. Leaves out the
+    aircraft id, tail number and nickname, so a rename changes nothing, and
+    ``profile_fiki``, which follows the profile and never changes a grade.
+
+    Hashing the resolved values, not the aircraft row, is what catches a flight
+    with no aircraft of its own whose owner changes the default aircraft.
+    """
+    perf = getattr(equipage, "performance", None)
+    payload = json.dumps(
+        {
+            "known": bool(getattr(equipage, "known", False)),
+            "fiki": bool(getattr(equipage, "fiki", False)),
+            "ceil": getattr(equipage, "ceiling_ft", None),
+            "perf": perf.model_dump(mode="json") if perf is not None else None,
+            "ias": cruise_ias_kt,
         },
         sort_keys=True,
     )

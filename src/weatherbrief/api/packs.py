@@ -99,6 +99,7 @@ from weatherbrief.models import (
     RouteWindOverlay,
 )
 from weatherbrief.storage.flights import (
+    compute_aircraft_params_hash,
     compute_flight_params_hash,
     ensure_utc,
     list_packs,
@@ -1583,6 +1584,55 @@ def apply_params_change_override(
     })
 
 
+def apply_aircraft_change_override(
+    decision: RefreshDecision,
+    latest: BriefingPackMeta,
+    flight: Flight,
+) -> RefreshDecision:
+    """Force a full refresh when the newest pack was built for a different
+    aircraft (#1170).
+
+    Since #1005 the aircraft sets the climb and descent path stored in the
+    pack, and ``advisories/recalculate`` reuses that stored path. An aircraft
+    edit (performance, cruise speed, ceiling, FIKI), a different aircraft on
+    the flight, or a new default for a flight without its own aircraft, with
+    no newer model run, would otherwise leave the old path in place: ``none``
+    before the day, METAR/TAF only on it.
+
+    Kept apart from :func:`apply_params_change_override` and its hash on
+    purpose: folding the aircraft into ``compute_flight_params_hash`` would make
+    every stamped pack differ from its flight. A pack with no stamp (before
+    migration 131) is left alone, and so is a failed lookup: neither may read
+    as "changed".
+    """
+    stamp = getattr(latest, "aircraft_params_hash", None)  # tests pass stand-ins
+    if decision.mode == "full" or stamp is None:
+        return decision
+    db = None
+    try:
+        db = SessionLocal()
+        current = _current_aircraft_params_hash(db, flight)
+    except Exception:
+        logger.warning("Aircraft refresh-gate check failed for %s",
+                       getattr(flight, "id", "?"), exc_info=True)
+        return decision
+    finally:
+        if db is not None:
+            db.close()
+    if current == stamp:
+        return decision
+    logger.info(
+        "Refresh gate for %s: forcing full — pack aircraft hash %s != current %s",
+        flight.id, stamp, current,
+    )
+    return decision.model_copy(update={
+        "mode": "full",
+        "reason": "Aircraft changed since this briefing was built — running full refresh",
+        "eta_useful": None,
+        "pending_models": [],
+    })
+
+
 _RESOLVE = object()
 
 
@@ -1664,6 +1714,11 @@ def gated_data_status(
     single site that wants it rather than an invisible omission at the five
     that don't.
 
+    The same flag covers :func:`apply_aircraft_change_override` (#1170): an
+    aircraft edit is a flight edit for this purpose, and the routine cycle
+    must not run an extra full refresh for it, nor open a DB session per
+    flight to look the aircraft up.
+
     ``gramet_override`` (:func:`apply_gramet_override`, #994) is left off by
     the routine scheduler cycle for the same reason: the owner's own Refresh
     after linking Autorouter fetches the GRAMET, and the cycle would otherwise
@@ -1688,6 +1743,7 @@ def gated_data_status(
     )
     if params_override:
         decision = apply_params_change_override(decision, latest, flight)
+        decision = apply_aircraft_change_override(decision, latest, flight)
     if gramet_override:
         decision = apply_gramet_override(decision, latest, flight)
     status.refresh_decision = decision
@@ -1855,6 +1911,31 @@ def _flight_profile_says_fiki(db, flight) -> bool:
     return profile is not None and profile_declares_fiki(profile.settings, profile.system_template_key)
 
 
+def _equipage_for_aircraft(db, flight, ac, *, profile_fiki: bool = True):
+    """Build the ``AircraftEquipage`` for an already resolved aircraft row.
+
+    The shared core of :func:`_resolve_equipage` and the refresh gate's
+    :func:`_current_aircraft_params_hash`. Raises on a failed lookup: callers
+    decide what a failure means. ``profile_fiki=False`` skips the profile read
+    (the gate's hash leaves that field out).
+    """
+    from weatherbrief.models import AircraftEquipage
+    from weatherbrief.storage.aircraft import aircraft_performance
+
+    if ac is not None and not ac.is_placeholder:
+        fiki = bool(ac.is_fiki)
+        return AircraftEquipage(
+            known=True, fiki=fiki, ceiling_ft=ac.ceiling_ft,
+            profile_fiki=profile_fiki and not fiki and _flight_profile_says_fiki(db, flight),
+            performance=aircraft_performance(ac),
+        )
+    if ac is not None:
+        # The placeholder: unknown aircraft, but its cruise speed
+        # still picks trainer vs high-performance (#1005).
+        return AircraftEquipage(performance=aircraft_performance(ac))
+    return AircraftEquipage()
+
+
 def _resolve_equipage(db, flight):
     """The flight's aircraft equipage for the icing card (#827).
 
@@ -1868,23 +1949,27 @@ def _resolve_equipage(db, flight):
         try:
             from weatherbrief.storage.aircraft import resolve_flight_aircraft
 
-            from weatherbrief.storage.aircraft import aircraft_performance
-
-            ac = resolve_flight_aircraft(db, flight)
-            if ac is not None and not ac.is_placeholder:
-                fiki = bool(ac.is_fiki)
-                return AircraftEquipage(
-                    known=True, fiki=fiki, ceiling_ft=ac.ceiling_ft,
-                    profile_fiki=not fiki and _flight_profile_says_fiki(db, flight),
-                    performance=aircraft_performance(ac),
-                )
-            if ac is not None:
-                # The placeholder: unknown aircraft, but its cruise speed
-                # still picks trainer vs high-performance (#1005).
-                return AircraftEquipage(performance=aircraft_performance(ac))
+            return _equipage_for_aircraft(db, flight, resolve_flight_aircraft(db, flight))
         except Exception:
             logger.warning("equipage: aircraft lookup failed", exc_info=True)
     return AircraftEquipage()
+
+
+def _current_aircraft_params_hash(db, flight) -> str:
+    """Hash of the aircraft *flight* resolves to now, as the pack stamp has it (#1170).
+
+    Same resolution as :func:`_resolve_equipage` and :func:`_resolve_cruise_ias_kt`
+    (a flight without an aircraft uses the owner's default), hashed by
+    ``compute_aircraft_params_hash``. Raises on a failed lookup, unlike those
+    two: a failure must not read as "the aircraft changed".
+    """
+    from weatherbrief.atmo import resolve_cruise_speed_ias
+    from weatherbrief.storage.aircraft import resolve_flight_aircraft
+
+    ac = resolve_flight_aircraft(db, flight)
+    equipage = _equipage_for_aircraft(db, flight, ac, profile_fiki=False)
+    ias = resolve_cruise_speed_ias(ac.cruise_speed_kt if ac is not None else None)
+    return compute_aircraft_params_hash(equipage, ias)
 
 
 def _write_pack_resolved_settings(pack_path: Path, profile_ctx, *, written_by: str) -> None:
@@ -2099,6 +2184,10 @@ def _prepare_refresh(flight, db_path, user_id, flight_id, db=None, *, is_privile
     options.profile_name = profile_name_for_digest
     options.cruise_speed_ias_kt = _resolve_cruise_ias_kt(db, flight)
     options.equipage = _resolve_equipage(db, flight)
+    # What the refresh gate compares with the flight's aircraft next time (#1170).
+    options.aircraft_params_hash = compute_aircraft_params_hash(
+        options.equipage, options.cruise_speed_ias_kt,
+    )
     if digest_guidance:
         options.guidance_key = digest_guidance
 
@@ -2322,6 +2411,9 @@ def _build_pack_meta(
         # with the flight's current parameters so an edit forces a full re-run
         # even before any new model run lands (#552).
         flight_params_hash=compute_flight_params_hash(flight),
+        # The aircraft it was computed with, resolved in _prepare_refresh; the
+        # gate forces a full re-run when the flight's aircraft changes (#1170).
+        aircraft_params_hash=getattr(result, "aircraft_params_hash", None),
     )
 
 
