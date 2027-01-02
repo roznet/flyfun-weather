@@ -259,10 +259,11 @@ export function cloudPuffs(S: StepData, cloudMin: number, max = MAX_PUFFS): Clou
   // Group the candidates by block, in first-seen order.
   const index = new Map<number, number>();
   const of = new Int32Array(d.n);
+  const first: number[] = [];
   for (let k = 0; k < d.n; k++) {
     const key = blockKey(d, k, d.tier[k] ? b.high : b.low, L, G);
     let g = index.get(key);
-    if (g === undefined) { g = index.size; index.set(key, g); }
+    if (g === undefined) { g = index.size; index.set(key, g); first.push(k); }
     of[k] = g;
   }
   const n = index.size;
@@ -285,6 +286,13 @@ export function cloudPuffs(S: StepData, cloudMin: number, max = MAX_PUFFS): Clou
   for (let g = 0; g < n; g++) {
     const o = g * 9; const m = members[g];
     out.at[g * 3] = sum[o] / m; out.at[g * 3 + 1] = sum[o + 1] / m; out.at[g * 3 + 2] = sum[o + 2] / m;
+    if (m > 1) {
+      // Averaging the members' jitter pulls a merged puff to its block centre,
+      // so a merged sea of cloud drew as a grid of dots: spread it over the block.
+      const k0 = first[g]; const bs = d.tier[k0] ? b.high : b.low;
+      out.at[g * 3] += (hash(d.i[k0] + d.l[k0] * 11 + 0.5, d.j[k0] + 0.25) - 0.5) * (bs - 1) * G.dlat;
+      out.at[g * 3 + 1] += (hash(d.j[k0] + 0.5, d.i[k0] + d.l[k0] * 13 + 0.25) - 0.5) * (bs - 1) * G.dlon;
+    }
     out.cover[g] = sum[o + 7] / m; out.grey[g] = sum[o + 8] / m; out.span[g] = Math.sqrt(m);
     for (let x = 0; x < 4; x++) out.box[g * 4 + x] = sum[o + 3 + x] / m;
   }

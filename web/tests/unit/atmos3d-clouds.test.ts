@@ -135,6 +135,18 @@ describe('3D puff cap merges instead of dropping (#1162)', () => {
     }
   });
 
+  it('merged puffs spread over their blocks instead of sitting on a grid', () => {
+    const P = cloudPuffs(S, 50, 80);
+    const offs = new Set<number>();
+    for (let g = 0; g < P.count; g++) {
+      if (P.span[g] !== 2) continue;
+      const off = P.at[g * 3] - P.box[g * 4];
+      expect(Math.abs(off)).toBeLessThanOrEqual(0.25 * 1.5 + 1e-9);   // within the block
+      offs.add(Math.round(off * 1e4));
+    }
+    expect(offs.size).toBeGreaterThan(4);
+  });
+
   it('a merged puff sits at its members mean and keeps the worst icing', () => {
     const P = cloudPuffs(S, 50, 80);
     const k = [...P.span].indexOf(2);

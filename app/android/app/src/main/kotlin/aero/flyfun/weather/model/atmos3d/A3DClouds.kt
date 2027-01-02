@@ -148,11 +148,12 @@ object A3DClouds {
         val sum = ArrayList<DoubleArray>()
         val members = ArrayList<Int>()
         val icy = ArrayList<Boolean>()
+        val first = ArrayList<A3DCloudCandidate>()
         var cellCount = 0
         for (c in d) {
             val k = key(c, if (c.tier == 1) high else low, nl, g)
             val gi = index.getOrPut(k) {
-                sum += DoubleArray(9); members += 0; icy += false
+                sum += DoubleArray(9); members += 0; icy += false; first += c
                 members.size - 1
             }
             val o = sum[gi]
@@ -168,6 +169,14 @@ object A3DClouds {
         for (gi in 0 until n) {
             val o = sum[gi]; val m = members[gi].toDouble()
             at[gi * 3] = o[0] / m; at[gi * 3 + 1] = o[1] / m; at[gi * 3 + 2] = o[2] / m
+            if (members[gi] > 1) {
+                // Averaged jitter pulls a merged puff to its block centre (a grid of dots): spread
+                // it over the block (web `cloudPuffs`).
+                val c0 = first[gi]
+                val bs = (if (c0.tier == 1) high else low).toDouble()
+                at[gi * 3] += (a3dHash((c0.i + c0.l * 11) + 0.5, c0.j + 0.25) - 0.5) * (bs - 1) * g.dlat
+                at[gi * 3 + 1] += (a3dHash(c0.j + 0.5, (c0.i + c0.l * 13) + 0.25) - 0.5) * (bs - 1) * g.dlon
+            }
             cover[gi] = o[7] / m; grey[gi] = o[8] / m; span[gi] = sqrt(m)
             for (x in 0 until 4) box[gi * 4 + x] = o[3 + x] / m
         }

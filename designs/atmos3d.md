@@ -412,7 +412,9 @@ Choices:
   they fit or one block spans the lattice, so the cap is a hard bound. Last, the
   high ones go back to their smallest block that fits: merging low cloud frees far
   more puffs than were missing. ICON at 30 % merges low cloud 2 × 2 on every step
-  (its low cells alone pass 40k). Lifted
+  (its low cells alone pass 40k). A merged puff is moved by a jitter of up to
+  ±(b − 1)/2 cells: the mean of its cells' jitter sat on the block centre, so a
+  merged sea of cloud drew as a grid of dots (Mac check, 2027-01-02). Lifted
   columns form their own pseudo-level and merge only with each other. The voxel view draws a merged puff's box √(cells) cells wide.
   "Run details" counts cloud **cells** (every merged or lifted cell), not puffs.
   iOS / Android: `A3DClouds.swift` / `A3DClouds.kt`, the same code;
