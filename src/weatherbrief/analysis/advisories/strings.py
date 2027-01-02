@@ -59,6 +59,57 @@ _STRINGS: dict[str, dict[str, str]] = {
         "es": "{risk} sobre {extent}",
     },
 
+    # Windy line (#1179, §114): strong wind low down, no colour. {part} is
+    # one of the ``turbulence.windy.*`` phrases below, lower case.
+    "turbulence.windy.smooth_with": {
+        "en": "Mostly smooth ride expected, {part}",
+        "fr": "Vol plutôt calme prévu, {part}",
+        "de": "Überwiegend ruhiger Flug erwartet, {part}",
+        "es": "Vuelo mayormente tranquilo previsto, {part}",
+    },
+    "turbulence.windy.with": {
+        "en": "{detail}; {part}",
+        "fr": "{detail} ; {part}",
+        "de": "{detail}; {part}",
+        "es": "{detail}; {part}",
+    },
+    "turbulence.windy.below": {
+        "en": "likely bumpy below {top:,} ft {place} ({wind} kt wind at {at:,} ft)",
+        "fr": "probablement agité sous {top:,} ft {place} (vent de {wind} kt à {at:,} ft)",
+        "de": "wahrscheinlich unruhig unter {top:,} ft {place} ({wind} kt Wind auf {at:,} ft)",
+        "es": "probablemente movido por debajo de {top:,} ft {place} (viento de {wind} kt a {at:,} ft)",
+    },
+    "turbulence.windy.below_split": {
+        "en": "likely bumpy below {top_dep:,} ft on departure and below {top_arr:,} ft on arrival ({wind} kt wind at {at:,} ft)",
+        "fr": "probablement agité sous {top_dep:,} ft au départ et sous {top_arr:,} ft à l'arrivée (vent de {wind} kt à {at:,} ft)",
+        "de": "wahrscheinlich unruhig unter {top_dep:,} ft beim Abflug und unter {top_arr:,} ft bei der Ankunft ({wind} kt Wind auf {at:,} ft)",
+        "es": "probablemente movido por debajo de {top_dep:,} ft en la salida y de {top_arr:,} ft en la llegada (viento de {wind} kt a {at:,} ft)",
+    },
+    "turbulence.windy.cruise": {
+        "en": "likely bumpy at cruise {place} ({wind} kt wind at {at:,} ft)",
+        "fr": "probablement agité en croisière {place} (vent de {wind} kt à {at:,} ft)",
+        "de": "wahrscheinlich unruhig im Reiseflug {place} ({wind} kt Wind auf {at:,} ft)",
+        "es": "probablemente movido en crucero {place} (viento de {wind} kt a {at:,} ft)",
+    },
+    "turbulence.windy.place_dep": {
+        "en": "on departure",
+        "fr": "au départ",
+        "de": "beim Abflug",
+        "es": "en la salida",
+    },
+    "turbulence.windy.place_arr": {
+        "en": "on arrival",
+        "fr": "à l'arrivée",
+        "de": "bei der Ankunft",
+        "es": "en la llegada",
+    },
+    "turbulence.windy.place_both": {
+        "en": "on departure and arrival",
+        "fr": "au départ et à l'arrivée",
+        "de": "bei Abflug und Ankunft",
+        "es": "en la salida y la llegada",
+    },
+
     # --- flight_category ---
     # Uses "Dep {icao}: {cat}" pattern — Dep/Arr kept as compact labels
     # Inline suffix appended to the per-airport part when terminal-area

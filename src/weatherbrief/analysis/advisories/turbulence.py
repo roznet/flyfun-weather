@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from weatherbrief.analysis.advisories import RouteContext
+from weatherbrief.analysis.advisories._low_wind import read_model_ends
+from weatherbrief.analysis.advisories._low_wind import render as render_low_wind
 from weatherbrief.analysis.advisories._helpers import (
     EMPTY_EXTENT,
     EXTENT_MIN_NM,
@@ -21,6 +23,7 @@ from weatherbrief.models import (
     AdvisoryStatus,
     CATRiskLevel,
     HighlightSeverity,
+    LowWindClause,
     ModelAdvisoryResult,
     RouteAdvisoryResult,
 )
@@ -41,7 +44,11 @@ class TurbulenceEvaluator:
                 "Severe free-atmosphere CAT triggers RED regardless of route "
                 "percentage; severe boundary-layer shear is floored at AMBER "
                 "and graded by route percentage. RED via coverage requires "
-                "moderate-or-worse risk — light-only coverage caps at AMBER."
+                "moderate-or-worse risk — light-only coverage caps at AMBER. "
+                "Strong wind low down at departure or arrival (30 kt or more at "
+                "2,000 ft above the ground, or at a cruise below 3,000 ft above "
+                "it) adds a \"likely bumpy below …\" line that never changes the "
+                "colour. Bumps from thermals on a hot, calm day are not covered."
             ),
             category="turbulence",
             altitude_dependent=True,
@@ -313,6 +320,20 @@ class TurbulenceEvaluator:
                 status = AdvisoryStatus.UNAVAILABLE
                 detail = adv_t("no_data", loc)
 
+            # The windy line (#1179, §114): strong wind low down at departure
+            # or arrival, added to the sentence with no effect on the grade.
+            # The clause keeps the readings so the aggregate can speak for the
+            # models together (``RouteAdvisoryResult.from_per_model``).
+            low_wind: LowWindClause | None = None
+            if status != AdvisoryStatus.UNAVAILABLE:
+                low_wind = LowWindClause(
+                    ends=read_model_ends(ctx, model),
+                    base_detail=detail,
+                    smooth=status == AdvisoryStatus.GREEN and affected == 0,
+                    locale=loc,
+                )
+                detail, _ = render_low_wind(low_wind, low_wind.ends)
+
             # Highlights (#375) only when the model has data.
             highlights = summary.highlights if total > 0 else None
 
@@ -332,5 +353,11 @@ class TurbulenceEvaluator:
                 extent_mod=tier_extent,
                 highlights=highlights,
             ))
+            per_model[-1].low_wind = low_wind
+            # A GREEN with moderate or worse over a short stretch has
+            # something to say: it stands out of "All clear" (#1179 B).
+            per_model[-1].notable = (
+                status == AdvisoryStatus.GREEN and significant_extent.points > 0
+            )
 
         return RouteAdvisoryResult.from_per_model("turbulence", per_model, params)

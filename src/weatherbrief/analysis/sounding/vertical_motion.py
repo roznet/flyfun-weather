@@ -20,6 +20,7 @@ from weatherbrief.models import (
     CATRiskLayer,
     CATRiskLevel,
     DerivedLevel,
+    LowWindLevel,
     VerticalMotionAssessment,
     VerticalMotionClass,
 )
@@ -778,6 +779,53 @@ def _build_single_cat_layer(
     )
 
 
+# Low-level wind kept for the turbulence card's windy line (#1179, §114): up
+# to the first level this far above the model's ground, which covers the
+# 2,000 ft above-ground wind and a cruise below 3,000 ft above ground.
+_LOW_WIND_TOP_AGL_FT = 3000.0
+# How far under the model's ground the last sub-surface level may sit and
+# still be kept for interpolation just above the ground. Its wind is the
+# model's downward continuation, a fair stand-in only that close.
+_LOW_WIND_BELOW_GROUND_FT = 1000.0
+
+
+def low_level_winds(
+    derived_levels: list[DerivedLevel],
+    ground_ft: float | None,
+) -> list[LowWindLevel]:
+    """The model's wind from its ground up to 3,000 ft above it (#1179).
+
+    Empty when the ground is unknown: without the model's own surface the
+    "2,000 ft above ground" height cannot be placed, and an unplaced wind is
+    worse than none (no line on the card). Levels without a wind or an
+    altitude are skipped. Sorted by altitude, lowest first.
+    """
+    if ground_ft is None:
+        return []
+    levels = sorted(
+        (lv for lv in derived_levels
+         if lv.altitude_ft is not None and lv.wind_speed_kt is not None),
+        key=lambda lv: lv.altitude_ft,
+    )
+    out: list[LowWindLevel] = []
+    below: DerivedLevel | None = None
+    for lv in levels:
+        if lv.altitude_ft < ground_ft:
+            below = lv
+            continue
+        out.append(LowWindLevel(
+            altitude_ft=round(lv.altitude_ft), wind_speed_kt=round(lv.wind_speed_kt, 1),
+        ))
+        if lv.altitude_ft >= ground_ft + _LOW_WIND_TOP_AGL_FT:
+            break
+    if below is not None and ground_ft - below.altitude_ft <= _LOW_WIND_BELOW_GROUND_FT:
+        out.insert(0, LowWindLevel(
+            altitude_ft=round(below.altitude_ft),
+            wind_speed_kt=round(below.wind_speed_kt, 1),
+        ))
+    return out
+
+
 def assess_vertical_motion(
     derived_levels: list[DerivedLevel],
     surface_pressure_hpa: float | None = None,
@@ -871,4 +919,5 @@ def assess_vertical_motion(
         model_surface_altitude_ft=(
             round(ground_ft) if ground_ft is not None else None
         ),
+        low_winds=low_level_winds(derived_levels, ground_ft),
     )

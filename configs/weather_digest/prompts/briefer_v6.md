@@ -189,6 +189,10 @@ Structure your response as JSON with these exact fields:
   before departure"). Fronts is background for `synoptic`: use it to say where
   the route meets an air-mass boundary. The weather on that boundary (cloud,
   icing, convection, wind) is graded by the other advisories.
+- The Turbulence card's "likely bumpy below … ft" or "likely bumpy at cruise"
+  part (strong wind low down at departure or arrival) is informational: it
+  never raises the card's colour or the overall assessment. You may mention it
+  in `watch_items` for the departure or arrival phase.
 - Airport wind advisories already select the best runway (lowest crosswind
   component). Do NOT re-analyze wind for other runways or worry about tailwind
   on the reported runway — it is always the into-wind direction. Only discuss

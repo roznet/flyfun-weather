@@ -1267,6 +1267,13 @@ class CATRiskLayer(BaseModel):
     boundary_layer: bool = False
 
 
+class LowWindLevel(BaseModel):
+    """One level of the model's wind near the ground (#1179)."""
+
+    altitude_ft: float
+    wind_speed_kt: float
+
+
 class VerticalMotionAssessment(BaseModel):
     """Vertical motion and turbulence assessment for a sounding."""
 
@@ -1295,6 +1302,16 @@ class VerticalMotionAssessment(BaseModel):
     # `mixed_layer_top_ft`, so that suppression is inspectable. None on old
     # packs and wherever the model published no usable surface pressure.
     model_surface_altitude_ft: Optional[float] = None
+    # The model's wind in the lowest part of the column (#1179, §114): every
+    # level from the model's ground up to the first one at least 3,000 ft
+    # above it, plus the last level under the ground when it is within
+    # 1,000 ft of it, so that a height just above the ground can still be
+    # interpolated. The turbulence card reads the wind at 2,000 ft above the
+    # ground and at a low cruise from it at departure and arrival. Stored
+    # because ``derived_levels`` is not, so a regrade can still read it.
+    # Empty where the model's ground is unknown (no surface pressure) and on
+    # briefings built before #1179: the card then prints no windy line.
+    low_winds: list[LowWindLevel] = Field(default_factory=list)
 
 
 class SoundingAnalysis(BaseModel):

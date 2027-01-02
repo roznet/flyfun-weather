@@ -182,6 +182,16 @@ class TestFrostHeuristic:
         assert r.aggregate_status == AdvisoryStatus.GREEN
         assert "Frost possible" in r.aggregate_detail
 
+    def test_frost_possible_stands_out_of_all_clear(self):
+        # #1179 B: a GREEN "frost possible" is shown in full on the clients.
+        r = _eval(_ctx(DEP_0700, {"ukmo": _span(*NIGHT, temp=-1.0, td=-3.0, wind=15.0)}))
+        assert r.aggregate_status == AdvisoryStatus.GREEN
+        assert r.stands_out is True
+
+    def test_no_frost_stays_in_all_clear(self):
+        r = _eval(_ctx(DEP_0700, {"ukmo": _span(*NIGHT, temp=8.0, td=6.0)}))
+        assert r.stands_out is False
+
     def test_never_red(self):
         r = _eval(_ctx(DEP_0700, {"ukmo": _span(*NIGHT, temp=-8.0, td=-9.0)}))
         assert r.aggregate_status == AdvisoryStatus.AMBER

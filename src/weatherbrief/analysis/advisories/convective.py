@@ -223,6 +223,15 @@ class ConvectiveEvaluator:
             ))
             peak_by_model[model] = worst_risk
             realized_by_model[model] = _scheme_realized(max_precip_mm_h)
+            # Showers firing on a GREEN card ("convective.realized_low") stand
+            # out of "All clear" (#1179 B): the same branch as the sentence.
+            per_model[-1].notable = (
+                status == AdvisoryStatus.GREEN
+                and total > 0
+                and affected > 0
+                and affected_mod == 0
+                and _scheme_realized(max_precip_mm_h)
+            )
 
         result = RouteAdvisoryResult.from_per_model("convective", per_model, params)
         # Override the generic representative-model detail with a cross-model

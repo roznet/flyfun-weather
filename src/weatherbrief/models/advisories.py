@@ -462,6 +462,84 @@ class AirportClause(BaseModel):
         return f"{self.head}{self.category.value}{self.suffix}"
 
 
+# The turbulence card's windy line shows from this wind, in whole kt as
+# printed (#1179, §114). Lives here because the reading decides it.
+LOW_WIND_SHOW_KT = 30
+
+
+class LowWindEnd(BaseModel):
+    """One model's low-level wind at one end of the route (#1179, §114).
+
+    Heights are altitudes (ft), as printed: ``wind_at_ft`` rounded to 100 ft,
+    ``band_top_ft`` (the "likely bumpy below" height: the higher of 3,000 ft
+    above the model's ground and its mixed layer top) rounded to 500 ft.
+    ``cruise_*`` is set only where the cruise level is below 3,000 ft above
+    ground at that end. Recorded whatever the speed, so the cross-model step
+    counts every model that has a wind.
+    """
+
+    end: AirportEnd
+    wind_kt: int
+    wind_at_ft: int
+    band_top_ft: int
+    cruise_wind_kt: int | None = None
+    cruise_at_ft: int | None = None
+    # The cruise level is below ``band_top_ft`` here.
+    cruise_in_band: bool = False
+
+    @property
+    def strength_kt(self) -> int:
+        """The strongest low wind read here: what the cross-model step ranks."""
+        return max(self.wind_kt, self.cruise_wind_kt or 0)
+
+    @property
+    def cruise_case(self) -> bool:
+        """The cruise itself flies in strong low wind here.
+
+        Either the wind at a low cruise is strong, or the cruise sits under
+        the bumpy band's top while the 2,000 ft wind is strong: the card
+        cannot then call the ride "mostly smooth".
+        """
+        cruise_strong = (
+            self.cruise_wind_kt is not None
+            and self.cruise_wind_kt >= LOW_WIND_SHOW_KT
+        )
+        return cruise_strong or (
+            self.cruise_in_band and self.wind_kt >= LOW_WIND_SHOW_KT
+        )
+
+    @property
+    def windy(self) -> bool:
+        return self.strength_kt >= LOW_WIND_SHOW_KT
+
+    @property
+    def quoted(self) -> tuple[int, int]:
+        """(wind kt, altitude ft) the sentence quotes for this end."""
+        if (
+            self.cruise_wind_kt is not None
+            and self.cruise_at_ft is not None
+            and self.cruise_wind_kt >= LOW_WIND_SHOW_KT
+        ):
+            return self.cruise_wind_kt, self.cruise_at_ft
+        return self.wind_kt, self.wind_at_ft
+
+
+class LowWindClause(BaseModel):
+    """What the turbulence card needs to add its windy line (#1179).
+
+    ``base_detail`` is the card's sentence without the line, ``smooth`` says
+    it is the plain "smooth ride" one, ``ends`` this model's readings.
+    :meth:`RouteAdvisoryResult.from_per_model` rebuilds the aggregate sentence
+    from the representative's base and the cross-model readings, so the line
+    follows the profile's aggregation and survives a re-aggregation.
+    """
+
+    ends: list[LowWindEnd] = Field(default_factory=list)
+    base_detail: str = ""
+    smooth: bool = False
+    locale: str | None = None
+
+
 class ModelAdvisoryResult(BaseModel):
     """Result of one advisory evaluated against one model's data."""
 
@@ -535,6 +613,16 @@ class ModelAdvisoryResult(BaseModel):
     # route-only profiles. The words go into ``detail`` only for profiles that
     # grade on the corridor.
     graded_on: Literal["corridor", "route"] | None = None
+    # Turbulence only (#1179): this model's low-level wind readings and the
+    # sentence they were added to. None on every other card, on models with
+    # no data, and on briefings before #1179. Never affects ``status``.
+    low_wind: LowWindClause | None = None
+    # The sentence has something to say even on a GREEN (#1179 part B): set
+    # by the evaluator for the few cases that should not sit in "All clear"
+    # (turbulence moderate or worse over a short stretch, convective showers
+    # firing, en-route snow, possible frost). The windy line counts too, but
+    # it is read from ``low_wind`` across models, not from here.
+    notable: bool = False
 
     @classmethod
     def build(
@@ -939,6 +1027,13 @@ class RouteAdvisoryResult(BaseModel):
     # may be an AMBER no model holds; the invariants allow exactly that shape.
     # None on every other result and on old packs.
     escalated_from: AdvisoryStatus | None = None
+    # A GREEN card that should show in full, outside "All clear" (#1179 B):
+    # at least one model is not GREEN, or the card has something to say (the
+    # representative's ``notable``, or the turbulence windy line). Decided here
+    # so web, iOS and Android read one answer. False on AMBER, RED and
+    # UNAVAILABLE. None on briefings before #1179 and on results built without
+    # ``from_per_model``: clients then keep their own older rule.
+    stands_out: bool | None = None
 
     @classmethod
     def from_per_model(
@@ -1012,6 +1107,23 @@ class RouteAdvisoryResult(BaseModel):
             representative = _representative(per_model, agg)
         consensus = _airport_consensus(per_model, aggregation)
         detail = _consensus_detail(representative, consensus) if representative else ""
+        windy_line = False
+        if representative is not None and representative.low_wind is not None:
+            # The windy line speaks for the models together (#1179): the
+            # representative's own sentence, with the cross-model readings.
+            from weatherbrief.analysis.advisories._low_wind import (
+                consensus_ends,
+                render,
+            )
+            clauses = [(m.model, m.low_wind) for m in per_model if m.low_wind is not None]
+            detail, windy_line = render(
+                representative.low_wind, consensus_ends(clauses, aggregation),
+            )
+        stands_out = agg == AdvisoryStatus.GREEN and (
+            any(m.status != AdvisoryStatus.GREEN for m in per_model)
+            or (representative is not None and representative.notable)
+            or windy_line
+        )
         if escalated_from is not None and detail:
             detail = _escalated_detail(detail, flagged, per_model, locale)
         return cls(
@@ -1026,6 +1138,7 @@ class RouteAdvisoryResult(BaseModel):
                 representative, agg, escalated=escalated_from is not None,
             ),
             representative_model=representative.model if representative else None,
+            stands_out=stands_out,
         )
 
 
