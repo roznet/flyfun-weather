@@ -240,6 +240,10 @@ class BriefingPackMeta(BaseModel):
     # "no new model run" apart from "the flight itself changed" (#552). None for
     # packs written before the column existed.
     flight_params_hash: Optional[str] = None
+    # Hash of what this pack used from the resolved aircraft — see
+    # ``storage.flights.compute_aircraft_params_hash`` (#1170). None for packs
+    # written before the column existed, or built without a resolved aircraft.
+    aircraft_params_hash: Optional[str] = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
