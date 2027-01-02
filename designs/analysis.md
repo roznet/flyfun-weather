@@ -354,16 +354,16 @@ Output: `VerticalMotionAssessment` with classification, max omega/w values, `cat
 
 ### E-Shear Turbulence (`sounding/e_shear.py`)
 
-Second CAT detection method using combined wind shear magnitude (Dutton 1980, `1.25·S_H + 0.25·S_V² + 10.5`):
+Second CAT detection method using combined wind shear magnitude (Dutton's 1980 expression, in kt units):
 
 ```
 E = (5 × HWS + VWS² + 42) / 4
 ```
 
-- **VWS** (vertical): ∂U/∂z, ∂V/∂z between adjacent pressure levels (per-sounding), in m/s per km
-- **HWS** (horizontal): ∂U/∂x, ∂V/∂x between adjacent route points at matching pressure levels, in m/s per 100 km
+- **VWS** (vertical): ∂U/∂z, ∂V/∂z between adjacent pressure levels (per-sounding), in kt per 1000 ft
+- **HWS** (horizontal): ∂U/∂x, ∂V/∂x between adjacent route points at matching pressure levels, in kt per 100 nm
 
-Units are Dutton's (KNMI TR-244 eq. 4.34). They were kt/1000 ft and kt/100 nm from §8(b) until #1175 item 8, with no source for that calibration; 10 kt/1000 ft is E ≈ 82 (moderate) in Dutton's units and was 35 (none). Display bands only, no advisory grades on them. The scaling is E-Shear's own: the Richardson CAT layers (`compute_stability_indicators`) compute their shear separately and did not change. Expect more LIGHT/MODERATE bands than before; thresholds (40/80/160) were not re-tuned for 25 vs 50 hPa level spacing.
+The kt units and the missing SEVERE tier come from a comparison with US pilot reports ([meteorology-decisions §113](./meteorology-decisions.md), rerun with `scripts/icing_pirep_collector.py score-turbulence`). Dutton published the expression for m/s per km and m/s per 100 km; that scaling scored worse. Display bands only, no advisory grades on them. The scaling is E-Shear's own: the Richardson CAT layers (`compute_stability_indicators`) compute their shear separately.
 
 E-Shear is computed as a **post-processing pass** in `tasks/analyze.py:_enrich_e_shear()` after all per-point sounding analyses complete (HWS requires adjacent route points). For each model present at any route point (union, #807), it averages HWS from both neighbors (a neighbor without that model's sounding contributes nothing), then calls `compute_e_shear_per_sounding()`.
 
@@ -373,8 +373,7 @@ E-Shear is computed as a **post-processing pass** in `tasks/analyze.py:_enrich_e
 |---------|------|
 | < 40 | NONE |
 | 40–80 | LIGHT |
-| 80–160 | MODERATE |
-| ≥ 160 | SEVERE |
+| ≥ 80 | MODERATE |
 
 **Key difference from Richardson:** E-Shear measures raw shear magnitude without considering atmospheric stability. Strong shear in a very stable layer (high Ri) can trigger E-Shear but not Richardson. Conversely, Richardson detects instability in moderate shear that E-Shear would miss.
 

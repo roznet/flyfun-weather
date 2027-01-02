@@ -4,7 +4,7 @@ Decisions about how weather signals are read, where there is a real meteorologic
 changing a threshold, a calibration or a choice between two sources.
 
 - **Current rules** (below): the rules in force, by theme. Start here.
-- **Decisions** (§1 to §112): for each one the rule, why, what was rejected and what is still to check.
+- **Decisions** (§1 to §113): for each one the rule, why, what was rejected and what is still to check.
 - **Full history**: [archive/meteorology-decisions-history.md](./archive/meteorology-decisions-history.md) keeps the
   complete text of every section as it stood on 2027-01-01, under the same numbers: measurements, replays, worked
   examples. Read it when the short text does not answer your question. It is frozen: do not edit it.
@@ -114,7 +114,7 @@ changing a threshold, a calibration or a choice between two sources.
 - Severe CAT at cruise is RED at any extent. In the boundary layer (up to at least 5,000 ft AGL) it is at least AMBER and needs coverage for RED. §25(c), §28
 - Turbulence coverage: any risk over 20 % of the route is AMBER; only MODERATE or worse over 50 % is RED. §25(f), §28
 - CAT layers merge across neighbouring model levels up to 200 hPa apart; a level measured calm is not bridged, except by Ri within 100 hPa. §59
-- E-Shear is drawn, never graded. Dutton's SI units. §8(b), §25
+- E-Shear is drawn, never graded. Shear in kt per 1,000 ft and kt per 100 nm, LIGHT from 40 and MODERATE from 80, no SEVERE. §113
 - Ridge wind, 2,000 ft above terrain over 3,000 ft: 20 kt AMBER, 40 kt RED, and 30 kt RED with a ridge-top inversion or oscillating vertical motion. §11(d)
 - Compare view: models agree on CAT and inversions within ±1,000 ft. Display only. §92
 
@@ -297,14 +297,14 @@ This is stricter than the route tier (§4), which keeps a moderate cap at its po
 
 ## 8. Review-driven fixes: descent escape, E-Shear units, negative Ri, IENG moisture
 
-**Date:** 2026-06-11 · **Status:** Current, changed by §25 and §29 (the guard in c). The units in (b) were reverted to SI on 2027-01-01 (#1175 item 8)
+**Date:** 2026-06-11 · **Status:** Current, changed by §25 and §29 (the guard in c). (b) is replaced by §113: kt units, no SEVERE
 
 - **(a) Descend below icing** (`_descend_below_icing`, `analysis/sounding/advisories.py`). Per model: escape = the HIGHER of the freezing level and the lowest icing-cloud base, minus 500 ft. Across models: the lowest escape.
   - Why the higher: warm air or clear air, either one alone ends airframe icing. The old `min()` sent the pilot thousands of feet too low.
   - Terrain guard: less than 1,000 ft above terrain, or terrain unknown at that point, gives `feasible=False`. The altitude is still shown.
   - Freezing-rain guard: a model with `freezing_rain_risk`, or ice pellets at the surface (they prove freezing rain above, §9; since 2027-01-01), has no descent escape, because below the cloud is the worst place. Any such model makes the combined escape `feasible=False`. If every model with icing has it, no altitude is given.
-- **(b) E-Shear units** (`analysis/sounding/e_shear.py`). `E = (5·HWS + VWS² + 42)/4`, light / moderate / severe at 40 / 80 / 160. Vertical shear is in m/s per km and horizontal shear in m/s per 100 km.
-  - The formula equals Dutton (1980), published in those units (KNMI TR-244 eq. 4.34). This decision had moved it to kt/1,000 ft and kt/100 nm; no source was found for that, so #1175 item 8 restored SI.
+- **(b) E-Shear units** (`analysis/sounding/e_shear.py`). `E = (5·HWS + VWS² + 42)/4`, vertical shear in kt per 1,000 ft, horizontal shear in kt per 100 nm. Tiers: §113.
+  - The formula equals Dutton (1980), published for m/s per km and m/s per 100 km (KNMI TR-244 eq. 4.34). This decision had moved it to kt/1,000 ft and kt/100 nm; no source was found for that, so #1175 item 8 restored SI on 2027-01-01. §113 went back to kt the next day, on pilot reports.
   - Measured on 14 packs, 1,828 columns, kt → SI: a LIGHT band in 94 → 76 % of columns, MODERATE 47 → 46 %, SEVERE 10 → 23 %. Horizontal shear weighs less, vertical shear more.
   - E-Shear feeds display bands only, no grade (§25).
 - **(c) Negative Richardson number.** Ri below 0 (N² < 0) is stored and graded MODERATE, not treated as missing.
@@ -2304,3 +2304,28 @@ The gain is +3.0 [+1.7, +4.2]. It comes from −14 to −20 °C (+11.1, detectio
 - Cloud top can quote a lower top when OVC splits a deck. The top of the overcast is the one to quote when only broken cloud lies above it.
 
 **Rejected.** A share below half (overstated a 2,000 ft deck). Replacing the route's icing zones. Grading convection on the corridor: it is only a few model cells, and ICON-D2 already uses a 10 NM maximum.
+
+## 113. E-Shear keeps the kt units and has no SEVERE, from US pilot reports
+
+**Date:** 2027-01-02 · **Status:** Current; replaces §8(b) and #1175 item 8 · Owner decision
+
+**Rule** (`analysis/sounding/e_shear.py`). `E = (5·HWS + VWS² + 42)/4` with vertical shear in kt per 1,000 ft and horizontal shear in kt per 100 nm. LIGHT from 40, MODERATE from 80, nothing above. Display only, as before.
+
+**Why.** The #1003 collector also keeps the turbulence groups of US PIREPs, never scored until now. 26,509 reports over 48 days (16 Nov to 2 Jan), against the ECMWF column at the same place and hour. Share of moderate or worse reports caught when 5 % of smooth reports are flagged:
+
+| Height above ground | kt units | Dutton's SI units | Wind speed alone |
+|---|---|---|---|
+| All | 26 % | 21 % | 22 % |
+| Below 3,000 ft | 35 % | 32 % | 45 % |
+| 3,000 to 10,000 ft | 32 % | 23 % | 28 % |
+| Above 10,000 ft | 29 % | 32 % | 19 % |
+
+- The kt units rank reports better overall and below 10,000 ft (95 % range excludes zero). Above 10,000 ft there is no clear difference. They give horizontal shear 3.6 times the weight, and it is the better half of the formula.
+- **No SEVERE:** E ranks a severe report above a moderate one 51 % of the time below 3,000 ft and 63 % above 10,000 ft (50 % is chance). In SI units SEVERE also covered 12 % of the light reports below 3,000 ft.
+- E at 80 catches only about 20 % of moderate reports. No band does not mean smooth air.
+
+**Rejected.** Hiding E-Shear below 3,000 ft: METARs near 16 flights showed few gusts under SEVERE bands, but METARs only see the surface, and the PIREPs show skill there.
+
+**Limits.** US, ECMWF, one early winter. Pilots report bumps more readily than smooth air, so the comparison between signals is sound, the absolute shares less so.
+
+**Open.** Rerun with `scripts/icing_pirep_collector.py score-turbulence` on the compute node before the collector is retired (2027-03-31). Plain wind beats every shear index below 3,000 ft: a lead for the boundary-layer idea in the January 2027 review (section 3, item 2).

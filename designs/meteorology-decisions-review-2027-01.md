@@ -18,7 +18,7 @@
 | B5 | **UKV and AROME convective character always reads "none".** Neither supplies showers, native precipitation, cover or geometry, so unknown reads as quiet, against §51. | [A] | Unsafe |
 | B6 | **UKV cloud above 6 km AGL reads as clear.** §72 says the layer logic falls back to RH there; missing fraction is treated as a clear gap. | [C] | Unsafe (high cloud only) |
 | B7 | **LOW cover counts toward convective RED.** §18 says MODERATE+ over 50 %. The code gates on LOW-and-up cover, and only an all-LOW route is capped: 1 MODERATE + 5 LOW points of 10 is RED. | [C], [A] ran it | Over-warns |
-| B8 | **E-Shear units were probably "fixed" the wrong way (§8b).** (5·HWS+VWS²+42)/4 is exactly Dutton (1980), 1.25·S_H+0.25·S_V²+10.5. KNMI TR-244 eq. 4.34 gives its units as m/s per 100 km and m/s per km, which the code used before §8(b). 10 kt/1,000 ft should give 82 (MODERATE); we give 35 (none). Display bands only, no grade. | [C] + source read | Under-draws bands |
+| B8 | **E-Shear units were probably "fixed" the wrong way (§8b).** (5·HWS+VWS²+42)/4 is exactly Dutton (1980), 1.25·S_H+0.25·S_V²+10.5. KNMI TR-244 eq. 4.34 gives its units as m/s per 100 km and m/s per km, which the code used before §8(b). 10 kt/1,000 ft should give 82 (MODERATE); we give 35 (none). Display bands only, no grade. | [C] + source read | Under-draws bands **Update 2027-01-02:** pilot reports favour the kt units, see §113. |
 
 ## 2. Cleanup proposal (done, except as noted)
 

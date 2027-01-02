@@ -646,15 +646,14 @@
     "vibe": "Wind shear turbulence detector",
     "primary_goal": "Predict Clear Air Turbulence from combined vertical and horizontal wind shear magnitude.",
     "best_used_for": "An alternative to Richardson number that focuses on raw shear strength rather than the stability/shear balance. Matches the CloudPath GRAMET turbulence method. Works for all models.",
-    "limitations": "Does not consider atmospheric stability — strong shear in a very stable layer (high Ri) may trigger a false positive. Blind to mountain waves, convective turbulence, and wake turbulence. HWS component depends on route point spacing.",
-    "theory": "Computes the E parameter from combined wind shear: E = (5 × HWS + VWS² + 42) / 4. VWS (vertical wind shear) is computed between adjacent pressure levels from U/V wind components. HWS (horizontal wind shear) is computed between adjacent route points at matching pressure levels. The formula weights horizontal shear more heavily (×5) reflecting its importance for CAT along flight routes. Thresholds: E ≥ 40 light, E ≥ 80 moderate, E ≥ 160 severe.",
+    "limitations": "Does not consider atmospheric stability — strong shear in a very stable layer (high Ri) may trigger a false positive. Misses most reported turbulence, so no band does not mean smooth air. Blind to mountain waves, convective turbulence, and wake turbulence. HWS component depends on route point spacing.",
+    "theory": "Computes the E parameter from combined wind shear: E = (5 × HWS + VWS² + 42) / 4. VWS (vertical wind shear) is computed between adjacent pressure levels from U/V wind components. HWS (horizontal wind shear) is computed between adjacent route points at matching pressure levels. The formula weights horizontal shear more heavily (×5) reflecting its importance for CAT along flight routes. Shear is in knots: per 1,000 ft for VWS, per 100 nm for HWS. Thresholds: E ≥ 40 light, E ≥ 80 moderate. There is no severe level: compared with US pilot reports, the index finds turbulence but hardly tells severe from moderate.",
     "wikipedia": "https://en.wikipedia.org/wiki/Clear-air_turbulence",
     "llm_prompt": "explain the E-parameter turbulence formula E = (5*HWS + VWS² + 42) / 4, how it combines vertical and horizontal wind shear, and how it compares to the Richardson number approach",
     "thresholds": [
       { "min": null, "max": 40, "label": "None", "risk": "none", "meaning": "Smooth. Minimal wind shear." },
       { "min": 40, "max": 80, "label": "Light", "risk": "low", "meaning": "Minor shear. Occasional bumps." },
-      { "min": 80, "max": 160, "label": "Moderate", "risk": "moderate", "meaning": "Significant shear. Expect turbulence." },
-      { "min": 160, "max": null, "label": "Severe", "risk": "severe", "meaning": "Extreme wind shear. Avoid this layer." }
+      { "min": 80, "max": null, "label": "Moderate", "risk": "moderate", "meaning": "Significant shear. Expect turbulence." }
     ]
   },
   "richardson_number": {

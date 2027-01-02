@@ -869,6 +869,12 @@ def cmd_score(conn, start: date | None, end: date | None, attribution: bool = Fa
     print(score.format_score(data, attribution))
 
 
+def cmd_score_turbulence(conn, start: date | None, end: date | None) -> None:
+    import turbulence_pirep_score as score
+
+    print(score.format_score(score.collect(conn, start, end)))
+
+
 # ═══════════════════════════════════════════════════════════════════════
 # CLI
 # ═══════════════════════════════════════════════════════════════════════
@@ -967,6 +973,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--end", type=date.fromisoformat)
     p.add_argument("--attribution", action="store_true",
                    help="split misses and false alarms by what the model showed (model vs formula)")
+    p = sub.add_parser("score-turbulence", help="E-Shear, Richardson and plain wind against the turbulence groups")
+    p.add_argument("--start", type=date.fromisoformat)
+    p.add_argument("--end", type=date.fromisoformat)
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -979,13 +988,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "coverage":
         cmd_coverage(grib_dir, args.run)
         return 0
-    if args.cmd in ("status", "report", "score"):
+    if args.cmd in ("status", "report", "score", "score-turbulence"):
         conn = open_db(out)
         if args.cmd == "status":
             cmd_status(conn)
             print(lock_state(out))
         elif args.cmd == "score":
             cmd_score(conn, args.start, args.end, args.attribution)
+        elif args.cmd == "score-turbulence":
+            cmd_score_turbulence(conn, args.start, args.end)
         else:
             cmd_report(conn, args.start, args.end, args.all_temperatures, not args.no_product)
         return 0

@@ -1,9 +1,9 @@
 """Tests for the E-Shear turbulence index — unit calibration and grouping.
 
-E = (5·HWS + VWS² + 42)/4 is Dutton (1980), 1.25·S_H + 0.25·S_V² + 10.5, with
-VWS in m/s per km and HWS in m/s per 100 km (KNMI TR-244 eq. 4.34). These tests
-pin the unit conversions so a scale-factor regression cannot silently shift the
-severity thresholds (#1175 item 8: §8(b) had moved them to kt units).
+E = (5·HWS + VWS² + 42)/4 with VWS in kt per 1000 ft and HWS in kt per 100 nm,
+the units that agree best with pilot reports (meteorology-decisions §113).
+These tests pin the unit conversions so a scale-factor regression cannot
+silently shift the thresholds.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import pytest
 from weatherbrief.analysis.sounding.e_shear import (
     _E_LIGHT,
     _E_MODERATE,
-    _E_SEVERE,
     _HWS_SCALE,
     _MS_TO_KT,
     _VWS_SCALE,
@@ -37,45 +36,30 @@ def _lv(pressure_hpa: int, altitude_ft: float, speed_kt: float,
     )
 
 
-def _vws_si(delta_kt: float, over_ft: float) -> float:
-    """Oracle: a wind change of delta_kt over over_ft, in m/s per km."""
-    return (delta_kt / _KT_PER_MS) / (over_ft * 0.3048 / 1000.0)
+@pytest.mark.parametrize("delta_kt, risk", [
+    (10.0, None),                       # E 35.5
+    (12.0, CATRiskLevel.LIGHT),         # E 46.5
+    (17.0, CATRiskLevel.MODERATE),      # E 82.75
+    (25.0, CATRiskLevel.MODERATE),      # E 166.75: no severe tier (§113)
+    (60.0, CATRiskLevel.MODERATE),
+])
+def test_vws_is_graded_in_kt_per_1000ft(delta_kt, risk):
+    layers = compute_e_shear_per_sounding([_lv(900, 3000, 0.0), _lv(875, 4000, delta_kt)])
+    assert [lay.risk for lay in layers] == ([] if risk is None else [risk])
 
 
-def test_vws_units_10kt_per_1000ft_is_moderate():
-    """The issue's example: Δ10 kt over 1000 ft = 16.9 m/s/km → E ≈ 82 → MODERATE."""
-    vws = _vws_si(10.0, 1000.0)
-    assert (vws * vws + 42) / 4 == pytest.approx(81.7, abs=0.1)
-    layers = compute_e_shear_per_sounding([_lv(900, 3000, 0.0), _lv(875, 4000, 10.0)])
-    assert len(layers) == 1
-    assert layers[0].risk == CATRiskLevel.MODERATE
+def test_moderate_and_very_strong_shear_form_one_layer():
+    """E 82 then E 167 used to split into MODERATE and SEVERE."""
+    layers = compute_e_shear_per_sounding(
+        [_lv(900, 3000, 0.0), _lv(875, 4000, 17.0), _lv(850, 5000, 42.0)])
+    assert [lay.risk for lay in layers] == [CATRiskLevel.MODERATE]
+    assert (layers[0].base_pressure_hpa, layers[0].top_pressure_hpa) == (875, 850)
 
 
-def test_vws_units_5kt_per_1000ft_is_none():
-    """Δ5 kt over 1000 ft = 8.4 m/s/km → E ≈ 28 < 40 → no layer."""
-    assert compute_e_shear_per_sounding([_lv(900, 3000, 0.0), _lv(875, 4000, 5.0)]) == []
-
-
-def test_vws_units_7kt_per_1000ft_is_light():
-    """Δ7 kt over 1000 ft = 11.8 m/s/km → E ≈ 45 → LIGHT."""
-    layers = compute_e_shear_per_sounding([_lv(900, 3000, 0.0), _lv(875, 4000, 7.0)])
-    assert len(layers) == 1
-    assert layers[0].risk == CATRiskLevel.LIGHT
-
-
-def test_vws_units_15kt_per_1000ft_is_severe():
-    """Δ15 kt over 1000 ft = 25.3 m/s/km → E ≈ 171 ≥ 160 → SEVERE."""
-    layers = compute_e_shear_per_sounding([_lv(900, 3000, 0.0), _lv(875, 4000, 15.0)])
-    assert len(layers) == 1
-    assert layers[0].risk == CATRiskLevel.SEVERE
-
-
-def test_hws_units_ms_per_100km():
-    """Δ36 kt (18.5 m/s) over 100 nm (185.2 km) → HWS = 10 m/s per 100 km."""
-    a = [_lv(700, 10000, 0.0)]
-    b = [_lv(700, 10000, 36.0)]
-    hws = compute_hws_between_points(a, b, distance_nm=100.0)
-    assert hws[700] == pytest.approx(10.0, rel=0.01)
+def test_hws_units_kt_per_100nm():
+    """Δ36 kt over 100 nm → HWS = 36."""
+    hws = compute_hws_between_points([_lv(700, 10000, 0.0)], [_lv(700, 10000, 36.0)], distance_nm=100.0)
+    assert hws[700] == pytest.approx(36.0)
 
 
 def test_hws_contributes_to_e():
@@ -95,13 +79,13 @@ def test_ms_to_kt_constant_is_exact_knot_definition():
     assert _MS_TO_KT == pytest.approx(_KT_PER_MS, rel=1e-5)
 
 
-def test_scales_are_dutton_si_units():
-    """(m/s)/m → m/s per km and m/s per 100 km."""
-    assert _VWS_SCALE == 1_000.0
-    assert _HWS_SCALE == 100_000.0
+def test_scales_are_exact_kt_units():
+    """(m/s)/m → kt per 1000 ft and kt per 100 nm."""
+    assert _VWS_SCALE == pytest.approx(_KT_PER_MS * 304.8)
+    assert _HWS_SCALE == pytest.approx(360_000.0)
 
 
-# --- E parameter is the exact Dutton formula (exact float, not just tier) ---
+# --- E parameter is the exact formula (exact float, not just tier) ---
 
 
 def test_e_parameter_exact_values():
@@ -113,14 +97,13 @@ def test_e_parameter_exact_values():
 
 
 def test_e_risk_thresholds_pinned():
-    """Severity boundaries sit exactly on the documented E cutoffs (40/80/160)."""
+    """Severity boundaries sit exactly on the documented E cutoffs (40/80)."""
     assert _classify_e_risk(39.99) == CATRiskLevel.NONE
     assert _classify_e_risk(40.0) == CATRiskLevel.LIGHT
     assert _classify_e_risk(_E_MODERATE) == CATRiskLevel.MODERATE
-    assert _classify_e_risk(_E_SEVERE) == CATRiskLevel.SEVERE
+    assert _classify_e_risk(1000.0) == CATRiskLevel.MODERATE
     assert _E_LIGHT == 40.0
     assert _E_MODERATE == 80.0
-    assert _E_SEVERE == 160.0
 
 
 # --- Layer grouping: native-table adjacency, not a fixed hPa gap (#861) ---
@@ -135,8 +118,8 @@ def test_coarse_table_neighbours_150_hpa_apart_form_one_layer():
     apart. Shear risk at both is one layer, not two with a hole at FL080."""
     levels = [
         _lv(925, 2500, 0.0),
-        _lv(850, 5000, 25.0),    # Δ25 kt / 2500 ft = 10 kt/1000ft → MODERATE
-        _lv(700, 10000, 75.0),   # Δ50 kt / 5000 ft = 10 kt/1000ft → MODERATE
+        _lv(850, 5000, 50.0),    # Δ50 kt / 2500 ft = 20 kt/1000ft → MODERATE
+        _lv(700, 10000, 150.0),   # Δ100 kt / 5000 ft = 20 kt/1000ft → MODERATE
     ]
     layers = compute_e_shear_per_sounding(levels)
     assert len(layers) == 1
@@ -150,9 +133,9 @@ def test_fine_table_measured_calm_level_splits_the_layer():
     layers. The old 100 hPa rule merged 400 and 350 (Δp 50) over the calm 375."""
     levels = [
         _lv(425, 20000, 0.0),
-        _lv(400, 21000, 10.0),   # MODERATE
-        _lv(375, 22000, 10.0),   # zero shear → E 10.5 → NONE, measured calm
-        _lv(350, 23000, 20.0),   # MODERATE
+        _lv(400, 21000, 20.0),   # MODERATE
+        _lv(375, 22000, 20.0),   # zero shear → E 10.5 → NONE, measured calm
+        _lv(350, 23000, 40.0),   # MODERATE
     ]
     layers = compute_e_shear_per_sounding(levels)
     assert len(layers) == 2
@@ -166,10 +149,10 @@ def test_missing_wind_level_bridges_the_layer():
     (whose shear needs it) get no E, and the layer continues across them."""
     levels = [
         _lv(900, 3200, 0.0),
-        _lv(850, 5000, 18.0),               # 10 kt/1000ft → MODERATE
+        _lv(850, 5000, 36.0),               # 20 kt/1000ft → MODERATE
         _lv_missing_wind(800, 6500),        # no wind → skipped
-        _lv(750, 8000, 18.0),               # prev has no wind → skipped
-        _lv(700, 10000, 38.0),              # 10 kt/1000ft → MODERATE
+        _lv(750, 8000, 36.0),               # prev has no wind → skipped
+        _lv(700, 10000, 76.0),              # 20 kt/1000ft → MODERATE
     ]
     layers = compute_e_shear_per_sounding(levels)
     assert len(layers) == 1
@@ -180,10 +163,10 @@ def test_missing_wind_bridge_is_capped_at_the_native_gap():
     """A bridge over missing levels stops at the 200 hPa sanity cap."""
     levels = [
         _lv(900, 3200, 0.0),
-        _lv(850, 5000, 18.0),               # MODERATE
+        _lv(850, 5000, 36.0),               # MODERATE
         _lv_missing_wind(700, 10000),
-        _lv(600, 14000, 18.0),              # prev has no wind → skipped
-        _lv(500, 18000, 58.0),              # 10 kt/1000ft → MODERATE, 350 hPa above 850
+        _lv(600, 14000, 36.0),              # prev has no wind → skipped
+        _lv(500, 18000, 116.0),              # 20 kt/1000ft → MODERATE, 350 hPa above 850
     ]
     layers = compute_e_shear_per_sounding(levels)
     assert len(layers) == 2

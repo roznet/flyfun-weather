@@ -5,17 +5,19 @@ Computes the E parameter from combined vertical and horizontal wind shear:
     E = (5 * HWS + VWS² + 42) / 4
 
 Where:
-    VWS = vertical wind shear (m/s per km), differences between adjacent levels
-    HWS = horizontal wind shear (m/s per 100 km), differences between route points
+    VWS = vertical wind shear (kt per 1000 ft), differences between adjacent levels
+    HWS = horizontal wind shear (kt per 100 nm), differences between route points
 
-This is exactly Dutton (1980), ``E = 1.25·S_H + 0.25·S_V² + 10.5``, whose
-units are m/s per 100 km and m/s per km (KNMI TR-244 eq. 4.34; SMHI
-Meteorologi 74 §5.8). §8(b) had moved the code to kt/100 nm and kt/1000 ft
-with no source for that calibration; #1175 item 8 restored the SI scaling.
+The expression is Dutton (1980), published for m/s per km and m/s per 100 km.
+The kt units are kept because they agree better with 26,000 US pilot reports
+(meteorology-decisions §113; rerun with ``icing_pirep_collector.py
+score-turbulence``).
 
 Thresholds:
-    E ≥  80 → Moderate turbulence
-    E ≥ 160 → Severe turbulence
+    E ≥ 40 → Light turbulence
+    E ≥ 80 → Moderate turbulence
+
+There is no SEVERE: E barely separates severe from moderate reports (§113).
 
 Works for all models (GFS, ECMWF, ICON) — only requires wind at pressure levels.
 """
@@ -27,39 +29,31 @@ import math
 from weatherbrief.analysis.sounding.icing_common import ZONE_MAX_NATIVE_GAP_HPA
 from weatherbrief.models import CATRiskLayer, CATRiskLevel, DerivedLevel
 
-# E-parameter thresholds
+# E-parameter thresholds. No severe tier, see the module note.
+_E_LIGHT = 40.0
 _E_MODERATE = 80.0
-_E_SEVERE = 160.0
-_E_LIGHT = 40.0  # lower threshold for light turbulence detection
 
-# Unit conversions. Dutton's index is calibrated with VWS in m/s per km and
-# HWS in m/s per 100 km; shear is computed here in SI (m/s per m), so the
-# scale factors are powers of ten (#1175 item 8). §8(b) had used kt/1000 ft
-# (×592.5) and kt/100 nm (×360 000): 10 kt/1000 ft then gave E = 35 (none)
-# where Dutton's units give 82 (moderate).
-# Kt↔m/s use the exact definitions (1 nm = 1852 m, 1 hr = 3600 s), for the
-# wind components only.
+# Shear is computed in SI (m/s per m), then scaled to the units above. The
+# constants are exact (1 nm = 1852 m, 1 ft = 0.3048 m, 1 hr = 3600 s).
 _KT_TO_MS = 1852.0 / 3600.0        # 1 kt = 1852 m / 3600 s  (≈ 0.514444)
 _MS_TO_KT = 3600.0 / 1852.0        # exact reciprocal        (≈ 1.943844)
-_VWS_SCALE = 1_000.0               # (m/s per m) → m/s per km
-_HWS_SCALE = 100_000.0             # (m/s per m) → m/s per 100 km
+_VWS_SCALE = _MS_TO_KT * 304.8     # (m/s per m) → kt per 1000 ft  (≈ 592.484)
+_HWS_SCALE = _MS_TO_KT * 185200.0  # (m/s per m) → kt per 100 nm   (= 360000)
 
 # Min zone half-thickness for visibility
 _MIN_ZONE_HALF_FT = 500
 
 
 def _e_parameter(hws: float, vws: float) -> float:
-    """E-Shear (Dutton) parameter ``E = (5·HWS + VWS² + 42) / 4``.
+    """E-Shear parameter ``E = (5·HWS + VWS² + 42) / 4``.
 
-    HWS in m/s per 100 km, VWS in m/s per km (Dutton 1980). Single definition
-    of the formula so it can be value-tested directly (tests/test_e_shear.py).
+    HWS in kt per 100 nm, VWS in kt per 1000 ft. Single definition of the
+    formula so it can be value-tested directly (tests/test_e_shear.py).
     """
     return (5.0 * hws + vws * vws + 42.0) / 4.0
 
 
 def _classify_e_risk(e_val: float) -> CATRiskLevel:
-    if e_val >= _E_SEVERE:
-        return CATRiskLevel.SEVERE
     if e_val >= _E_MODERATE:
         return CATRiskLevel.MODERATE
     if e_val >= _E_LIGHT:
