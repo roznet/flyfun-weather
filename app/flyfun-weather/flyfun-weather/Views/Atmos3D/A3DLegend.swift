@@ -102,6 +102,7 @@ nonisolated enum A3DLegend {
             : "Cloud cell between 0 and −20 °C holding liquid water (liquid or mixed phase)"
                 + (icon ? ", from ICON-EU model-level cloud water" : "")
                 + ". A proxy only: the graded icing card on the route stays the authority."
+        let nCloud = (h?.levels.count ?? 10) + (h?.cloudLevels.count ?? 0)
         let shade = h?.rules["shade"] != nil
             ? " Grey: darker the more cloud water and ice lies above the puff, between it and the sun, so deep fronts "
                 + "and showers show grey cores and bases while their tops and thin layers stay white"
@@ -136,10 +137,12 @@ nonisolated enum A3DLegend {
             ),
             A3DLegendItem(
                 swatches: [], title: "Cloud puff",
-                text: "\(m) cloud fraction cc ≥ \(s.cloudMin) % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at "
-                    + "the level's height. Size and opacity by aviation cover: FEW (< 38 %) faint, SCT (38–62 %) small "
+                text: "\(m) cloud fraction cc ≥ \(s.cloudMin) % in a 0.25° cell at one of \(nCloud) pressure levels (1000–200 hPa), at "
+                    + "the level's height; a cell whose level lies under the model's ground is drawn just above the ground, "
+                    + "one puff per column. Size and opacity by aviation cover: FEW (< 38 %) faint, SCT (38–62 %) small "
                     + "separate puffs, BKN (63–87 %) large puffs merging with gaps, OVC (≥ 88 %) fusing into a near-solid "
-                    + "deck." + shade + " \"Show cells\" draws the raw boxes instead."
+                    + "deck. Over \(grouped(A3DStyle.maxPuffs)) puffs, neighbouring cells of a level merge into fewer, larger "
+                    + "puffs (cloud above FL100 first); none are dropped." + shade + " \"Show cells\" draws the raw boxes instead."
             ),
             A3DLegendItem(
                 swatches: [0x959ba1, 0x6f767d, 0x474e56], title: "Convection column (CB)",

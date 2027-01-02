@@ -80,6 +80,14 @@ class A3DStepData(step: A3DStep) {
     val phase: List<FloatArray?>
     /** Cloud shade 0 (lit) – 1 (darkest) per drawn level (#1100), null for steps built before it. */
     val shade: List<FloatArray?>
+    /** Every level drawn as cloud puffs (#1162): `levels` plus the header's `cloud_levels`, bottom
+     *  up (pressure descending), with their fields. Only the clouds read them; every other layer
+     *  keeps `levels`. */
+    val cloudLevels: List<Int>
+    val cloudGh: List<FloatArray>
+    val cloudCc: List<FloatArray>
+    val cloudPhase: List<FloatArray?>
+    val cloudShade: List<FloatArray?>
     val u = LinkedHashMap<Int, FloatArray>()
     val v = LinkedHashMap<Int, FloatArray>()
 
@@ -97,6 +105,12 @@ class A3DStepData(step: A3DStep) {
         cc = levels.map { a.getValue("cc_$it") }
         phase = levels.map { a["phase_$it"] }
         shade = levels.map { a["shade_$it"] }
+        val extra = header.cloudLevels.filter { it !in levels && a.containsKey("gh_$it") && a.containsKey("cc_$it") }
+        cloudLevels = (levels + extra).sortedDescending()
+        cloudGh = cloudLevels.map { a.getValue("gh_$it") }
+        cloudCc = cloudLevels.map { a.getValue("cc_$it") }
+        cloudPhase = cloudLevels.map { a["phase_$it"] }
+        cloudShade = cloudLevels.map { a["shade_$it"] }
         for (l in header.windLevels) {
             val uu = a["u_$l"]
             val vv = a["v_$l"]
@@ -109,7 +123,7 @@ class A3DStepData(step: A3DStep) {
         // read out of bounds while drawing, so it is malformed here (iOS parity).
         val n = grid.nlat * grid.nlon
         if (grid.nlat < 2 || grid.nlon < 2) throw A3DFormatException("3D step: Europe lattice too small")
-        val onGrid = listOf(msl, zs, deg0, degm10, tp, ptype) + gh + cc + phase + shade + u.values + v.values
+        val onGrid = listOf(msl, zs, deg0, degm10, tp, ptype) + cloudGh + cloudCc + cloudPhase + cloudShade + u.values + v.values
         if (onGrid.any { it != null && it.size != n }) throw A3DFormatException("3D step: an array does not match the Europe lattice")
         val w = wide
         if (w != null && (w.size != wideGrid.nlat * wideGrid.nlon || wideGrid.nlat < 2 || wideGrid.nlon < 2)) {

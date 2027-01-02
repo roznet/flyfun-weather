@@ -90,6 +90,9 @@ nonisolated struct A3DHeader: @unchecked Sendable {
     let step: Int
     let europe, wide: A3DLattice
     let levels, windLevels, frontLevels: [Int]
+    /// Extra cloud levels (#1162: 950/900/800 hPa), drawn with `levels` as cloud only; empty on
+    /// steps built before them.
+    let cloudLevels: [Int]
     let centres: [A3DCentre]
     let towers: [A3DTower]
     let fronts: A3DFronts?
@@ -228,6 +231,7 @@ nonisolated enum A3DDecoder {
             levels: ints(h["levels"]),
             windLevels: ints(h["wind_levels"]),
             frontLevels: ints(h["front_levels"]),
+            cloudLevels: ints(h["cloud_levels"]),
             centres: centres,
             towers: towers,
             fronts: (h["fronts"] as? [String: Any]).map(parseFronts),

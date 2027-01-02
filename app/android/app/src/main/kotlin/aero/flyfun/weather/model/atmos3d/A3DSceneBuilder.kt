@@ -25,12 +25,15 @@ object A3DStyle {
 
     /** The grey of one puff (web `puffGrey`): from the level's server shade where the step has it,
      *  else the height rule of steps built before #1100. */
-    fun puffGrey(shade: FloatArray?, q: Int, h: Double): Float {
-        val v = shade?.get(q)
-        if (v != null && !v.isNaN()) {
-            return SHADE_GREY_LIT - (SHADE_GREY_LIT - SHADE_GREY_DARK) * v.coerceIn(0f, 1f)
+    fun puffGrey(shade: FloatArray?, q: Int, h: Double): Float =
+        greyOf(shade?.get(q)?.toDouble() ?: Double.NaN, h).toFloat()
+
+    /** [puffGrey] of one shade value, NaN for the height rule (web `greyOf`, #1162). */
+    fun greyOf(v: Double, h: Double): Double {
+        if (!v.isNaN()) {
+            return SHADE_GREY_LIT.toDouble() - (SHADE_GREY_LIT - SHADE_GREY_DARK).toDouble() * v.coerceIn(0.0, 1.0)
         }
-        return (0.76 + 0.24 * min(1.0, h / 9000)).toFloat()
+        return 0.76 + 0.24 * min(1.0, h / 9000)
     }
 
     /** Pressure dip, scene units per hPa (web `RELIEF_UNITS_PER_HPA`). */
@@ -434,51 +437,28 @@ class A3DSceneBuilder(
     // --- clouds and cells (web layers/clouds.ts) -------------------------------------------
 
     private fun buildClouds() {
-        val g = s.grid
-        val w = g.nlon
-        val nl = s.levels.size
-        val cloudMin = settings.cloudMin.toFloat()
-        var n = 0
-        for (l in 0 until nl) for (c in s.cc[l]) if (c >= cloudMin) n++
-        val keepEvery = max(1, ceil(n.toDouble() / A3DStyle.MAX_PUFFS).toInt())
-        val pos = FloatBuf(min(n, A3DStyle.MAX_PUFFS) * 3 + 3)
-        val col = FloatBuf(min(n, A3DStyle.MAX_PUFFS) * 4 + 4)
-        val sizes = FloatBuf(min(n, A3DStyle.MAX_PUFFS) + 1)
-        val cells = FloatBuf()
+        val c = A3DClouds.puffs(s, settings.cloudMin.toFloat())
+        puffs = c.cellCount
+        val n = c.count
+        if (n == 0) return
+        val pos = FloatBuf(n * 3)
+        val col = FloatBuf(n * 4)
+        val sizes = FloatBuf(n)
+        val cells = FloatBuf(n * 7)
         val icingOn = settings.on(A3DLayer.ICING)
-        var seen = 0
-        for (l in 0 until nl) {
-            val gh = s.gh[l]; val cc = s.cc[l]; val ph = s.phase[l]; val sh = s.shade[l]
-            val below = if (l > 0) s.gh[l - 1] else null
-            val above = if (l < nl - 1) s.gh[l + 1] else null
-            for (i in 0 until g.nlat) {
-                for (j in 0 until w) {
-                    val q = i * w + j
-                    val c = cc[q]
-                    if (!(c >= cloudMin)) continue
-                    if (seen++ % keepEvery != 0) continue
-                    val hh = gh[q].toDouble()
-                    if (hh.isNaN()) continue
-                    val lowB = if (below != null) (hh + below[q]) / 2 else hh - ((above?.get(q)?.toDouble() ?: (hh + 600)) - hh) / 2
-                    val upB = if (above != null) (hh + above[q]) / 2 else hh + (hh - (below?.get(q)?.toDouble() ?: (hh - 600))) / 2
-                    val la = g.lat0 + i * g.dlat; val lo = g.lon0 + j * g.dlon
-                    val jl = la + (a3dHash((i + l * 7).toDouble(), j.toDouble()) - 0.5) * g.dlat
-                    val jo = lo + (a3dHash(j.toDouble(), (i + l * 3).toDouble()) - 0.5) * g.dlon
-                    val jh = hh + (a3dHash(q.toDouble(), l.toDouble()) - 0.5) * (upB - lowB) * 0.6
-                    pos.add3(p.px(jo), h.y(jl, jo, jh), p.pz(jl))
-                    val grey = A3DStyle.puffGrey(sh, q, jh)
-                    val band = A3DStyle.coverBand(c.toDouble())
-                    val phv = ph?.get(q)
-                    val ice = phv != null && !phv.isNaN() && (phv.toInt() and ICING_BIT) != 0
-                    if (icingOn && ice) col.add4(0.5f, 0.78f, 0.98f, max(band.alpha, 0.45f))
-                    else col.add4(grey, grey, grey * 1.01f, band.alpha)
-                    sizes.add(CLOUD_PUFF_SIZE * band.size)
-                    cells.add(la); cells.add(lo); cells.add(lowB); cells.add(upB); cells.add(c); cells.add(if (ice) 1f else 0f)
-                }
-            }
+        for (k in 0 until n) {
+            val jl = c.at[k * 3]; val jo = c.at[k * 3 + 1]; val jh = c.at[k * 3 + 2]
+            pos.add3(p.px(jo), h.y(jl, jo, jh), p.pz(jl))
+            val grey = c.grey[k].toFloat()
+            val band = A3DStyle.coverBand(c.cover[k])
+            val ice = c.icy[k]
+            if (icingOn && ice) col.add4(0.5f, 0.78f, 0.98f, max(band.alpha, 0.45f))
+            else col.add4(grey, grey, grey * 1.01f, band.alpha)
+            // A merged puff covers its cells' area: size x the square root of the cells merged (#1162).
+            sizes.add(CLOUD_PUFF_SIZE * band.size * c.span[k].toFloat())
+            cells.add(c.box[k * 4]); cells.add(c.box[k * 4 + 1]); cells.add(c.box[k * 4 + 2]); cells.add(c.box[k * 4 + 3])
+            cells.add(c.cover[k]); cells.add(if (ice) 1f else 0f); cells.add(c.span[k])
         }
-        puffs = sizes.size
-        if (puffs == 0) return
         batches += A3DBatch(
             "clouds", A3DPrimitive.POINTS, pos.toArray(), col.toArray(), pointSizes = sizes.toArray(),
             sprite = A3DSprite.SOFT, transparent = true, depthWrite = false, order = 0,
@@ -491,23 +471,26 @@ class A3DSceneBuilder(
         val g = s.grid
         val sx = g.dlon * A3DProjection.COS47 * A3DProjection.KM_PER_DEG / A3DProjection.KM_PER_UNIT * 0.96
         val sz = g.dlat * A3DProjection.KM_PER_DEG / A3DProjection.KM_PER_UNIT * 0.96
-        val n = ci.size / 6
+        val n = ci.size / 7
         val pos = FloatBuf(n * 24)
         val col = FloatBuf(n * 32)
         val idx = IntBuf(n * 36)
         val icingOn = settings.on(A3DLayer.ICING)
         for (q in 0 until n) {
-            val la = ci[q * 6].toDouble(); val lo = ci[q * 6 + 1].toDouble()
-            val y0 = h.y(la, lo, ci[q * 6 + 2].toDouble()); val y1 = max(y0 + 0.05, h.y(la, lo, ci[q * 6 + 3].toDouble()))
-            val cc = ci[q * 6 + 4]; val icy = ci[q * 6 + 5] > 0
+            val la = ci[q * 7].toDouble(); val lo = ci[q * 7 + 1].toDouble()
+            val y0 = h.y(la, lo, ci[q * 7 + 2].toDouble()); val y1 = max(y0 + 0.05, h.y(la, lo, ci[q * 7 + 3].toDouble()))
+            val cc = ci[q * 7 + 4]; val icy = ci[q * 7 + 5] > 0
+            // A merged puff's box covers as many cells as it merged (#1162).
+            val span = ci[q * 7 + 6].toDouble()
+            val bx = sx * span; val bz = sz * span
             val x = p.px(lo); val z = p.pz(la)
             val gg = 0.45f + 0.55f * (cc - 30) / 70
             val rgb = if (icingOn && icy) floatArrayOf(0.55f * gg, 0.8f * gg, 0.97f * gg) else floatArrayOf(gg, gg, gg)
             val base = pos.size / 3
             for (corner in 0 until 8) {
-                val cx = if (corner and 1 != 0) x + sx / 2 else x - sx / 2
+                val cx = if (corner and 1 != 0) x + bx / 2 else x - bx / 2
                 val cy = if (corner and 2 != 0) y1 else y0
-                val cz = if (corner and 4 != 0) z + sz / 2 else z - sz / 2
+                val cz = if (corner and 4 != 0) z + bz / 2 else z - bz / 2
                 pos.add3(cx, cy, cz)
                 col.add4(rgb[0], rgb[1], rgb[2], 0.22f)
             }

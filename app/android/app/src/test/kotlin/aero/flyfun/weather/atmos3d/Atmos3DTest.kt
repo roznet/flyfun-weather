@@ -295,8 +295,9 @@ class Atmos3DTest {
         for (k in listOf("base", "isobars", "fronts", "clouds", "cells", "convection", "freezing", "m10", "precip", "airports")) {
             assertTrue("layer $k drawn", k in layers)
         }
-        // Puffs: one per cell and level with cover >= 50 % (the default threshold).
-        val want = s.cc.sumOf { cc -> cc.count { it >= 50f } }
+        // Cloud cells drawn: every cell and cloud level with cover >= 50 % (the default threshold),
+        // the lifted and merged ones included (#1162).
+        val want = s.cloudCc.sumOf { cc -> cc.count { it >= 50f } }
         assertEquals(want, built.puffCount)
         for (b in built.batches) {
             assertEquals(0, b.positions.size % 3)

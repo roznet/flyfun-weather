@@ -13,7 +13,7 @@ One compact binary file per model step (0–117 h every 3 h, the Hewson steps;
 models `ecmwf` and `icon`, `frame.MODELS`)
 holding everything the 3D scene draws: pressure (Europe and a wide frame), H/L
 centres, model ground, freezing and −10 °C levels, cloud cover / phase / icing
-proxy and cloud shade on 10 levels, SFIP icing severity on 7, wind on 6, precipitation rates and type, 700 hPa omega,
+proxy and cloud shade on 10 levels plus 3 extra cloud levels (950/900/800 hPa, #1162), SFIP icing severity on 7 (+ the 3 extra), wind on 6, precipitation rates and type, 700 hPa omega,
 convective towers and Hewson fronts placed at height with level links and
 symbols. Nothing is derived on the client (architecture principle: phones and
 web draw server-built data only).
@@ -92,7 +92,26 @@ arrays, little-endian, each 4-byte aligned. Physical value = `q * scale + add`,
 | `ptype` | uint8 | WMO 4.201 code |
 | `w_700` | int8 | 0.05 Pa/s |
 | `icing_<p>` (1000–400 hPa, `frame.ICING_LEVELS`; ECMWF, ICON since #1100) | uint8 | SFIP-paper severity 0 none, 1 light, 2 moderate, 3 severe; after the arrays above |
-| `shade_<p>` (the 10 drawn levels, #1100) | uint8 | 0.004: cloud shade 0 lit – 1 darkest (codes 0–250), only in cells with `cc` ≥ 30 %, 0 elsewhere; written last |
+| `shade_<p>` (the 10 drawn levels, #1100) | uint8 | 0.004: cloud shade 0 lit – 1 darkest (codes 0–250), only in cells with `cc` ≥ 30 %, 0 elsewhere |
+| `gh_<p>`, `cc_<p>`, `phase_<p>`, `icing_<p>`, `shade_<p>` for 950/900/800 hPa (#1162) | as above | the extra cloud levels, written last and listed under the header's `cloud_levels`, not `levels` |
+
+**Extra cloud levels (#1162, `frame.CLOUD_EXTRA_LEVELS`).** Only 1000/925/850
+hPa were drawn below FL100, so low stratus between them was missed (owner's
+METAR check on 2026-12-30, one morning of ECMWF: cells drawn over airports with
+a ceiling under 1,000 ft 63 → 77 %, false cloud 11 → 15 %, accepted 2027-01-01).
+950/900/800 hPa carry `gh`, `cc`, `phase`, `icing` (SFIP, all three are in the
+band) and `shade` (from the same column path) like a drawn level. They go under
+`cloud_levels`, **not** `levels`: installed apps draw every `levels` entry under
+a 40k cap that dropped every 2nd puff, so adding them there would have halved
+what old apps show (ECMWF at 50 % from ~30k to ~46k cells). Only the clouds read
+them; fronts, wind, precipitation and the rest keep `levels`. ECMWF had the cover
+already (read for `COLUMN_LEVELS`); ICON downloads `CLC` at the 3 levels, 3 more
+files a step (`icon.step_keys`). An extra level the files lack is left out of the
+step and out of `cloud_levels` (a drawn level stays as NaN, as before). 975 hPa is
+not in the ECMWF feed. Synthetic run: 2.9 MB raw a step (2.4 MB before, test limit
+3.1 MB, inbox cap 4 MiB). **Gzipped size and per-run MB to record from the first
+mini run, both models** (estimate about a quarter more raw, so 10 GB keeps about
+20 days instead of 25).
 
 `icing_<p>` (#1087) comes from `sfip.sfip_paper_grid`, the NumPy twin of the
 route's `compute_sfip_level(mode="paper")` (parity-tested cell by cell in
@@ -373,7 +392,28 @@ Choices:
   (the ground under it stays put), proportional to the scroll, at most 6 % per
   event; pinch zooms; +/− buttons and keys zoom ×0.75 eased; `0` = Overview. The
   canvas takes focus on a pointer press so keys work, without a focus ring.
-- Puffs capped at 40k (thinned evenly); wind 2,000 particles (1,200 on touch,
+- **Puffs** (#1162, `cloudCandidates` / `mergeBlocks` / `cloudPuffs` in
+  `layers/clouds.ts`): one per cell and cloud level (`StepData.cloud`: `levels`
+  plus `cloud_levels`, bottom up) with cover ≥ the threshold. A cell whose level
+  height is under the model ground (`zs`) is **lifted** to `zs` + 150 m
+  (`GROUND_CLEARANCE_M`), one puff per column however many levels are buried
+  (largest cover, worst icing, shade of the highest buried level), drawn as
+  normal cloud (owner, 2027-01-01: the level alone does not prove fog). Before,
+  most 1000 hPa cells sat under the ground and were hidden. Every other puff
+  keeps its jitter but at least 150 m above the ground, its lower bound at the
+  ground. **Cap 40k, merged, never dropped**: the old rule kept every n-th puff
+  (`keepEvery`), so one puff over the cap halved the scene, and 30 % often drew
+  fewer puffs than 50 %. Now, over the cap, cells of one level merge into one
+  puff per b × b block of lattice cells (b = 2…4, `MAX_MERGE`), at the mean
+  position, cover and grey of its cells, size × √(cells), worst icing; puffs at
+  or above 3,048 m (FL100, `LOW_KEEP_M`) grow b first, the ones below only once
+  the high ones are at 4. At b = 4 both, 13 levels fit 27k puffs, so the cap
+  always holds. The voxel view draws a merged puff's box √(cells) cells wide.
+  "Run details" counts cloud **cells** (every merged or lifted cell), not puffs.
+  iOS / Android: `A3DClouds.swift` / `A3DClouds.kt`, the same code;
+  `web/tests/fixtures/atmos3d/puffs.expected.json` (written by
+  `atmos3d-clouds.test.ts`, `UPDATE_A3D_PUFFS=1`) is checked by all three.
+- Wind 2,000 particles (1,200 on touch,
   900 with reduced motion). The loop draws only while something moves and stops
   when the tab or the 2D view is shown.
 - **Precipitation falls** (`layers/precip.ts`, rules in "Falling precipitation"
@@ -435,7 +475,7 @@ Layout, the same on both platforms:
   +0 h is drawn from an older run at that exact hour; only when no run has one
   does +0 h move to its first later step) or by link; 4-step LRU; settings and
   `syn.l3d` overrides as the web.
-- Layer rules (`A3DStepData`, `A3DGround`, `A3DGeometry`, `A3DSceneBuilder`,
+- Layer rules (`A3DStepData`, `A3DGround`, `A3DGeometry`, `A3DClouds` (#1162), `A3DSceneBuilder`,
   `A3DConvection`, `A3DWind`, `A3DLegend`): step -> engine-neutral `A3DBatch`es
   (positions, linear colours, indices or point sizes, blend / depth / cull, draw
   order) and 2D labels. iOS and Android are line-for-line ports: on the fixture
@@ -673,7 +713,7 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
 together, split evenly per model), complete runs older than that are kept newest
 first while the model's runs, the window's included, fit its share. The first run
 that does not fit and every older one go, so the history has no gaps. Partial runs
-never outlive the window. Measured on prod (12-23): **98 MB raw a run**, two runs
+never outlive the window. Measured on prod (12-23, before the #1162 cloud levels, which add about a quarter, estimate): **98 MB raw a run**, two runs
 (00Z, 12Z) a day for each of two models, so ~392 MB a day: 10 GB ≈ 25 days, what
 prod keeps (owner's choice, 12-23); 24 GB would be ≈ 61. Set it on
 the serving box (the droplet ingests and purges). A builder (mini) without it keeps

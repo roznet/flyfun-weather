@@ -648,7 +648,7 @@ def test_build_step_content(built):
     # 0.11 g/kg over 100 hPa = 0.056 kg/m² → 1 − e^(−0.187); the 850 deck (no
     # condensate of its own) sits under the whole 0.112 kg/m² → 1 − e^(−0.374).
     assert header["rules"]["shade"]["w0_kg_m2"] == pytest.approx(0.3)
-    assert {f"shade_{p}" for p in frame.LEVELS} == {k for k in arrays if k.startswith("shade_")}
+    assert {f"shade_{p}" for p in frame.CLOUD_LEVELS} == {k for k in arrays if k.startswith("shade_")}
     cloud = arrays["cc_850"] >= 30
     np.testing.assert_allclose(arrays["shade_700"][arrays["cc_700"] >= 30], 0.170, atol=0.004)
     np.testing.assert_allclose(arrays["shade_850"][cloud], 0.312, atol=0.004)
@@ -667,9 +667,26 @@ def test_step0_has_no_rate_and_the_file_stays_small(built):
     data = (run_dir(INIT, out) / step_name(0)).read_bytes()
     _, arrays = decode_step(data)
     assert np.isnan(arrays["cp"]).all()
-    # ~2.4 MB raw on the 147 × 229 lattice with shade_<p> (#1100; 1.8 MB
-    # before it, 1.3 MB at 99 rows). Mostly zeros: gzip takes it away.
-    assert len(data) < 2_600_000
+    # ~2.9 MB raw on the 147 × 229 lattice with the extra cloud levels
+    # (#1162; 2.4 MB with shade_<p> before them, #1100; 1.8 MB before that,
+    # 1.3 MB at 99 rows). Mostly zeros: gzip takes it away. Inbox cap: 4 MiB.
+    assert len(data) < 3_100_000
+
+
+def test_extra_cloud_levels_are_listed_apart_and_written_last(built):
+    """#1162: 950/900/800 hPa under ``cloud_levels``; ``levels`` and the
+    arrays installed apps read keep their list and their order."""
+    _, out = built
+    header, arrays = decode_step((run_dir(INIT, out) / step_name(6)).read_bytes())
+    assert header["levels"] == list(frame.LEVELS)
+    assert header["cloud_levels"] == [950, 900, 800]
+    names = [a["name"] for a in header["arrays"]]
+    first_extra = names.index("gh_950")
+    assert all(not n.endswith(("_950", "_900", "_800")) for n in names[:first_extra])
+    for L in (950, 900, 800):
+        assert {f"gh_{L}", f"cc_{L}", f"phase_{L}", f"icing_{L}", f"shade_{L}"} <= set(names[first_extra:])
+    # Heights sit between the neighbouring drawn levels.
+    assert np.nanmean(arrays["gh_925"]) < np.nanmean(arrays["gh_900"]) < np.nanmean(arrays["gh_850"])
 
 
 def test_build_stitches_nordic_and_leaves_the_north_west_corner_empty(built):

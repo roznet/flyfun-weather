@@ -198,7 +198,10 @@ class Scene:
     cp_rate: np.ndarray
     rate_gap: int | None
     ptype: np.ndarray
+    #: Per level: every drawn level, the extra cloud levels (#1162) too.
     gh: dict[int, np.ndarray]
+    #: The drawn levels always; an extra cloud level only when the model has
+    #: its cover (a missing one is not written).
     cc_pct: dict[int, np.ndarray]
     phase: dict[int, np.ndarray]
     wind: dict[tuple[str, int], np.ndarray]
@@ -237,8 +240,10 @@ def ecmwf_scene(job: StepJob) -> Scene:
     wide = wide_msl(job.init, job.hour, job.a1, use_open_data=job.use_open_data)
     cc_pct: dict[int, np.ndarray] = {}
     phase: dict[int, np.ndarray] = {}
-    for L in frame.LEVELS:
+    for L in frame.CLOUD_LEVELS:
         cc = f.level(L, "cc")
+        if cc is None and L not in frame.LEVELS:
+            continue    # an extra cloud level (#1162) the files lack: not written
         cc_pct[L] = cloud_pct_for_scene(cc) if cc is not None else nan
         clwc, ciwc = f.level(L, "clwc"), f.level(L, "ciwc")
         if clwc is not None or ciwc is not None:
@@ -252,8 +257,8 @@ def ecmwf_scene(job: StepJob) -> Scene:
             lv["t"], lv.get("r"), lv.get("clwc"), lv.get("ciwc"), lv.get("w"),
             lv["gh"], cc_pct[L],
         )
-        for L in frame.ICING_LEVELS
-        if "clwc" in (lv := f.levels[L])
+        for L in frame.ICING_LEVELS + frame.ICING_EXTRA_LEVELS
+        if L in cc_pct and "clwc" in (lv := f.levels[L])
     }
     wind = {
         (comp, L): arr
@@ -279,7 +284,7 @@ def ecmwf_scene(job: StepJob) -> Scene:
         cp_rate=cp_rate,
         rate_gap=gap,
         ptype=s.get("ptype", nan),
-        gh={L: f.levels[L]["gh"] for L in frame.LEVELS},
+        gh={L: f.levels[L]["gh"] for L in frame.CLOUD_LEVELS},
         cc_pct=cc_pct,
         phase=phase,
         wind=wind,
@@ -357,6 +362,18 @@ def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
     for L in frame.LEVELS:
         if L in scene.shade:
             arrays.append((f"shade_{L}", scene.shade[L], Q_SHADE))
+    # Extra cloud levels (#1162), last again. Listed under ``cloud_levels``,
+    # not ``levels``: installed apps draw ``levels`` and ignore these arrays.
+    cloud_levels = [L for L in frame.CLOUD_EXTRA_LEVELS if L in scene.cc_pct]
+    for L in cloud_levels:
+        arrays.append((f"gh_{L}", scene.gh[L], Q_HEIGHT))
+        arrays.append((f"cc_{L}", scene.cc_pct[L], Q_CLOUD))
+        if L in scene.phase:
+            arrays.append((f"phase_{L}", scene.phase[L], Q_CODE))
+        if L in scene.icing:
+            arrays.append((f"icing_{L}", scene.icing[L], Q_CODE))
+        if L in scene.shade:
+            arrays.append((f"shade_{L}", scene.shade[L], Q_SHADE))
 
     valid = job.init + timedelta(hours=job.hour)
     header = {
@@ -366,6 +383,7 @@ def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
         "step": job.hour,
         "frame": frame.frame_dict(),
         "levels": list(frame.LEVELS),
+        **({"cloud_levels": cloud_levels} if cloud_levels else {}),
         "wind_levels": list(frame.WIND_LEVELS),
         "front_levels": list(frame.FRONT_LEVELS),
         "centres": [c.to_dict() for c in centres],

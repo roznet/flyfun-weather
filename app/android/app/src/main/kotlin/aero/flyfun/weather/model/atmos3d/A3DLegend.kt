@@ -99,6 +99,7 @@ object A3DLegend {
                 (if (icon) ", from ICON-EU model-level cloud water" else "") +
                 ". A proxy only: the graded icing card on the route stays the authority."
         }
+        val nCloud = (h?.levels?.size ?: 10) + (h?.cloudLevels?.size ?: 0)
         val shade = if (h?.rules?.containsKey("shade") == true) {
             " Grey: darker the more cloud water and ice lies above the puff, between it and the sun, so deep fronts " +
                 "and showers show grey cores and bases while their tops and thin layers stay white" +
@@ -135,10 +136,13 @@ object A3DLegend {
             ),
             A3DLegendItem(
                 emptyList(), "Cloud puff",
-                "$m cloud fraction cc ≥ ${s.cloudMin} % in a 0.25° cell at one of 10 pressure levels (1000–200 hPa), at " +
-                    "the level's height. Size and opacity by aviation cover: FEW (< 38 %) faint, SCT (38–62 %) small " +
+                "$m cloud fraction cc ≥ ${s.cloudMin} % in a 0.25° cell at one of $nCloud pressure levels (1000–200 hPa), at " +
+                    "the level's height; a cell whose level lies under the model's ground is drawn just above the ground, " +
+                    "one puff per column. Size and opacity by aviation cover: FEW (< 38 %) faint, SCT (38–62 %) small " +
                     "separate puffs, BKN (63–87 %) large puffs merging with gaps, OVC (≥ 88 %) fusing into a near-solid " +
-                    "deck." + shade + " \"Show cells\" draws the raw boxes instead.",
+                    "deck. Over ${NumberFormat.getIntegerInstance(Locale.UK).format(A3DStyle.MAX_PUFFS)} puffs, neighbouring " +
+                    "cells of a level merge into fewer, larger puffs (cloud above FL100 first); none are dropped." + shade +
+                    " \"Show cells\" draws the raw boxes instead.",
             ),
             A3DLegendItem(
                 listOf(0x959ba1, 0x6f767d, 0x474e56), "Convection column (CB)",

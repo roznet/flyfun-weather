@@ -223,8 +223,11 @@ def cloud_shade(
 
 
 def column_shade(f, cc_pct: dict[int, np.ndarray], shape) -> dict[int, np.ndarray]:
-    """``shade_<p>`` of a step from its ``clwc``/``ciwc`` on the column levels."""
+    """``shade_<p>`` of a step from its ``clwc``/``ciwc`` on the column levels.
+
+    For every cloud level in ``cc_pct`` (the extra ones of #1162 included).
+    """
     def on(var: str) -> dict[int, np.ndarray]:
         return {L: a for L in frame.COLUMN_LEVELS if (a := f.level(L, var)) is not None}
 
-    return cloud_shade(on("clwc"), on("ciwc"), cc_pct, frame.LEVELS, shape)
+    return cloud_shade(on("clwc"), on("ciwc"), cc_pct, frame.CLOUD_LEVELS, shape)

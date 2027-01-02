@@ -109,6 +109,9 @@ data class A3DHeader(
     val levels: List<Int>,
     val windLevels: List<Int>,
     val frontLevels: List<Int>,
+    /** Extra cloud levels (#1162: 950/900/800 hPa), drawn with `levels` as cloud only; empty on
+     *  steps built before them. */
+    val cloudLevels: List<Int> = emptyList(),
     val centres: List<A3DCentre>,
     val towers: List<A3DTower>,
     val fronts: A3DFronts?,
@@ -233,6 +236,7 @@ private fun parseHeader(h: JsonObject, specs: List<A3DArraySpec>): A3DHeader {
         levels = h.ints("levels"),
         windLevels = h.ints("wind_levels"),
         frontLevels = h.ints("front_levels"),
+        cloudLevels = h.ints("cloud_levels"),
         centres = (h["centres"] as? JsonArray).orEmpty().mapNotNull { c ->
             val o = c as? JsonObject ?: return@mapNotNull null
             A3DCentre(

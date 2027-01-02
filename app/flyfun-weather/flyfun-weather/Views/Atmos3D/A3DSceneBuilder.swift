@@ -116,10 +116,15 @@ nonisolated enum A3DStyle {
     /// The grey of one puff (web `puffGrey`): from the level's server shade where the step has it,
     /// else the height rule of steps built before #1100.
     static func puffGrey(_ shade: [Float]?, _ q: Int, _ h: Double) -> Float {
-        if let shade, !shade[q].isNaN {
-            return shadeGreyLit - (shadeGreyLit - shadeGreyDark) * min(1, max(0, shade[q]))
+        Float(greyOf(shade.map { Double($0[q]) } ?? .nan, h))
+    }
+
+    /// `puffGrey` of one shade value, NaN for the height rule (web `greyOf`, #1162).
+    static func greyOf(_ v: Double, _ h: Double) -> Double {
+        if !v.isNaN {
+            return Double(shadeGreyLit) - Double(shadeGreyLit - shadeGreyDark) * min(1, max(0, v))
         }
-        return Float(0.76 + 0.24 * min(1, h / 9000))
+        return 0.76 + 0.24 * min(1, h / 9000)
     }
 }
 
@@ -468,51 +473,26 @@ nonisolated final class A3DSceneBuilder {
     // MARK: clouds and cells (web layers/clouds.ts)
 
     private func buildClouds() {
-        let g = s.grid
-        let w = g.nlon
-        let nl = s.levels.count
-        let cloudMin = Float(settings.cloudMin)
-        var n = 0
-        for l in 0..<nl { for c in s.cc[l] where c >= cloudMin { n += 1 } }
-        let keepEvery = max(1, Int((Double(n) / Double(A3DStyle.maxPuffs)).rounded(.up)))
-        let cap = min(n, A3DStyle.maxPuffs) + 1
+        let c = A3DClouds.puffs(s, cloudMin: Float(settings.cloudMin))
+        puffs = c.cellCount
+        if c.count == 0 { return }
         var pos: [Float] = [], col: [Float] = [], sizes: [Float] = [], cells: [Float] = []
-        pos.reserveCapacity(cap * 3); col.reserveCapacity(cap * 4); sizes.reserveCapacity(cap)
+        pos.reserveCapacity(c.count * 3); col.reserveCapacity(c.count * 4); sizes.reserveCapacity(c.count)
         let icingOn = settings.on(.icing)
-        var seen = 0
-        for l in 0..<nl {
-            let gh = s.gh[l], cc = s.cc[l], ph = s.phase[l], sh = s.shade[l]
-            let below: [Float]? = l > 0 ? s.gh[l - 1] : nil
-            let above: [Float]? = l < nl - 1 ? s.gh[l + 1] : nil
-            for i in 0..<g.nlat {
-                for j in 0..<w {
-                    let q = i * w + j
-                    let c = cc[q]
-                    if !(c >= cloudMin) { continue }
-                    defer { seen += 1 }
-                    if seen % keepEvery != 0 { continue }
-                    let hh = Double(gh[q])
-                    if hh.isNaN { continue }
-                    let lowB: Double, upB: Double
-                    if let below { lowB = (hh + Double(below[q])) / 2 } else { lowB = hh - ((above.map { Double($0[q]) } ?? (hh + 600)) - hh) / 2 }
-                    if let above { upB = (hh + Double(above[q])) / 2 } else { upB = hh + (hh - (below.map { Double($0[q]) } ?? (hh - 600))) / 2 }
-                    let la = g.lat0 + Double(i) * g.dlat, lo = g.lon0 + Double(j) * g.dlon
-                    let jl = la + (a3dHash(Double(i + l * 7), Double(j)) - 0.5) * g.dlat
-                    let jo = lo + (a3dHash(Double(j), Double(i + l * 3)) - 0.5) * g.dlon
-                    let jh = hh + (a3dHash(Double(q), Double(l)) - 0.5) * (upB - lowB) * 0.6
-                    pos.add3(p.px(jo), h.y(jl, jo, jh), p.pz(jl))
-                    let grey = A3DStyle.puffGrey(sh, q, jh)
-                    let band = A3DStyle.coverBand(Double(c))
-                    var ice = false
-                    if let ph { let v = ph[q]; ice = !v.isNaN && (Int(v) & Self.icingBit) != 0 }
-                    if icingOn && ice { col.add4(0.5, 0.78, 0.98, max(band.alpha, 0.45)) } else { col.add4(grey, grey, grey * 1.01, band.alpha) }
-                    sizes.append(A3DStyle.cloudPuffSize * band.size)
-                    cells.append(contentsOf: [Float(la), Float(lo), Float(lowB), Float(upB), c, ice ? 1 : 0])
-                }
-            }
+        for k in 0..<c.count {
+            let jl = c.at[k * 3], jo = c.at[k * 3 + 1], jh = c.at[k * 3 + 2]
+            pos.add3(p.px(jo), h.y(jl, jo, jh), p.pz(jl))
+            let grey = Float(c.grey[k])
+            let band = A3DStyle.coverBand(c.cover[k])
+            let ice = c.icy[k]
+            if icingOn && ice { col.add4(0.5, 0.78, 0.98, max(band.alpha, 0.45)) } else { col.add4(grey, grey, grey * 1.01, band.alpha) }
+            // A merged puff covers its cells' area: size x the square root of the cells merged (#1162).
+            sizes.append(A3DStyle.cloudPuffSize * band.size * Float(c.span[k]))
+            cells.append(contentsOf: [
+                Float(c.box[k * 4]), Float(c.box[k * 4 + 1]), Float(c.box[k * 4 + 2]), Float(c.box[k * 4 + 3]),
+                Float(c.cover[k]), ice ? 1 : 0, Float(c.span[k]),
+            ])
         }
-        puffs = sizes.count
-        if puffs == 0 { return }
         batches.append(A3DBatch(
             "clouds", .points, positions: pos, colors: col, pointSizes: sizes,
             sprite: .soft, transparent: true, depthWrite: false, order: 0
@@ -525,24 +505,27 @@ nonisolated final class A3DSceneBuilder {
         let g = s.grid
         let sx = g.dlon * A3DProjection.cos47 * A3DProjection.kmPerDeg / A3DProjection.kmPerUnit * 0.96
         let sz = g.dlat * A3DProjection.kmPerDeg / A3DProjection.kmPerUnit * 0.96
-        let n = ci.count / 6
+        let n = ci.count / 7
         var pos: [Float] = [], col: [Float] = [], idx: [UInt32] = []
         pos.reserveCapacity(n * 24); col.reserveCapacity(n * 32); idx.reserveCapacity(n * 36)
         let icingOn = settings.on(.icing)
         for q in 0..<n {
-            let la = Double(ci[q * 6]), lo = Double(ci[q * 6 + 1])
-            let y0 = h.y(la, lo, Double(ci[q * 6 + 2]))
-            let y1 = max(y0 + 0.05, h.y(la, lo, Double(ci[q * 6 + 3])))
-            let cc = ci[q * 6 + 4]
-            let icy = ci[q * 6 + 5] > 0
+            let la = Double(ci[q * 7]), lo = Double(ci[q * 7 + 1])
+            let y0 = h.y(la, lo, Double(ci[q * 7 + 2]))
+            let y1 = max(y0 + 0.05, h.y(la, lo, Double(ci[q * 7 + 3])))
+            let cc = ci[q * 7 + 4]
+            let icy = ci[q * 7 + 5] > 0
+            // A merged puff's box covers as many cells as it merged (#1162).
+            let span = Double(ci[q * 7 + 6])
+            let bx = sx * span, bz = sz * span
             let x = p.px(lo), z = p.pz(la)
             let gg: Float = 0.45 + 0.55 * (cc - 30) / 70
             let rgb = icingOn && icy ? A3DRGB(0.55 * gg, 0.8 * gg, 0.97 * gg) : A3DRGB(gg, gg, gg)
             let base = pos.count / 3
             for corner in 0..<8 {
-                let cx = corner & 1 != 0 ? x + sx / 2 : x - sx / 2
+                let cx = corner & 1 != 0 ? x + bx / 2 : x - bx / 2
                 let cy = corner & 2 != 0 ? y1 : y0
-                let cz = corner & 4 != 0 ? z + sz / 2 : z - sz / 2
+                let cz = corner & 4 != 0 ? z + bz / 2 : z - bz / 2
                 pos.add3(cx, cy, cz)
                 col.add4(rgb.x, rgb.y, rgb.z, 0.22)
             }

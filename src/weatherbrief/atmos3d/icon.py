@@ -272,7 +272,8 @@ def step_keys() -> list[tuple]:
     keys: list[tuple] = [
         ("pl", v, L) for L in frame.COLUMN_LEVELS for v in PL_COLUMN_VARS
     ]
-    keys += [("pl", "clc", L) for L in frame.LEVELS]
+    # Cover on the extra cloud levels too (#1162): 3 more files a step.
+    keys += [("pl", "clc", L) for L in frame.CLOUD_LEVELS]
     keys.append(("pl", "omega", 700))
     keys += [("sfc", v, None) for v in SFC_VARS]
     return keys
@@ -655,8 +656,10 @@ def icon_scene(job: IconStepJob):
             f.levels[L]["clwc"], f.levels[L]["ciwc"] = cond[0][L], cond[1][L]
     cc_pct: dict[int, np.ndarray] = {}
     phase: dict[int, np.ndarray] = {}
-    for L in frame.LEVELS:
+    for L in frame.CLOUD_LEVELS:
         cc = f.level(L, "cc")
+        if cc is None and L not in frame.LEVELS:
+            continue    # an extra cloud level (#1162) not downloaded: not written
         cc_pct[L] = cloud_pct_for_scene(cc) if cc is not None else nan
         if cc is None:
             continue
@@ -676,7 +679,8 @@ def icon_scene(job: IconStepJob):
             L: icing_severity(
                 lv["t"], lv.get("r"), lv["clwc"], lv["ciwc"], None, lv["gh"], cc_pct[L],
             )
-            for L in frame.ICING_LEVELS
+            for L in frame.ICING_LEVELS + frame.ICING_EXTRA_LEVELS
+            if L in cc_pct
             for lv in (f.levels[L],)
         }
         shade = column_shade(f, cc_pct, ground.shape)
@@ -723,7 +727,7 @@ def icon_scene(job: IconStepJob):
         cp_rate=cp_rate,
         rate_gap=gap,
         ptype=ptype,
-        gh={L: f.levels[L]["gh"] for L in frame.LEVELS},
+        gh={L: f.levels[L]["gh"] for L in frame.CLOUD_LEVELS},
         cc_pct=cc_pct,
         phase=phase,
         wind=wind,

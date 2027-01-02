@@ -46,9 +46,19 @@ LEVELS: tuple[int, ...] = (1000, 925, 850, 700, 600, 500, 400, 300, 250, 200)
 # Extra levels read only to locate the model's ground on the gh column.
 COLUMN_EXTRA_LEVELS: tuple[int, ...] = (950, 900, 800)
 COLUMN_LEVELS: tuple[int, ...] = tuple(sorted(LEVELS + COLUMN_EXTRA_LEVELS, reverse=True))
+# Extra cloud levels (#1162): their ``gh``/``cc``/``phase``/``icing``/``shade``
+# arrays go in the step and their list under the header's ``cloud_levels``,
+# which only clients from #1162 read. Installed apps draw ``levels`` alone:
+# adding these there would push ECMWF at 50 % from ~30k to ~46k puffs, over
+# their 40k cap, and halve what they show.
+CLOUD_EXTRA_LEVELS: tuple[int, ...] = COLUMN_EXTRA_LEVELS
+# Every level a #1162 client draws as cloud, bottom up.
+CLOUD_LEVELS: tuple[int, ...] = COLUMN_LEVELS
 # Levels carrying the SFIP icing severity (#1087): the drawn levels that can
 # be in the icing band (+0.8 to −28 °C). 300 hPa and above are colder.
 ICING_LEVELS: tuple[int, ...] = (1000, 925, 850, 700, 600, 500, 400)
+# The extra cloud levels are all in that band too (#1162).
+ICING_EXTRA_LEVELS: tuple[int, ...] = CLOUD_EXTRA_LEVELS
 # Wind ribbons: low levels, mid level and the jet.
 WIND_LEVELS: tuple[int, ...] = (925, 850, 700, 500, 300, 250)
 # Hewson front levels.
@@ -61,8 +71,10 @@ STEP_HOURS: tuple[int, ...] = tuple(forecast_step_hours(FORECAST_DAYS, STRIDE_HO
 
 RETENTION_HOURS = 48
 #: Optional disk budget (decimal GB, all models) for runs older than
-#: RETENTION_HOURS, kept newest first: ~98 MB raw a run, two runs a day per
-#: model, so 10 GB keeps about 25 days. Unset: the window only.
+#: RETENTION_HOURS, kept newest first: ~98 MB raw a run before #1162 (about a
+#: quarter more with its extra cloud levels, estimate), two runs a day per
+#: model, so 10 GB keeps about 25 days (about 20 after #1162). Unset: the
+#: window only.
 KEEP_GB_ENV = "WB_ATMOS3D_KEEP_GB"
 
 
