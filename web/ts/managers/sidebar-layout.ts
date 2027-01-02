@@ -489,12 +489,16 @@ function buildSummary(container: HTMLElement): void {
   watch.appendChild(wt);
 
   let nonGreen = 0;
-  let green = 0;
+  let clearCount = 0;
   for (const card of cards) {
     const status = card.classList.contains('advisory-red') ? 'red'
       : card.classList.contains('advisory-amber') ? 'amber'
         : card.classList.contains('advisory-green') ? 'green' : 'other';
-    if (status === 'green') { green++; continue; }
+    if (status === 'green') {
+      // Greens shown in full (#1179) are outside "All clear": not counted.
+      if (card.classList.contains('advisory-card--compact')) clearCount++;
+      continue;
+    }
     nonGreen++;
     const name = card.querySelector('.advisory-name')?.textContent?.trim() || card.dataset.advisory || '';
     const item = document.createElement('button');
@@ -513,12 +517,12 @@ function buildSummary(container: HTMLElement): void {
   if (nonGreen === 0) {
     const allclear = document.createElement('div');
     allclear.className = 'rail-watch-allclear';
-    allclear.textContent = green > 0 ? `✓ All clear (${green})` : '✓ All clear';
+    allclear.textContent = clearCount > 0 ? `✓ All clear (${clearCount})` : '✓ All clear';
     watch.appendChild(allclear);
-  } else if (green > 0) {
+  } else if (clearCount > 0) {
     const clear = document.createElement('div');
     clear.className = 'rail-watch-clear';
-    clear.textContent = `✓ ${green} clear`;
+    clear.textContent = `✓ ${clearCount} clear`;
     watch.appendChild(clear);
   }
   container.appendChild(watch);

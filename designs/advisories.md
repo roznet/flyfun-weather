@@ -1153,7 +1153,7 @@ Recalculate loads route analyses + elevation + cross-sections from disk, applies
 
 **Dashboard** (`managers/advisories-ui.ts`):
 - Summary bar: badge counts per severity (e.g., "3 RED 2 AMBER 5 GREEN")
-- Advisory cards sorted RED → AMBER → green that stands out (server `stands_out`, #1179) → "All clear" pills (other greens, then UNAVAILABLE). iOS (`AdvisoryTabView`) and Android (`AdvisoryTabScreen`) show the same full cards, then the `GreenAdvisoryStrip` with the rest; the strip's count leaves them out
+- Advisory cards sorted RED → AMBER → green that stands out (server `stands_out`, #1179) → "All clear" pills (other greens, then UNAVAILABLE). iOS (`AdvisoryTabView`) and Android (`AdvisoryTabScreen`) show the same full cards, then the `GreenAdvisoryStrip` with the rest; the strip's count leaves them out, as do the web's "N clear" counts (rail and chip, `countAllClear`)
 - Each card: aggregate status badge + name + info button + per-model badges + detail text
 - **Altitude slider**: re-evaluates advisories at different cruise altitudes without recalculating the full pipeline (altitude-dependent evaluators only)
 - **Altitude table button**: opens a popup rendering the `/advisories/altitude-table` sweep — per-altitude advisory grid with best-below/best-above-cruise picks

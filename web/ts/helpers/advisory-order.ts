@@ -94,6 +94,12 @@ export function isCompactBand(band: AdvisoryBand): boolean {
   return band === 'green-clear' || band === 'unavailable';
 }
 
+/** How many cards sit in "All clear": what any "N clear" count says. Greens
+ *  shown in full are left out (#1179). */
+export function countAllClear(advisories: RouteAdvisoryResult[]): number {
+  return advisories.filter(adv => advisoryBand(adv) === 'green-clear').length;
+}
+
 /** Comparator for Array.sort: band order first, then within-band display
  *  priority (ADVISORY_PRIORITY). Equal priority returns 0 so sort stability
  *  preserves the backend (registry) order. */

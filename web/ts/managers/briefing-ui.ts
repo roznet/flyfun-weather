@@ -47,6 +47,7 @@ import {
   riskCssClass,
   variableToMetricId,
 } from '../helpers/metrics-helper';
+import { countAllClear } from '../helpers/advisory-order';
 import { compareAdvisories } from '../helpers/alt-departure-compare';
 import { formatHeading, formatWind } from '../units';
 import { showPopupContent } from '../components/info-popup';
@@ -286,9 +287,9 @@ function renderAdvisoryChips(manifest: RouteAdvisoriesManifest): string {
     });
 
   if (concerns.length === 0) {
-    const greenCount = manifest.advisories.filter(a => a.aggregate_status === 'green').length;
-    if (greenCount === 0) return '';
-    return `<span class="assessment-chip"><span class="badge badge-green">G</span> ${greenCount} clear</span>`;
+    const clearCount = countAllClear(manifest.advisories);
+    if (clearCount === 0) return '';
+    return `<span class="assessment-chip"><span class="badge badge-green">G</span> ${clearCount} clear</span>`;
   }
 
   return concerns.map((adv: RouteAdvisoryResult) => {

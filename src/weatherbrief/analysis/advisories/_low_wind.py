@@ -29,6 +29,7 @@ stored briefing prints the same line.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -43,6 +44,8 @@ from weatherbrief.models import (
 
 if TYPE_CHECKING:
     from weatherbrief.analysis.advisories import RouteContext
+
+logger = logging.getLogger(__name__)
 
 # The line shows from ``LOW_WIND_SHOW_KT`` (30 kt, rounded as printed; the
 # readings decide it in ``LowWindEnd``). One step: the plan rejected a lower
@@ -108,6 +111,11 @@ def read_end(
         if cw is not None:
             cruise_wind_kt = round(cw)
             cruise_at_ft = _round_to(cruise_ft, 100)
+        else:
+            logger.debug(
+                "low wind at %s: no wind at the %.0f ft cruise (stored levels %.0f to %.0f ft)",
+                end, cruise_ft, low_winds[0].altitude_ft, low_winds[-1].altitude_ft,
+            )
     return LowWindEnd(
         end=end,
         wind_kt=round(wind),

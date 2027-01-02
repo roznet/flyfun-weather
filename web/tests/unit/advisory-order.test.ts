@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { advisoryBand, isCompactBand, compareAdvisories, ADVISORY_PRIORITY } from '../../ts/helpers/advisory-order';
+import { advisoryBand, isCompactBand, compareAdvisories, countAllClear, ADVISORY_PRIORITY } from '../../ts/helpers/advisory-order';
 import type { RouteAdvisoryResult, AdvisoryStatus } from '../../ts/types/advisories';
 import standsOutVectors from '../../../tests/fixtures/advisory_stands_out_vectors.json';
 
@@ -17,6 +17,18 @@ function adv(
     parameters_used: {},
   } as RouteAdvisoryResult;
 }
+
+describe('countAllClear', () => {
+  it('leaves out greens shown in full, by the server field or a model that dissents (#1179)', () => {
+    expect(countAllClear([
+      adv('clear', 'green', ['green']),
+      { ...adv('windy', 'green', ['green']), stands_out: true },
+      adv('mixed', 'green', ['green', 'red']),
+      adv('amber', 'amber', ['amber']),
+      adv('unavail', 'unavailable', ['unavailable']),
+    ])).toBe(1);
+  });
+});
 
 describe('advisoryBand', () => {
   it('classifies red / amber / unavailable by aggregate status', () => {
