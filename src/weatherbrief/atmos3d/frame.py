@@ -71,9 +71,9 @@ STEP_HOURS: tuple[int, ...] = tuple(forecast_step_hours(FORECAST_DAYS, STRIDE_HO
 
 RETENTION_HOURS = 48
 #: Optional disk budget (decimal GB, all models) for runs older than
-#: RETENTION_HOURS, kept newest first: ~98 MB raw a run before #1162 (about a
-#: quarter more with its extra cloud levels, estimate), two runs a day per
-#: model, so 10 GB keeps about 25 days (about 20 after #1162). Unset: the
+#: RETENTION_HOURS, kept newest first: ~98 MB raw a run before #1162, 118 MB
+#: with its extra cloud levels, two runs a day per model, so 10 GB keeps about
+#: 21 days (25 before). Unset: the
 #: window only.
 KEEP_GB_ENV = "WB_ATMOS3D_KEEP_GB"
 

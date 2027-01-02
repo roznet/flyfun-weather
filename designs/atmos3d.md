@@ -109,9 +109,10 @@ already (read for `COLUMN_LEVELS`); ICON downloads `CLC` at the 3 levels, 3 more
 files a step (`icon.step_keys`). An extra level the files lack is left out of the
 step and out of `cloud_levels` (a drawn level stays as NaN, as before). 975 hPa is
 not in the ECMWF feed. Synthetic run: 2.9 MB raw a step (2.4 MB before, test limit
-3.1 MB, inbox cap 4 MiB). **Gzipped size and per-run MB to record from the first
-mini run, both models** (estimate about a quarter more raw, so 10 GB keeps about
-20 days instead of 25).
+3.1 MB, inbox cap 4 MiB). Measured on the mini
+(2 January 2027 00Z, same run built before and after): 97.5 → 118 MB raw a run, largest
+step 2.96 MB raw; gzipped, median step 502 → 580 KB (ECMWF) and 549 → 630 KB (ICON,
+largest 666 KB), 23 and 25 MB a run. So 10 GB keeps about 21 days instead of 25.
 
 `icing_<p>` (#1087) comes from `sfip.sfip_paper_grid`, the NumPy twin of the
 route's `compute_sfip_level(mode="paper")` (parity-tested cell by cell in
@@ -714,7 +715,7 @@ relief, the idle 3D warm-up (chunk + one step, ~1 MB) runs for all of them.
 together, split evenly per model), complete runs older than that are kept newest
 first while the model's runs, the window's included, fit its share. The first run
 that does not fit and every older one go, so the history has no gaps. Partial runs
-never outlive the window. Measured on prod (12-23, before the #1162 cloud levels, which add about a quarter, estimate): **98 MB raw a run**, two runs
+never outlive the window. Measured on prod (12-23, before the #1162 cloud levels: 118 MB and ≈ 21 days with them): **98 MB raw a run**, two runs
 (00Z, 12Z) a day for each of two models, so ~392 MB a day: 10 GB ≈ 25 days, what
 prod keeps (owner's choice, 12-23); 24 GB would be ≈ 61. Set it on
 the serving box (the droplet ingests and purges). A builder (mini) without it keeps
