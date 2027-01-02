@@ -179,13 +179,16 @@ export function cloudCandidates(S: StepData, cloudMin: number): Cands {
           buried[q]++;
           bCover[q] = Math.max(bCover[q], c);
           bIce[q] = Math.max(bIce[q], ice);
-          bShade[q] = sh ? sh[q] : NaN;
+          if (sh && !Number.isNaN(sh[q])) bShade[q] = sh[q];
           continue;
         }
         let lowB = below ? (h + below[q]) / 2 : h - ((above ? above[q] : h + 600) - h) / 2;
-        const upB = above ? (h + above[q]) / 2 : h + (h - (below ? below[q] : h - 600)) / 2;
+        let upB = above ? (h + above[q]) / 2 : h + (h - (below ? below[q] : h - 600)) / 2;
         let jh = h + (hash(q, l) - 0.5) * (upB - lowB) * 0.6;
-        if (!Number.isNaN(z)) { lowB = Math.max(lowB, z); jh = Math.max(jh, z + GROUND_CLEARANCE_M); }
+        if (!Number.isNaN(z)) {
+          lowB = Math.max(lowB, z); jh = Math.max(jh, z + GROUND_CLEARANCE_M);
+          upB = Math.max(upB, z + 2 * GROUND_CLEARANCE_M); // the box holds the raised puff
+        }
         push(l, i, j, 1, jh, lowB, upB, c, greyOf(sh ? sh[q] : NaN, jh), ice);
       }
     }
@@ -237,7 +240,8 @@ export function mergeBlocks(d: Cands, L: number, G: Grid, max = MAX_PUFFS): { lo
 /** The puffs of a step, before projection: one per merge group (#1162). */
 export interface CloudPuffs {
   count: number;
-  /** Per puff: lat, lon, height m (jittered, the mean of its members). */
+  /** Per puff: lat, lon, height m (jittered, the mean of its members; a merged
+   *  one spread within its block). */
   at: Float64Array;
   cover: Float64Array;
   grey: Float64Array;
@@ -269,12 +273,14 @@ export function cloudPuffs(S: StepData, cloudMin: number, max = MAX_PUFFS): Clou
   // Per group sums: jl, jo, jh, la, lo, lowB, upB, cover, grey; members, cells, icing.
   const sum = new Float64Array(n * 9);
   const members = new Int32Array(n);
+  const first = new Int32Array(n).fill(-1);
   const icy = new Uint8Array(n);
   let cellCount = 0;
   for (let k = 0; k < d.n; k++) {
     const g = of[k]; const o = g * 9;
     sum[o] += d.jl[k]; sum[o + 1] += d.jo[k]; sum[o + 2] += d.jh[k]; sum[o + 3] += d.la[k]; sum[o + 4] += d.lo[k];
     sum[o + 5] += d.lowB[k]; sum[o + 6] += d.upB[k]; sum[o + 7] += d.c[k]; sum[o + 8] += d.grey[k];
+    if (first[g] < 0) first[g] = k;
     members[g]++; icy[g] = Math.max(icy[g], d.ice[k]);
     cellCount += d.w[k];
   }
@@ -285,6 +291,14 @@ export function cloudPuffs(S: StepData, cloudMin: number, max = MAX_PUFFS): Clou
   for (let g = 0; g < n; g++) {
     const o = g * 9; const m = members[g];
     out.at[g * 3] = sum[o] / m; out.at[g * 3 + 1] = sum[o + 1] / m; out.at[g * 3 + 2] = sum[o + 2] / m;
+    if (m > 1) {
+      // The mean of the members' jitter is near the block centre, so merged
+      // puffs would stand in a grid: move each by up to ±(b - 1) / 2 cells.
+      const k = first[g]; const s = d.tier[k] ? b.high : b.low; const l = d.l[k];
+      const bi = Math.floor(d.i[k] / s); const bj = Math.floor(d.j[k] / s);
+      out.at[g * 3] += (hash(bi + l * 7 + 500, bj) - 0.5) * (s - 1) * G.dlat;
+      out.at[g * 3 + 1] += (hash(bj + 500, bi + l * 3) - 0.5) * (s - 1) * G.dlon;
+    }
     out.cover[g] = sum[o + 7] / m; out.grey[g] = sum[o + 8] / m; out.span[g] = Math.sqrt(m);
     for (let x = 0; x < 4; x++) out.box[g * 4 + x] = sum[o + 3 + x] / m;
   }

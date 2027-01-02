@@ -73,6 +73,22 @@ describe('3D puffs off the model ground (#1162)', () => {
     }
   });
 
+  it('the box of a puff raised off the ground still holds it', () => {
+    const S = synthetic(4, [{ p: 950, gh: 410, cc: 80 }, { p: 925, gh: 430, cc: 0 }], 400);
+    const d = cloudCandidates(S, 50);
+    for (let k = 0; k < d.n; k++) {
+      expect(d.upB[k]).toBeGreaterThanOrEqual(d.jh[k]);
+      expect(d.lowB[k]).toBeLessThan(d.jh[k]);
+    }
+  });
+
+  it('a lifted column keeps the shade of a level below one that has none', () => {
+    const S = synthetic(2, [{ p: 1000, gh: 100, cc: 90 }, { p: 950, gh: 300, cc: 90 }], 400, [950]);
+    S.cloud.shade[0] = new Float32Array(4).fill(1);   // 950 hPa carries no shade array
+    expect(S.cloud.shade[1]).toBeNull();
+    for (const g of cloudCandidates(S, 50).grey.slice(0, 4)) expect(g).toBeCloseTo(0.35, 6);
+  });
+
   it('the fixture lifts its one buried 925 hPa cloud cell', () => {
     const S = fixtureStep();
     const d = cloudCandidates(S, 30);
@@ -126,6 +142,19 @@ describe('3D puff cap merges instead of dropping (#1162)', () => {
     const P = cloudPuffs(S, 50, 2);
     expect(P.count).toBe(2);
     expect(P.cellCount).toBe(128);
+  });
+
+  it('spreads merged puffs inside their block instead of on a grid', () => {
+    const P = cloudPuffs(S, 50, 40);                 // 2 x 2 blocks, 0.5 deg
+    const off: number[] = [];
+    for (let g = 0; g < P.count; g++) {
+      for (const x of [0, 1]) {
+        const o = P.at[g * 3 + x] - P.box[g * 4 + x]; // from the block centre
+        expect(Math.abs(o)).toBeLessThanOrEqual(0.25);
+        off.push(Math.abs(o));
+      }
+    }
+    expect(off.filter((o) => o > 0.06).length).toBeGreaterThan(off.length / 3);
   });
 
   it('30 % never draws fewer cloud cells than 50 %', () => {

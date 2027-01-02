@@ -34,7 +34,7 @@ data class A3DCloudCandidate(
 
 /** The puffs of a step: one per merge group, in first-seen order. */
 class A3DCloudPuffs(
-    /** Per puff: lat, lon, height m (jittered, the mean of its members). */
+    /** Per puff: lat, lon, height m (jittered, the mean of its members; a merged one spread within its block). */
     val at: DoubleArray,
     val cover: DoubleArray,
     val grey: DoubleArray,
@@ -93,13 +93,16 @@ object A3DClouds {
                         buried[q]++
                         bCover[q] = max(bCover[q], c.toDouble())
                         bIce[q] = bIce[q] || ice
-                        bShade[q] = shadeV
+                        if (!shadeV.isNaN()) bShade[q] = shadeV
                         continue
                     }
                     var lowB = if (below != null) (hh + below[q]) / 2 else hh - ((above?.get(q)?.toDouble() ?: (hh + 600)) - hh) / 2
-                    val upB = if (above != null) (hh + above[q]) / 2 else hh + (hh - (below?.get(q)?.toDouble() ?: (hh - 600))) / 2
+                    var upB = if (above != null) (hh + above[q]) / 2 else hh + (hh - (below?.get(q)?.toDouble() ?: (hh - 600))) / 2
                     var jh = hh + (a3dHash(q.toDouble(), l.toDouble()) - 0.5) * (upB - lowB) * 0.6
-                    if (!z.isNaN()) { lowB = max(lowB, z); jh = max(jh, z + A3DCloudRules.GROUND_CLEARANCE_M) }
+                    if (!z.isNaN()) {
+                        lowB = max(lowB, z); jh = max(jh, z + A3DCloudRules.GROUND_CLEARANCE_M)
+                        upB = max(upB, z + 2 * A3DCloudRules.GROUND_CLEARANCE_M) // the box holds the raised puff
+                    }
                     push(l, i, j, 1, jh, lowB, upB, c.toDouble(), A3DStyle.greyOf(shadeV, jh), ice)
                 }
             }
@@ -147,12 +150,13 @@ object A3DClouds {
         val index = HashMap<Int, Int>()
         val sum = ArrayList<DoubleArray>()
         val members = ArrayList<Int>()
+        val first = ArrayList<A3DCloudCandidate>()
         val icy = ArrayList<Boolean>()
         var cellCount = 0
         for (c in d) {
             val k = key(c, if (c.tier == 1) high else low, nl, g)
             val gi = index.getOrPut(k) {
-                sum += DoubleArray(9); members += 0; icy += false
+                sum += DoubleArray(9); members += 0; icy += false; first += c
                 members.size - 1
             }
             val o = sum[gi]
@@ -168,6 +172,14 @@ object A3DClouds {
         for (gi in 0 until n) {
             val o = sum[gi]; val m = members[gi].toDouble()
             at[gi * 3] = o[0] / m; at[gi * 3 + 1] = o[1] / m; at[gi * 3 + 2] = o[2] / m
+            if (members[gi] > 1) {
+                // The mean of the members' jitter is near the block centre, so merged puffs would stand in
+                // a grid: move each by up to +/-(b - 1) / 2 cells.
+                val c = first[gi]; val b = if (c.tier == 1) high else low
+                val bi = c.i / b; val bj = c.j / b
+                at[gi * 3] += (a3dHash((bi + c.l * 7 + 500).toDouble(), bj.toDouble()) - 0.5) * (b - 1) * g.dlat
+                at[gi * 3 + 1] += (a3dHash((bj + 500).toDouble(), (bi + c.l * 3).toDouble()) - 0.5) * (b - 1) * g.dlon
+            }
             cover[gi] = o[7] / m; grey[gi] = o[8] / m; span[gi] = sqrt(m)
             for (x in 0 until 4) box[gi * 4 + x] = o[3 + x] / m
         }

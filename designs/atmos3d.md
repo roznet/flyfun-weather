@@ -406,7 +406,8 @@ Choices:
   (`keepEvery`), so one puff over the cap halved the scene, and 30 % often drew
   fewer puffs than 50 %. Now, over the cap, cells of one level merge into one
   puff per b × b block of lattice cells (b = 2…4, `MAX_MERGE`), at the mean
-  position, cover and grey of its cells, size × √(cells), worst icing; puffs at
+  position, cover and grey of its cells, moved by up to ±(b − 1)/2 cells (the mean
+  alone sits on the block centre: a visible grid of dots), size × √(cells), worst icing; puffs at
   or above 3,048 m (FL100, `LOW_KEEP_M`) grow b first, the ones below only once
   the high ones are at 4; if still over, both grow together (5, 6, …) until
   they fit or one block spans the lattice, so the cap is a hard bound. Last, the

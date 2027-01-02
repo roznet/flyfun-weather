@@ -28,7 +28,7 @@ nonisolated struct A3DCloudCandidate {
 
 /// The puffs of a step: one per merge group, in first-seen order.
 nonisolated struct A3DCloudPuffs {
-    /// Per puff: lat, lon, height m (jittered, the mean of its members).
+    /// Per puff: lat, lon, height m (jittered, the mean of its members; a merged one spread within its block).
     var at: [Double] = []
     var cover: [Double] = []
     var grey: [Double] = []
@@ -82,15 +82,18 @@ nonisolated enum A3DClouds {
                         buried[q] += 1
                         bCover[q] = max(bCover[q], Double(c))
                         bIce[q] = bIce[q] || ice
-                        bShade[q] = shadeV
+                        if !shadeV.isNaN { bShade[q] = shadeV }
                         continue
                     }
                     var lowB: Double
                     if let below { lowB = (hh + Double(below[q])) / 2 } else { lowB = hh - ((above.map { Double($0[q]) } ?? (hh + 600)) - hh) / 2 }
-                    let upB: Double
+                    var upB: Double
                     if let above { upB = (hh + Double(above[q])) / 2 } else { upB = hh + (hh - (below.map { Double($0[q]) } ?? (hh - 600))) / 2 }
                     var jh = hh + (a3dHash(Double(q), Double(l)) - 0.5) * (upB - lowB) * 0.6
-                    if !z.isNaN { lowB = max(lowB, z); jh = max(jh, z + A3DCloudRules.groundClearanceM) }
+                    if !z.isNaN {
+                        lowB = max(lowB, z); jh = max(jh, z + A3DCloudRules.groundClearanceM)
+                        upB = max(upB, z + 2 * A3DCloudRules.groundClearanceM) // the box holds the raised puff
+                    }
                     push(l, i, j, 1, jh, lowB, upB, Double(c), A3DStyle.greyOf(shadeV, jh), ice)
                 }
             }
@@ -136,7 +139,7 @@ nonisolated enum A3DClouds {
         let d = candidates(s, cloudMin: cloudMin)
         let b = mergeBlocks(d, nl, g, max: max)
         var index: [Int: Int] = [:]
-        var sum: [Double] = [], members: [Int] = [], icy: [Bool] = []
+        var sum: [Double] = [], members: [Int] = [], icy: [Bool] = [], first: [A3DCloudCandidate] = []
         var out = A3DCloudPuffs()
         out.blocks = b
         for c in d {
@@ -145,7 +148,7 @@ nonisolated enum A3DClouds {
             if let x = index[k] { gi = x } else {
                 gi = members.count
                 index[k] = gi
-                sum.append(contentsOf: [Double](repeating: 0, count: 9)); members.append(0); icy.append(false)
+                sum.append(contentsOf: [Double](repeating: 0, count: 9)); members.append(0); icy.append(false); first.append(c)
             }
             let o = gi * 9
             sum[o] += c.jl; sum[o + 1] += c.jo; sum[o + 2] += c.jh; sum[o + 3] += c.la; sum[o + 4] += c.lo
@@ -156,7 +159,16 @@ nonisolated enum A3DClouds {
         }
         for gi in 0..<members.count {
             let o = gi * 9, m = Double(members[gi])
-            out.at.append(contentsOf: [sum[o] / m, sum[o + 1] / m, sum[o + 2] / m])
+            var la = sum[o] / m, lo = sum[o + 1] / m
+            if members[gi] > 1 {
+                // The mean of the members' jitter is near the block centre, so merged puffs would stand in
+                // a grid: move each by up to ±(b - 1) / 2 cells.
+                let c = first[gi], s = c.tier == 1 ? b.high : b.low
+                let bi = c.i / s, bj = c.j / s
+                la += (a3dHash(Double(bi + c.l * 7 + 500), Double(bj)) - 0.5) * Double(s - 1) * g.dlat
+                lo += (a3dHash(Double(bj + 500), Double(bi + c.l * 3)) - 0.5) * Double(s - 1) * g.dlon
+            }
+            out.at.append(contentsOf: [la, lo, sum[o + 2] / m])
             out.cover.append(sum[o + 7] / m)
             out.grey.append(sum[o + 8] / m)
             out.span.append(m.squareRoot())

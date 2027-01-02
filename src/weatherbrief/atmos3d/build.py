@@ -366,6 +366,9 @@ def encode_scene(model: str, job: StepJob | IconStepJob, scene: Scene) -> bytes:
     # Extra cloud levels (#1162), last again. Listed under ``cloud_levels``,
     # not ``levels``: installed apps draw ``levels`` and ignore these arrays.
     cloud_levels = [L for L in frame.CLOUD_EXTRA_LEVELS if L in scene.cc_pct]
+    if len(cloud_levels) < len(frame.CLOUD_EXTRA_LEVELS):
+        logger.warning("atmos3d: %s f%03d without cloud at %s hPa", model, job.hour,
+                       [L for L in frame.CLOUD_EXTRA_LEVELS if L not in cloud_levels])
     for L in cloud_levels:
         arrays.append((f"gh_{L}", scene.gh[L], Q_HEIGHT))
         arrays.append((f"cc_{L}", scene.cc_pct[L], Q_CLOUD))
