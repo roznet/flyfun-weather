@@ -4,7 +4,7 @@ Decisions about how weather signals are read, where there is a real meteorologic
 changing a threshold, a calibration or a choice between two sources.
 
 - **Current rules** (below): the rules in force, by theme. Start here.
-- **Decisions** (§1 to §113): for each one the rule, why, what was rejected and what is still to check.
+- **Decisions** (§1 to §114): for each one the rule, why, what was rejected and what is still to check.
 - **Full history**: [archive/meteorology-decisions-history.md](./archive/meteorology-decisions-history.md) keeps the
   complete text of every section as it stood on 2027-01-01, under the same numbers: measurements, replays, worked
   examples. Read it when the short text does not answer your question. It is frozen: do not edit it.
@@ -115,6 +115,7 @@ changing a threshold, a calibration or a choice between two sources.
 - Turbulence coverage: any risk over 20 % of the route is AMBER; only MODERATE or worse over 50 % is RED. §25(f), §28
 - CAT layers merge across neighbouring model levels up to 200 hPa apart; a level measured calm is not bridged, except by Ri within 100 hPa. §59
 - E-Shear is drawn, never graded. Shear in kt per 1,000 ft and kt per 100 nm, LIGHT from 40 and MODERATE from 80, no SEVERE. §113
+- Strong wind low down (30 kt or more at 2,000 ft above the ground at departure or arrival, or at a cruise below 3,000 ft above it) adds a "likely bumpy below …" line to the turbulence card. It never changes a colour. §114
 - Ridge wind, 2,000 ft above terrain over 3,000 ft: 20 kt AMBER, 40 kt RED, and 30 kt RED with a ridge-top inversion or oscillating vertical motion. §11(d)
 - Compare view: models agree on CAT and inversions within ±1,000 ft. Display only. §92
 
@@ -2329,3 +2330,25 @@ The gain is +3.0 [+1.7, +4.2]. It comes from −14 to −20 °C (+11.1, detectio
 **Limits.** US, ECMWF, one early winter. Pilots report bumps more readily than smooth air, so the comparison between signals is sound, the absolute shares less so.
 
 **Open.** Rerun with `scripts/icing_pirep_collector.py score-turbulence` on the compute node when the formula changes, and once with summer reports (the collector runs all year). Plain wind beats every shear index below 3,000 ft: a lead for the boundary-layer idea in the January 2027 review (section 3, item 2).
+
+## 114. Strong wind low down: a "likely bumpy" line, no colour (#1179)
+
+**Date:** 2027-01-02 · **Status:** Current. Display only until summer reports are scored · **Issue:** #1179 · Owner decision
+
+**Rule** (`analysis/advisories/_low_wind.py`, data in `VerticalMotionAssessment.low_winds`).
+- The wind is the model's at 2,000 ft above its own ground (from its surface pressure, §29), at departure and at arrival, linear between levels, never extrapolated. Where the cruise is below 3,000 ft above ground on those points, also the wind at the cruise level.
+- Shown from 30 kt, as printed (rounded). One step only.
+- "Below" is the higher of 3,000 ft above ground and the mixed layer top, as an altitude rounded to 500 ft. The wind height is rounded to 100 ft.
+- The cruise is "in it" when the cruise wind is 30 kt or more, or when the cruise is under that height and the 2,000 ft wind is 30 kt or more. Then the card says "Likely bumpy at cruise", never "mostly smooth".
+- Across models: majority uses the middle model at each end (the lower of the two middle ones when even), worst-case the strongest. Each model's own row keeps its own wind.
+- No colour changes, at any wind, for all aircraft types. The AI digest is told the line is informational.
+- No line where the model's ground is unknown, on an UNAVAILABLE model, or on briefings before #1179 (the levels are stored at analysis, because `derived_levels` is not saved).
+
+**Why.** US pilot reports below 3,000 ft above ground, ECMWF wind at the report's height, 16 Nov 2026 to 1 Jan 2027: moderate or worse goes from 7 % under 10 kt to 40 % at 35 to 45 kt (piston aircraft, 1,131 reports). Wind ranks a moderate report above a smooth one 83 % of the time, better than E-Shear (§113). On 39 dev flights, 11 had 30 kt or more at an end, and at 35 kt the card was green on 5 of 6.
+
+**Rejected.** Two steps, "some bumps" at 20 kt and "likely bumpy" at 35 kt. The mixed layer top alone as the band: outside ECMWF it is missing on 40 to 70 % of windy points and about 1,300 ft when present. AMBER to make it visible: the grade waits for summer reports.
+
+**Departure from the plan.** The plan reads the cruise case from the cruise wind. A cruise under a deep mixed layer top (above 3,000 ft above ground) with a strong 2,000 ft wind also counts, so the card never says "mostly smooth" about the air the cruise is in.
+
+**Open.** Thermals: a hot, calm afternoon still reads "Smooth ride expected". Rerun `scripts/icing_pirep_collector.py score-turbulence` (wind steps, all and piston) on summer reports (#1003) before the line touches a colour. Hills and lee rotor are not tested.
+

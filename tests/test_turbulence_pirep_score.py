@@ -123,3 +123,32 @@ def test_command_prints_the_table(conn, tmp_path, capsys):
     text = capsys.readouterr().out
     assert "6 turbulence reports scored" in text
     assert "1.00" in text and "too few reports" in text
+
+
+def test_wind_steps_split_piston_aircraft():
+    """#1179: the low-level wind table, all aircraft and piston only."""
+    data = ts.TurbulenceData()
+
+    def add(wind_kt: float, cls: int, agl: float, ac: str | None) -> None:
+        data.days.append("2026-01-10")
+        data.intensity.append(cls)
+        data.agl_ft.append(agl)
+        data.signals.append((0.0, 0.0, 0.0, 0.0, 0.0, wind_kt))
+        data.aircraft.append(ac)
+
+    add(5, 0, 1000, "SEP")
+    add(7, 2, 1500, "JET")
+    add(36, 2, 2000, "MEP")
+    add(40, 1, 2500, "SEP")
+    add(50, 3, 2000, "JET")
+    add(50, 0, 4000, "SEP")   # above 3,000 ft above ground: not counted
+    all_rows = {r[0]: r[1:] for r in ts.wind_steps(data)}
+    assert all_rows["under 10"] == (2, 0.5, 0.0, 0.5)
+    assert all_rows["35 to 45"] == (2, 0.0, 0.5, 0.5)
+    assert all_rows["45 and more"] == (1, 0.0, 0.0, 1.0)
+    piston = {r[0]: r[1:] for r in ts.wind_steps(data, piston_only=True)}
+    assert piston["under 10"] == (1, 1.0, 0.0, 0.0)
+    assert piston["35 to 45"] == (2, 0.0, 0.5, 0.5)
+    assert "45 and more" not in piston
+    text = "\n".join(ts.format_wind_steps(data))
+    assert "Piston (SEP, MEP)" in text

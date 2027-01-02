@@ -337,6 +337,7 @@ class EnroutePrecipEvaluator:
             # explicitly. Full-column precip cutouts (hazard = whole column below
             # the melting layer) on flagged points only.
             samples: list[EvidenceSample] = []
+            snow_seen = False
             for rpa in ctx.analyses:
                 dist = rpa.distance_from_origin_nm or 0.0
                 sounding = rpa.sounding.get(model)
@@ -350,6 +351,7 @@ class EnroutePrecipEvaluator:
                     ))
                     continue
                 cls = classify_precip_point(sounding.precipitation)
+                snow_seen = snow_seen or cls in ("snow", "snow_moderate")
                 severity = precip_point_severity(cls)
                 region = None
                 if severity in (HighlightSeverity.AMBER, HighlightSeverity.RED):
@@ -388,5 +390,9 @@ class EnroutePrecipEvaluator:
                 extent_mod=named_ext,
                 highlights=highlights,
             ))
+            # Snow on a GREEN card still has something to say: it stands out
+            # of "All clear" (#1179 B). Same predicate as the sentence's
+            # ``enroute_precip.snow`` part.
+            per_model[-1].notable = status == AdvisoryStatus.GREEN and snow_seen
 
         return RouteAdvisoryResult.from_per_model("enroute_precip", per_model, params)

@@ -112,11 +112,15 @@ def grade_model_night(
     frost: DepartureFrostAnalysis,
     params: dict[str, float],
     loc: str | None,
-) -> tuple[AdvisoryStatus, str]:
-    """One model's frost status and detail for an in-scope departure."""
+) -> tuple[AdvisoryStatus, str, bool]:
+    """One model's frost status, detail, and whether it is "frost possible".
+
+    The flag is the GREEN "frost possible" case, which stands out of "All
+    clear" on the clients (#1179 B).
+    """
     icao = frost.icao or "?"
     if not night.gradeable(frost.departure_time):
-        return AdvisoryStatus.UNAVAILABLE, adv_t("frost.no_night", loc, icao=icao)
+        return AdvisoryStatus.UNAVAILABLE, adv_t("frost.no_night", loc, icao=icao), False
 
     hours = night.hours
     coldest = min(hours, key=lambda h: h.temperature_c)
@@ -135,7 +139,7 @@ def grade_model_night(
             start=_hz(radiative[0]), end=_hz(radiative[-1]),
             tmin=_fmt_c(coldest_rad.temperature_c),
             td=_fmt_c(coldest_rad.dewpoint_c),  # radiative ⇒ dewpoint known
-        ) + partial
+        ) + partial, False
 
     spread_max = _p(params, "spread_max_c")
     ground_frost = any(
@@ -145,16 +149,16 @@ def grade_model_night(
     if radiative or ground_frost:
         return AdvisoryStatus.GREEN, adv_t(
             "frost.possible", loc, icao=icao, tmin=_fmt_c(coldest.temperature_c),
-        ) + partial
+        ) + partial, True
 
     if coldest.temperature_c <= _p(params, "t_max_c"):
         return AdvisoryStatus.GREEN, adv_t(
             "frost.unlikely_cold", loc, icao=icao, tmin=_fmt_c(coldest.temperature_c),
             why=_missing_ingredient(hours, params, loc),
-        ) + partial
+        ) + partial, False
     return AdvisoryStatus.GREEN, adv_t(
         "frost.none", loc, icao=icao, tmin=_fmt_c(coldest.temperature_c),
-    ) + partial
+    ) + partial, False
 
 
 @register
@@ -264,6 +268,9 @@ class FrostEvaluator:
         per_model = []
         for model in ctx.models:
             night = frost.models.get(model) or ModelNight(model=model)
-            status, detail = grade_model_night(night, frost, params, loc)
-            per_model.append(_row(model, status, detail))
+            status, detail, possible = grade_model_night(night, frost, params, loc)
+            row = _row(model, status, detail)
+            # "Frost possible" on a GREEN stands out of "All clear" (#1179 B).
+            row.notable = possible
+            per_model.append(row)
         return RouteAdvisoryResult.from_per_model(ADVISORY_ID, per_model, params)

@@ -19,6 +19,12 @@ Choices that change the numbers:
 - **Levels below the model's ground** are dropped. Height above ground uses
   the height of the surface pressure.
 
+**Wind steps** (#1179): below 3,000 ft above ground, the share of smooth,
+light and moderate-or-worse reports per step of ECMWF wind at the report's
+height, for all aircraft and for piston aircraft (SEP and MEP, from the ICAO
+type table). This is the table behind the turbulence card's windy line
+(§114); rerun it on summer reports before the line changes any colour.
+
 ``rank`` is the chance that a turbulent report scores higher than a smooth one
 (0.50 = no information). Pilots report bumps more readily than smooth air, so
 compare signals with each other; do not read the shares as the atmosphere's.
@@ -37,7 +43,7 @@ from datetime import date
 import numpy as np
 
 import sld_pirep_hindcast as hc
-from icing_pirep_score import MODEL, is_climb_or_descent, model_altitude_ft
+from icing_pirep_score import MODEL, aircraft_class, is_climb_or_descent, model_altitude_ft
 
 MAX_LAYER_FT = 6000
 BOOTSTRAP_DRAWS = 200
@@ -53,6 +59,11 @@ BANDS = (("All heights", -math.inf, math.inf), ("Below 3,000 ft above ground", -
 #: E tiers printed per reported class. 160 is Dutton's severe, not drawn (§113).
 E_TIERS = (40, 80, 160)
 _DEG_M = 111_195.0
+#: Wind steps (kt) of the low-level table (#1179, §114): lower bounds.
+WIND_STEPS_KT = (0, 10, 15, 20, 25, 30, 35, 45)
+#: The low-level table's height band, above the model's ground.
+LOW_BAND_FT = 3000
+PISTON = ("SEP", "MEP")
 
 
 @dataclass
@@ -61,6 +72,8 @@ class TurbulenceData:
     intensity: list[int] = field(default_factory=list)
     agl_ft: list[float] = field(default_factory=list)
     signals: list[tuple[float, ...]] = field(default_factory=list)
+    #: SEP / MEP / SET / MET / JET from the ICAO type, None when unknown.
+    aircraft: list[str | None] = field(default_factory=list)
     skipped: Counter = field(default_factory=Counter)
 
 
@@ -140,8 +153,8 @@ def collect(conn: sqlite3.Connection, start: date | None = None, end: date | Non
 
 
 def _collect_hour(conn, data: TurbulenceData, valid: str, grid, cols: dict) -> None:
-    for lat, lon, alt_ft, report, flt_lvl_type, turb_json in conn.execute(
-            "SELECT p.lat, p.lon, p.alt_ft, p.report, d.flt_lvl_type, d.turb_json FROM pireps p"
+    for lat, lon, alt_ft, report, flt_lvl_type, turb_json, aircraft in conn.execute(
+            "SELECT p.lat, p.lon, p.alt_ft, p.report, d.flt_lvl_type, d.turb_json, p.aircraft FROM pireps p"
             " JOIN samples s ON s.pirep_id = p.id AND s.model = ? AND s.status = 'ok'"
             " JOIN pirep_details d ON d.pirep_id = p.id"
             " WHERE s.valid = ? AND d.turb_json IS NOT NULL", (MODEL, valid)).fetchall():
@@ -175,6 +188,7 @@ def _collect_hour(conn, data: TurbulenceData, valid: str, grid, cols: dict) -> N
         data.intensity.append(INTENSITY[layer["int"]])
         data.agl_ft.append((low + high) / 2 - ground)
         data.signals.append(signals)
+        data.aircraft.append(aircraft_class(aircraft))
 
 
 def rank(high: np.ndarray, low: np.ndarray) -> float:
@@ -189,6 +203,41 @@ def rank(high: np.ndarray, low: np.ndarray) -> float:
 def caught(rough: np.ndarray, smooth: np.ndarray) -> float:
     """Share of ``rough`` above the level that flags FALSE_RATE of ``smooth``."""
     return float((rough > np.quantile(smooth, 1 - FALSE_RATE)).mean()) if len(rough) and len(smooth) else math.nan
+
+
+def wind_steps(data: TurbulenceData, piston_only: bool = False) -> list[tuple[str, int, float, float, float]]:
+    """(step, reports, smooth, light, moderate or worse) below LOW_BAND_FT.
+
+    The wind is ECMWF's at the report's height (the ``wind speed`` signal).
+    Shares are of the step's reports; empty steps are left out.
+    """
+    wind_idx = SIGNALS.index("wind speed")
+    rows = []
+    for k, low in enumerate(WIND_STEPS_KT):
+        high = WIND_STEPS_KT[k + 1] if k + 1 < len(WIND_STEPS_KT) else math.inf
+        cls = [c for c, agl, sig, ac in zip(data.intensity, data.agl_ft, data.signals, data.aircraft)
+               if agl < LOW_BAND_FT and low <= sig[wind_idx] < high
+               and (not piston_only or ac in PISTON)]
+        if not cls:
+            continue
+        n = len(cls)
+        label = f"{low} and more" if high == math.inf else (f"under {high}" if low == 0 else f"{low} to {high}")
+        rows.append((label, n, cls.count(0) / n, cls.count(1) / n, sum(c >= 2 for c in cls) / n))
+    return rows
+
+
+def format_wind_steps(data: TurbulenceData) -> list[str]:
+    out = [f"\nWind at the report's height, below {LOW_BAND_FT:,} ft above ground (#1179)"]
+    for title, piston in (("All aircraft", False), ("Piston (SEP, MEP)", True)):
+        rows = wind_steps(data, piston_only=piston)
+        out.append(f"  {title}")
+        if not rows:
+            out.append("    too few reports")
+            continue
+        out.append(f"    {'wind kt':<14}{'reports':>8}{'smooth':>8}{'light':>8}{'moderate+':>11}")
+        for label, n, s, lt, m in rows:
+            out.append(f"    {label:<14}{n:>8}{s:>8.0%}{lt:>8.0%}{m:>11.0%}")
+    return out
 
 
 def format_score(data: TurbulenceData) -> str:
@@ -227,6 +276,7 @@ def format_score(data: TurbulenceData) -> str:
                 e = x[m & (cls == i), k]
                 shares.append(f"{c} " + (" / ".join(f"{(e >= t).mean():.0%}" for t in E_TIERS) if len(e) else "-"))
             out.append(f"    {SIGNALS[k]:<24}" + ", ".join(shares))
+    out.extend(format_wind_steps(data))
     out.append("\nrank: chance that a moderate or worse report scores higher than a smooth one (0.50 = no information)."
                "\nsevere over moderate: the same, between severe and moderate reports.")
     return "\n".join(out)
