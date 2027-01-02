@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { advisoryBand, isCompactBand, compareAdvisories, ADVISORY_PRIORITY } from '../../ts/helpers/advisory-order';
 import type { RouteAdvisoryResult, AdvisoryStatus } from '../../ts/types/advisories';
+import standsOutVectors from '../../../tests/fixtures/advisory_stands_out_vectors.json';
 
 /** Minimal advisory factory: aggregate status + the per-model statuses. */
 function adv(
@@ -28,6 +29,24 @@ describe('advisoryBand', () => {
     expect(advisoryBand(adv('a', 'green', ['green', 'green', 'green']))).toBe('green-clear');
     expect(advisoryBand(adv('a', 'green', ['green', 'amber', 'green']))).toBe('green-mixed');
     expect(advisoryBand(adv('a', 'green', ['red', 'green']))).toBe('green-mixed');
+  });
+});
+
+describe('stands_out (#1179)', () => {
+  it('follows the server field when present', () => {
+    const quiet = { ...adv('a', 'green', ['green', 'amber']), stands_out: false };
+    const loud = { ...adv('a', 'green', ['green', 'green']), stands_out: true };
+    expect(advisoryBand(quiet)).toBe('green-clear');
+    expect(advisoryBand(loud)).toBe('green-mixed');
+  });
+
+  it('matches the vectors shared with iOS and Android', () => {
+    for (const c of standsOutVectors.cases) {
+      const a = adv(c.name, c.aggregate_status as AdvisoryStatus, c.per_model as AdvisoryStatus[]);
+      if (c.stands_out !== null) a.stands_out = c.stands_out;
+      const place = isCompactBand(advisoryBand(a)) ? 'all_clear' : 'full';
+      expect(place, c.name).toBe(c.web);
+    }
   });
 });
 

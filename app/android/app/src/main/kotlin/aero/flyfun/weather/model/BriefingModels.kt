@@ -54,12 +54,35 @@ data class RouteAdvisoryResult(
     val parametersUsed: Map<String, Double> = emptyMap(),
     val mitigations: List<Mitigation>? = null,
     val highlights: AdvisoryHighlights? = null,
+    /**
+     * A green card shown in full, outside "All clear" (#1179): a model is not green, or the
+     * card has something to say (the windy turbulence line, showers firing, en-route snow,
+     * possible frost). Decided by the server so web, iOS and Android agree. null on briefings
+     * before #1179: every green then stays in the "All clear" strip, as before.
+     */
+    @SerialName("stands_out")
+    val standsOut: Boolean? = null,
 ) {
     val id: String
         get() = advisoryId
 
     val resolvedStatus: Assessment
         get() = Assessment.fromString(aggregateStatus)
+
+    /**
+     * Shown as a full card: amber, red, or a green the server says stands out. Shared with iOS
+     * and the web through `tests/fixtures/advisory_stands_out_vectors.json`.
+     */
+    val showsAsFullCard: Boolean
+        get() = when (resolvedStatus) {
+            Assessment.RED, Assessment.AMBER -> true
+            Assessment.GREEN -> standsOut == true
+            else -> false
+        }
+
+    /** A pill in the "All clear" strip: every green that does not stand out. */
+    val sitsInAllClear: Boolean
+        get() = resolvedStatus == Assessment.GREEN && standsOut != true
 }
 
 @Serializable

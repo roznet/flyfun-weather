@@ -5,7 +5,7 @@ import type { DisplayMode } from '../types/metrics';
 import { showPopupContent } from '../components/info-popup';
 import { renderAdvisoryPopup, renderMitigationBlock, renderMitigationPopup } from '../helpers/advisory-popup';
 import { renderFrontsInfo } from '../helpers/fronts-info';
-import { advisoryBand, isCompactBand, compareAdvisories } from '../helpers/advisory-order';
+import { advisoryBand, isCompactBand, compareAdvisories, hasDissent } from '../helpers/advisory-order';
 import { formatAltitudeDeltaNote } from '../helpers/altitude-diff';
 import { $, escapeHtml, formatAlt, modelLabel } from '../utils';
 import { t } from '../i18n/i18n';
@@ -416,9 +416,9 @@ export function renderAdvisories(
       })
     : manifest.advisories;
 
-  // Sort into actionability bands: RED → AMBER → green-mixed (a model dissents)
-  // → green-clear (all models green) → UNAVAILABLE. green-mixed is ordered
-  // most-severe-dissent first. See helpers/advisory-order.
+  // Sort into actionability bands: RED → AMBER → green-mixed (the server's
+  // `stands_out`: a model dissents, or the card has something to say) →
+  // green-clear (All clear) → UNAVAILABLE. See helpers/advisory-order.
   const sorted = [...advisories].sort(compareAdvisories);
 
   // Count by status for summary
@@ -426,7 +426,8 @@ export function renderAdvisories(
   let mixedGreen = 0;
   for (const adv of sorted) {
     counts[adv.aggregate_status]++;
-    if (advisoryBand(adv) === 'green-mixed') mixedGreen++;
+    // "mixed" keeps meaning model disagreement, not every card shown in full.
+    if (adv.aggregate_status === 'green' && hasDissent(adv)) mixedGreen++;
   }
 
   const summaryParts: string[] = [];

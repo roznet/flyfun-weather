@@ -29,8 +29,31 @@ nonisolated struct RouteAdvisoryResult: Codable, Identifiable, Sendable {
     /// is how the two drifted apart. Optional: old packs predate the field, and
     /// `CrossSectionViewModel.representativeModel(for:)` falls back for them.
     let representativeModel: String?
+    /// A green card shown in full, outside "All clear" (#1179): a model is not
+    /// green, or the card has something to say (the windy turbulence line,
+    /// showers firing, en-route snow, possible frost). The server decides so
+    /// web, iOS and Android agree. nil on briefings before #1179: every green
+    /// then stays in the "All clear" strip, as before. A `var` with a default
+    /// so the memberwise init keeps its old shape; still decoded.
+    var standsOut: Bool? = nil
 
     var id: String { advisoryId }
+
+    /// Shown as a full card: amber, red, or a green the server says stands out.
+    /// Shared with Android and the web through
+    /// `tests/fixtures/advisory_stands_out_vectors.json`.
+    var showsAsFullCard: Bool {
+        switch aggregateStatus {
+        case "amber", "red": return true
+        case "green": return standsOut == true
+        default: return false
+        }
+    }
+
+    /// A pill in the "All clear" strip: every green that does not stand out.
+    var sitsInAllClear: Bool {
+        aggregateStatus == "green" && standsOut != true
+    }
 }
 
 nonisolated struct ModelAdvisoryResult: Codable, Identifiable, Sendable {

@@ -650,14 +650,13 @@ private fun AdvisoriesGridSection(
         val sorted = remember(advisoriesResponse.advisories) {
             advisoriesResponse.advisories.sortedBy { Assessment.severityRank(it.aggregateStatus) }
         }
+        // Amber and red, then the greens the server says stand out (#1179), as full cards; the
+        // other greens go in the "All clear" strip.
         val activeAdvisories = remember(sorted) {
-            sorted.filter {
-                val status = it.resolvedStatus
-                status == Assessment.RED || status == Assessment.AMBER
-            }
+            sorted.filter { it.showsAsFullCard }
         }
         val greenAdvisories = remember(sorted) {
-            sorted.filter { it.resolvedStatus == Assessment.GREEN }
+            sorted.filter { it.sitsInAllClear }
         }
 
         if (activeAdvisories.isEmpty() && greenAdvisories.isEmpty()) {
