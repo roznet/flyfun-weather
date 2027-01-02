@@ -235,7 +235,7 @@
   "max": 12,
   "blocks": {
    "low": 3,
-   "high": 4
+   "high": 1
   },
   "cellCount": 22,
   "puffs": [

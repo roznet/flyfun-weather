@@ -109,7 +109,7 @@ nonisolated enum A3DClouds {
     }
 
     /// Block sizes that fit `max` puffs: the high tier grows first, then the low one, then both
-    /// together (web `mergeBlocks`).
+    /// together; last, the high tier goes back to its smallest block that fits (web `mergeBlocks`).
     static func mergeBlocks(_ d: [A3DCloudCandidate], _ nl: Int, _ g: A3DGrid, max: Int) -> (low: Int, high: Int) {
         var memo: [Int: Int] = [:]
         func groups(_ tier: Int, _ b: Int) -> Int {
@@ -125,6 +125,8 @@ nonisolated enum A3DClouds {
         // Still over: both grow together, so the cap is a hard bound, until one block spans the lattice.
         let span = Swift.max(g.nlat, g.nlon)
         while groups(0, low) + groups(1, high) > max && low < span { low += 1; high += 1 }
+        // Growing the low tier frees far more puffs than were missing: the room goes back to the high tier.
+        for b in 1..<Swift.max(2, high) where b < high && groups(0, low) + groups(1, b) <= max { high = b; break }
         return (low, high)
     }
 

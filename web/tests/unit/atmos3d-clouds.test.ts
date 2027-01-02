@@ -108,9 +108,15 @@ describe('3D puff cap merges instead of dropping (#1162)', () => {
 
   it('merges low cloud only once high cloud is at the largest block', () => {
     const d = cloudCandidates(S, 50);
-    expect(mergeBlocks(d, L, S.G, 40)).toEqual({ low: 2, high: MAX_MERGE });  // 16 + 4
+    expect(mergeBlocks(d, L, S.G, 68)).toEqual({ low: 1, high: MAX_MERGE });  // 64 + 4
+    expect(mergeBlocks(d, L, S.G, 20)).toEqual({ low: 2, high: MAX_MERGE });  // 16 + 4
+  });
+
+  it('gives the room freed by merging low cloud back to high cloud', () => {
+    const d = cloudCandidates(S, 50);
+    expect(mergeBlocks(d, L, S.G, 40)).toEqual({ low: 2, high: 2 });  // 16 + 16, not 16 + 4
     const P = cloudPuffs(S, 50, 40);
-    expect(P.count).toBe(20);
+    expect(P.count).toBe(32);
     expect(P.cellCount).toBe(128);
   });
 
