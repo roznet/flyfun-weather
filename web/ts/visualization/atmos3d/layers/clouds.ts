@@ -206,7 +206,8 @@ function blockKey(d: Cands, k: number, b: number, L: number, G: Grid): number {
 
 /** Block sizes (below FL100, at or above) that fit `max` puffs: the high tier
  *  grows first, the low one only once the high one is at `MAX_MERGE`, then
- *  both together until they fit (or one block spans the lattice). */
+ *  both together until they fit (or one block spans the lattice). Last, the
+ *  high tier goes back to its smallest block that still fits. */
 export function mergeBlocks(d: Cands, L: number, G: Grid, max = MAX_PUFFS): { low: number; high: number } {
   const memo = new Map<number, number>();
   const groups = (tier: number, b: number): number => {
@@ -227,6 +228,9 @@ export function mergeBlocks(d: Cands, L: number, G: Grid, max = MAX_PUFFS): { lo
   // a hard bound, until one block spans the lattice.
   const span = Math.max(G.nlat, G.nlon);
   while (groups(0, low) + groups(1, high) > max && low < span) { low++; high++; }
+  // Growing the low tier frees far more puffs than were missing: give the room
+  // back to the high tier. Without a merged low tier `high` is the smallest already.
+  for (let b = 1; b < high; b++) if (groups(0, low) + groups(1, b) <= max) { high = b; break; }
   return { low, high };
 }
 

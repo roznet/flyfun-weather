@@ -118,7 +118,7 @@ object A3DClouds {
         ((c.tier * (nl + 1) + c.l) * g.nlat + c.i / b) * g.nlon + c.j / b
 
     /** Block sizes (below FL100, at or above) that fit [max] puffs: the high tier grows first, then
-     *  the low one, then both together. */
+     *  the low one, then both together; last, the high tier goes back to its smallest block that fits. */
     fun mergeBlocks(d: List<A3DCloudCandidate>, nl: Int, g: A3DGrid, max: Int): Pair<Int, Int> {
         val memo = HashMap<Int, Int>()
         fun groups(tier: Int, b: Int): Int = memo.getOrPut(tier * 100 + b) {
@@ -133,6 +133,8 @@ object A3DClouds {
         // Still over: both grow together, so the cap is a hard bound, until one block spans the lattice.
         val span = kotlin.math.max(g.nlat, g.nlon)
         while (groups(0, low) + groups(1, high) > max && low < span) { low++; high++ }
+        // Growing the low tier frees far more puffs than were missing: the room goes back to the high tier.
+        high = (1 until high).firstOrNull { groups(0, low) + groups(1, it) <= max } ?: high
         return low to high
     }
 
