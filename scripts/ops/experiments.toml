@@ -53,15 +53,16 @@ good = "Collecting: runs +1 per model each day, last run is today (after 10:30Z)
 thread = "Issue 1132: ICON low cloud native levels"
 
 [us-pirep-icing-ecmwf]
-title = "Icing calibration: our ECMWF feed at every US PIREP (collector on the compute node, the Mac mini)"
+title = "US PIREPs with our ECMWF columns: icing, turbulence, sky (collector on the compute node, the Mac mini)"
 issue = 1003
 host = "node"
 commands = [
   "cd {NODE_REPO} && {NODE_VENV}/bin/python scripts/icing_pirep_collector.py status",
 ]
 max_lines = 30
-decide_by = "2027-03-31"
-decision = "Enough US icing reports (NEG included) with ECMWF columns to score Ogimet, SFIP (legacy and paper), IENG, IAR (severity from accretion rate, #1051) and the SLD signals on our feed? Then score them (and rerun `score-turbulence`, meteorology-decisions §113) and delete the collector; phase B (06/18Z runs) decided after a few weeks of data."
+# No decide_by: the owner keeps it running all year as test data for any formula (2027-01-02). Do not delete it.
+# The icing severity decision (IAR, due 2027-03-31) is issue 1051's, and does not end the collection.
+decision = "Standing data set. Score icing with `score` and turbulence with `score-turbulence` whenever a formula changes (meteorology-decisions §113)."
 good = "Last AWC hour within 2 h; samples mostly ok (sfc_only means the a2 delivery has no US area); run_missing / pruned rare; a few hundred new reports a day in winter."
 thread = "Issue 1003: US PIREP icing calibration collector"
 

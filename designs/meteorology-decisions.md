@@ -2328,4 +2328,4 @@ The gain is +3.0 [+1.7, +4.2]. It comes from −14 to −20 °C (+11.1, detectio
 
 **Limits.** US, ECMWF, one early winter. Pilots report bumps more readily than smooth air, so the comparison between signals is sound, the absolute shares less so.
 
-**Open.** Rerun with `scripts/icing_pirep_collector.py score-turbulence` on the compute node before the collector is retired (2027-03-31). Plain wind beats every shear index below 3,000 ft: a lead for the boundary-layer idea in the January 2027 review (section 3, item 2).
+**Open.** Rerun with `scripts/icing_pirep_collector.py score-turbulence` on the compute node when the formula changes, and once with summer reports (the collector runs all year). Plain wind beats every shear index below 3,000 ft: a lead for the boundary-layer idea in the January 2027 review (section 3, item 2).

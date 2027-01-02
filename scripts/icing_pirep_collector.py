@@ -1,7 +1,8 @@
-"""Icing calibration database: our own ECMWF feed at every US PIREP (#1003).
+"""PIREP test database: our own ECMWF feed at every US PIREP (#1003).
 
-The live counterpart of the #1000 hindcast (``sld_pirep_hindcast.py``). A
-study collector, not product code: nothing imports it. All winter it samples
+The live counterpart of the #1000 hindcast (``sld_pirep_hindcast.py``). Test
+data, not product code: nothing imports it. Started for icing, kept running all
+year to test any formula against what pilots reported (owner, 2027-01-02). It samples
 **our paid ECMWF feed** (the ECPDS delivery: ``a2`` = t/r/u/v/w/gh/clwc/ciwc/cc
 on 25 pressure levels, ``a1`` = ptype, cloud cover, cloud base, ...) at every
 US pilot report, so the in-cloud icing methods (Ogimet, SFIP, IENG) and the
@@ -39,14 +40,17 @@ Commands::
     score     the product's icing methods, temperature and sky against the
               reports (``icing_pirep_score.py``); ``--attribution`` splits
               misses into model-side (no liquid cloud) and formula-side
+    score-turbulence  E-Shear, Richardson and plain wind against the
+              turbulence groups (``turbulence_pirep_score.py``)
 
 Cron on the compute node (hourly, after AWC's top-of-hour batch)::
 
     20 * * * * cd <repo> && venv/bin/python scripts/icing_pirep_collector.py collect
 
 Everything lives in one SQLite file, ``--out``/icing_pirep_collector.sqlite
-(default ``$DATA_DIR/icing_pirep_collector``), a few MB a day. No GRIB is kept.
-Nothing is pruned: delete the directory when the study ends.
+(default ``$DATA_DIR/icing_pirep_collector``), about 11 MB a day (4 GB a year). No GRIB is kept
+and nothing is pruned. The columns cannot be rebuilt later: the node keeps each
+run for about a day.
 """
 
 from __future__ import annotations

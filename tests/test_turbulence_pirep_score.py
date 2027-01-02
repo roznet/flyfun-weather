@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import zlib
 from datetime import UTC, datetime
@@ -25,6 +26,17 @@ def _payload(jump_ms: float, extra_u: float = 0.0) -> dict:
     return {"sfc": {"sp": 95000.0},
             "levels": {str(p): {"u": extra_u + (jump_ms if p <= 800 else 0.0), "v": 0.0, "t": 280.0 - gh * 0.0065, "gh": gh}
                        for p, gh in _GH.items()}}
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging():
+    """``ic.main`` quiets the product's loggers; keep that out of other tests."""
+    loggers = [logging.getLogger(n) for n in ("", "urllib3", "metpy", "weatherbrief")]
+    saved = [(lg, lg.level, list(lg.handlers)) for lg in loggers]
+    yield
+    for lg, level, handlers in saved:
+        lg.setLevel(level)
+        lg.handlers[:] = handlers
 
 
 @pytest.fixture
