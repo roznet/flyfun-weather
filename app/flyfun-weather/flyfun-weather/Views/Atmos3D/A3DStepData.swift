@@ -61,6 +61,14 @@ nonisolated final class A3DStepData: @unchecked Sendable {
     let phase: [[Float]?]
     /// Cloud shade 0 (lit) – 1 (darkest) per drawn level (#1100), nil for steps built before it.
     let shade: [[Float]?]
+    /// Every level drawn as cloud puffs (#1162): `levels` plus the header's `cloud_levels`, bottom up
+    /// (pressure descending), with their fields. Only the clouds read them; every other layer keeps
+    /// `levels`.
+    let cloudLevels: [Int]
+    let cloudGh: [[Float]]
+    let cloudCc: [[Float]]
+    let cloudPhase: [[Float]?]
+    let cloudShade: [[Float]?]
     let u: [Int: [Float]]
     let v: [Int: [Float]]
 
@@ -82,6 +90,13 @@ nonisolated final class A3DStepData: @unchecked Sendable {
         cc = levels.map { a["cc_\($0)"]! }
         phase = levels.map { a["phase_\($0)"] }
         shade = levels.map { a["shade_\($0)"] }
+        let drawn = levels
+        let extra = header.cloudLevels.filter { !drawn.contains($0) && a["gh_\($0)"] != nil && a["cc_\($0)"] != nil }
+        cloudLevels = (levels + extra).sorted(by: >)
+        cloudGh = cloudLevels.map { a["gh_\($0)"]! }
+        cloudCc = cloudLevels.map { a["cc_\($0)"]! }
+        cloudPhase = cloudLevels.map { a["phase_\($0)"] }
+        cloudShade = cloudLevels.map { a["shade_\($0)"] }
         var uu: [Int: [Float]] = [:], vv: [Int: [Float]] = [:]
         for l in header.windLevels {
             if let ul = a["u_\(l)"], let vl = a["v_\(l)"] { uu[l] = ul; vv[l] = vl }
@@ -92,7 +107,13 @@ nonisolated final class A3DStepData: @unchecked Sendable {
         // read out of bounds while drawing, so it is malformed here.
         let n = grid.nlat * grid.nlon
         guard grid.nlat >= 2, grid.nlon >= 2 else { throw A3DFormatError("3D step: Europe lattice too small") }
-        let onGrid: [[Float]?] = [msl, zs, deg0, degm10, tp, ptype] + gh + cc + phase + shade + Array(uu.values) + Array(vv.values)
+        var onGrid: [[Float]?] = [msl, zs, deg0, degm10, tp, ptype]
+        onGrid += cloudGh.map { Optional($0) }
+        onGrid += cloudCc.map { Optional($0) }
+        onGrid += cloudPhase
+        onGrid += cloudShade
+        onGrid += uu.values.map { Optional($0) }
+        onGrid += vv.values.map { Optional($0) }
         guard onGrid.allSatisfy({ $0 == nil || $0!.count == n }) else { throw A3DFormatError("3D step: an array does not match the Europe lattice") }
         if let wide, wide.count != wideGrid.nlat * wideGrid.nlon || wideGrid.nlat < 2 || wideGrid.nlon < 2 {
             throw A3DFormatError("3D step: wide_msl does not match the wide frame")

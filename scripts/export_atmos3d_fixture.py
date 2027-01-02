@@ -82,6 +82,16 @@ def build() -> tuple[bytes, str]:
         if k == 1:
             shade[2, 3] = np.nan
         arrays.append((f"shade_{L}", shade, Q_SHADE))
+    # An extra cloud level (#1162) between 850 and 700 hPa, listed under
+    # ``cloud_levels``: a reader that draws it sorts it in by pressure.
+    gh800 = _grid(eu, lambda i, j: 2110.0 + 12.0 * i + 7.0 * j)
+    cc800 = _grid(eu, lambda i, j: np.where((i + j) % 3 == 0, 50.0 + 10.0 * i, 0.0))
+    arrays += [
+        ("gh_800", gh800, Q_HEIGHT), ("cc_800", cc800, Q_CLOUD),
+        ("phase_800", np.where(cc800 > 0, 1.0 + 4.0, 0.0), Q_CODE),
+        ("icing_800", np.where(cc800 > 0, 1.0, 0.0), Q_CODE),
+        ("shade_800", np.where(cc800 > 0, 0.2, 0.0), Q_SHADE),
+    ]
     header = {
         "model": "ecmwf",
         "init": "2026-12-12T00:00:00Z",
@@ -89,6 +99,7 @@ def build() -> tuple[bytes, str]:
         "step": 12,
         "frame": {"europe": EUROPE, "wide": WIDE},
         "levels": LEVELS,
+        "cloud_levels": [800],
         "wind_levels": LEVELS,
         "front_levels": LEVELS,
         "centres": [

@@ -1,11 +1,12 @@
-/** Cloud puffs (one per cell and level with cover ≥ the threshold), the raw
+/** Cloud puffs (one per cell and level with cover ≥ the threshold, merged
+ *  over the cap and lifted off the model ground, #1162), the raw
  *  voxel view, and the icing tint: the SFIP-paper severity (`icing_<p>`,
  *  #1087) when the step carries it, else the older proxy (phase bit 2). Puff
  *  grey from the server's `shade_<p>` (#1100, cloud water above the puff),
  *  else by height. All set by the server. */
 
 import * as THREE from 'three';
-import { KM_PER_UNIT, px, pz } from '../step-data';
+import { KM_PER_UNIT, px, pz, type Grid, type StepData } from '../step-data';
 import { hash, type BuildCtx } from './common';
 
 export const MAX_PUFFS = 40_000;
@@ -81,81 +82,232 @@ export const SHADE_GREY_DARK = 0.35;
 /** The grey of one puff: from the level's shade where the step has it, else
  *  the height rule of steps built before #1100 (darker low, lit high). */
 export function puffGrey(shade: Float32Array | null, q: number, h: number): number {
-  const v = shade ? shade[q] : NaN;
+  return greyOf(shade ? shade[q] : NaN, h);
+}
+
+/** `puffGrey` of one shade value (NaN: the height rule). */
+export function greyOf(v: number, h: number): number {
   if (!Number.isNaN(v)) return SHADE_GREY_LIT - (SHADE_GREY_LIT - SHADE_GREY_DARK) * Math.min(1, Math.max(0, v));
   return 0.76 + 0.24 * Math.min(1, h / 9000);
 }
 
+/** Thinning and ground rules (#1162), the same numbers on iOS and Android
+ *  (`A3DStyle`). Over `MAX_PUFFS`, cloud cells are merged into one larger
+ *  puff per block of b × b lattice cells of one level (b up to `MAX_MERGE`),
+ *  never dropped: puffs at or above `LOW_KEEP_M` (FL100) first, the ones
+ *  below only if that is not enough. */
+export const LOW_KEEP_M = 3048;
+export const MAX_MERGE = 4;
+/** A cell whose level lies below the model ground is lifted to this height
+ *  above it, one puff per column however many levels are buried; every other
+ *  puff keeps at least this height above the ground after its jitter. */
+export const GROUND_CLEARANCE_M = 150;
+
 export interface CloudLayer {
   group: THREE.Group;
   points: THREE.Points;
-  /** Per puff: lat, lon, lower bound m, upper bound m, cover %, icing code. */
+  /** Per puff: lat, lon, lower bound m, upper bound m, cover %, icing code,
+   *  side of its box in lattice cells (√ of the cells merged into it). */
   cells: Float32Array;
   count: number;
+  /** Cloud cells (cell × level, cover ≥ the threshold) the puffs stand for. */
+  cellCount: number;
   base: Float32Array;
   icy: Uint8Array;
 }
 
-export function buildClouds(ctx: BuildCtx): CloudLayer {
-  const { S, cloudMin } = ctx;
+/** Puff candidates: one per drawn cell, or per lifted column (#1162). */
+export interface Cands {
+  n: number;
+  /** Level index, the level count for a lifted column. */
+  l: Int32Array; i: Int32Array; j: Int32Array;
+  /** Tier 0 below `LOW_KEEP_M`, 1 at or above. */
+  tier: Uint8Array;
+  /** Cloud cells the candidate stands for (a lifted column: every buried one). */
+  w: Int32Array;
+  /** Cell centre, jittered puff position (lat, lon, m), bounds, cover, grey, icing. */
+  la: Float64Array; lo: Float64Array; jl: Float64Array; jo: Float64Array; jh: Float64Array;
+  lowB: Float64Array; upB: Float64Array; c: Float64Array; grey: Float64Array; ice: Uint8Array;
+}
+
+/** Every puff candidate of a step, in level then cell order, lifted columns last. */
+export function cloudCandidates(S: StepData, cloudMin: number): Cands {
   const G = S.G;
   const W = G.nlon;
-  const L = S.levels.length;
-  // Count first so the cap can thin evenly rather than drop the top levels.
-  let n = 0;
-  for (let l = 0; l < L; l++) for (const c of S.cc[l]) if (c >= cloudMin) n++;
-  const keepEvery = Math.max(1, Math.ceil(n / MAX_PUFFS));
-  const cap = Math.ceil(n / keepEvery);
-  const pos = new Float32Array(cap * 3);
-  const col = new Float32Array(cap * 4);
-  const psize = new Float32Array(cap);
-  const cells = new Float32Array(cap * 6);
-  const icy = new Uint8Array(cap);
-  let k = 0;
-  let seen = 0;
+  const C = S.cloud;
+  const L = C.levels.length;
+  const zs = S.zs;
+  let cap = 0;
+  for (let l = 0; l < L; l++) for (const c of C.cc[l]) if (c >= cloudMin) cap++;
+  const d: Cands = {
+    n: 0, l: new Int32Array(cap), i: new Int32Array(cap), j: new Int32Array(cap), tier: new Uint8Array(cap),
+    w: new Int32Array(cap), la: new Float64Array(cap), lo: new Float64Array(cap), jl: new Float64Array(cap),
+    jo: new Float64Array(cap), jh: new Float64Array(cap), lowB: new Float64Array(cap), upB: new Float64Array(cap),
+    c: new Float64Array(cap), grey: new Float64Array(cap), ice: new Uint8Array(cap),
+  };
+  // Buried cells per column: count, largest cover and icing, shade of the highest.
+  const nCol = G.nlat * W;
+  const buried = new Int32Array(nCol);
+  const bCover = new Float64Array(nCol);
+  const bIce = new Uint8Array(nCol);
+  const bShade = new Float64Array(nCol).fill(NaN);
+  const push = (l: number, i: number, j: number, w: number, jh: number, lowB: number, upB: number,
+    c: number, grey: number, ice: number): void => {
+    const k = d.n++;
+    const la = G.lat0 + i * G.dlat; const lo = G.lon0 + j * G.dlon;
+    d.l[k] = l; d.i[k] = i; d.j[k] = j; d.w[k] = w; d.la[k] = la; d.lo[k] = lo;
+    d.jl[k] = la + (hash(i + l * 7, j) - 0.5) * G.dlat;
+    d.jo[k] = lo + (hash(j, i + l * 3) - 0.5) * G.dlon;
+    d.jh[k] = jh; d.lowB[k] = lowB; d.upB[k] = upB; d.c[k] = c; d.grey[k] = grey; d.ice[k] = ice;
+    d.tier[k] = jh < LOW_KEEP_M ? 0 : 1;
+  };
   for (let l = 0; l < L; l++) {
-    const gh = S.gh[l]; const cc = S.cc[l]; const ph = S.phase[l]; const sev = S.icing[l]; const sh = S.shade[l];
-    const below = l > 0 ? S.gh[l - 1] : null;
-    const above = l < L - 1 ? S.gh[l + 1] : null;
+    const gh = C.gh[l]; const cc = C.cc[l]; const ph = C.phase[l]; const sev = C.icing[l]; const sh = C.shade[l];
+    const below = l > 0 ? C.gh[l - 1] : null;
+    const above = l < L - 1 ? C.gh[l + 1] : null;
     for (let i = 0; i < G.nlat; i++) {
       for (let j = 0; j < W; j++) {
         const q = i * W + j;
         const c = cc[q];
         if (!(c >= cloudMin)) continue;
-        if (seen++ % keepEvery) continue;
-        if (k >= cap) break;
         const h = gh[q];
         if (Number.isNaN(h)) continue;
-        const lowB = below ? (h + below[q]) / 2 : h - ((above ? above[q] : h + 600) - h) / 2;
-        const upB = above ? (h + above[q]) / 2 : h + (h - (below ? below[q] : h - 600)) / 2;
-        const la = G.lat0 + i * G.dlat; const lo = G.lon0 + j * G.dlon;
-        const jl = la + (hash(i + l * 7, j) - 0.5) * G.dlat;
-        const jo = lo + (hash(j, i + l * 3) - 0.5) * G.dlon;
-        const jh = h + (hash(q, l) - 0.5) * (upB - lowB) * 0.6;
-        pos[k * 3] = px(jo); pos[k * 3 + 1] = ctx.Y(jl, jo, jh); pos[k * 3 + 2] = pz(jl);
-        const grey = puffGrey(sh, q, jh);
-        const band = coverBand(c);
-        col.set([grey, grey, grey * 1.01, band.alpha], k * 4);
-        psize[k] = band.size;
         const ice = icingCode(sev, ph, S.sfipIcing, q);
-        icy[k] = ice;
-        cells.set([la, lo, lowB, upB, c, ice], k * 6);
-        k++;
+        const z = zs ? zs[q] : NaN;
+        if (h < z) {
+          buried[q]++;
+          bCover[q] = Math.max(bCover[q], c);
+          bIce[q] = Math.max(bIce[q], ice);
+          bShade[q] = sh ? sh[q] : NaN;
+          continue;
+        }
+        let lowB = below ? (h + below[q]) / 2 : h - ((above ? above[q] : h + 600) - h) / 2;
+        const upB = above ? (h + above[q]) / 2 : h + (h - (below ? below[q] : h - 600)) / 2;
+        let jh = h + (hash(q, l) - 0.5) * (upB - lowB) * 0.6;
+        if (!Number.isNaN(z)) { lowB = Math.max(lowB, z); jh = Math.max(jh, z + GROUND_CLEARANCE_M); }
+        push(l, i, j, 1, jh, lowB, upB, c, greyOf(sh ? sh[q] : NaN, jh), ice);
       }
     }
   }
+  for (let q = 0; q < nCol; q++) {
+    if (!buried[q]) continue;
+    const z = zs![q];
+    const jh = z + GROUND_CLEARANCE_M;
+    push(L, Math.floor(q / W), q % W, buried[q], jh, z, z + 2 * GROUND_CLEARANCE_M, bCover[q], greyOf(bShade[q], jh), bIce[q]);
+  }
+  return d;
+}
+
+/** Merge block key of candidate k at block size b. */
+function blockKey(d: Cands, k: number, b: number, L: number, G: Grid): number {
+  return ((d.tier[k] * (L + 1) + d.l[k]) * G.nlat + Math.floor(d.i[k] / b)) * G.nlon + Math.floor(d.j[k] / b);
+}
+
+/** Block sizes (below FL100, at or above) that fit `max` puffs: the high tier
+ *  grows first, the low one only once the high one is at `MAX_MERGE`. */
+export function mergeBlocks(d: Cands, L: number, G: Grid, max = MAX_PUFFS): { low: number; high: number } {
+  const memo = new Map<number, number>();
+  const groups = (tier: number, b: number): number => {
+    const m = tier * 100 + b;
+    let v = memo.get(m);
+    if (v === undefined) {
+      const seen = new Set<number>();
+      for (let k = 0; k < d.n; k++) if (d.tier[k] === tier) seen.add(blockKey(d, k, b, L, G));
+      v = seen.size;
+      memo.set(m, v);
+    }
+    return v;
+  };
+  let low = 1; let high = 1;
+  while (groups(0, low) + groups(1, high) > max && high < MAX_MERGE) high++;
+  while (groups(0, low) + groups(1, high) > max && low < MAX_MERGE) low++;
+  return { low, high };
+}
+
+/** The puffs of a step, before projection: one per merge group (#1162). */
+export interface CloudPuffs {
+  count: number;
+  /** Per puff: lat, lon, height m (jittered, the mean of its members). */
+  at: Float64Array;
+  cover: Float64Array;
+  grey: Float64Array;
+  /** √ of the cells merged into the puff: its size factor and box side. */
+  span: Float64Array;
+  icy: Uint8Array;
+  /** Per puff: lat, lon, lower bound m, upper bound m (cell centres, unjittered). */
+  box: Float64Array;
+  cellCount: number;
+  blocks: { low: number; high: number };
+}
+
+/** Candidates grouped into puffs under the `max` cap (pure, unit-tested). */
+export function cloudPuffs(S: StepData, cloudMin: number, max = MAX_PUFFS): CloudPuffs {
+  const G = S.G;
+  const L = S.cloud.levels.length;
+  const d = cloudCandidates(S, cloudMin);
+  const b = mergeBlocks(d, L, G, max);
+  // Group the candidates by block, in first-seen order.
+  const index = new Map<number, number>();
+  const of = new Int32Array(d.n);
+  for (let k = 0; k < d.n; k++) {
+    const key = blockKey(d, k, d.tier[k] ? b.high : b.low, L, G);
+    let g = index.get(key);
+    if (g === undefined) { g = index.size; index.set(key, g); }
+    of[k] = g;
+  }
+  const n = index.size;
+  // Per group sums: jl, jo, jh, la, lo, lowB, upB, cover, grey; members, cells, icing.
+  const sum = new Float64Array(n * 9);
+  const members = new Int32Array(n);
+  const icy = new Uint8Array(n);
+  let cellCount = 0;
+  for (let k = 0; k < d.n; k++) {
+    const g = of[k]; const o = g * 9;
+    sum[o] += d.jl[k]; sum[o + 1] += d.jo[k]; sum[o + 2] += d.jh[k]; sum[o + 3] += d.la[k]; sum[o + 4] += d.lo[k];
+    sum[o + 5] += d.lowB[k]; sum[o + 6] += d.upB[k]; sum[o + 7] += d.c[k]; sum[o + 8] += d.grey[k];
+    members[g]++; icy[g] = Math.max(icy[g], d.ice[k]);
+    cellCount += d.w[k];
+  }
+  const out: CloudPuffs = {
+    count: n, at: new Float64Array(n * 3), cover: new Float64Array(n), grey: new Float64Array(n),
+    span: new Float64Array(n), icy, box: new Float64Array(n * 4), cellCount, blocks: b,
+  };
+  for (let g = 0; g < n; g++) {
+    const o = g * 9; const m = members[g];
+    out.at[g * 3] = sum[o] / m; out.at[g * 3 + 1] = sum[o + 1] / m; out.at[g * 3 + 2] = sum[o + 2] / m;
+    out.cover[g] = sum[o + 7] / m; out.grey[g] = sum[o + 8] / m; out.span[g] = Math.sqrt(m);
+    for (let x = 0; x < 4; x++) out.box[g * 4 + x] = sum[o + 3 + x] / m;
+  }
+  return out;
+}
+
+export function buildClouds(ctx: BuildCtx): CloudLayer {
+  const P = cloudPuffs(ctx.S, ctx.cloudMin);
+  const n = P.count;
+  const pos = new Float32Array(n * 3);
+  const col = new Float32Array(n * 4);
+  const psize = new Float32Array(n);
+  const cells = new Float32Array(n * 7);
+  for (let g = 0; g < n; g++) {
+    const jl = P.at[g * 3]; const jo = P.at[g * 3 + 1]; const jh = P.at[g * 3 + 2];
+    pos[g * 3] = px(jo); pos[g * 3 + 1] = ctx.Y(jl, jo, jh); pos[g * 3 + 2] = pz(jl);
+    const band = coverBand(P.cover[g]);
+    const grey = P.grey[g];
+    col.set([grey, grey, grey * 1.01, band.alpha], g * 4);
+    // A merged puff covers its cells' area: size × √(cells merged).
+    psize[g] = band.size * P.span[g];
+    cells.set([P.box[g * 4], P.box[g * 4 + 1], P.box[g * 4 + 2], P.box[g * 4 + 3], P.cover[g], P.icy[g], P.span[g]], g * 7);
+  }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, k * 3), 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, k * 4), 4));
-  geo.setAttribute('psize', new THREE.BufferAttribute(psize.subarray(0, k), 1));
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  geo.setAttribute('psize', new THREE.BufferAttribute(psize, 1));
   const points = new THREE.Points(geo, sizedPointsMaterial({
     size: 4.2, map: ctx.tex.soft, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true,
   }));
   const group = new THREE.Group();
   group.add(points);
-  const layer: CloudLayer = {
-    group, points, cells: cells.subarray(0, k * 6), count: k, base: col.slice(0, k * 4), icy: icy.subarray(0, k),
-  };
+  const layer: CloudLayer = { group, points, cells, count: n, cellCount: P.cellCount, base: col.slice(), icy: P.icy };
   tintIcing(layer, ctx.layers.icing);
   return layer;
 }
@@ -172,7 +324,7 @@ export function tintIcing(layer: CloudLayer, on: boolean): void {
   c.needsUpdate = true;
 }
 
-/** Raw voxels: one translucent box per puff's cell and layer. */
+/** Raw voxels: one translucent box per puff's cell (or merged block) and layer. */
 export function buildCells(ctx: BuildCtx, layer: CloudLayer): THREE.Group {
   const G = ctx.S.G;
   const n = layer.count;
@@ -184,11 +336,12 @@ export function buildCells(ctx: BuildCtx, layer: CloudLayer): THREE.Group {
   const sx = (G.dlon * Math.cos((47 * Math.PI) / 180) * 111.2) / KM_PER_UNIT;
   const sz = (G.dlat * 111.2) / KM_PER_UNIT;
   for (let q = 0; q < n; q++) {
-    const la = ci[q * 6]; const lo = ci[q * 6 + 1]; const lb = ci[q * 6 + 2]; const ub = ci[q * 6 + 3];
-    const cc = ci[q * 6 + 4]; const icy = ci[q * 6 + 5];
+    const la = ci[q * 7]; const lo = ci[q * 7 + 1]; const lb = ci[q * 7 + 2]; const ub = ci[q * 7 + 3];
+    const cc = ci[q * 7 + 4]; const icy = ci[q * 7 + 5]; const span = ci[q * 7 + 6];
     const y0 = ctx.Y(la, lo, lb); const y1 = ctx.Y(la, lo, ub);
     // The projection is equirectangular: a cell is the same scene width at every latitude.
-    m.makeScale(sx * 0.96, Math.max(0.05, y1 - y0), sz * 0.96);
+    // A merged puff's box covers as many cells as it merged (#1162).
+    m.makeScale(sx * 0.96 * span, Math.max(0.05, y1 - y0), sz * 0.96 * span);
     m.setPosition(px(lo), (y0 + y1) / 2, pz(la));
     im.setMatrixAt(q, m);
     const g = 0.45 + (0.55 * (cc - 30)) / 70;

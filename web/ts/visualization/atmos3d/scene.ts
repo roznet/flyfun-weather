@@ -194,8 +194,9 @@ export class Atmos3DScene {
     this.applyVisibility();
   }
 
+  /** Cloud cells drawn (a merged puff counts every cell it stands for, #1162). */
   get puffCount(): number {
-    return this.clouds?.count ?? 0;
+    return this.clouds?.cellCount ?? 0;
   }
 
   /** Apply new settings, rebuilding only what they touch. */

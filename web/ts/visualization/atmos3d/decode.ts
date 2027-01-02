@@ -94,6 +94,9 @@ export interface A3DHeader {
   step: number;
   frame: { europe: Lattice; wide: Lattice };
   levels: number[];
+  /** Extra cloud levels (#1162: 950/900/800 hPa), drawn with `levels` as
+   *  cloud only. Absent on steps built before them. */
+  cloud_levels?: number[];
   wind_levels: number[];
   front_levels: number[];
   centres: Centre[];

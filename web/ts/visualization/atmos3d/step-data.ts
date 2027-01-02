@@ -43,6 +43,16 @@ const grid = (l: Lattice): Grid => ({
   lat0: l.lat0, lon0: l.lon0, dlat: l.dlat, dlon: l.dlon, nlat: l.n_lat, nlon: l.n_lon,
 });
 
+/** The cloud levels' fields, index-aligned with `levels` (bottom up). */
+export interface CloudLevels {
+  readonly levels: number[];
+  readonly gh: Float32Array[];
+  readonly cc: Float32Array[];
+  readonly phase: (Float32Array | null)[];
+  readonly icing: (Float32Array | null)[];
+  readonly shade: (Float32Array | null)[];
+}
+
 export class StepData {
   readonly header: A3DHeader;
   readonly G: Grid;
@@ -66,6 +76,10 @@ export class StepData {
   /** Cloud shade 0 (lit) – 1 (darkest) per drawn level (#1100): cloud water
    *  above the puff, set by the server. Null for steps built before it. */
   readonly shade: (Float32Array | null)[];
+  /** Every level drawn as cloud puffs (#1162): `levels` plus the header's
+   *  `cloud_levels`, bottom up (pressure descending). Only the clouds read it;
+   *  every other layer keeps `levels`. */
+  readonly cloud: CloudLevels;
   readonly u = new Map<number, Float32Array>();
   readonly v = new Map<number, Float32Array>();
 
@@ -92,6 +106,18 @@ export class StepData {
     this.icing = this.levels.map((L) => a.get(`icing_${L}`) ?? null);
     this.sfipIcing = this.icing.some((x) => x !== null);
     this.shade = this.levels.map((L) => a.get(`shade_${L}`) ?? null);
+    const extra = (h.cloud_levels ?? []).filter(
+      (L) => !this.levels.includes(L) && a.has(`gh_${L}`) && a.has(`cc_${L}`),
+    );
+    const cl = [...this.levels, ...extra].sort((x, y) => y - x);
+    this.cloud = {
+      levels: cl,
+      gh: cl.map((L) => a.get(`gh_${L}`)!),
+      cc: cl.map((L) => a.get(`cc_${L}`)!),
+      phase: cl.map((L) => a.get(`phase_${L}`) ?? null),
+      icing: cl.map((L) => a.get(`icing_${L}`) ?? null),
+      shade: cl.map((L) => a.get(`shade_${L}`) ?? null),
+    };
     for (const L of h.wind_levels ?? []) {
       const u = a.get(`u_${L}`);
       const v = a.get(`v_${L}`);

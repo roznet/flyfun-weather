@@ -95,7 +95,8 @@ private extension A3DHeader {
     func withValid(_ v: String) -> A3DHeader {
         A3DHeader(
             format: format, model: model, initTime: initTime, valid: v, step: step, europe: europe, wide: wide,
-            levels: levels, windLevels: windLevels, frontLevels: frontLevels, centres: centres, towers: towers,
+            levels: levels, windLevels: windLevels, frontLevels: frontLevels, cloudLevels: cloudLevels,
+            centres: centres, towers: towers,
             fronts: fronts, rules: rules, provenance: provenance, arrays: arrays
         )
     }

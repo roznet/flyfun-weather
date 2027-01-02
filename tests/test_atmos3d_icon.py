@@ -402,7 +402,7 @@ def test_icon_step_cloud_water_from_model_levels(icon_built):
     assert _codes(arrays["icing_700"]) - {0.0}
     # Shade: the 300 hPa top deck only by half its own layer; the 700 deck under
     # it more; the 850 deck under both more still. Only in drawn cloud, 0 elsewhere.
-    assert {f"shade_{p}" for p in frame.LEVELS} == {k for k in arrays if k.startswith("shade_")}
+    assert {f"shade_{p}" for p in frame.CLOUD_LEVELS} == {k for k in arrays if k.startswith("shade_")}
     cloud = arrays["cc_850"] >= 30
     s300 = np.nanmean(arrays["shade_300"][cloud])
     s700, s850 = np.nanmean(arrays["shade_700"][cloud]), np.nanmean(arrays["shade_850"][cloud])
@@ -604,3 +604,28 @@ def test_icon_manifest_and_step_endpoints(client, icon_built, hewson_data_dir):
     r = client.get("/api/atmos3d/step", params={
         "model": "icon", "init": "2026-12-12T00:00:00Z", "hour": 3})
     assert r.status_code == 200 and decode_header(r.content)[0]["model"] == "icon"
+
+
+def test_a_missing_extra_cloud_level_is_left_out(icon_cache, tmp_path, monkeypatch):
+    """#1162: an extra cloud level whose CLC is missing is not written, and
+    ``cloud_levels`` names only the ones that are; the drawn levels stay."""
+    from weatherbrief.tasks import standalone_grib
+
+    monkeypatch.setenv(ief.ICON_FEED_ENV_VAR, "v1")
+    data, _ = icon_cache
+    local = tmp_path / "data"
+    shutil.copytree(data, local)
+    gone = icon_mod.plan_run(INIT, _HOURS, local)
+    (gone.cache_dir / gone.files[3][("pl", "clc", 900)][1]).unlink()
+    monkeypatch.setattr(standalone_grib, "_icon_native_grid_ready", lambda *a: True)
+    monkeypatch.setattr(standalone_grib, "_download_icon_files", lambda *a: 0)
+    r = build_run(model="icon", init=INIT, output_dir=tmp_path / "out",
+                  hewson_dir=tmp_path / "h", hours=_HOURS, workers=1,
+                  icon_data_dir=local, session=_DWD_UP, now=INIT + timedelta(hours=8))
+    assert not r.failed
+    header, arrays = decode_step((run_dir(INIT, tmp_path / "out", "icon") / step_name(3)).read_bytes())
+    assert header["levels"] == list(frame.LEVELS)
+    assert header["cloud_levels"] == [950, 800]
+    assert "cc_900" not in arrays and "gh_900" not in arrays
+    assert {"gh_950", "cc_950", "phase_950", "cc_800"} <= set(arrays)
+    assert header["provenance"]["missing"] == ["pl_clc_900"]
